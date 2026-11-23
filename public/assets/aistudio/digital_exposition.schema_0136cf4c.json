@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mimi.you/schemas/digital_exposition.schema.json",
+  "title": "Digital Exposition",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "document_id",
+    "document_type",
+    "intelligence_ref",
+    "publication",
+    "exhibition",
+    "galleries",
+    "specimens",
+    "spatial_sequence",
+    "interactions",
+    "visitor_contributions"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string"
+    },
+    "document_id": {
+      "type": "string"
+    },
+    "document_type": {
+      "type": "string"
+    },
+    "intelligence_ref": {
+      "type": "string"
+    },
+    "publication": {
+      "type": "object"
+    },
+    "exhibition": {
+      "type": "object"
+    },
+    "galleries": {
+      "type": "array"
+    },
+    "specimens": {
+      "type": "array"
+    },
+    "spatial_sequence": {
+      "type": "array"
+    },
+    "interactions": {
+      "type": "array"
+    },
+    "visitor_contributions": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Top-level contract v1.0.0. Nested contracts should be strengthened after mapping actual application storage."
+}

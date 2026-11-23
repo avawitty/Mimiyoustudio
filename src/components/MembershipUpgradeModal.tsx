@@ -1,0 +1,1032 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  Copy,
+  CreditCard,
+  ExternalLink,
+  Key,
+  Loader2,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import { MimiWordmark } from './MimiWordmark';
+import { useUser } from '../contexts/UserContext';
+import { loadLocalSovereignApiKeys } from '../utils/sovereignApiVault';
+import {
+  BillingInterval,
+  EDITORIAL_PAYMENT_COMMENTARY,
+  FREE_READER_BASELINE,
+  MIMI_KEY_PILLARS,
+  PATRONAGE_PLANS,
+  PatronagePlanId,
+  buildMimiAttributionParam,
+  resolvePlanDisplayPricing,
+} from '../data/patronageData';
+import {
+  getTierDisplayMeta,
+  isFounderCuratorEmail,
+  resolveEffectivePlanTier,
+} from '../utils/founderAndTierDiscernment';
+import {
+  fetchAuthenticatedCommerceSnapshot,
+  fetchStripeOperationalReadiness,
+  formatOperationalStateMeta,
+  openAuthenticatedBillingPortal,
+  startAuthenticatedStripeCheckout,
+} from '../services/commerceClient';
+import type {
+  CommerceOperationalUiState,
+  StripeOperationalReadiness,
+  UserCommerceSnapshot,
+} from '../types/commerce';
+import {
+  buildEditorialCheckpoint,
+  EditorialCheckpointSpec,
+  recordAuthorizedOperation,
+  reconcileOperationResult,
+} from '../utils/editorialCheckpoint';
+import { EditorialCheckpointModal } from './EditorialCheckpointModal';
+
+export interface MembershipUpgradeModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onUpgradeSuccess?: () => void;
+  onOpenKeyVault?: () => void;
+  initialTab?: 'plans' | 'mimi-key';
+}
+
+export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
+  isOpen,
+  onClose,
+  onOpenKeyVault,
+  initialTab = 'plans',
+}) => {
+  const { user, profile, linkAccount } = useUser();
+  const uid = user?.uid || 'ghost_user';
+  const isSignedInAccount = Boolean(user && !user.isAnonymous && !uid.startsWith('ghost_'));
+
+  const [activeTab, setActiveTab] = useState<'plans' | 'mimi-key'>(initialTab);
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>('month');
+  const [checkoutPlanId, setCheckoutPlanId] = useState<PatronagePlanId | null>(null);
+  const [isOpeningPortal, setIsOpeningPortal] = useState(false);
+  const [isSigningInForCheckout, setIsSigningInForCheckout] = useState(false);
+  const [stripeReadiness, setStripeReadiness] = useState<StripeOperationalReadiness | null>(null);
+  const [commerceSnapshot, setCommerceSnapshot] = useState<UserCommerceSnapshot | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{
+    tone: 'info' | 'error' | 'auth';
+    title: string;
+    detail: string;
+  } | null>(null);
+  const [copiedRef, setCopiedRef] = useState(false);
+  const [pendingSubscribeCheckpoint, setPendingSubscribeCheckpoint] = useState<{
+    planId: PatronagePlanId;
+    spec: EditorialCheckpointSpec;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveTab(initialTab);
+    setStatusNotice(null);
+
+    let cancelled = false;
+    fetchStripeOperationalReadiness().then((data) => {
+      if (!cancelled && data) {
+        setStripeReadiness(data);
+      }
+    });
+
+    if (isSignedInAccount) {
+      fetchAuthenticatedCommerceSnapshot().then((snap) => {
+        if (!cancelled && snap) {
+          setCommerceSnapshot(snap);
+        }
+      });
+    } else {
+      setCommerceSnapshot(null);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, initialTab, isSignedInAccount]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
+
+  const activeMimiKey = useMemo(() => {
+    if (!isOpen) return null;
+    try {
+      const keys = loadLocalSovereignApiKeys(uid);
+      return keys.find((k) => k.isValid) || null;
+    } catch {
+      return null;
+    }
+  }, [isOpen, uid]);
+
+  const attributionPreview = useMemo(
+    () => buildMimiAttributionParam(activeMimiKey?.keyPrefix, profile?.handle || 'subject_01'),
+    [activeMimiKey, profile?.handle]
+  );
+
+  if (!isOpen) return null;
+
+  const recurringPlans = PATRONAGE_PLANS.filter((p) => p.mode === 'subscription');
+  const spotlightPlan = PATRONAGE_PLANS.find((p) => p.id === 'spotlight')!;
+  const spotlightPricing = resolvePlanDisplayPricing(spotlightPlan, billingInterval);
+
+  const isFounderAccount = Boolean(
+    isSignedInAccount && isFounderCuratorEmail(user?.email, user?.emailVerified)
+  );
+  const effectiveActiveTier = resolveEffectivePlanTier(
+    commerceSnapshot?.entitlement?.activeTier || 'free_reader',
+    isSignedInAccount ? user?.email : null,
+    isSignedInAccount ? user?.emailVerified : null
+  );
+  const activeTierMeta = getTierDisplayMeta(effectiveActiveTier, {
+    isGhost: !isSignedInAccount,
+    isFounder: isFounderAccount,
+  });
+
+  const effectiveUiState: CommerceOperationalUiState = checkoutPlanId
+    ? 'checkout_processing'
+    : commerceSnapshot?.operationalState ||
+      (isFounderAccount ? 'entitlement_activated' : 'available_for_purchase');
+  const uiStateMeta = formatOperationalStateMeta(
+    effectiveUiState,
+    stripeReadiness?.checkoutReady
+  );
+
+  const executeCheckout = async (
+    planId: PatronagePlanId,
+    checkpointSpec: EditorialCheckpointSpec
+  ) => {
+    setStatusNotice(null);
+    const chosen = PATRONAGE_PLANS.find((p) => p.id === planId);
+    const opRecord = recordAuthorizedOperation({
+      spec: checkpointSpec,
+      subjectLabel: `${chosen?.name || planId} (${billingInterval})`,
+    });
+
+    setCheckoutPlanId(planId);
+    try {
+      const result = await startAuthenticatedStripeCheckout({
+        planId,
+        billingInterval,
+        mimiKeyPrefix: activeMimiKey?.keyPrefix || undefined,
+      });
+
+      if (result.ok) {
+        reconcileOperationResult(opRecord.id, {
+          status: 'completed',
+          actualResultSummary: `Opened Stripe Checkout session for ${chosen?.name || planId}.`,
+        });
+        window.location.assign(result.url);
+        return;
+      }
+
+      reconcileOperationResult(opRecord.id, {
+        status: 'failed',
+        actualResultSummary: result.error,
+      });
+
+      if (
+        result.status === 503 ||
+        result.code === 'STRIPE_NOT_CONFIGURED' ||
+        result.code === 'STRIPE_PRICE_MAPPING_MISSING'
+      ) {
+        setStatusNotice({
+          tone: 'info',
+          title: `${chosen?.name || 'Selected offer'} · Online checkout currently offline`,
+          detail: result.error,
+        });
+      } else {
+        setStatusNotice({
+          tone: 'error',
+          title: 'Unable to open checkout',
+          detail: result.error,
+        });
+      }
+    } finally {
+      setCheckoutPlanId(null);
+    }
+  };
+
+  const handleSelectCheckout = (planId: PatronagePlanId) => {
+    setStatusNotice(null);
+    const chosen = PATRONAGE_PLANS.find((p) => p.id === planId);
+    if (!chosen) return;
+
+    const pricing = resolvePlanDisplayPricing(chosen, billingInterval);
+    const isOneTime = chosen.mode === 'payment';
+    const intervalLabel = isOneTime
+      ? 'One-time placement pass'
+      : billingInterval === 'year'
+      ? 'Annual recurring subscription'
+      : 'Monthly recurring subscription';
+    const renewalTerms = isOneTime
+      ? 'Single charge only. Never converts into recurring billing.'
+      : `Renews automatically (${pricing.billingSubtext}). Cancel anytime from the Stripe Billing Portal before the next billing cycle.`;
+
+    const spec = buildEditorialCheckpoint({
+      actionType: 'subscribe',
+      planName: chosen.name,
+      priceDisplay: pricing.primaryPrice,
+      billingIntervalLabel: intervalLabel,
+      renewalTerms,
+      accountEmailOrHandle: isSignedInAccount
+        ? user?.email || profile?.handle || uid
+        : null,
+      checkoutReady: Boolean(stripeReadiness?.checkoutReady),
+    });
+
+    setPendingSubscribeCheckpoint({ planId, spec });
+  };
+
+  const handleOpenBillingPortal = async () => {
+    setIsOpeningPortal(true);
+    setStatusNotice(null);
+    try {
+      const result = await openAuthenticatedBillingPortal();
+      if (result.ok) {
+        window.location.assign(result.url);
+        return;
+      }
+      setStatusNotice({
+        tone: result.status === 503 ? 'info' : 'error',
+        title: 'Stripe Customer Billing Portal',
+        detail: result.error,
+      });
+    } finally {
+      setIsOpeningPortal(false);
+    }
+  };
+
+  const handleAnchorGoogleAccount = async () => {
+    setIsSigningInForCheckout(true);
+    try {
+      await linkAccount();
+      setStatusNotice({
+        tone: 'info',
+        title: 'Account verified with Google',
+        detail: 'Your session is now anchored. Select your preferred patronage tier or Single-Issue Spotlight below.',
+      });
+    } catch (err: any) {
+      setStatusNotice({
+        tone: 'error',
+        title: 'Google sign-in was not completed',
+        detail: err?.message || 'Please complete Google sign-in to proceed to Stripe Checkout.',
+      });
+    } finally {
+      setIsSigningInForCheckout(false);
+    }
+  };
+
+  const handleCopyAttributionSample = async () => {
+    const sampleUrl = `https://mimi.you/z/field-notes${attributionPreview.querySample}`;
+    try {
+      await navigator.clipboard.writeText(sampleUrl);
+    } catch {
+      // Clipboard fallback ignored in restricted frames
+    }
+    setCopiedRef(true);
+    setTimeout(() => setCopiedRef(false), 2200);
+  };
+
+  const readinessLabel = stripeReadiness
+    ? stripeReadiness.checkoutReady
+      ? stripeReadiness.mode === 'test'
+        ? 'Test Checkout Open'
+        : 'Online Checkout Open'
+      : 'Checkout Offline'
+    : null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="membership-modal-title"
+      data-testid="membership-upgrade-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-sm overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="relative w-full max-w-4xl my-auto paper-card bg-nous-surface text-nous-text rounded-3xl border border-nous-border/80 shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
+        {/* Modal Masthead */}
+        <div className="px-6 sm:px-8 pt-5 sm:pt-6 pb-4 border-b border-nous-border/70 flex flex-col gap-3.5 shrink-0">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tracking-wider text-nous-subtle">
+                <MimiWordmark height={17} title={null} className="text-nous-text shrink-0" />
+                <span aria-hidden="true">·</span>
+                <span>Patronage, Proscenium &amp; Provenance</span>
+                {readinessLabel && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      data-testid="stripe-operational-readiness-label"
+                      className={
+                        stripeReadiness?.checkoutReady
+                          ? 'text-[#0D7A53] dark:text-emerald-400'
+                          : 'text-nous-subtle'
+                      }
+                    >
+                      {readinessLabel}
+                    </span>
+                  </>
+                )}
+              </div>
+              <h2
+                id="membership-modal-title"
+                style={{ textWrap: 'balance' }}
+                className="font-serif italic text-2xl sm:text-3xl text-nous-text leading-snug"
+              >
+                Sustaining Independent Inquiry &amp; Cultural Publishing
+              </h2>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Membership and Patronage Modal"
+              className="w-9 h-9 rounded-full border border-nous-border/80 flex items-center justify-center text-nous-subtle hover:text-nous-text hover:border-nous-text transition-colors cursor-pointer shrink-0"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          {/* Primary Modal Navigation Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Patronage and Mimi Key & Identity Sections"
+              className="inline-flex items-center gap-1 p-1 rounded-xl bg-nous-base border border-nous-border/70"
+            >
+              <button
+                role="tab"
+                type="button"
+                aria-selected={activeTab === 'plans'}
+                onClick={() => setActiveTab('plans')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  activeTab === 'plans'
+                    ? 'bg-nous-text text-nous-base shadow-2xs'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                01. Membership &amp; Proscenium
+              </button>
+              <button
+                role="tab"
+                type="button"
+                aria-selected={activeTab === 'mimi-key'}
+                onClick={() => setActiveTab('mimi-key')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  activeTab === 'mimi-key'
+                    ? 'bg-nous-text text-nous-base shadow-2xs'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                02. Mimi Key &amp; Identity
+              </button>
+            </div>
+
+            {activeTab === 'plans' && (
+              <div
+                role="group"
+                aria-label="Billing Interval"
+                className="inline-flex items-center gap-1 p-1 rounded-xl bg-nous-base border border-nous-border/70"
+              >
+                <button
+                  type="button"
+                  aria-pressed={billingInterval === 'month'}
+                  onClick={() => setBillingInterval('month')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    billingInterval === 'month'
+                      ? 'bg-nous-surface text-nous-text border border-nous-border/80 shadow-2xs'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={billingInterval === 'year'}
+                  onClick={() => setBillingInterval('year')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    billingInterval === 'year'
+                      ? 'bg-nous-surface text-nous-text border border-nous-border/80 shadow-2xs'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  Annual · Save 21%
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Scrollable Editorial Body */}
+        <div className="px-6 sm:px-8 py-5 sm:py-6 overflow-y-auto space-y-6">
+          {/* Explicit 6-State Account Fulfillment Banner when active or requiring action */}
+          {((commerceSnapshot && effectiveUiState !== 'available_for_purchase') ||
+            isFounderAccount ||
+            checkoutPlanId) ? (
+            <div
+              data-testid="commerce-operational-state-banner"
+              className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                effectiveUiState === 'billing_action_required'
+                  ? 'bg-rose-950/10 border-rose-500/40'
+                  : 'bg-nous-base/60 border-nous-border/80'
+              }`}
+            >
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+                  <span className={uiStateMeta.toneClass}>{uiStateMeta.label}</span>
+                  <span aria-hidden="true" className="text-nous-subtle">
+                    ·
+                  </span>
+                  <span className="text-nous-text font-medium" data-testid="active-tier-discernment-label">
+                    {activeTierMeta.badgeLabel}
+                  </span>
+                </div>
+                <p className="font-serif italic text-base text-nous-text">
+                  {checkoutPlanId
+                    ? 'Preparing authenticated Stripe Checkout session…'
+                    : commerceSnapshot?.operationalHeadline ||
+                      (isFounderAccount
+                        ? 'Proscenium Patron & House 🦢 Active · Founder Discernment'
+                        : undefined)}
+                </p>
+                {!checkoutPlanId &&
+                  (commerceSnapshot?.operationalCommentary || isFounderAccount) && (
+                    <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                      {commerceSnapshot?.operationalCommentary ||
+                        'Highest-tier Proscenium Patron & House 🦢 discernment, Foundational Folio curation rights, Cloud Stand synchronization, and full Mimi Key scopes are active.'}
+                    </p>
+                  )}
+              </div>
+
+              {commerceSnapshot?.billingProfile && (
+                <button
+                  type="button"
+                  disabled={isOpeningPortal}
+                  onClick={handleOpenBillingPortal}
+                  className="px-3.5 py-2 rounded-xl border border-nous-text text-nous-text hover:bg-nous-text hover:text-nous-base font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {isOpeningPortal ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : (
+                    <ExternalLink size={13} />
+                  )}
+                  <span>Manage Billing &amp; Invoices</span>
+                </button>
+              )}
+            </div>
+          ) : null}
+
+          {statusNotice && (
+            <div
+              role="status"
+              data-testid="stripe-checkout-status-notice"
+              className={`p-4 rounded-2xl border space-y-2.5 ${
+                statusNotice.tone === 'error'
+                  ? 'bg-rose-950/10 border-rose-500/40 text-nous-text'
+                  : 'bg-nous-base/80 border-nous-border text-nous-text'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  {statusNotice.tone === 'error' && (
+                    <AlertCircle size={15} className="text-rose-600 dark:text-rose-400 shrink-0" />
+                  )}
+                  <p className="font-serif italic text-lg text-nous-text">{statusNotice.title}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStatusNotice(null)}
+                  aria-label="Dismiss checkout status notice"
+                  className="text-nous-subtle hover:text-nous-text p-1 cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                {statusNotice.detail}
+              </p>
+              {statusNotice.tone === 'auth' && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    disabled={isSigningInForCheckout}
+                    onClick={handleAnchorGoogleAccount}
+                    className="px-4 py-2 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-sans text-xs font-medium inline-flex items-center gap-2 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {isSigningInForCheckout && <Loader2 size={13} className="animate-spin" />}
+                    <span>Sign in with Google to Continue</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'plans' ? (
+            <>
+              {/* Open Baseline Bar (Entry Tier 👻) */}
+              <div
+                data-testid="patronage-entry-tier-bar"
+                className="pb-4 border-b border-nous-border/60 flex flex-col sm:flex-row sm:items-baseline justify-between gap-2"
+              >
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  <span className="font-mono text-[11px] text-nous-text font-medium">
+                    {FREE_READER_BASELINE.tierEmoji} {FREE_READER_BASELINE.name} ({FREE_READER_BASELINE.priceLabel})
+                  </span>
+                  <span className="mx-2" aria-hidden="true">
+                    ·
+                  </span>
+                  <span>{FREE_READER_BASELINE.summary}</span>
+                </p>
+                <span className="font-mono text-[11px] text-nous-subtle whitespace-nowrap shrink-0">
+                  👻 Entry Tier · Always open
+                </span>
+              </div>
+
+              {/* Recurring Patronage Columns */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+                {recurringPlans.map((plan) => {
+                  const pricing = resolvePlanDisplayPricing(plan, billingInterval);
+                  const isBusy = checkoutPlanId === plan.id;
+                  const isCurrentActivePlan = effectiveActiveTier === plan.id;
+
+                  return (
+                    <section
+                      key={plan.id}
+                      data-testid={`patronage-plan-${plan.id}`}
+                      className={`rounded-2xl border p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors ${
+                        plan.recommended
+                          ? 'border-nous-text bg-nous-base/50'
+                          : 'border-nous-border/80 bg-nous-base/25'
+                      }`}
+                    >
+                      <div className="space-y-3.5">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-nous-subtle">
+                            <span className="truncate">
+                              {plan.code} · {plan.kicker}
+                            </span>
+                            {isCurrentActivePlan ? (
+                              <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold whitespace-nowrap shrink-0">
+                                {plan.tierEmoji ? `${plan.tierEmoji} ` : ''}Active Plan
+                              </span>
+                            ) : plan.recommended ? (
+                              <span className="text-[#0D7A53] dark:text-emerald-400 font-medium whitespace-nowrap shrink-0">
+                                {plan.tierEmoji ? `${plan.tierEmoji} ` : ''}Highest Tier
+                              </span>
+                            ) : null}
+                          </div>
+                          <h3 className="font-serif italic text-2xl text-nous-text leading-snug flex items-center gap-2">
+                            <span>{plan.name}</span>
+                            {plan.tierEmoji && (
+                              <span
+                                aria-label={plan.id === 'patron' ? 'Highest Tier Swan' : undefined}
+                                title={plan.id === 'patron' ? 'Highest Tier · Swan Patron' : undefined}
+                              >
+                                {plan.tierEmoji}
+                              </span>
+                            )}
+                          </h3>
+                          <p className="font-sans text-xs text-nous-subtle leading-relaxed min-h-[2.25rem]">
+                            {plan.tagline}
+                          </p>
+                        </div>
+
+                        <div className="py-3 border-y border-nous-border/60 space-y-0.5">
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="font-serif text-3xl sm:text-4xl text-nous-text tabular-nums">
+                              {pricing.primaryPrice}
+                            </span>
+                            <span className="font-mono text-xs text-nous-subtle tabular-nums">
+                              {pricing.cadenceLabel}
+                            </span>
+                          </div>
+                          <p className="font-mono text-[11px] text-nous-subtle tabular-nums">
+                            {pricing.billingSubtext}
+                          </p>
+                        </div>
+
+                        <ul className="space-y-2 font-sans text-xs text-nous-text/90 leading-relaxed">
+                          {plan.highlights.map((item, idx) => (
+                            <li key={idx} className="flex items-start gap-2.5">
+                              <Check
+                                size={14}
+                                className="text-[#109E6C] shrink-0 mt-0.5"
+                                aria-hidden="true"
+                              />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <div className="space-y-3 pt-2">
+                        <p className="font-mono text-[10.5px] text-nous-subtle tabular-nums">
+                          {plan.deliverables}
+                        </p>
+                        <button
+                          type="button"
+                          disabled={checkoutPlanId !== null || (isCurrentActivePlan && isFounderAccount)}
+                          onClick={() => handleSelectCheckout(plan.id)}
+                          className={`w-full py-3 px-4 rounded-xl font-sans text-xs font-medium flex items-center justify-center gap-2 transition-opacity cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                            plan.recommended
+                              ? 'bg-nous-text text-nous-base hover:opacity-90'
+                              : 'border border-nous-text text-nous-text hover:bg-nous-text hover:text-nous-base'
+                          }`}
+                        >
+                          {isBusy ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <CreditCard size={14} />
+                          )}
+                          <span>
+                            {isCurrentActivePlan && isFounderAccount
+                              ? 'Active · Founder Swan Discernment 🦢'
+                              : isCurrentActivePlan
+                              ? `Active · ${plan.name}${plan.tierEmoji ? ` ${plan.tierEmoji}` : ''}`
+                              : plan.recommended
+                              ? 'Continue with Proscenium Patron 🦢'
+                              : 'Continue with Atelier'}
+                          </span>
+                        </button>
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+
+              {/* A-la-Carte Single-Issue Spotlight (No Subscription Required) */}
+              <section
+                data-testid="patronage-plan-spotlight"
+                className="pt-6 border-t border-nous-border/70"
+              >
+                <div className="rounded-2xl border border-nous-border/80 bg-nous-base/35 p-6 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                  <div className="lg:col-span-8 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-nous-subtle">
+                      <span>03</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{spotlightPlan.kicker}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>Curated Stage Queue</span>
+                    </div>
+                    <h3
+                      style={{ textWrap: 'balance' }}
+                      className="font-serif italic text-2xl sm:text-3xl text-nous-text leading-snug"
+                    >
+                      {spotlightPlan.name} — Stage One Flagship Piece Without a Monthly Plan
+                    </h3>
+                    <p className="font-sans text-xs text-nous-subtle leading-relaxed max-w-2xl">
+                      Publishing an occasional monograph, exhibition essay, or seasonal{' '}
+                      <em>The Edit</em> object capsule? Reserve a 30-day featured slot on The
+                      Proscenium Stage with permanent canonical <code>/z/:slug</code> hosting and
+                      Mimi Key curator attribution. Checkout reserves your placement credit; your
+                      edition enters curatorial review only when you submit a bound issue, and never
+                      converts into recurring billing.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-nous-subtle pt-1">
+                      <span>30-Day Proscenium Stage Feature</span>
+                      <span aria-hidden="true">·</span>
+                      <span>Permanent Canonical Reader URL</span>
+                      <span aria-hidden="true">·</span>
+                      <span>The Edit Embed &amp; Referral Stamp</span>
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-4 lg:border-l lg:border-nous-border/60 lg:pl-6 flex flex-col justify-between gap-4">
+                    <div className="space-y-0.5">
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="font-serif text-3xl text-nous-text tabular-nums">
+                          {spotlightPricing.primaryPrice}
+                        </span>
+                        <span className="font-mono text-xs text-nous-subtle">
+                          {spotlightPricing.cadenceLabel}
+                        </span>
+                      </div>
+                      <p className="font-mono text-[11px] text-nous-subtle">
+                        {spotlightPricing.billingSubtext}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={checkoutPlanId !== null}
+                      onClick={() => handleSelectCheckout('spotlight')}
+                      className="w-full py-2.5 px-4 rounded-xl border border-nous-text text-nous-text hover:bg-nous-text hover:text-nous-base font-sans text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                    >
+                      {checkoutPlanId === 'spotlight' ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : (
+                        <ArrowRight size={14} />
+                      )}
+                      <span>Reserve Single-Issue Spotlight</span>
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Editorial Payment & Fulfillment Commentary */}
+              <section
+                data-testid="editorial-payment-commentary"
+                className="pt-6 border-t border-nous-border/70 space-y-4"
+              >
+                <div className="max-w-2xl space-y-1.5">
+                  <p className="font-mono text-[11px] tracking-wider text-nous-subtle">
+                    04 · Editorial Note on Patronage, Pricing &amp; Fulfillment
+                  </p>
+                  <h4
+                    style={{ textWrap: 'balance' }}
+                    className="font-serif italic text-xl sm:text-2xl text-nous-text leading-snug"
+                  >
+                    How Patronage Sustains Mimi Without Compromising Editorial Independence
+                  </h4>
+                  <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                    {EDITORIAL_PAYMENT_COMMENTARY.leadThesis}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {EDITORIAL_PAYMENT_COMMENTARY.notes.map((note) => (
+                    <article
+                      key={note.id}
+                      className="py-3.5 border-t border-nous-border/60 space-y-1.5"
+                    >
+                      <div className="font-mono text-[10.5px] tabular-nums text-nous-subtle">
+                        {note.index} · {note.summary}
+                      </div>
+                      <h5 className="font-serif italic text-lg text-nous-text">{note.title}</h5>
+                      <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                        {note.detail}
+                      </p>
+                    </article>
+                  ))}
+                </div>
+
+                <div
+                  data-testid="commercial-rights-summary"
+                  className="rounded-xl border border-nous-border/70 bg-nous-base/40 px-4 py-3 font-sans text-[11.5px] text-nous-subtle leading-relaxed space-y-1.5"
+                >
+                  <div>
+                    <span className="font-mono text-[11px] text-nous-text font-medium">
+                      User Material &amp; Eligible Outputs:
+                    </span>{' '}
+                    You retain your rights in personal journals, uploads, and original material you
+                    provide. As between Mimi and you, Mimi does not claim ownership of eligible
+                    user-created outputs; subject to applicable law, third-party rights, and service
+                    terms, you may use and commercialize eligible outputs within your plan’s
+                    permissions.
+                  </div>
+                  <div>
+                    <span className="font-mono text-[11px] text-nous-text font-medium">
+                      Platform Service Permissions:
+                    </span>{' '}
+                    Commercial tiers govern access to Mimi’s platform services and licensed features
+                    rather than restricting independently owned user content—manual creation and
+                    PDF/PNG/9:16 exports stay free,{' '}
+                    <strong className="text-nous-text font-medium">Atelier ($14/mo)</strong> covers
+                    individual professional use within tier limits,{' '}
+                    <strong className="text-nous-text font-medium">Patron ($38/mo)</strong> covers
+                    public Proscenium exhibitions, <em>The Edit</em> embeds, and small studios, and
+                    multi-seat teams or bulk automation require organization licensing.
+                  </div>
+                </div>
+              </section>
+            </>
+          ) : (
+            /* TAB 02: MIMI KEY & IDENTITY */
+            <div data-testid="mimi-key-explainer-panel" className="space-y-8">
+              <div className="max-w-2xl space-y-2.5">
+                <p className="font-mono text-[11px] tracking-wider text-nous-subtle">
+                  Provenance &amp; Authorship · mimi_sov_... · Identity Key Vault
+                </p>
+                <h3
+                  style={{ textWrap: 'balance' }}
+                  className="font-serif italic text-2xl sm:text-3xl text-nous-text leading-snug"
+                >
+                  One Discernible Key for Provenance, Studio Entitlement &amp; Curatorial
+                  Attribution
+                </h3>
+                <p className="font-sans text-xs sm:text-sm text-nous-subtle leading-relaxed">
+                  A Mimi Key is not a raw cloud developer credential. It is an account-bound
+                  curatorial identifier issued inside your Identity Vault that ties published
+                  monographs and recommendations back to you while routing Studio and Scry requests
+                  within your active membership allowance.
+                </p>
+              </div>
+
+              {/* Customer Mimi Key & Identity Status Card */}
+              <div
+                data-testid="mimi-key-identity-status-card"
+                className="rounded-2xl border border-nous-border/80 bg-nous-base/40 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-nous-subtle tabular-nums">
+                    <span>Identity Key Status</span>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={
+                        activeMimiKey
+                          ? 'text-[#0D7A53] dark:text-emerald-400 font-medium'
+                          : 'text-nous-subtle'
+                      }
+                    >
+                      {activeMimiKey ? `Active (${activeMimiKey.keyPrefix}…)` : 'No Key Issued Yet'}
+                    </span>
+                    {commerceSnapshot?.entitlement?.activeTier && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          Plan:{' '}
+                          {commerceSnapshot.entitlement.activeTier === 'patron'
+                            ? 'Proscenium Patron'
+                            : commerceSnapshot.entitlement.activeTier === 'atelier'
+                              ? 'Atelier Member'
+                              : 'Reader & Local Atelier'}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <h4 className="font-serif italic text-xl text-nous-text">
+                    {activeMimiKey
+                      ? `${activeMimiKey.label || 'Personal Mimi Key'} Bound to @${profile?.handle || 'curator'}`
+                      : 'Issue a Personal Mimi Key in Your Identity Vault'}
+                  </h4>
+                  <p className="font-sans text-xs text-nous-subtle leading-relaxed max-w-xl">
+                    {activeMimiKey
+                      ? 'Your active key signs authorship metadata and attribution links without exposing private credentials. You can rotate or revoke it at any time.'
+                      : 'Generate an account-bound mimi_sov_... key from Section 08 of your Identity Vault to attach verifiable provenance and curator attribution to your editions.'}
+                  </p>
+                </div>
+
+                {onOpenKeyVault && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenKeyVault();
+                    }}
+                    className="self-start sm:self-center px-4 py-2.5 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-sans text-xs font-medium transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Manage Keys in Vault
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-1">
+                {MIMI_KEY_PILLARS.map((pillar) => (
+                  <article
+                    key={pillar.id}
+                    className="rounded-2xl border border-nous-border/80 bg-nous-base/35 p-5 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="font-mono text-[11px] tabular-nums text-nous-subtle">
+                        {pillar.index} · Pillar
+                      </div>
+                      <h4 className="font-serif italic text-xl text-nous-text leading-snug">
+                        {pillar.title}
+                      </h4>
+                      <p className="font-serif italic text-sm text-nous-text/85 leading-relaxed">
+                        {pillar.subtitle}
+                      </p>
+                      <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                        {pillar.summary}
+                      </p>
+                    </div>
+                    <div className="pt-3 border-t border-nous-border/60 font-mono text-[10.5px] text-nous-subtle leading-relaxed">
+                      {pillar.technicalBasis}
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              {/* Live Attribution & Affiliate Commentary Stamp Preview */}
+              <div className="rounded-2xl border border-nous-border/80 bg-nous-base/45 p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 font-mono text-[11px] text-nous-subtle">
+                      <Key size={13} className="text-[#109E6C]" />
+                      <span>Curator &amp; Affiliate Commentary Stamp</span>
+                    </div>
+                    <p className="font-sans text-xs text-nous-subtle leading-relaxed max-w-xl">
+                      When you publish an annotated capsule in <em>The Edit</em> or stage a
+                      Highlighted Proscenium Edition, Mimi pairs your handle with your active Mimi
+                      Key prefix so outbound partner links and syndicated embeds carry verifiable
+                      curator attribution.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyAttributionSample}
+                    className="self-start sm:self-center px-3.5 py-2 rounded-xl border border-nous-border/80 hover:border-nous-text text-xs font-sans font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {copiedRef ? (
+                      <>
+                        <Check size={13} className="text-[#109E6C]" />
+                        <span>Copied Sample Link</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} />
+                        <span>Copy Attribution Sample</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="px-4 py-3 rounded-xl bg-nous-surface border border-nous-border/80 font-mono text-xs text-nous-text flex flex-wrap items-center justify-between gap-2">
+                  <span className="truncate">
+                    https://mimi.you/z/field-notes
+                    <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                      {attributionPreview.querySample}
+                    </span>
+                  </span>
+                  <span className="text-[11px] text-nous-subtle">
+                    {activeMimiKey ? `Bound to ${activeMimiKey.keyPrefix}…` : 'Preview Stamp'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Clean Footer Bar */}
+        <div className="px-6 sm:px-9 py-4 border-t border-nous-border/70 bg-nous-base/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2 font-sans text-xs text-nous-subtle">
+            <ShieldCheck size={14} className="text-[#109E6C] shrink-0" />
+            <span>
+              {stripeReadiness?.checkoutReady
+                ? 'Secure Stripe Checkout · Cancel or manage billing anytime'
+                : 'Reader & Local Atelier remains open · Online checkout currently offline'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
+            {commerceSnapshot?.billingProfile && (
+              <button
+                type="button"
+                disabled={isOpeningPortal}
+                onClick={handleOpenBillingPortal}
+                className="px-4 py-2 rounded-xl border border-nous-border/80 hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {isOpeningPortal ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <ExternalLink size={13} />
+                )}
+                <span>Billing Portal</span>
+              </button>
+            )}
+            {onOpenKeyVault && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenKeyVault();
+                }}
+                className="px-4 py-2 rounded-xl border border-nous-border/80 hover:border-nous-text font-sans text-xs font-medium text-nous-text transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Open Identity Key Vault
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-nous-surface border border-nous-border/80 hover:border-nous-text font-sans text-xs font-medium text-nous-text transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <EditorialCheckpointModal
+        spec={pendingSubscribeCheckpoint?.spec || null}
+        isBusy={checkoutPlanId !== null}
+        onCancel={() => setPendingSubscribeCheckpoint(null)}
+        onConfirm={async (spec) => {
+          if (!pendingSubscribeCheckpoint) return;
+          const targetPlanId = pendingSubscribeCheckpoint.planId;
+          setPendingSubscribeCheckpoint(null);
+          await executeCheckout(targetPlanId, spec);
+        }}
+      />
+    </div>
+  );
+};

@@ -1,0 +1,2826 @@
+{
+  "entities": {
+    "UsernameReservationRecord": {
+      "title": "UsernameReservationRecord",
+      "description": "Immutable atomic handle reservation record enforcing global username uniqueness in Firestore.",
+      "type": "object",
+      "properties": {
+        "handle": {
+          "type": "string",
+          "description": "Normalized canonical handle matching document ID.",
+          "minLength": 3,
+          "maxLength": 30,
+          "pattern": "^[a-z][a-z0-9._-]{1,28}[a-z0-9]$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account holding this handle.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["handle", "uid", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Curatorial identity and aesthetic calibration profile for a Mimi Zine user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "handle": {
+          "type": "string",
+          "description": "Public editorial handle (3-30 lowercase ASCII letters/digits/._-, starting with a letter, ending with letter/digit, no consecutive punctuation, non-reserved).",
+          "minLength": 3,
+          "maxLength": 30,
+          "pattern": "^[a-z][a-z0-9._-]{1,28}[a-z0-9]$"
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Avatar URL.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "processingMode": {
+          "type": "string",
+          "description": "Cognitive refraction preference.",
+          "enum": ["movie", "list", "fever-dream"]
+        },
+        "currentSeason": {
+          "type": "string",
+          "description": "Temporal emotional state.",
+          "enum": ["rotting", "blooming", "frozen", "burning"]
+        },
+        "coreNeed": {
+          "type": "string",
+          "description": "Core existential anchor.",
+          "enum": ["truth", "comfort", "chaos", "silence"]
+        },
+        "performanceMode": {
+          "type": "string",
+          "description": "Swan performance archetype.",
+          "enum": ["white-swan", "black-swan", "the-corps"]
+        },
+        "inspirations": {
+          "type": "string",
+          "description": "Visual signifiers and aesthetic debris.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "keywords": {
+          "type": "string",
+          "description": "Curatorial keywords.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "paletteName": {
+          "type": "string",
+          "description": "Dominant thematic palette.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server modification timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "handle",
+        "photoURL",
+        "processingMode",
+        "currentSeason",
+        "coreNeed",
+        "performanceMode",
+        "inspirations",
+        "keywords",
+        "paletteName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ZineRecord": {
+      "title": "ZineRecord",
+      "description": "V1 authored zine issues and editorial publications (preserved for V1 client compatibility).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the zine issue.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Author UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userHandle": {
+          "type": "string",
+          "description": "Author handle.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "userAvatar": {
+          "type": "string",
+          "description": "Author avatar URL.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "title": {
+          "type": "string",
+          "description": "Zine title.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "tone": {
+          "type": "string",
+          "description": "Curatorial tone register.",
+          "enum": [
+            "Corporate",
+            "Chic",
+            "Unhinged",
+            "Romantic",
+            "Cryptic",
+            "2014-Tumblr",
+            "Academic"
+          ]
+        },
+        "oracularMirror": {
+          "type": "string",
+          "description": "Epigrammatic thesis.",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "expandedReflection": {
+          "type": "string",
+          "description": "Extended editorial essay.",
+          "minLength": 1,
+          "maxLength": 2500
+        },
+        "archetypeIdentity": {
+          "type": "string",
+          "description": "Archetypal Persona.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "colorTheory": {
+          "type": "string",
+          "description": "Chromatic justification.",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "centralMetaphor": {
+          "type": "string",
+          "description": "Core semiotic motif.",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "voiceoverScript": {
+          "type": "string",
+          "description": "Spoken word narrative script.",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "ambientDirection": {
+          "type": "string",
+          "description": "Acoustic and atmospheric direction.",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "pagesSummary": {
+          "type": "string",
+          "description": "Serialized JSON of plates and pages.",
+          "minLength": 2,
+          "maxLength": 20000
+        },
+        "likes": {
+          "type": "integer",
+          "description": "Curatorial resonance counter."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Proscenium circulation flag."
+        },
+        "isDeepThinking": {
+          "type": "boolean",
+          "description": "Deep reflection flag."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "userHandle",
+        "userAvatar",
+        "title",
+        "tone",
+        "oracularMirror",
+        "expandedReflection",
+        "archetypeIdentity",
+        "colorTheory",
+        "centralMetaphor",
+        "voiceoverScript",
+        "ambientDirection",
+        "pagesSummary",
+        "likes",
+        "isPublic",
+        "isDeepThinking",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EchoRecord": {
+      "title": "EchoRecord",
+      "description": "Witness responses and aesthetic reflections on published zines.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique echo identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "zineId": {
+          "type": "string",
+          "description": "Parent zine identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Witness UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userHandle": {
+          "type": "string",
+          "description": "Witness handle.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "userAvatar": {
+          "type": "string",
+          "description": "Witness avatar URL.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "text": {
+          "type": "string",
+          "description": "Resonance commentary.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "zineId",
+        "userId",
+        "userHandle",
+        "userAvatar",
+        "text",
+        "createdAt"
+      ]
+    },
+    "PocketRecord": {
+      "title": "PocketRecord",
+      "description": "Curated references, omens, palettes, saved plates, and media specimens in Pocket.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Item identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Owner UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "description": "Fragment classification.",
+          "enum": [
+            "image",
+            "saved_plate",
+            "zine_card",
+            "mirror_reading",
+            "omen",
+            "refraction_report",
+            "script",
+            "echo",
+            "palette"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "description": "Fragment title or prompt.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "body": {
+          "type": "string",
+          "description": "Fragment body text or omen.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "meta": {
+          "type": "string",
+          "description": "Supplemental metadata.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["id", "userId", "type", "title", "body", "meta", "createdAt"]
+    },
+    "DossierRecord": {
+      "title": "DossierRecord",
+      "description": "Living Aesthetic Dossier capturing multi-dimensional identity, dialectics, and boundaries.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Dossier identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Author UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "version": {
+          "type": "integer",
+          "description": "Dossier sequential version."
+        },
+        "versionLabel": {
+          "type": "string",
+          "description": "Dossier label.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "statement": {
+          "type": "string",
+          "description": "Sovereign taste thesis.",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "dimensionsJson": {
+          "type": "string",
+          "description": "Serialized formal, atmospheric, cultural, and symbolic dimensions.",
+          "minLength": 2,
+          "maxLength": 20000
+        },
+        "dialecticsJson": {
+          "type": "string",
+          "description": "Serialized aesthetic tensions and balances.",
+          "minLength": 2,
+          "maxLength": 10000
+        },
+        "boundariesJson": {
+          "type": "string",
+          "description": "Serialized boundary classifications.",
+          "minLength": 2,
+          "maxLength": 10000
+        },
+        "provenanceLinksJson": {
+          "type": "string",
+          "description": "Serialized provenance links and intentions.",
+          "minLength": 2,
+          "maxLength": 10000
+        },
+        "portraitUrl": {
+          "type": "string",
+          "description": "Living visual portrait URL.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "version",
+        "versionLabel",
+        "statement",
+        "dimensionsJson",
+        "dialecticsJson",
+        "boundariesJson",
+        "provenanceLinksJson",
+        "portraitUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TasteVersionRecord": {
+      "title": "TasteVersionRecord",
+      "description": "Approved Style DNA calibration checkpoints and prompt blocks.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Version identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Author UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "description": "Version label.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "versionNumber": {
+          "type": "integer",
+          "description": "Sequential edition number."
+        },
+        "calibrationJson": {
+          "type": "string",
+          "description": "Serialized tailor calibration settings.",
+          "minLength": 2,
+          "maxLength": 10000
+        },
+        "styleDnaJson": {
+          "type": "string",
+          "description": "Serialized compiled Style DNA directives.",
+          "minLength": 2,
+          "maxLength": 10000
+        },
+        "manifestationImageUrl": {
+          "type": "string",
+          "description": "Rendered visual manifestation URL.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "label",
+        "versionNumber",
+        "calibrationJson",
+        "styleDnaJson",
+        "manifestationImageUrl",
+        "createdAt"
+      ]
+    },
+    "SpecimenRecord": {
+      "title": "SpecimenRecord",
+      "description": "Reusable creative specimen in the Cabinet.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Specimen identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Author UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Specimen name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "specimenType": {
+          "type": "string",
+          "description": "Classification.",
+          "enum": [
+            "character",
+            "visual_reference",
+            "image_asset",
+            "motif",
+            "object",
+            "identity_model"
+          ]
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Media asset URL.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "directives": {
+          "type": "string",
+          "description": "Stylistic directives and instructions.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "specimenType",
+        "imageUrl",
+        "directives",
+        "createdAt"
+      ]
+    },
+    "EditionRecord": {
+      "title": "EditionRecord",
+      "description": "Published Proscenium edition manifests.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Edition identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "description": "Author UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Edition title.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "authorHandle": {
+          "type": "string",
+          "description": "Publisher handle.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Visibility tier.",
+          "enum": ["public", "private", "clique"]
+        },
+        "provenanceCode": {
+          "type": "string",
+          "description": "Provenance identifier.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "platesJson": {
+          "type": "string",
+          "description": "Serialized plates array.",
+          "minLength": 2,
+          "maxLength": 25000
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Publish timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "authorId",
+        "title",
+        "authorHandle",
+        "visibility",
+        "provenanceCode",
+        "platesJson",
+        "publishedAt"
+      ]
+    },
+    "FoundationalOverrideRecord": {
+      "title": "FoundationalOverrideRecord",
+      "description": "Curator metadata overrides merged onto bundled foundational Field Guide zines.",
+      "type": "object",
+      "properties": {
+        "editionId": {
+          "type": "string",
+          "description": "Target foundational edition identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "curatorUid": {
+          "type": "string",
+          "description": "Curator Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Optional revised publication title.",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Optional revised subtitle.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "abstract": {
+          "type": "string",
+          "description": "Optional revised editorial abstract.",
+          "minLength": 0,
+          "maxLength": 1200
+        },
+        "conceptualThesis": {
+          "type": "string",
+          "description": "Optional revised conceptual thesis.",
+          "minLength": 0,
+          "maxLength": 1200
+        },
+        "authorCredit": {
+          "type": "string",
+          "description": "Optional collaborator/author credit.",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "oracularMirror": {
+          "type": "string",
+          "description": "Optional revised epigram.",
+          "minLength": 0,
+          "maxLength": 600
+        },
+        "expandedReflection": {
+          "type": "string",
+          "description": "Optional revised editorial essay.",
+          "minLength": 0,
+          "maxLength": 2500
+        },
+        "coverImageUrl": {
+          "type": "string",
+          "description": "Optional revised cover asset URL.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Whether edition is featured in Field Guide."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "editionId",
+        "curatorUid",
+        "title",
+        "subtitle",
+        "abstract",
+        "conceptualThesis",
+        "authorCredit",
+        "oracularMirror",
+        "expandedReflection",
+        "coverImageUrl",
+        "featured",
+        "updatedAt"
+      ]
+    },
+    "ApiKeyRecord": {
+      "title": "ApiKeyRecord",
+      "description": "Owner-scoped Sovereign API key metadata ledger.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "keyHash": {
+          "type": "string",
+          "description": "SHA-256 digest of API key.",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "keyPrefix": {
+          "type": "string",
+          "description": "Display prefix of API key.",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "isValid": {
+          "type": "boolean",
+          "description": "Active status flag."
+        },
+        "usageCount": {
+          "type": "integer",
+          "description": "Invocation count."
+        },
+        "rateLimitPerMinute": {
+          "type": "integer",
+          "description": "Configured rate limit."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Expiration timestamp."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "keyHash",
+        "keyPrefix",
+        "isValid",
+        "usageCount",
+        "rateLimitPerMinute",
+        "expiresAt",
+        "createdAt"
+      ]
+    },
+    "SubscriptionRecord": {
+      "title": "SubscriptionRecord",
+      "description": "Owner-scoped tier and billing ledger.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Subscription status.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "tier": {
+          "type": "string",
+          "description": "Membership tier.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "stripeSessionId": {
+          "type": "string",
+          "description": "Optional Stripe checkout session identifier.",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last updated timestamp."
+        }
+      },
+      "required": ["status", "tier", "updatedAt"]
+    },
+    "UsageLogRecord": {
+      "title": "UsageLogRecord",
+      "description": "Owner-scoped API telemetry log entry.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "Invoked endpoint.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "integer",
+          "description": "HTTP status code."
+        },
+        "latencyMs": {
+          "type": "integer",
+          "description": "Observed request latency in milliseconds."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Event timestamp."
+        }
+      },
+      "required": ["userId", "endpoint", "status", "latencyMs", "timestamp"]
+    },
+    "AdminRoleRecord": {
+      "title": "AdminRoleRecord",
+      "description": "Trusted administrator role lifecycle ledger (<= 4 KiB). Initial super_admin bootstrap and break-glass recovery occur out-of-band via GCP IAM; subordinate grants/revocations require verified super_admin and enforce synchronous kill-switch revocation over stale JWT claims.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Administrator Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Granted administrative tier.",
+          "enum": ["super_admin", "admin", "curator_admin"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle state; revoked immediately blocks stale custom claims.",
+          "enum": ["active", "revoked"]
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Synchronized active boolean matching status == active."
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "Granting principal UID or system_iam_bootstrap.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantSource": {
+          "type": "string",
+          "description": "Provenance of role assignment.",
+          "enum": ["iam_bootstrap", "super_admin_grant", "iam_break_glass"]
+        },
+        "reason": {
+          "type": "string",
+          "description": "Audit rationale for grant or revocation.",
+          "minLength": 4,
+          "maxLength": 400
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Initial grant server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Latest lifecycle transition server timestamp."
+        },
+        "revokedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Nullable revocation server timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "role",
+        "status",
+        "active",
+        "grantedBy",
+        "grantSource",
+        "reason",
+        "grantedAt",
+        "updatedAt",
+        "revokedAt"
+      ]
+    },
+    "ZineV2Record": {
+      "title": "ZineV2Record",
+      "description": "Additive V2 owner-scoped Zine issue manifest (<= 64 KiB budget) with typed editorialSummary and structurally allowlisted Celestial map.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Zine V2 document identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Author Firebase Auth UID (strictly derived from request.auth.uid; immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorHandle": {
+          "type": "string",
+          "description": "Author editorial handle.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "authorAvatarUrl": {
+          "type": "string",
+          "description": "Author avatar HTTPS/relative URL (no inline base64 blobs).",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "title": {
+          "type": "string",
+          "description": "Canonical issue title.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Optional issue subtitle.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "tone": {
+          "type": "string",
+          "description": "Curatorial tone register.",
+          "enum": [
+            "Corporate",
+            "Chic",
+            "Unhinged",
+            "Romantic",
+            "Cryptic",
+            "2014-Tumblr",
+            "Academic"
+          ]
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "V2 schema version (2)."
+        },
+        "lifecycleState": {
+          "type": "string",
+          "description": "Editorial lifecycle stage.",
+          "enum": ["composing", "proof", "published", "archived"]
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Draft/issue visibility.",
+          "enum": ["private", "unlisted", "public"]
+        },
+        "plateCount": {
+          "type": "integer",
+          "description": "Count of active plates in /zines_v2/{zineId}/plates."
+        },
+        "activeRevisionId": {
+          "type": "string",
+          "description": "Current head revision ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "revisionNumber": {
+          "type": "integer",
+          "description": "Sequential revision counter (>= 1)."
+        },
+        "canonicalSlug": {
+          "type": "string",
+          "description": "Optional reserved slug in /slug_index_v2.",
+          "minLength": 0,
+          "maxLength": 96
+        },
+        "coverAssetId": {
+          "type": "string",
+          "description": "Optional reference to /media_assets_v2/{assetId}.",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "coverImageUrl": {
+          "type": "string",
+          "description": "HTTPS or compact cover URL (<= 2000 chars).",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "celestialAuthorized": {
+          "type": "boolean",
+          "description": "Opt-in flag synchronized with /private_calibrations/primary."
+        },
+        "editorialSummary": {
+          "type": "object",
+          "description": "Typed map containing oracularMirror, archetypeIdentity, centralMetaphor, and conclusionThesis with anti-PII guards."
+        },
+        "celestial": {
+          "type": "object",
+          "description": "Structurally validated Celestial map ({ mode: omitted } or 15-key authorized_sanitized allowlist)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server modification timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "authorHandle",
+        "authorAvatarUrl",
+        "title",
+        "subtitle",
+        "tone",
+        "schemaVersion",
+        "lifecycleState",
+        "visibility",
+        "plateCount",
+        "activeRevisionId",
+        "revisionNumber",
+        "canonicalSlug",
+        "coverAssetId",
+        "coverImageUrl",
+        "celestialAuthorized",
+        "editorialSummary",
+        "celestial",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateCelestialCalibrationV2Record": {
+      "title": "PrivateCelestialCalibrationV2Record",
+      "description": "Strictly owner-only private Celestial birth inputs isolated from zines_v2 and publications_v2 (<= 16 KiB budget; unreadable even by admins).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Calibration document ID (e.g. primary).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "zineId": {
+          "type": "string",
+          "description": "Parent Zine V2 ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "explicitOptIn": {
+          "type": "boolean",
+          "description": "Explicit user authorization consent for calculation."
+        },
+        "includedInPublication": {
+          "type": "boolean",
+          "description": "Explicit user consent allowing sanitized astronomical/symbolic placements in published projections."
+        },
+        "birthDateIso": {
+          "type": "string",
+          "description": "ISO YYYY-MM-DD birth date.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "birthTime24h": {
+          "type": "string",
+          "description": "Optional HH:MM 24h birth time or empty string when unknown.",
+          "minLength": 0,
+          "maxLength": 8
+        },
+        "birthPlaceLabel": {
+          "type": "string",
+          "description": "Optional birthplace label.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "timezoneIana": {
+          "type": "string",
+          "description": "Optional IANA timezone identifier.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "coordinatesJson": {
+          "type": "string",
+          "description": "Bounded JSON for verified lat/lon coordinates.",
+          "minLength": 2,
+          "maxLength": 512
+        },
+        "ephemerisSnapshotJson": {
+          "type": "string",
+          "description": "Computed astronomical ephemeris snapshot.",
+          "minLength": 2,
+          "maxLength": 8192
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Modification timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "zineId",
+        "ownerId",
+        "explicitOptIn",
+        "includedInPublication",
+        "birthDateIso",
+        "birthTime24h",
+        "birthPlaceLabel",
+        "timezoneIana",
+        "coordinatesJson",
+        "ephemerisSnapshotJson",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ZinePlateV2Record": {
+      "title": "ZinePlateV2Record",
+      "description": "Individual canonical surface, editorial Act, or Five-Plate Carousel specimen belonging to a ZineV2Record (<= 48 KiB budget) with structural Celestial and PII guards.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Plate identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "zineId": {
+          "type": "string",
+          "description": "Parent Zine V2 ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Owner UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "surfaceKind": {
+          "type": "string",
+          "description": "Canonical publication surface or carousel plate kind.",
+          "enum": [
+            "continuum",
+            "cover",
+            "poster_monograph",
+            "cultural_atlas",
+            "screenwriter",
+            "act_1",
+            "act_2",
+            "act_3",
+            "act_4",
+            "semiotics",
+            "celestial",
+            "conclusion",
+            "carousel_plate"
+          ]
+        },
+        "sequenceIndex": {
+          "type": "integer",
+          "description": "0-based ordering index (0..23)."
+        },
+        "layoutType": {
+          "type": "string",
+          "description": "Editorial layout archetype.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "headline": {
+          "type": "string",
+          "description": "Plate headline.",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "subhead": {
+          "type": "string",
+          "description": "Optional plate subhead.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "bodyCopy": {
+          "type": "string",
+          "description": "Editorial prose for this surface (<= 12000 chars; PII-guarded).",
+          "minLength": 0,
+          "maxLength": 12000
+        },
+        "imagePrompt": {
+          "type": "string",
+          "description": "Visual art direction prompt.",
+          "minLength": 0,
+          "maxLength": 1500
+        },
+        "mediaAssetId": {
+          "type": "string",
+          "description": "Optional reference to /media_assets_v2/{assetId}.",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "mediaUrl": {
+          "type": "string",
+          "description": "HTTPS Storage URL or static path (<= 2000 chars; blocks raw base64 blobs).",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "groundingUrls": {
+          "type": "array",
+          "description": "Bounded list of citation URLs (<= 16 entries)."
+        },
+        "structuredPayload": {
+          "type": "object",
+          "description": "Allowlisted map for surface-specific metadata (`section`, `caption`, `pullQuote`)."
+        },
+        "celestial": {
+          "type": "object",
+          "description": "Structurally validated Celestial map ({ mode: omitted } on non-celestial or unauthorized plates)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "zineId",
+        "ownerId",
+        "surfaceKind",
+        "sequenceIndex",
+        "layoutType",
+        "headline",
+        "subhead",
+        "bodyCopy",
+        "imagePrompt",
+        "mediaAssetId",
+        "mediaUrl",
+        "groundingUrls",
+        "structuredPayload",
+        "celestial",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ZineRevisionV2Record": {
+      "title": "ZineRevisionV2Record",
+      "description": "Immutable, append-only editorial checkpoint manifest under /zines_v2/{zineId}/revisions/{revisionId} (<= 160 KiB budget) with structural Celestial validation.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Revision identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "zineId": {
+          "type": "string",
+          "description": "Parent Zine V2 ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Owner UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "revisionNumber": {
+          "type": "integer",
+          "description": "Monotonic revision number (>= 1)."
+        },
+        "checkpointName": {
+          "type": "string",
+          "description": "Human-readable checkpoint label.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "summaryNote": {
+          "type": "string",
+          "description": "Editorial summary note (PII-guarded).",
+          "minLength": 0,
+          "maxLength": 600
+        },
+        "lifecycleState": {
+          "type": "string",
+          "description": "Lifecycle state at checkpoint.",
+          "enum": ["composing", "proof", "published", "archived"]
+        },
+        "plateIds": {
+          "type": "array",
+          "description": "Bounded ordered list of plate IDs (<= 24)."
+        },
+        "manifest": {
+          "type": "object",
+          "description": "Typed checkpoint manifest map containing title, subtitle, tone, activeSurfaces, proseDigest, and structurally allowlisted celestial object."
+        },
+        "payloadSha256": {
+          "type": "string",
+          "description": "64-char hex SHA-256 digest of canonical revision manifest.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "zineId",
+        "ownerId",
+        "revisionNumber",
+        "checkpointName",
+        "summaryNote",
+        "lifecycleState",
+        "plateIds",
+        "manifest",
+        "payloadSha256",
+        "createdAt"
+      ]
+    },
+    "PublicationV2Record": {
+      "title": "PublicationV2Record",
+      "description": "Owner/Admin master publication control record (<= 256 KiB). Never exposed via anonymous direct Firestore reads; stores SHA-256 shareTokenHash for unlisted issues and structurally validated readerProjection.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Publication identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "zineId": {
+          "type": "string",
+          "description": "Source /zines_v2/{zineId} owned by publisher.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "revisionId": {
+          "type": "string",
+          "description": "Published revision checkpoint ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Immutable publisher Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorHandle": {
+          "type": "string",
+          "description": "Publisher display handle.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "slug": {
+          "type": "string",
+          "description": "Canonical URL slug atomically bound in /slug_index_v2/{slug}.",
+          "minLength": 2,
+          "maxLength": 96,
+          "pattern": "^[a-z0-9][a-z0-9\\-]{1,95}$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Explicit 3-tier visibility policy.",
+          "enum": ["public", "unlisted", "private"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Circulation status (revoked immediately blocks all public/unlisted routes).",
+          "enum": ["published", "revoked"]
+        },
+        "shareTokenHash": {
+          "type": "string",
+          "description": "64-char SHA-256 hex digest of high-entropy unlisted share token when visibility == unlisted, else empty string.",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "shareTokenVersion": {
+          "type": "integer",
+          "description": "Monotonic rotation counter (>= 1 for unlisted, >= 0 otherwise)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Published title.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Optional published subtitle.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "tone": {
+          "type": "string",
+          "description": "Curatorial tone.",
+          "enum": [
+            "Corporate",
+            "Chic",
+            "Unhinged",
+            "Romantic",
+            "Cryptic",
+            "2014-Tumblr",
+            "Academic"
+          ]
+        },
+        "coverAssetId": {
+          "type": "string",
+          "description": "Optional /media_assets_v2/{assetId} reference.",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "coverImageUrl": {
+          "type": "string",
+          "description": "Published cover URL (<= 2000 chars).",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "activeSurfaces": {
+          "type": "array",
+          "description": "Bounded list of active canonical publication surfaces (1..15)."
+        },
+        "readerProjection": {
+          "type": "object",
+          "description": "Structurally validated reader projection map (oracularMirror, expandedReflection, conclusionThesis, platesBodyJson, and allowlisted celestial object)."
+        },
+        "payloadSha256": {
+          "type": "string",
+          "description": "64-char hex SHA-256 digest of canonical readerProjection.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Initial server publish timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last server update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "zineId",
+        "revisionId",
+        "ownerId",
+        "authorHandle",
+        "slug",
+        "visibility",
+        "status",
+        "shareTokenHash",
+        "shareTokenVersion",
+        "title",
+        "subtitle",
+        "tone",
+        "coverAssetId",
+        "coverImageUrl",
+        "activeSurfaces",
+        "readerProjection",
+        "payloadSha256",
+        "publishedAt",
+        "updatedAt"
+      ]
+    },
+    "PublicProjectionV2Record": {
+      "title": "PublicProjectionV2Record",
+      "description": "Approved public reader projection (<= 256 KiB) for anonymous retrieval ONLY when visibility == public and status == published, gated at read-time against parent publication and Celestial consent.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Matches /publications_v2/{publicationId}.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "zineId": {
+          "type": "string",
+          "description": "Source /zines_v2/{zineId}.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "revisionId": {
+          "type": "string",
+          "description": "Published revision ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Publisher UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorHandle": {
+          "type": "string",
+          "description": "Public handle.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "slug": {
+          "type": "string",
+          "description": "Canonical public slug.",
+          "minLength": 2,
+          "maxLength": 96,
+          "pattern": "^[a-z0-9][a-z0-9\\-]{1,95}$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Public projection visibility (public when active, or private when revoked).",
+          "enum": ["public", "private"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Projection circulation status.",
+          "enum": ["published", "revoked"]
+        },
+        "title": {
+          "type": "string",
+          "description": "Published title.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Published subtitle.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "tone": {
+          "type": "string",
+          "description": "Curatorial tone.",
+          "enum": [
+            "Corporate",
+            "Chic",
+            "Unhinged",
+            "Romantic",
+            "Cryptic",
+            "2014-Tumblr",
+            "Academic"
+          ]
+        },
+        "coverImageUrl": {
+          "type": "string",
+          "description": "Published cover URL (<= 2000 chars).",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "activeSurfaces": {
+          "type": "array",
+          "description": "Bounded list of active canonical surfaces (1..15)."
+        },
+        "readerProjection": {
+          "type": "object",
+          "description": "Strict allowlist reader projection map and nested Celestial object."
+        },
+        "payloadSha256": {
+          "type": "string",
+          "description": "64-char SHA-256 hex digest.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Initial publish timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Latest update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "zineId",
+        "revisionId",
+        "ownerId",
+        "authorHandle",
+        "slug",
+        "visibility",
+        "status",
+        "title",
+        "subtitle",
+        "tone",
+        "coverImageUrl",
+        "activeSurfaces",
+        "readerProjection",
+        "payloadSha256",
+        "publishedAt",
+        "updatedAt"
+      ]
+    },
+    "SlugIndexV2Record": {
+      "title": "SlugIndexV2Record",
+      "description": "Canonical slug reservation and O(1) public lookup document (<= 2 KiB). Anonymous get permitted ONLY when status == active and visibility == public.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "description": "Normalized URL slug matching document ID.",
+          "minLength": 2,
+          "maxLength": 96,
+          "pattern": "^[a-z0-9][a-z0-9\\-]{1,95}$"
+        },
+        "publicationId": {
+          "type": "string",
+          "description": "Target /publications_v2/{publicationId}.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "zineId": {
+          "type": "string",
+          "description": "Source /zines_v2/{zineId}.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Immutable slug owner UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Mirrored publication visibility.",
+          "enum": ["public", "unlisted", "private"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Slug resolution state.",
+          "enum": ["active", "revoked"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "slug",
+        "publicationId",
+        "zineId",
+        "ownerId",
+        "visibility",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShareTokenIndexV2Record": {
+      "title": "ShareTokenIndexV2Record",
+      "description": "SHA-256 hashed capability ledger for unlisted share tokens (<= 2 KiB). Never readable anonymously; supports atomic token rotation and immediate revocation.",
+      "type": "object",
+      "properties": {
+        "tokenHash": {
+          "type": "string",
+          "description": "64-char hex SHA-256 digest of the raw shr_<base64url> capability token.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "publicationId": {
+          "type": "string",
+          "description": "Target /publications_v2/{publicationId}.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "zineId": {
+          "type": "string",
+          "description": "Source /zines_v2/{zineId}.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tokenVersion": {
+          "type": "integer",
+          "description": "Monotonic rotation version matching parent publication shareTokenVersion."
+        },
+        "status": {
+          "type": "string",
+          "description": "Token capability state.",
+          "enum": ["active", "revoked"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "tokenHash",
+        "publicationId",
+        "zineId",
+        "ownerId",
+        "tokenVersion",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MediaAssetV2Record": {
+      "title": "MediaAssetV2Record",
+      "description": "Owner-scoped content-addressed Firebase Storage media asset record (<= 8 KiB metadata budget; binary object max 25 MiB).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Asset identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Uploader Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sha256": {
+          "type": "string",
+          "description": "64-char hex SHA-256 content hash.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "Verified media MIME type.",
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "image/gif",
+            "image/svg+xml",
+            "audio/webm",
+            "audio/mpeg",
+            "audio/wav",
+            "application/pdf"
+          ]
+        },
+        "byteLength": {
+          "type": "integer",
+          "description": "Binary byte length (1..26214400 bytes [25 MiB])."
+        },
+        "widthPx": {
+          "type": "integer",
+          "description": "Image width in pixels (0 for non-image assets)."
+        },
+        "heightPx": {
+          "type": "integer",
+          "description": "Image height in pixels (0 for non-image assets)."
+        },
+        "storageBucket": {
+          "type": "string",
+          "description": "Firebase Storage bucket name.",
+          "enum": ["mimiyou.firebasestorage.app"]
+        },
+        "storagePath": {
+          "type": "string",
+          "description": "Owner-prefixed Storage object path (users/{uid}/... or public/{uid}/...).",
+          "minLength": 8,
+          "maxLength": 512
+        },
+        "downloadUrl": {
+          "type": "string",
+          "description": "HTTPS download URL.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Asset visibility.",
+          "enum": ["private", "public"]
+        },
+        "sectionBinding": {
+          "type": "string",
+          "description": "Optional canonical section binding label.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "sha256",
+        "mimeType",
+        "byteLength",
+        "widthPx",
+        "heightPx",
+        "storageBucket",
+        "storagePath",
+        "downloadUrl",
+        "visibility",
+        "sectionBinding",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomerBillingProfileV2Record": {
+      "title": "CustomerBillingProfileV2Record",
+      "description": "Server-authoritative mapping between a verified Firebase account and its Stripe Customer profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Verified Firebase user UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stripeCustomerId": {
+          "type": "string",
+          "description": "Stripe Customer identifier (cus_...).",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^cus_[a-zA-Z0-9_\\-]+$"
+        },
+        "livemode": {
+          "type": "boolean",
+          "description": "True when provisioned in Stripe live mode."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "stripeCustomerId", "livemode", "createdAt", "updatedAt"]
+    },
+    "SubscriptionV2Record": {
+      "title": "SubscriptionV2Record",
+      "description": "Server-reconciled Stripe subscription lifecycle record.",
+      "type": "object",
+      "properties": {
+        "subscriptionId": {
+          "type": "string",
+          "description": "Stripe Subscription identifier (sub_...).",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^sub_[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stripeCustomerId": {
+          "type": "string",
+          "description": "Stripe Customer identifier.",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "offerId": {
+          "type": "string",
+          "description": "Internal Mimi catalog offer identifier.",
+          "enum": ["atelier_monthly", "atelier_annual", "patron_monthly", "patron_annual"]
+        },
+        "stripePriceId": {
+          "type": "string",
+          "description": "Mapped Stripe Price identifier.",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "description": "Reconciled Stripe subscription status.",
+          "enum": [
+            "active",
+            "trialing",
+            "past_due",
+            "unpaid",
+            "incomplete",
+            "incomplete_expired",
+            "canceled",
+            "paused"
+          ]
+        },
+        "tier": {
+          "type": "string",
+          "description": "Granted recurring tier when active.",
+          "enum": ["atelier", "patron"]
+        },
+        "policyVersion": {
+          "type": "string",
+          "description": "Feature policy version.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "currentPeriodEnd": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Current billing period end timestamp."
+        },
+        "cancelAtPeriodEnd": {
+          "type": "boolean",
+          "description": "Whether subscription cancels at period end."
+        },
+        "livemode": {
+          "type": "boolean",
+          "description": "Stripe livemode flag."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last webhook or server reconciliation timestamp."
+        }
+      },
+      "required": [
+        "subscriptionId",
+        "uid",
+        "stripeCustomerId",
+        "offerId",
+        "stripePriceId",
+        "status",
+        "tier",
+        "policyVersion",
+        "currentPeriodEnd",
+        "cancelAtPeriodEnd",
+        "livemode",
+        "updatedAt"
+      ]
+    },
+    "EntitlementV2Record": {
+      "title": "EntitlementV2Record",
+      "description": "Server-derived account entitlement record decoupled from raw payment receipts.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeTier": {
+          "type": "string",
+          "description": "Effective recurring entitlement tier.",
+          "enum": ["free_reader", "atelier", "patron"]
+        },
+        "policyVersion": {
+          "type": "string",
+          "description": "Versioned feature policy identifier.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "rateLimitPerMinute": {
+          "type": "integer",
+          "description": "Permitted Studio and Scry request rate per minute."
+        },
+        "billingActionRequired": {
+          "type": "boolean",
+          "description": "True when a past-due or failed invoice requires customer action."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server entitlement recomputation timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "activeTier",
+        "policyVersion",
+        "rateLimitPerMinute",
+        "billingActionRequired",
+        "updatedAt"
+      ]
+    },
+    "PurchaseV2Record": {
+      "title": "PurchaseV2Record",
+      "description": "One-time Stripe Checkout purchase ledger record (e.g. Single-Issue Spotlight).",
+      "type": "object",
+      "properties": {
+        "purchaseId": {
+          "type": "string",
+          "description": "Deterministic purchase identifier.",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Buyer Firebase UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "checkoutSessionId": {
+          "type": "string",
+          "description": "Stripe Checkout session identifier.",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "offerId": {
+          "type": "string",
+          "description": "Internal catalog offer identifier.",
+          "enum": ["spotlight_single_issue"]
+        },
+        "amountTotalCents": {
+          "type": "integer",
+          "description": "Total amount paid in cents."
+        },
+        "currency": {
+          "type": "string",
+          "description": "ISO currency code.",
+          "enum": ["usd"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Payment settlement status.",
+          "enum": ["pending_async_payment", "succeeded", "failed", "refunded", "disputed"]
+        },
+        "livemode": {
+          "type": "boolean",
+          "description": "Stripe livemode flag."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Purchase creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last settlement update timestamp."
+        }
+      },
+      "required": [
+        "purchaseId",
+        "uid",
+        "checkoutSessionId",
+        "offerId",
+        "amountTotalCents",
+        "currency",
+        "status",
+        "livemode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublishingPlacementV2Record": {
+      "title": "PublishingPlacementV2Record",
+      "description": "Editorial fulfillment state machine record for Highlighted Proscenium Placements.",
+      "type": "object",
+      "properties": {
+        "placementId": {
+          "type": "string",
+          "description": "Placement identifier.",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Author Firebase UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "purchaseId": {
+          "type": "string",
+          "description": "Originating purchase identifier.",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "offerId": {
+          "type": "string",
+          "description": "Originating offer identifier.",
+          "enum": ["spotlight_single_issue", "patron_monthly", "patron_annual"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Curatorial review and stage lifecycle state.",
+          "enum": [
+            "purchased",
+            "pending_review",
+            "approved",
+            "scheduled",
+            "published",
+            "completed",
+            "rejected",
+            "refunded",
+            "disputed",
+            "expired",
+            "canceled"
+          ]
+        },
+        "durationDays": {
+          "type": "integer",
+          "description": "Featured stage duration in days (30 for Single-Issue Spotlight)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Placement creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last placement transition timestamp."
+        }
+      },
+      "required": [
+        "placementId",
+        "uid",
+        "purchaseId",
+        "offerId",
+        "status",
+        "durationDays",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WebhookEventV2Record": {
+      "title": "WebhookEventV2Record",
+      "description": "Idempotent Stripe webhook event processing ledger.",
+      "type": "object",
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "description": "Stripe event identifier (evt_...).",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^evt_[a-zA-Z0-9_\\-]+$"
+        },
+        "eventType": {
+          "type": "string",
+          "description": "Stripe event type.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "description": "Processing status.",
+          "enum": ["processed", "ignored", "failed"]
+        },
+        "livemode": {
+          "type": "boolean",
+          "description": "Stripe livemode flag."
+        },
+        "processedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Idempotent processing timestamp."
+        }
+      },
+      "required": ["eventId", "eventType", "status", "livemode", "processedAt"]
+    },
+    "AiUsageUserRecord": {
+      "title": "AiUsageUserRecord",
+      "description": "Server-only transactional AI quota, lease-based concurrency, and spend ledger per verified UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Verified Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "introUsedMicros": {
+          "type": "integer",
+          "description": "Total introductory AI spend consumed in USD micros."
+        },
+        "dailyKey": {
+          "type": "string",
+          "description": "UTC date key YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "dailyUsedMicros": {
+          "type": "integer",
+          "description": "Daily spend in USD micros."
+        },
+        "monthlyKey": {
+          "type": "string",
+          "description": "UTC month key YYYY-MM.",
+          "minLength": 7,
+          "maxLength": 7
+        },
+        "monthlyUsedMicros": {
+          "type": "integer",
+          "description": "Monthly spend in USD micros."
+        },
+        "dailyRequestCount": {
+          "type": "integer",
+          "description": "Managed AI request count for dailyKey."
+        },
+        "minuteWindowStartMs": {
+          "type": "integer",
+          "description": "Start epoch ms for RPM window."
+        },
+        "minuteRequestCount": {
+          "type": "integer",
+          "description": "Requests executed within active RPM window."
+        },
+        "activeLeases": {
+          "type": "object",
+          "description": "Active lease map keyed by reservationId with expiresAtMs TTL for crash recovery."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last transactional update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "introUsedMicros",
+        "dailyKey",
+        "dailyUsedMicros",
+        "monthlyKey",
+        "monthlyUsedMicros",
+        "dailyRequestCount",
+        "minuteWindowStartMs",
+        "minuteRequestCount",
+        "activeLeases",
+        "updatedAt"
+      ]
+    },
+    "AiEmailIntroRecord": {
+      "title": "AiEmailIntroRecord",
+      "description": "Server-only canonical SHA-256 email hash intro budget tracker preventing Gmail dot/+alias resets.",
+      "type": "object",
+      "properties": {
+        "emailHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of canonicalized verified email.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "introUsedMicros": {
+          "type": "integer",
+          "description": "Total introductory AI spend in USD micros."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last transactional update timestamp."
+        }
+      },
+      "required": ["emailHash", "introUsedMicros", "updatedAt"]
+    },
+    "AiIpIntroDailyRecord": {
+      "title": "AiIpIntroDailyRecord",
+      "description": "Server-only daily salted SHA-256 IP bucket preventing repeated free-session abuse.",
+      "type": "object",
+      "properties": {
+        "bucketId": {
+          "type": "string",
+          "description": "Daily UTC + salted IP hash bucket ID.",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "uidHashes": {
+          "type": "array",
+          "description": "Distinct hashed UIDs observed claiming intro budget from this IP bucket today."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp."
+        }
+      },
+      "required": ["bucketId", "uidHashes", "updatedAt"]
+    },
+    "AiUsageGlobalRecord": {
+      "title": "AiUsageGlobalRecord",
+      "description": "Server-only global daily and monthly platform spend ceiling ledger.",
+      "type": "object",
+      "properties": {
+        "periodId": {
+          "type": "string",
+          "description": "Period identifier (daily_YYYY-MM-DD or monthly_YYYY-MM).",
+          "minLength": 4,
+          "maxLength": 64
+        },
+        "usedMicros": {
+          "type": "integer",
+          "description": "Platform-wide reserved/settled USD micros for this period."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp."
+        }
+      },
+      "required": ["periodId", "usedMicros", "updatedAt"]
+    },
+    "AiIdempotencyRecord": {
+      "title": "AiIdempotencyRecord",
+      "description": "Server-only distributed duplicate-request idempotency guard across multi-instance deployments.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Composite UID + requestId SHA-256 key.",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "uid": {
+          "type": "string",
+          "description": "Requesting verified UID.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "Target AI endpoint.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "description": "Execution lifecycle state.",
+          "enum": ["in_flight", "completed", "cancelled", "failed"]
+        },
+        "expiresAtMs": {
+          "type": "integer",
+          "description": "Idempotency record TTL expiration epoch ms."
+        }
+      },
+      "required": ["key", "uid", "endpoint", "status", "expiresAtMs"]
+    },
+    "AiRuntimeControlsRecord": {
+      "title": "AiRuntimeControlsRecord",
+      "description": "Server-only dynamic kill switches and global spend ceiling overrides readable without redeploying.",
+      "type": "object",
+      "properties": {
+        "emergencyShutdown": {
+          "type": "boolean",
+          "description": "Emergency pause switch for platform-funded AI execution."
+        },
+        "maxGlobalDailyBudgetMicros": {
+          "type": "integer",
+          "description": "Optional runtime override for daily global platform budget in USD micros."
+        },
+        "maxGlobalMonthlyBudgetMicros": {
+          "type": "integer",
+          "description": "Optional runtime override for monthly global platform budget in USD micros."
+        },
+        "blockedEndpoints": {
+          "type": "array",
+          "description": "Paused AI endpoint paths."
+        },
+        "disabledModels": {
+          "type": "array",
+          "description": "Paused model IDs."
+        },
+        "disableSearchGrounding": {
+          "type": "boolean",
+          "description": "Forces managed search grounding off across all tiers."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last admin control update timestamp."
+        }
+      },
+      "required": [
+        "emergencyShutdown",
+        "blockedEndpoints",
+        "disabledModels",
+        "disableSearchGrounding",
+        "updatedAt"
+      ]
+    },
+    "AiReservationRecord": {
+      "title": "AiReservationRecord",
+      "description": "Server-only active pre-flight spend reservation record supporting idempotent reconciliation.",
+      "type": "object",
+      "properties": {
+        "reservationId": {
+          "type": "string",
+          "description": "Unique reservation ID.",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "Reserved AI endpoint.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "estimatedCostMicros": {
+          "type": "integer",
+          "description": "Pre-reserved USD micros."
+        },
+        "expiresAtMs": {
+          "type": "integer",
+          "description": "Lease expiration epoch ms."
+        },
+        "reconciled": {
+          "type": "boolean",
+          "description": "True once execution finalized or rolled back."
+        }
+      },
+      "required": [
+        "reservationId",
+        "uid",
+        "endpoint",
+        "estimatedCostMicros",
+        "expiresAtMs",
+        "reconciled"
+      ]
+    },
+    "AiUsageLedgerRecord": {
+      "title": "AiUsageLedgerRecord",
+      "description": "Server-only sanitized AI execution cost and latency ledger (zero prompts or API secrets).",
+      "type": "object",
+      "properties": {
+        "recordId": {
+          "type": "string",
+          "description": "Ledger entry identifier.",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "uid": {
+          "type": "string",
+          "description": "Caller Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "Invoked API path.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "model": {
+          "type": "string",
+          "description": "Provider model identifier.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "actualCostMicros": {
+          "type": "integer",
+          "description": "Reconciled actual USD micros."
+        },
+        "decision": {
+          "type": "string",
+          "description": "Final execution decision.",
+          "enum": ["allowed", "rejected", "downgraded", "user_cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Record creation timestamp."
+        }
+      },
+      "required": [
+        "recordId",
+        "uid",
+        "endpoint",
+        "model",
+        "actualCostMicros",
+        "decision",
+        "createdAt"
+      ]
+    },
+    "ServerMimiKeyV2Record": {
+      "title": "ServerMimiKeyV2Record",
+      "description": "Server-only cryptographic SHA-256 Mimi Key registry bound to live user entitlements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "keyPrefix": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "keyHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "keyPrefix", "keyHash", "status", "createdAt"]
+    },
+    "CommerceIndexV2Record": {
+      "title": "CommerceIndexV2Record",
+      "description": "Server-only O(1) lookup index for distributed Stripe customer, payment intent, key hash, and per-user commerce ledgers.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Stores user aesthetic calibration and public handle (V1)."
+    },
+    "/zines/{zineId}": {
+      "schema": { "$ref": "#/entities/ZineRecord" },
+      "description": "Stores V1 authored zine issues."
+    },
+    "/zines/{zineId}/echoes/{echoId}": {
+      "schema": { "$ref": "#/entities/EchoRecord" },
+      "description": "Stores witness echoes on a specific V1 zine."
+    },
+    "/pocket/{itemId}": {
+      "schema": { "$ref": "#/entities/PocketRecord" },
+      "description": "Stores user-curated pocket fragments (V1)."
+    },
+    "/dossiers/{dossierId}": {
+      "schema": { "$ref": "#/entities/DossierRecord" },
+      "description": "Stores sovereign aesthetic dossiers (V1)."
+    },
+    "/taste_versions/{versionId}": {
+      "schema": { "$ref": "#/entities/TasteVersionRecord" },
+      "description": "Stores approved Style DNA version history (V1)."
+    },
+    "/specimens/{specimenId}": {
+      "schema": { "$ref": "#/entities/SpecimenRecord" },
+      "description": "Stores reusable creative entities in the Specimen Cabinet (V1)."
+    },
+    "/editions/{editionId}": {
+      "schema": { "$ref": "#/entities/EditionRecord" },
+      "description": "Stores published edition manifests in the Proscenium (V1)."
+    },
+    "/foundational_overrides/{editionId}": {
+      "schema": { "$ref": "#/entities/FoundationalOverrideRecord" },
+      "description": "Stores curator revisions merged on top of bundled Field Guide editions (V1)."
+    },
+    "/apiKeys/{keyId}": {
+      "schema": { "$ref": "#/entities/ApiKeyRecord" },
+      "description": "Stores owner-scoped Sovereign API key metadata (V1)."
+    },
+    "/subscriptions/{userId}": {
+      "schema": { "$ref": "#/entities/SubscriptionRecord" },
+      "description": "Stores owner-scoped subscription status (V1)."
+    },
+    "/usageLogs/{logId}": {
+      "schema": { "$ref": "#/entities/UsageLogRecord" },
+      "description": "Stores owner-scoped API telemetry logs (V1)."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRoleRecord" },
+      "description": "Trusted administrator role lifecycle ledger (zero hardcoded admin emails; subordinate writes restricted to verified super_admin; delete forbidden)."
+    },
+    "/zines_v2/{zineId}": {
+      "schema": { "$ref": "#/entities/ZineV2Record" },
+      "description": "Additive V2 owner-scoped Zine issue manifest with structural Celestial validation (<= 64 KiB)."
+    },
+    "/zines_v2/{zineId}/private_calibrations/{calibrationId}": {
+      "schema": { "$ref": "#/entities/PrivateCelestialCalibrationV2Record" },
+      "description": "Strictly owner-only private Celestial birth inputs (<= 16 KiB; inaccessible to non-owners and admins)."
+    },
+    "/zines_v2/{zineId}/plates/{plateId}": {
+      "schema": { "$ref": "#/entities/ZinePlateV2Record" },
+      "description": "Additive V2 owner-scoped canonical surface and carousel plate documents with structural Celestial & PII guards (<= 48 KiB)."
+    },
+    "/zines_v2/{zineId}/revisions/{revisionId}": {
+      "schema": { "$ref": "#/entities/ZineRevisionV2Record" },
+      "description": "Additive V2 append-only revision checkpoints with structural Celestial validation (<= 160 KiB)."
+    },
+    "/publications_v2/{publicationId}": {
+      "schema": { "$ref": "#/entities/PublicationV2Record" },
+      "description": "Owner/Admin master publication control record (<= 256 KiB); never anonymously readable."
+    },
+    "/public_projections_v2/{publicationId}": {
+      "schema": { "$ref": "#/entities/PublicProjectionV2Record" },
+      "description": "Approved public projection for anonymous retrieval when visibility == public and status == published (<= 256 KiB)."
+    },
+    "/slug_index_v2/{slug}": {
+      "schema": { "$ref": "#/entities/SlugIndexV2Record" },
+      "description": "Canonical slug reservation and public O(1) lookup index (<= 2 KiB); hides unlisted and private slugs from anonymous reads."
+    },
+    "/share_tokens_v2/{tokenHash}": {
+      "schema": { "$ref": "#/entities/ShareTokenIndexV2Record" },
+      "description": "SHA-256 hashed capability index for high-entropy unlisted share tokens (<= 2 KiB); never anonymously readable."
+    },
+    "/media_assets_v2/{assetId}": {
+      "schema": { "$ref": "#/entities/MediaAssetV2Record" },
+      "description": "Additive V2 content-addressed Firebase Storage media asset ledger (<= 8 KiB)."
+    },
+    "/customer_billing_profiles_v2/{userId}": {
+      "schema": { "$ref": "#/entities/CustomerBillingProfileV2Record" },
+      "description": "Server-authoritative Stripe Customer binding (owner/admin read; client writes forbidden)."
+    },
+    "/subscriptions_v2/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/SubscriptionV2Record" },
+      "description": "Server-reconciled Stripe subscription records (owner/admin read; client writes forbidden)."
+    },
+    "/entitlements_v2/{userId}": {
+      "schema": { "$ref": "#/entities/EntitlementV2Record" },
+      "description": "Server-derived feature entitlements (owner/admin read; client writes forbidden)."
+    },
+    "/purchases_v2/{purchaseId}": {
+      "schema": { "$ref": "#/entities/PurchaseV2Record" },
+      "description": "Server-verified one-time Stripe purchase ledger (owner/admin read; client writes forbidden)."
+    },
+    "/publishing_placements_v2/{placementId}": {
+      "schema": { "$ref": "#/entities/PublishingPlacementV2Record" },
+      "description": "Curatorial Proscenium placement state machine records (public read when published, owner/admin read otherwise; client writes forbidden)."
+    },
+    "/webhook_events_v2/{eventId}": {
+      "schema": { "$ref": "#/entities/WebhookEventV2Record" },
+      "description": "Internal idempotent Stripe webhook ledger (all client reads and writes forbidden)."
+    },
+    "/mimi_keys_v2/{keyId}": {
+      "schema": { "$ref": "#/entities/ServerMimiKeyV2Record" },
+      "description": "Server-only hashed Mimi Key ledger (all client reads and writes forbidden)."
+    },
+    "/commerce_user_ledgers_v2/{userId}": {
+      "schema": { "$ref": "#/entities/CommerceIndexV2Record" },
+      "description": "Server-only per-user O(1) commerce document ID index (all client reads and writes forbidden)."
+    },
+    "/commerce_stripe_customer_index_v2/{customerId}": {
+      "schema": { "$ref": "#/entities/CommerceIndexV2Record" },
+      "description": "Server-only Stripe Customer to Firebase UID O(1) lookup index (all client reads and writes forbidden)."
+    },
+    "/commerce_payment_intent_index_v2/{refId}": {
+      "schema": { "$ref": "#/entities/CommerceIndexV2Record" },
+      "description": "Server-only Stripe PaymentIntent/Charge O(1) lookup index (all client reads and writes forbidden)."
+    },
+    "/commerce_mimi_key_hash_index_v2/{keyHash}": {
+      "schema": { "$ref": "#/entities/CommerceIndexV2Record" },
+      "description": "Server-only SHA-256 Mimi Key hash O(1) lookup index (all client reads and writes forbidden)."
+    },
+    "/ai_usage_users/{userId}": {
+      "schema": { "$ref": "#/entities/AiUsageUserRecord" },
+      "description": "Server-only transactional per-user AI quota and lease-based concurrency state (all client reads and writes forbidden)."
+    },
+    "/ai_email_intro/{emailHash}": {
+      "schema": { "$ref": "#/entities/AiEmailIntroRecord" },
+      "description": "Server-only canonical email hash intro allowance tracker (all client reads and writes forbidden)."
+    },
+    "/ai_ip_intro_daily/{bucketId}": {
+      "schema": { "$ref": "#/entities/AiIpIntroDailyRecord" },
+      "description": "Server-only daily hashed-IP anti-abuse bucket (all client reads and writes forbidden)."
+    },
+    "/ai_usage_global/{periodId}": {
+      "schema": { "$ref": "#/entities/AiUsageGlobalRecord" },
+      "description": "Server-only sharded global daily and monthly platform spend caps (all client reads and writes forbidden)."
+    },
+    "/ai_idempotency/{requestKey}": {
+      "schema": { "$ref": "#/entities/AiIdempotencyRecord" },
+      "description": "Server-only distributed duplicate-request idempotency guards (all client reads and writes forbidden)."
+    },
+    "/ai_runtime_controls/{controlId}": {
+      "schema": { "$ref": "#/entities/AiRuntimeControlsRecord" },
+      "description": "Server-only dynamic kill switches and global budget overrides (all client reads and writes forbidden)."
+    },
+    "/ai_reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/AiReservationRecord" },
+      "description": "Server-only in-flight pre-flight spend reservations (all client reads and writes forbidden)."
+    },
+    "/usernames/{handleKey}": {
+      "schema": { "$ref": "#/entities/UsernameReservationRecord" },
+      "description": "Atomic global username uniqueness registry (get for signed-in users, list denied to block scraping, immutable owner-only create/delete)."
+    },
+    "/ai_usage_ledger/{recordId}": {
+      "schema": { "$ref": "#/entities/AiUsageLedgerRecord" },
+      "description": "Server-only sanitized AI cost telemetry ledger (all client reads and writes forbidden)."
+    }
+  }
+}

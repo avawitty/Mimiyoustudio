@@ -1,0 +1,1488 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  resolvePublishedZineBySlugOrToken,
+  buildEditionManifestFromZine,
+  buildZineSlug,
+} from '../services/localArchive';
+import {
+  fetchPublicZineBySlugOrIdFromCloud,
+  fetchFoundationalOverridesFromCloud,
+} from '../services/firebase';
+import {
+  buildDefaultSemioticTouchpoints,
+  buildDefaultCelestialPlate,
+  buildDefaultScreenwritePlate,
+  buildDefaultConclusionPlate,
+  normalizeEditorialSentenceCase,
+  toEditorialTitleCase,
+} from '../utils/zineLogic';
+import { PressProofLightbox } from './PressProofLightbox';
+import { CoverCompositeMonograph } from './CoverCompositeMonograph';
+import { MimiWordmark } from './MimiWordmark';
+import {
+  Download,
+  ArrowLeft,
+  Check,
+  Share2,
+  ExternalLink,
+  Volume2,
+  VolumeX,
+  Compass,
+  Loader2,
+  Code2,
+} from 'lucide-react';
+import { SonicDecouplingPlayer } from './SonicDecouplingPlayer';
+import { SonicColophonBar } from './SonicColophonBar';
+import { MaterialIndexPanel } from './MaterialIndexPanel';
+import { ZineMetadata, ZinePublication } from '../types';
+import { executeZineWebShare } from '../utils/zineShare';
+import {
+  downloadA4MonographHtml,
+  exportSinglePlatePng,
+  exportZineAsPrintReadyPdf,
+  triggerA4PdfPrint,
+} from '../utils/exportUtils';
+import {
+  EmbedAspectPreset,
+  EmbedThemeMode,
+  resolveExportPlatesWithImages,
+} from '../utils/exportRenderer';
+import { EmbedConfigurator } from './ExportDistributionPanels';
+import { ChevronLeft, ChevronRight, Printer, Smartphone, BookOpen, Image as ImageIcon } from 'lucide-react';
+import { projectPublicAperture } from '../utils/publicAperture';
+import {
+  buildPublicPublicationJsonLd,
+  evaluateSemanticEditionEligibility,
+  syncPublicationJsonLdInDocumentHead,
+} from '../utils/semanticGraph';
+import { resolveEditorialPresentationTokens } from '../utils/editorialPresentation';
+import {
+  ARCHIVAL_PRESENTATION_GRAMMARS,
+  ArchivalGrammarId,
+  ORDERED_ARCHIVAL_GRAMMARS,
+} from '../utils/editorialInvariant';
+
+interface PublishedZineReaderProps {
+  slugOrToken: string;
+  onExitReader?: () => void;
+  onOpenFieldGuide?: () => void;
+  onNavigateToSlug?: (slug: string) => void;
+}
+
+export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
+  slugOrToken,
+  onExitReader,
+  onOpenFieldGuide,
+  onNavigateToSlug,
+}) => {
+  const [resolvedSyncRevision, setResolvedSyncRevision] = useState(0);
+  const [cloudResolved, setCloudResolved] = useState<{
+    zine: ZineMetadata;
+    publication?: ZinePublication;
+  } | null>(null);
+  const [isCheckingCloud, setIsCheckingCloud] = useState(false);
+  const [showEmbedModal, setShowEmbedModal] = useState(false);
+
+  const localResolved = useMemo(() => {
+    void resolvedSyncRevision;
+    return resolvePublishedZineBySlugOrToken(slugOrToken);
+  }, [slugOrToken, resolvedSyncRevision]);
+
+  const urlParams =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search)
+      : null;
+  const isEmbedMode = urlParams?.get('embed') === 'true';
+
+  useEffect(() => {
+    let active = true;
+    setCloudResolved(null);
+
+    if (localResolved && !isEmbedMode) {
+      fetchFoundationalOverridesFromCloud()
+        .then(() => {
+          if (active) setResolvedSyncRevision((r) => r + 1);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
+
+    setIsCheckingCloud(true);
+    const cleanKey = String(slugOrToken || '')
+      .replace(/^\/?(z|s)\//, '')
+      .replace(/^#zine\//, '')
+      .trim();
+    const endpointQuery = isEmbedMode ? '?embed=true' : '';
+    const fetchFromServer = cleanKey
+      ? fetch(`/api/publications/${encodeURIComponent(cleanKey)}${endpointQuery}`)
+          .then((res) => (res.ok ? res.json() : null))
+          .catch(() => null)
+      : Promise.resolve(null);
+
+    // Non-embed views may hydrate foundational cloud overrides asynchronously without blocking render
+    if (!isEmbedMode) {
+      fetchFoundationalOverridesFromCloud()
+        .then(() => {
+          if (active) setResolvedSyncRevision((r) => r + 1);
+        })
+        .catch(() => {});
+    }
+
+    fetchFromServer
+      .then(async (serverRecord) => {
+        if (!active) return;
+        if (serverRecord?.zine) {
+          setCloudResolved({
+            zine: serverRecord.zine,
+            publication: serverRecord.publication,
+          });
+          return;
+        }
+        const retriedLocal = resolvePublishedZineBySlugOrToken(slugOrToken);
+        if (retriedLocal) {
+          setResolvedSyncRevision((r) => r + 1);
+          return;
+        }
+        if (!isEmbedMode) {
+          const fetched = await fetchPublicZineBySlugOrIdFromCloud(slugOrToken).catch(() => null);
+          if (active && fetched) {
+            setCloudResolved({ zine: fetched });
+          }
+        }
+      })
+      .finally(() => {
+        if (active) setIsCheckingCloud(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [slugOrToken, Boolean(localResolved), isEmbedMode]);
+
+  const rawResolved = isEmbedMode ? cloudResolved || localResolved : localResolved || cloudResolved;
+  const rawZine = rawResolved?.zine || null;
+  const publication = rawResolved?.publication;
+
+  // Enforce the Public Aperture boundary client-side as well (never render raw working records)
+  const publicAperture = useMemo(() => {
+    if (!rawZine) return null;
+    return projectPublicAperture(rawZine, {
+      embed: isEmbedMode,
+      visibility: (publication?.visibility || rawZine.visibility || 'public') as any,
+    });
+  }, [rawZine, isEmbedMode, publication?.visibility]);
+
+  const zine = publicAperture?.zine || null;
+  const apertureReport = publicAperture?.apertureReport || null;
+
+  const isFoundationalOrCoverComposite = Boolean(
+    zine?.edition === 'foundational' || zine?.edition === 'staple' || zine?.content?.coverComposite
+  );
+
+  const embedAspect: EmbedAspectPreset =
+    urlParams?.get('aspect') === '9:16'
+      ? '9:16'
+      : urlParams?.get('aspect') === '3:4'
+      ? '3:4'
+      : '4:3';
+  const embedTheme: EmbedThemeMode =
+    urlParams?.get('theme') === 'dark' ? 'dark' : 'light';
+  const initialEmbedPlate = Math.max(
+    0,
+    (Number(urlParams?.get('plate')) || 1) - 1
+  );
+
+  const [activeGrammarOverride, setActiveGrammarOverride] = useState<ArchivalGrammarId | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const editionPresentationTokens = useMemo(
+    () =>
+      resolveEditorialPresentationTokens(
+        activeGrammarOverride
+          ? ARCHIVAL_PRESENTATION_GRAMMARS[activeGrammarOverride].presentation
+          : zine?.editorialPresentation || zine?.content?.editorialPresentation
+      ),
+    [activeGrammarOverride, zine?.editorialPresentation, zine?.content?.editorialPresentation]
+  );
+
+  const [viewStyle, setViewStyle] = useState<'composite' | 'monograph' | 'spread' | 'lightbox'>(
+    isEmbedMode
+      ? 'lightbox'
+      : isFoundationalOrCoverComposite
+      ? 'composite'
+      : editionPresentationTokens.presentation.readingMode === 'spread'
+      ? 'spread'
+      : 'monograph'
+  );
+  const [activePlateIdx, setActivePlateIdx] = useState<number>(initialEmbedPlate);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [showColophon, setShowColophon] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [customCoverUrl, setCustomCoverUrl] = useState<string | undefined>(undefined);
+  const [isPlayingTrack, setIsPlayingTrack] = useState(false);
+  const audioElRef = React.useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    setActiveGrammarOverride(null);
+  }, [slugOrToken]);
+
+  useEffect(() => {
+    setViewStyle(
+      isEmbedMode
+        ? 'lightbox'
+        : isFoundationalOrCoverComposite && !activeGrammarOverride
+        ? 'composite'
+        : editionPresentationTokens.presentation.readingMode === 'spread'
+        ? 'spread'
+        : 'monograph'
+    );
+    setCustomCoverUrl(undefined);
+    setActivePlateIdx(initialEmbedPlate);
+  }, [
+    slugOrToken,
+    isFoundationalOrCoverComposite,
+    isEmbedMode,
+    activeGrammarOverride,
+    editionPresentationTokens.presentation.readingMode,
+  ]);
+
+  // Sync canonical PublicationIssue JSON-LD into document.head strictly for persisted public editions
+  useEffect(() => {
+    if (!zine || isEmbedMode) {
+      syncPublicationJsonLdInDocumentHead(null);
+      return;
+    }
+    const vis = publication?.visibility || zine.visibility || (zine.isPublic ? 'public' : 'private');
+    const eligibility = evaluateSemanticEditionEligibility({
+      visibility: vis,
+      slug: publication?.slug || zine.slug,
+      isPersisted: Boolean(publication || zine.edition === 'foundational' || zine.edition === 'staple' || zine.isPublic),
+      publishedUrl: publication?.canonicalUrl,
+      title: zine.title,
+    });
+    if (!eligibility.eligible) {
+      syncPublicationJsonLdInDocumentHead(null);
+      return;
+    }
+    try {
+      const jsonLd = buildPublicPublicationJsonLd({
+        zine,
+        visibility: vis,
+        isPersisted: true,
+        publishedAt: publication?.publishedAt || zine.publicationDate || zine.timestamp,
+        slug: eligibility.canonicalSlug,
+      });
+      syncPublicationJsonLdInDocumentHead(jsonLd);
+    } catch {
+      syncPublicationJsonLdInDocumentHead(null);
+    }
+    return () => {
+      syncPublicationJsonLdInDocumentHead(null);
+    };
+  }, [zine, publication, isEmbedMode]);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      const winScroll = document.documentElement.scrollTop;
+      const height = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+      const scrolled = height > 0 ? (winScroll / height) * 100 : 0;
+      setScrollProgress(scrolled);
+    };
+
+    window.addEventListener('scroll', handleScroll);
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  // Keyboard navigation in Spread / Flip reading mode
+  useEffect(() => {
+    if (viewStyle !== 'spread') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') {
+        setActivePlateIdx((prev) => prev + 1);
+      } else if (e.key === 'ArrowLeft') {
+        setActivePlateIdx((prev) => Math.max(0, prev - 1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [viewStyle]);
+
+  if (!zine && isCheckingCloud) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F5] text-[#141413] flex items-center justify-center p-6">
+        <div className="text-center space-y-4">
+          <Loader2 size={24} className="animate-spin text-[#0D7A53] mx-auto" />
+          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#6E6A63]">
+            RESOLVING CANONICAL EDITION ({slugOrToken})...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!zine) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F5] text-[#141413] flex items-center justify-center p-6">
+        <div className="max-w-lg w-full p-8 sm:p-10 border border-[#D8D3CA] bg-white text-center space-y-5">
+          <div className="flex justify-center">
+            <MimiWordmark height={32} variant="ink" />
+          </div>
+          <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#6E1E24] block">
+            404 · EDITION NOT FOUND OR PRIVATE
+          </span>
+          <h1 className="font-serif italic text-3xl sm:text-4xl">Unresolved Publication</h1>
+          <p className="font-sans text-sm text-[#6E6A63] leading-relaxed">
+            The requested zine edition (<span className="font-mono text-[#141413]">{slugOrToken}</span>) is private, withdrawn from public circulation, or does not exist in the Proscenium archive.
+          </p>
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+            {onOpenFieldGuide && (
+              <button
+                type="button"
+                onClick={onOpenFieldGuide}
+                className="px-5 py-2.5 bg-[#109E6C] text-white font-mono text-[10px] uppercase tracking-widest flex items-center gap-1.5 hover:bg-[#0D7A53] transition-colors cursor-pointer"
+              >
+                <Compass size={13} />
+                <span>Browse Field Guide</span>
+              </button>
+            )}
+            {onExitReader && (
+              <button
+                type="button"
+                onClick={onExitReader}
+                className="px-5 py-2.5 bg-[#141413] text-white font-mono text-[10px] uppercase tracking-widest hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                Enter Curatorial Studio
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const semioticTouchpoints =
+    zine.content.semioticTouchpoints ||
+    buildDefaultSemioticTouchpoints(zine.title, zine.tone, zine.content.seedPrompt);
+  const celestialCalibration =
+    zine.content.celestialCalibration ||
+    buildDefaultCelestialPlate(null, zine.title);
+  const screenwritePlate =
+    zine.content.screenwritePlate ||
+    buildDefaultScreenwritePlate(
+      zine.title,
+      zine.content.seedPrompt || '',
+      zine.tone
+    );
+  const conclusionPlate =
+    zine.content.conclusionPlate ||
+    buildDefaultConclusionPlate(
+      zine.title,
+      zine.content.structuralConclusion,
+      zine.content.provocation,
+      zine.content.seedPrompt || ''
+    );
+
+  const effectiveVisibility =
+    publication?.visibility ||
+    (zine.visibility as any) ||
+    (zine.isPublic ? 'public' : 'unlisted');
+
+  const manifest = buildEditionManifestFromZine(
+    {
+      ...zine,
+      content: {
+        ...zine.content,
+        semioticTouchpoints,
+        celestialCalibration,
+        screenwritePlate,
+        conclusionPlate,
+      },
+    },
+    effectiveVisibility
+  );
+
+  const relatedEditions = (zine.relatedPublicationIds || [])
+    .map((id) => resolvePublishedZineBySlugOrToken(id)?.zine)
+    .filter((item): item is ZineMetadata => Boolean(item));
+
+  const handleCopyReaderLink = async () => {
+    const outcome = await executeZineWebShare({
+      zine,
+      publishedUrl:
+        publication?.canonicalUrl ||
+        publication?.unlistedShareUrl ||
+        (typeof window !== 'undefined' ? window.location.href : undefined),
+    });
+    if (outcome.status === 'shared' || outcome.status === 'fallback-copied') {
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2000);
+    }
+  };
+
+  const handleToggleTrackAudio = () => {
+    const audio = audioElRef.current;
+    if (!audio) return;
+    if (isPlayingTrack) {
+      audio.pause();
+      setIsPlayingTrack(false);
+    } else {
+      audio.play().then(() => setIsPlayingTrack(true)).catch(() => {});
+    }
+  };
+
+  const effectiveAudioUrl =
+    manifest.sonicSignature?.audioAssetUrl || manifest.soundtrackUrl || null;
+
+  const handleDownloadMonograph = () => {
+    downloadA4MonographHtml(manifest, zine);
+  };
+
+  if (isEmbedMode) {
+    const embedPlates = resolveExportPlatesWithImages(manifest, zine);
+    const boundedIdx = Math.min(activePlateIdx, Math.max(0, embedPlates.length - 1));
+    const currentPlate = embedPlates[boundedIdx] || embedPlates[0];
+    const isDarkEmbed = embedTheme === 'dark';
+    const isVertical9x16 = embedAspect === '9:16';
+
+    return (
+      <div
+        data-testid="published-zine-embed-view"
+        className={`min-h-screen p-3 sm:p-5 flex items-center justify-center ${
+          isDarkEmbed ? 'bg-[#121214] text-[#F5F5F7]' : 'bg-[#FAF8F5] text-[#141413]'
+        }`}
+      >
+        {effectiveAudioUrl && (
+          <audio
+            ref={audioElRef}
+            src={effectiveAudioUrl}
+            onEnded={() => setIsPlayingTrack(false)}
+            preload="none"
+          />
+        )}
+        <div
+          className={`w-full rounded-2xl border p-4 sm:p-5 space-y-4 shadow-xl ${
+            isDarkEmbed
+              ? 'bg-[#18181B] border-zinc-800 text-[#F5F5F7]'
+              : 'bg-white border-[#D8D3CA] text-[#141413]'
+          } ${isVertical9x16 ? 'max-w-[405px]' : embedAspect === '3:4' ? 'max-w-[540px]' : 'max-w-3xl'}`}
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-current/10 pb-2.5 font-mono text-[9.5px] uppercase tracking-[0.2em]">
+            <span className="truncate opacity-75">MIMI::YOU // {toEditorialTitleCase(manifest.title)}</span>
+            <span className="text-[#109E6C] font-bold shrink-0">
+              PLATE {String(boundedIdx + 1).padStart(2, '0')} / {String(embedPlates.length).padStart(2, '0')}
+            </span>
+          </div>
+
+          {currentPlate && (
+            <div className="space-y-3">
+              {currentPlate.imageUrl && (
+                <div
+                  className={`w-full overflow-hidden rounded-xl border border-current/15 bg-black/10 ${
+                    isVertical9x16 ? 'aspect-[9/11]' : embedAspect === '3:4' ? 'aspect-[3/4]' : 'aspect-[16/10]'
+                  }`}
+                >
+                  <img
+                    src={currentPlate.imageUrl}
+                    alt={currentPlate.headline}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold block">
+                  {currentPlate.subhead || currentPlate.plateCode}
+                </span>
+                <h2 className="font-serif italic text-2xl sm:text-3xl leading-tight">
+                  {toEditorialTitleCase(currentPlate.headline)}
+                </h2>
+              </div>
+
+              <p className="font-serif italic text-sm sm:text-base opacity-85 leading-relaxed border-l-2 border-[#109E6C] pl-3">
+                “{normalizeEditorialSentenceCase(currentPlate.bodyCopy)}”
+              </p>
+            </div>
+          )}
+
+          {/* Thumbnail Plate Strip with Images */}
+          {embedPlates.length > 1 && (
+            <div className="flex items-center gap-2 overflow-x-auto pt-1 pb-1">
+              {embedPlates.map((pl, idx) => (
+                <button
+                  key={pl.plateCode || idx}
+                  type="button"
+                  onClick={() => setActivePlateIdx(idx)}
+                  aria-label={`Select Plate ${idx + 1}`}
+                  className={`shrink-0 rounded-lg overflow-hidden border transition-all cursor-pointer flex items-center gap-1.5 pr-2 ${
+                    idx === boundedIdx
+                      ? 'border-[#109E6C] ring-1 ring-[#109E6C]'
+                      : 'border-current/15 opacity-70 hover:opacity-100'
+                  }`}
+                >
+                  {pl.imageUrl && (
+                    <img
+                      src={pl.imageUrl}
+                      alt={pl.headline}
+                      className="w-8 h-8 object-cover"
+                    />
+                  )}
+                  <span className="font-mono text-[9px] uppercase px-1">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <SonicColophonBar
+            spec={manifest.sonicSignature}
+            editionCode={manifest.provenanceCode}
+            audioUrl={effectiveAudioUrl}
+            isPlaying={isPlayingTrack}
+            onTogglePlay={handleToggleTrackAudio}
+            variant="embed"
+          />
+
+          {/* Public Aperture Source Disclosure (Embed View) */}
+          {apertureReport && (
+            <div
+              data-testid="embed-public-aperture-footer"
+              className="pt-2 border-t border-current/10 space-y-1.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] opacity-75 tabular-nums">
+                <span>
+                  Public Aperture · {apertureReport.publicPlatesCount} plates
+                  {apertureReport.disclosedSourcesCount > 0
+                    ? ` · ${apertureReport.disclosedSourcesCount} disclosed source${
+                        apertureReport.disclosedSourcesCount === 1 ? '' : 's'
+                      }`
+                    : ''}
+                </span>
+                <span>Public projection only</span>
+              </div>
+              {apertureReport.disclosedSources.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-sans opacity-80">
+                  {apertureReport.disclosedSources.slice(0, 4).map((src) =>
+                    src.url ? (
+                      <a
+                        key={src.id}
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline decoration-current/30 hover:decoration-current"
+                      >
+                        {src.title}
+                      </a>
+                    ) : (
+                      <span key={src.id}>{src.title}</span>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="pt-2.5 border-t border-current/10 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setActivePlateIdx((p) => Math.max(0, p - 1))}
+                disabled={boundedIdx === 0}
+                className="p-1.5 rounded-lg border border-current/15 disabled:opacity-35 cursor-pointer"
+                aria-label="Previous Plate"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePlateIdx((p) => Math.min(embedPlates.length - 1, p + 1))}
+                disabled={boundedIdx >= embedPlates.length - 1}
+                className="p-1.5 rounded-lg border border-current/15 disabled:opacity-35 cursor-pointer"
+                aria-label="Next Plate"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+
+            <a
+              href={`${typeof window !== 'undefined' ? window.location.origin : 'https://www.mimi.you'}/z/${manifest.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#109E6C] hover:underline flex items-center gap-1"
+            >
+              <span>OPEN FULL EDITION</span>
+              <ExternalLink size={11} />
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#FAF8F5] text-[#141413] pb-28">
+      <SonicDecouplingPlayer isActive={true} />
+      {effectiveAudioUrl && (
+        <audio
+          ref={audioElRef}
+          src={effectiveAudioUrl}
+          onEnded={() => setIsPlayingTrack(false)}
+          preload="none"
+        />
+      )}
+
+      {/* Dedicated Reader Top Bar */}
+      <header className="sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#D8D3CA] px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        {/* Reading Progress Bar */}
+        <div className="absolute top-0 left-0 w-full h-[2px] bg-[#D8D3CA]/30">
+          <div
+            className="h-full bg-[#109E6C] transition-all duration-150"
+            style={{ width: `${scrollProgress}%` }}
+          />
+        </div>
+
+        <div className="flex items-center gap-3">
+          {onOpenFieldGuide && (
+            <button
+              type="button"
+              onClick={onOpenFieldGuide}
+              className="px-3.5 py-1.5 border border-[#109E6C]/50 bg-white hover:border-[#109E6C] text-[#0D7A53] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Compass size={12} />
+              <span>FIELD GUIDE</span>
+            </button>
+          )}
+          {onExitReader && (
+            <button
+              type="button"
+              onClick={onExitReader}
+              className="px-3.5 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <ArrowLeft size={12} />
+              <span>STUDIO</span>
+            </button>
+          )}
+          <MimiWordmark height={26} variant="ink" className="shrink-0 hidden sm:block" />
+          <div>
+            <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold block">
+              PROSCENIUM · {(zine.edition || 'published').toUpperCase()} EDITION READER
+            </span>
+            <span className="font-serif italic text-base sm:text-lg text-[#141413]">
+              {toEditorialTitleCase(zine.title)} · @{zine.userHandle || 'avawitty'}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {manifest.coverComposite && (
+            <button
+              type="button"
+              onClick={() => setViewStyle('composite')}
+              className={`px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-wider transition-all cursor-pointer ${
+                viewStyle === 'composite'
+                  ? 'bg-[#141413] text-white border-[#141413] font-bold'
+                  : 'bg-white border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413]'
+              }`}
+            >
+              Cover Poster (3:4)
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="reader-mode-scroll"
+            onClick={() => setViewStyle('monograph')}
+            className={`px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-wider transition-all cursor-pointer ${
+              viewStyle === 'monograph'
+                ? 'bg-[#141413] text-white border-[#141413] font-bold'
+                : 'bg-white border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413]'
+            }`}
+          >
+            Scroll
+          </button>
+
+          <button
+            type="button"
+            data-testid="reader-mode-spread"
+            onClick={() => setViewStyle('spread')}
+            className={`px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
+              viewStyle === 'spread'
+                ? 'bg-[#141413] text-white border-[#141413] font-bold'
+                : 'bg-white border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413]'
+            }`}
+          >
+            <BookOpen size={11} />
+            <span>Spread / Flip</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setViewStyle('lightbox')}
+            className={`px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-wider transition-all cursor-pointer ${
+              viewStyle === 'lightbox'
+                ? 'bg-[#141413] text-white border-[#141413] font-bold'
+                : 'bg-white border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413]'
+            }`}
+          >
+            Plate Lightbox ({manifest.plates.length})
+          </button>
+
+          {/* Editorial Invariant Archival Grammar Switcher (restyling without regeneration) */}
+          <div
+            role="group"
+            aria-label="Presentation grammar"
+            data-testid="reader-grammar-switcher"
+            className="flex items-center border border-[#D8D3CA] bg-white divide-x divide-[#D8D3CA]"
+          >
+            {ORDERED_ARCHIVAL_GRAMMARS.map((grammar) => {
+              const isSelected = activeGrammarOverride === grammar.id;
+              return (
+                <button
+                  key={grammar.id}
+                  type="button"
+                  data-testid={`reader-grammar-${grammar.id}`}
+                  onClick={() =>
+                    setActiveGrammarOverride((prev) => (prev === grammar.id ? null : grammar.id))
+                  }
+                  title={`Apply ${grammar.name} grammar (${grammar.eraLabel}) without altering approved text or semantic identity`}
+                  className={`px-2.5 py-1.5 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#141413] text-white font-semibold'
+                      : 'text-[#6E6A63] hover:text-[#141413]'
+                  }`}
+                >
+                  {grammar.name}
+                </button>
+              );
+            })}
+          </div>
+
+          {effectiveAudioUrl && (
+            <button
+              type="button"
+              onClick={handleToggleTrackAudio}
+              className="px-3 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {isPlayingTrack ? <Volume2 size={12} className="text-[#109E6C]" /> : <VolumeX size={12} />}
+              <span>{isPlayingTrack ? 'PAUSE AUDIO' : 'SCORE'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleCopyReaderLink}
+            className="px-3.5 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+          >
+            {copiedUrl ? <Check size={12} className="text-[#109E6C]" /> : <Share2 size={12} />}
+            <span>{copiedUrl ? 'COPIED' : 'SHARE'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowEmbedModal(true)}
+            className="px-3.5 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+            title="Generate iframe embed code"
+          >
+            <Code2 size={12} />
+            <span>EMBED</span>
+          </button>
+
+          {(publication?.allowDownload ?? true) && (
+            <>
+              <button
+                type="button"
+                data-testid="reader-a4-pdf-btn"
+                disabled={isExportingPdf}
+                onClick={async () => {
+                  setIsExportingPdf(true);
+                  try {
+                    const outcome = await exportZineAsPrintReadyPdf({ manifest, zine });
+                    if (!outcome.ok) {
+                      triggerA4PdfPrint(manifest, zine);
+                    }
+                  } finally {
+                    setIsExportingPdf(false);
+                  }
+                }}
+                className="px-3 py-1.5 border border-[#109E6C]/50 bg-[#E6F7F0]/70 hover:border-[#109E6C] text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                title="Export Print-Ready PDF (choose A4/Letter & Portrait/Landscape)"
+              >
+                {isExportingPdf ? <Loader2 size={12} className="animate-spin" /> : <Printer size={12} />}
+                <span>{isExportingPdf ? 'PDF…' : 'PDF'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="reader-plate-png-btn"
+                onClick={() =>
+                  void exportSinglePlatePng({
+                    manifest,
+                    zine,
+                    plateIndex: activePlateIdx,
+                    format: 'plate-a4',
+                    preferSheet: true,
+                  })
+                }
+                className="px-3 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                title="Export or Share Active Plate as Archival PNG (choose A4/Letter & Portrait/Landscape)"
+              >
+                <ImageIcon size={12} />
+                <span>PNG</span>
+              </button>
+              <button
+                type="button"
+                data-testid="reader-9x16-png-btn"
+                onClick={() =>
+                  void exportSinglePlatePng({
+                    manifest,
+                    zine,
+                    plateIndex: activePlateIdx,
+                    format: '9:16',
+                    preferSheet: true,
+                  })
+                }
+                className="px-3 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                title="Export or Share Active Plate as Story PNG (Portrait 9:16 or Landscape 16:9)"
+              >
+                <Smartphone size={12} />
+                <span>9:16</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadMonograph}
+                className="px-3.5 py-1.5 bg-[#141413] text-white font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:opacity-90 cursor-pointer"
+              >
+                <Download size={12} />
+                <span>A4 SHEET</span>
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {viewStyle === 'composite' && manifest.coverComposite ? (
+        <main className="max-w-5xl mx-auto px-4 sm:px-8 pt-10 space-y-12">
+          <div className="grid lg:grid-cols-12 gap-10 items-start">
+            <div className="lg:col-span-6">
+              <CoverCompositeMonograph
+                composite={manifest.coverComposite}
+                zineTitle={manifest.title}
+                activeCoverMediaUrl={customCoverUrl || manifest.coverMediaUrl}
+                onUpdateCoverMediaUrl={setCustomCoverUrl}
+                onOpenSpecimen={() => setViewStyle('lightbox')}
+                lyriaMusicUrl={manifest.soundtrackUrl}
+              />
+            </div>
+
+            <div className="lg:col-span-6 space-y-6 pt-2">
+              <div className="border-b border-[#D8D3CA] pb-4 space-y-2">
+                <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53]">
+                  {zine.content.tombstone?.accession_note || 'FOUNDATIONAL EDITION'} · /z/{manifest.slug}
+                </div>
+                <h1 className="font-serif italic text-4xl sm:text-5xl text-[#141413] leading-tight">
+                  {toEditorialTitleCase(zine.title)}
+                </h1>
+                {(manifest.subtitle || zine.subtitle) && (
+                  <p className="font-serif italic text-xl text-[#524E48]">
+                    {manifest.subtitle || zine.subtitle}
+                  </p>
+                )}
+              </div>
+
+              {(manifest.abstract || zine.abstract) && (
+                <p className="font-sans text-sm sm:text-base text-[#262523] leading-relaxed">
+                  {manifest.abstract || zine.abstract}
+                </p>
+              )}
+
+              {(manifest.conceptualThesis || zine.conceptualThesis || zine.content.oracular_mirror) && (
+                <blockquote className="border-l-2 border-[#109E6C] pl-4 font-serif italic text-lg text-[#524E48] leading-relaxed">
+                  “{normalizeEditorialSentenceCase(
+                    manifest.conceptualThesis || zine.conceptualThesis || zine.content.oracular_mirror
+                  )}”
+                </blockquote>
+              )}
+
+              {manifest.disciplines && manifest.disciplines.length > 0 && (
+                <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#6E6A63]">
+                  DISCIPLINES: {manifest.disciplines.join(' · ')}
+                </div>
+              )}
+
+              {manifest.externalLinks && manifest.externalLinks.length > 0 && (
+                <div className="flex flex-wrap gap-2.5 pt-2">
+                  {manifest.externalLinks.map((link) => (
+                    <a
+                      key={link.url}
+                      href={link.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-4 py-2 border border-[#109E6C]/50 bg-white text-[#0D7A53] hover:bg-[#E6F7F0] font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors"
+                    >
+                      <span>{link.label}</span>
+                      <ExternalLink size={12} />
+                    </a>
+                  ))}
+                </div>
+              )}
+
+              <SonicColophonBar
+                spec={manifest.sonicSignature}
+                editionCode={manifest.provenanceCode}
+                audioUrl={effectiveAudioUrl}
+                isPlaying={isPlayingTrack}
+                onTogglePlay={handleToggleTrackAudio}
+                variant="composite"
+              />
+
+              <div className="pt-4 border-t border-[#D8D3CA] flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => setViewStyle('monograph')}
+                  className="px-5 py-2.5 bg-[#141413] text-white font-mono text-[10px] uppercase tracking-widest hover:opacity-90 cursor-pointer"
+                >
+                  Read Full Monograph ({manifest.plates.length} Plates)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewStyle('lightbox')}
+                  className="px-4 py-2.5 border border-[#D8D3CA] bg-white text-[#141413] hover:border-[#141413] font-mono text-[10px] uppercase tracking-widest cursor-pointer"
+                >
+                  Inspect Proof Lightbox
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {relatedEditions.length > 0 && (
+            <section className="pt-8 border-t border-[#D8D3CA] space-y-4">
+              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] block">
+                CONNECTED FIELD GUIDE &amp; STAPLE WORKS
+              </span>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {relatedEditions.map((rel) => {
+                  const relSlug = buildZineSlug(rel.title, rel.id, rel.slug);
+                  return (
+                    <button
+                      key={rel.id}
+                      type="button"
+                      onClick={() => onNavigateToSlug?.(relSlug)}
+                      className="p-4 border border-[#D8D3CA] bg-white hover:border-[#141413] text-left space-y-1.5 transition-colors cursor-pointer"
+                    >
+                      <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#0D7A53] block">
+                        /z/{relSlug} · {(rel.edition || 'edition').toUpperCase()}
+                      </span>
+                      <div className="font-serif italic text-xl text-[#141413]">
+                        {rel.title}
+                      </div>
+                      {rel.subtitle && (
+                        <div className="font-serif italic text-xs text-[#6E6A63] line-clamp-1">
+                          {rel.subtitle}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </main>
+      ) : viewStyle === 'lightbox' ? (
+        <main className="max-w-4xl mx-auto px-4 sm:px-8 pt-8 space-y-6">
+          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+            {manifest.plates.map((p, idx) => (
+              <button
+                key={p.plateCode || p.plateNumber}
+                type="button"
+                onClick={() => setActivePlateIdx(idx)}
+                className={`px-3 py-1.5 border font-mono text-[10px] uppercase tracking-wider transition-all cursor-pointer ${
+                  activePlateIdx === idx
+                    ? 'bg-[#141413] text-white border-[#141413] font-bold'
+                    : 'bg-white border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413]'
+                }`}
+              >
+                {idx + 1}. {p.plateCode}
+              </button>
+            ))}
+          </div>
+
+          <PressProofLightbox
+            plate={manifest.plates[activePlateIdx] || manifest.plates[0]}
+            totalPlates={manifest.plates.length}
+            zineTitle={manifest.title}
+            provenanceCode={manifest.provenanceCode || 'NM-001'}
+            previewMode="desktop"
+          />
+        </main>
+      ) : viewStyle === 'spread' ? (
+        <main
+          data-testid="published-reader-spread-view"
+          className="max-w-6xl mx-auto px-4 sm:px-8 pt-8 sm:pt-12 space-y-6"
+        >
+          {(() => {
+            const boundedPlateIdx = Math.min(
+              Math.max(0, activePlateIdx),
+              Math.max(0, manifest.plates.length - 1)
+            );
+            const activePlate = manifest.plates[boundedPlateIdx] || manifest.plates[0];
+            if (!activePlate) return null;
+            return (
+              <section className="border border-[#D8D3CA] bg-white shadow-sm overflow-hidden">
+                <div className="px-5 sm:px-8 py-3 border-b border-[#E5E0D8] bg-[#FAF8F5] flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E6A63]">
+                  <span>
+                    {toEditorialTitleCase(zine.title)} · {editionPresentationTokens.presetDef.name}
+                  </span>
+                  <span className="text-[#0D7A53] font-semibold tabular-nums">
+                    SPREAD {String(boundedPlateIdx + 1).padStart(2, '0')} /{' '}
+                    {String(manifest.plates.length).padStart(2, '0')}
+                  </span>
+                </div>
+
+                {/* Two-Page Spread on Desktop/Landscape Tablet; Single-Sheet Flip on Mobile Portrait */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[540px]">
+                  <div className="lg:col-span-7 border-b lg:border-b-0 lg:border-r border-[#E5E0D8] bg-[#F4EEE6]/60 p-5 sm:p-8 flex flex-col justify-between gap-4">
+                    {activePlate.imageUrl ? (
+                      <figure className="space-y-2.5 my-auto">
+                        <div className="overflow-hidden border border-[#D8D3CA] bg-[#141413]">
+                          <img
+                            src={activePlate.imageUrl}
+                            alt={activePlate.headline}
+                            referrerPolicy="no-referrer"
+                            className="w-full max-h-[460px] object-cover block"
+                          />
+                        </div>
+                        <figcaption className="font-serif italic text-xs text-[#6E6A63]">
+                          Fig. {String(activePlate.plateNumber).padStart(2, '0')} —{' '}
+                          {activePlate.subhead || activePlate.plateCode}
+                        </figcaption>
+                      </figure>
+                    ) : (
+                      <div className="my-auto p-10 border border-dashed border-[#D8D3CA] text-center font-serif italic text-[#6E6A63]">
+                        {activePlate.plateCode}
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    className={`lg:col-span-5 ${editionPresentationTokens.spacing.cardPaddingClass} flex flex-col justify-between gap-6`}
+                  >
+                    <div className="space-y-5">
+                      <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53]">
+                        {activePlate.plateCode}
+                      </div>
+                      <h2
+                        className={`${editionPresentationTokens.fonts.headingClass} text-3xl sm:text-4xl text-[#141413] leading-tight`}
+                      >
+                        {toEditorialTitleCase(activePlate.headline)}
+                      </h2>
+                      <div className="h-px w-16 bg-[#D8D3CA]" />
+                      <p
+                        className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-lg text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} first-letter:text-4xl first-letter:font-serif first-letter:float-left first-letter:mr-2.5 first-letter:leading-none`}
+                      >
+                        {normalizeEditorialSentenceCase(activePlate.bodyCopy)}
+                      </p>
+                      {activePlate.epistemicSummary && (
+                        <aside className="pt-4 border-t border-[#E5E0D8] font-sans text-xs text-[#6E6A63] leading-relaxed">
+                          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#0D7A53] block mb-1">
+                            Margin Note
+                          </span>
+                          {activePlate.epistemicSummary}
+                        </aside>
+                      )}
+                    </div>
+
+                    <div className="pt-4 border-t border-[#E5E0D8] flex items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        data-testid="spread-prev-btn"
+                        disabled={boundedPlateIdx === 0}
+                        onClick={() => setActivePlateIdx((p) => Math.max(0, p - 1))}
+                        className="px-4 py-2 border border-[#D8D3CA] bg-[#FAF8F5] hover:border-[#141413] disabled:opacity-35 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <ChevronLeft size={13} />
+                        <span>Previous</span>
+                      </button>
+
+                      <span className="font-mono text-[10px] text-[#6E6A63] hidden sm:inline">
+                        Use ← / → keys to turn spreads
+                      </span>
+
+                      <button
+                        type="button"
+                        data-testid="spread-next-btn"
+                        disabled={boundedPlateIdx >= manifest.plates.length - 1}
+                        onClick={() =>
+                          setActivePlateIdx((p) => Math.min(manifest.plates.length - 1, p + 1))
+                        }
+                        className="px-4 py-2 bg-[#141413] text-white hover:opacity-90 disabled:opacity-35 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>Next Spread</span>
+                        <ChevronRight size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
+        </main>
+      ) : (
+        <main
+          data-testid="published-reader-scroll-view"
+          data-presentation-preset={editionPresentationTokens.presentation.preset}
+          className={`max-w-5xl mx-auto px-4 sm:px-8 pt-10 ${editionPresentationTokens.spacing.sectionGapClass}`}
+        >
+          {/* Edition Masthead */}
+          <section
+            className={`space-y-6 border-b border-[#D8D3CA] pb-10 flex flex-col ${editionPresentationTokens.mastheadAlignClass}`}
+          >
+            <div className="w-full flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.24em] text-[#6E6A63]">
+              <span>
+                {zine.content.tombstone?.accession_note || 'MIMI PUBLISHED MONOGRAPH'}
+              </span>
+              <span className="px-2.5 py-0.5 border border-[#0D7A53]/30 bg-[#E6F7F0] text-[#0D7A53] font-bold">
+                {effectiveVisibility.toUpperCase()} EDITION ·{' '}
+                {manifest.plates.length} PLATES
+              </span>
+            </div>
+
+            <div className="space-y-2 max-w-3xl">
+              <h1
+                className={`${editionPresentationTokens.fonts.headingClass} text-5xl sm:text-6xl lg:text-7xl leading-[0.96] tracking-tight`}
+              >
+                {toEditorialTitleCase(zine.title)}
+              </h1>
+              {(manifest.subtitle || zine.subtitle) && (
+                <p className="font-serif italic text-2xl text-[#6E6A63]">
+                  {manifest.subtitle || zine.subtitle}
+                </p>
+              )}
+            </div>
+
+            {(manifest.abstract || zine.abstract) && (
+              <p
+                className={`${editionPresentationTokens.fonts.bodyClass} text-base text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
+              >
+                {manifest.abstract || zine.abstract}
+              </p>
+            )}
+
+            <blockquote className="font-serif italic text-2xl sm:text-3xl text-[#524E48] leading-relaxed border-y border-[#D8D3CA] py-5 max-w-2xl">
+              “{normalizeEditorialSentenceCase(zine.content.oracular_mirror)}”
+            </blockquote>
+
+            {manifest.externalLinks && manifest.externalLinks.length > 0 && (
+              <div className="flex flex-wrap gap-2.5 pt-2">
+                {manifest.externalLinks.map((link) => (
+                  <a
+                    key={link.url}
+                    href={link.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-4 py-2 border border-[#109E6C]/50 bg-white text-[#0D7A53] hover:bg-[#E6F7F0] font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors"
+                  >
+                    <span>{link.label}</span>
+                    <ExternalLink size={12} />
+                  </a>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* All Compiled Plates in Adaptive Editorial Sequence */}
+          <div className={editionPresentationTokens.spacing.sectionGapClass}>
+            {manifest.plates.map((plate, plateIdx) => {
+              const variant = editionPresentationTokens.getPlateLayoutVariant(plateIdx);
+              const isSplit = variant === 'asymmetric-left' || variant === 'asymmetric-right' || variant === 'paired' || variant === 'essay-first';
+              const mediaFirst = variant === 'asymmetric-left' || variant === 'paired';
+              const mediaColSpan =
+                variant === 'essay-first'
+                  ? 'lg:col-span-5'
+                  : variant === 'paired'
+                  ? 'lg:col-span-6'
+                  : 'lg:col-span-7';
+              const textColSpan =
+                variant === 'essay-first'
+                  ? 'lg:col-span-7'
+                  : variant === 'paired'
+                  ? 'lg:col-span-6'
+                  : 'lg:col-span-5';
+
+              return (
+                <article
+                  key={plate.plateCode || plate.plateNumber}
+                  className={`${editionPresentationTokens.spacing.cardPaddingClass} border border-[#D8D3CA] bg-white space-y-6`}
+                >
+                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] border-b border-[#E5E0D8] pb-3">
+                    <span className="text-[#0D7A53] font-bold">
+                      {plate.subhead || `EDITION PLATE ${plate.plateNumber}`}
+                    </span>
+                    <span>
+                      {plate.plateCode} · {plate.plateNumber}/{manifest.plates.length}
+                    </span>
+                  </div>
+
+                  {plate.customLayout?.elements && plate.customLayout.elements.length > 0 ? (
+                    <div className="relative mx-auto w-full max-w-xl aspect-[3/4] border border-[#E5E0D8] bg-[#FBF9F5] overflow-hidden">
+                      {plate.customLayout.elements.map((el) => (
+                        <div
+                          key={el.id}
+                          style={{
+                            position: 'absolute',
+                            top: `${el.style.top}%`,
+                            left: `${el.style.left}%`,
+                            width: `${el.style.width}%`,
+                            height: el.style.height ? `${el.style.height}%` : 'auto',
+                            zIndex: el.style.zIndex ?? 1,
+                            opacity: el.style.opacity ?? 1,
+                          }}
+                        >
+                          {el.type === 'image' && (
+                            <img
+                              src={el.content}
+                              alt={plate.headline}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                          {el.type === 'box' && (
+                            <div
+                              className="w-full h-full border border-[#D8D3CA]"
+                              style={{ backgroundColor: el.style.backgroundColor || '#EBE6DF' }}
+                            />
+                          )}
+                          {el.type === 'text' && (
+                            <div
+                              className="p-2 break-words"
+                              style={{
+                                fontSize: `${el.style.fontSize || 1.2}rem`,
+                                fontFamily: el.style.fontFamily,
+                                color: el.style.color || '#1C1917',
+                                fontStyle: el.style.fontStyle,
+                                fontWeight: el.style.fontWeight,
+                              }}
+                            >
+                              {el.content}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : isSplit && plate.imageUrl ? (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
+                      <figure
+                        className={`${mediaColSpan} space-y-2 ${
+                          mediaFirst ? 'lg:order-1' : 'lg:order-2'
+                        }`}
+                      >
+                        <div className="overflow-hidden border border-[#E5E0D8] bg-[#121214] aspect-[4/3]">
+                          <img
+                            src={plate.imageUrl}
+                            alt={plate.headline}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <figcaption className="font-serif italic text-xs text-[#6E6A63]">
+                          Fig. {String(plate.plateNumber).padStart(2, '0')} —{' '}
+                          {plate.subhead || plate.plateCode}
+                        </figcaption>
+                      </figure>
+
+                      <div
+                        className={`${textColSpan} space-y-4 ${
+                          mediaFirst ? 'lg:order-2' : 'lg:order-1'
+                        }`}
+                      >
+                        <h2
+                          className={`${editionPresentationTokens.fonts.headingClass} text-3xl sm:text-4xl text-[#141413] leading-tight`}
+                        >
+                          {toEditorialTitleCase(plate.headline)}
+                        </h2>
+                        <p
+                          className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-lg text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${
+                            plateIdx === 0
+                              ? 'first-letter:text-5xl first-letter:font-serif first-letter:float-left first-letter:mr-3 first-letter:leading-none'
+                              : ''
+                          }`}
+                        >
+                          {normalizeEditorialSentenceCase(plate.bodyCopy)}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-5">
+                      <h2
+                        className={`${editionPresentationTokens.fonts.headingClass} text-3xl sm:text-4xl text-[#141413]`}
+                      >
+                        {toEditorialTitleCase(plate.headline)}
+                      </h2>
+
+                      {plate.imageUrl && (
+                        <figure className="space-y-2">
+                          <div className="overflow-hidden border border-[#E5E0D8] bg-[#121214] aspect-[16/10]">
+                            <img
+                              src={plate.imageUrl}
+                              alt={plate.headline}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <figcaption className="font-serif italic text-xs text-[#6E6A63]">
+                            Fig. {String(plate.plateNumber).padStart(2, '0')} —{' '}
+                            {plate.subhead || plate.plateCode}
+                          </figcaption>
+                        </figure>
+                      )}
+
+                      <p
+                        className={`${editionPresentationTokens.fonts.bodyClass} text-lg sm:text-xl text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
+                      >
+                        {normalizeEditorialSentenceCase(plate.bodyCopy)}
+                      </p>
+                    </div>
+                  )}
+
+                  {(plate.treatmentNegative || manifest.treatmentNegative) && (
+                    <div
+                      data-testid={`published-plate-negative-${plate.plateNumber}`}
+                      className="pt-3 border-t border-[#E5E0D8] font-mono text-[10px] tabular-nums text-[#6E6A63]"
+                    >
+                      Treatment Negative{' '}
+                      <span className="font-semibold text-[#0D7A53]">
+                        {(plate.treatmentNegative || manifest.treatmentNegative)?.catalogueCode}
+                      </span>{' '}
+                      · v{(plate.treatmentNegative || manifest.treatmentNegative)?.treatmentVersion || 1}{' '}
+                      · {(plate.treatmentNegative || manifest.treatmentNegative)?.title}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+
+          {Array.isArray(zine?.content?.materialIndex) &&
+            zine.content.materialIndex.length > 0 && (
+              <MaterialIndexPanel
+                entries={zine.content.materialIndex}
+                mode="public"
+              />
+            )}
+
+          {relatedEditions.length > 0 && (
+            <section className="pt-8 border-t border-[#D8D3CA] space-y-4">
+              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] block">
+                CONNECTED FIELD GUIDE &amp; STAPLE WORKS
+              </span>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {relatedEditions.map((rel) => {
+                  const relSlug = buildZineSlug(rel.title, rel.id, rel.slug);
+                  return (
+                    <button
+                      key={rel.id}
+                      type="button"
+                      onClick={() => onNavigateToSlug?.(relSlug)}
+                      className="p-4 border border-[#D8D3CA] bg-white hover:border-[#141413] text-left space-y-1.5 transition-colors cursor-pointer"
+                    >
+                      <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#0D7A53] block">
+                        /z/{relSlug} · {(rel.edition || 'edition').toUpperCase()}
+                      </span>
+                      <div className="font-serif italic text-xl text-[#141413]">
+                        {rel.title}
+                      </div>
+                      {rel.subtitle && (
+                        <div className="font-serif italic text-xs text-[#6E6A63] line-clamp-1">
+                          {rel.subtitle}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Minimalist Colophon Drawer + Sonic Colophon */}
+          <footer className="pt-8 border-t border-[#D8D3CA] space-y-5">
+            <SonicColophonBar
+              spec={manifest.sonicSignature}
+              editionCode={manifest.provenanceCode}
+              audioUrl={effectiveAudioUrl}
+              isPlaying={isPlayingTrack}
+              onTogglePlay={handleToggleTrackAudio}
+              variant="monograph"
+            />
+
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <MimiWordmark height={18} variant="ink" title={null} className="opacity-80" />
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-[#6E6A63]">
+                  MIMI::YOU ARCHIVAL COLOPHON · {manifest.provenanceCode}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowColophon((p) => !p)}
+                className="font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] underline cursor-pointer"
+              >
+                {showColophon ? 'Hide Colophon' : 'How This Was Composed →'}
+              </button>
+            </div>
+
+            {showColophon && (
+              <div className="p-5 border border-[#D8D3CA] bg-[#F4F0E8] font-mono text-xs space-y-2 text-[#524E48]">
+                <p>
+                  Published via Mimi Editorial Press · Canonical Route:{' '}
+                  https://www.mimi.you/z/{manifest.slug}
+                </p>
+                <p>
+                  Semiotic Touchpoint Novelty Key:{' '}
+                  {semioticTouchpoints.inquiry.noveltyKey || 'ver_01'}
+                </p>
+              </div>
+            )}
+          </footer>
+        </main>
+      )}
+
+      {/* Embed Code Generator Modal */}
+      {showEmbedModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setShowEmbedModal(false)}
+        >
+          <div
+            className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-nous-surface border border-nous-border rounded-2xl shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <h3 className="font-serif italic text-lg text-nous-text font-bold">
+                  Embed Published Zine Monograph
+                </h3>
+                <p className="font-mono text-[9px] text-nous-subtle uppercase tracking-wider">
+                  Interactive 4:3, 9:16, or 3:4 embeds with plate artwork images
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEmbedModal(false)}
+                className="text-nous-subtle hover:text-nous-text cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <EmbedConfigurator
+              manifest={manifest}
+              zine={zine}
+              activePlateIndex={activePlateIdx}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

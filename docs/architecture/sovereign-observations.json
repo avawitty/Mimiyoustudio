@@ -1,0 +1,203 @@
+{
+  "schemaVersion": 1,
+  "asOf": "2026-11-21",
+  "repository": "avawitty/mimiyou",
+  "mainSha": "366cb066228f3207ca831914836d969adf12bbdf",
+  "handoffSha256": "8b441c251f85da03df61b84cda502c6cde1f4d7ec6ae630bbe4f63a6dc049269",
+  "authorization": "The creator subsequently authorized merges, deployments and billing changes in this thread. Historical handoff exclusions remain historical context. Readiness still requires technical evidence; no instruction here publishes private creator material.",
+  "production": {
+    "deploymentId": "dpl_C4mA3xGEDgYqM4vvKbtyDKXVysD6",
+    "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+    "domain": "www.mimi.you",
+    "observed": "READY; custom-domain health 200, invalid Pocket Baton 400, unknown publication 404. This smoke does not prove account persistence or publication privacy."
+  },
+  "branchHeads": {
+    "stagedIntegration": "c927a207a45a8044e50a7fcaf0acb7afff4e804a",
+    "privacyFix": "85671504ef5aa46cf9fa33cf8a20c00cfbe0049e",
+    "profileTailor": "5ef08c507c2aae0fc17d3195248a959b33aabf1d",
+    "studioPocket": "a6feaf222f587ff73fc8272f3a10d11585e7d2b6",
+    "wardrobeEdit": "603fe1856785912cf1518390ec0c101bbcab0140"
+  },
+  "releaseDependencies": [
+    "Firebase CLI has no authenticated deployment session; private-state rules have not been deployed. PR16 must precede PR18/PR21 integration, with rules before bundle and authenticated reload checks. Follow-up navigation, delayed hydration and save-blocked recovery findings are repaired in the latest candidate; latest-head review and authenticated runtime checks remain required.",
+    "Public Aperture fixes are merged into the staged integration, not main or the live domain. Its subsequent runtime/main reconciliation at c927a20 requires fresh exact-head validation.",
+    "Stripe read-only observation: Mimi Zine live account has one active and one paused legacy $850/year subscription. Neither was changed. Production checkout credentials, webhook event/configuration parity, durable server ledger and legacy benefits remain unresolved.",
+    "Edition migration follows public privacy and durable authoring round trips; no destructive history rewrite is justified by these local tests."
+  ],
+  "tickets": {
+    "gate-00": {
+      "status": "RECONCILED_SNAPSHOT",
+      "finding": "Original main 1103ad9, recovered PR12/13 and competing billing PR14 were compared. Main now includes PR9, PR15, PR17 and PR19. Later branch movement is recorded separately.",
+      "next": "Refresh branch heads before each implementation and validate exact diffs; do not merge overlapping alternatives wholesale.",
+      "sources": [
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "docs/reviews/2026-11-21-handoff-reconciliation.md"
+        },
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "docs/reviews/sovereign-architecture/README.md"
+        }
+      ]
+    },
+    "gate-01": {
+      "status": "PARTIAL_LIVE",
+      "finding": "PR17 removed automatic MIO fixtures, preserved creator edits/decisions, and marked unfetched URL labels derived with no stock art. Whole-account Ghost defaults and legacy owner isolation remain open.",
+      "next": "Complete truly blank guest/account, explicit demo and recoverable owner migration tests, including no approved founder records.",
+      "sources": [
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "src/services/mimiIntelligenceService.ts"
+        },
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "src/services/referenceResolver.ts"
+        },
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "src/contexts/UserContext.tsx"
+        }
+      ]
+    },
+    "gate-02": {
+      "status": "PARTIAL_LIVE",
+      "finding": "PR19 implements selected local Pocket-image version grants, endpoint validation and a private dispatch receipt. Custody is client_asserted; coverage is local_pocket_images. Compact cloud persistence omits the receipt. PR16 adds exact-calibration approval and canonical approved history. A follow-up regression reproduced stale-tab revision adoption; the repair retains conflict baselines across reopening. All 288 local tests pass; latest-head CI/review and live rule rollout remain separate checks.",
+      "next": "Bind server identity/custody, preserve the receipt through private cloud reload, and extend grants to references, source text, treatments and approved proofs without implicit inheritance.",
+      "sources": [
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "src/utils/editorialBaton.ts"
+        },
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "tests/editorial-baton.test.ts"
+        },
+        {
+          "commit": "5ef08c507c2aae0fc17d3195248a959b33aabf1d",
+          "path": "src/hooks/useTailorApproval.ts"
+        }
+      ]
+    },
+    "gate-03": {
+      "status": "PATCHED_STAGED_NOT_LIVE",
+      "finding": "PR22 closes nested disclosure, private visibility bypasses and static-embed leaks; 335 local tests passed at the privacy candidate, including redaction-safe reader rendering. It was merged into PR13. No durable ExposureEvent or creator-bound server consent is established.",
+      "next": "Validate latest staged head, reconcile durable publication/consent, deploy matching boundaries, then repeat adversarial public reader/embed checks on the deployed build.",
+      "sources": [
+        {
+          "commit": "85671504ef5aa46cf9fa33cf8a20c00cfbe0049e",
+          "path": "src/utils/publicAperture.ts"
+        },
+        {
+          "commit": "85671504ef5aa46cf9fa33cf8a20c00cfbe0049e",
+          "path": "docs/reviews/public-aperture-privacy.md"
+        }
+      ]
+    },
+    "gate-04": {
+      "status": "TECHNICALLY_GATED",
+      "finding": "Main still uses local commercial state. PR13 and PR14 represent different architectures. Existing live subscribers and webhook were observed read-only; new activation was not performed.",
+      "next": "Choose and verify a durable architecture, preserve exact legacy benefits, configure production secrets and webhook coverage, run sandbox lifecycle tests, and observe provider spend before Entry activation.",
+      "sources": [
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "src/data/commercialCatalog.ts"
+        },
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "src/services/billingCatalog.ts"
+        },
+        {
+          "commit": "c927a207a45a8044e50a7fcaf0acb7afff4e804a",
+          "path": "docs/stripe-integration/validation-stage-20261121.md"
+        }
+      ]
+    },
+    "build-05": {
+      "status": "WAITING_FOR_P0_BOUNDARIES",
+      "finding": "IssueAuthoringEnvelope remains a proposed authority; no consolidated edition migration has been applied. PR16 working drafts and immutable approvals are a prerequisite, not the entire edition register.",
+      "next": "Inventory current authoring/history/publication envelopes; choose one authority and reversible migration with private reload/export and immutable proof compatibility tests.",
+      "sources": [
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "src/utils/zinePersistence.ts"
+        },
+        {
+          "commit": "5ef08c507c2aae0fc17d3195248a959b33aabf1d",
+          "path": "docs/specs/profile-and-tailor-persistence.md"
+        }
+      ]
+    },
+    "build-06": {
+      "status": "AUDIT_PENDING",
+      "finding": "AudioSessionController exists. Shared-session ownership, OS dictation duplication, transcript event identity, cleanup and recipient enforcement are not certified.",
+      "next": "Trace mic and dictation through start/stop/unmount/account changes; add event deduplication and explicit linguistic/refraction consent tests.",
+      "sources": [
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "src/components/AudioSessionController.tsx"
+        }
+      ]
+    },
+    "build-07": {
+      "status": "PROPOSED",
+      "finding": "Site JSON-LD is live but is not a selected-media semantic export. No portable consent-scoped MediaSynthesisExport is established.",
+      "next": "Specify versioned source/provenance/evidence and selected-only projection; test omission of private/unselected evidence and portable reload.",
+      "sources": [
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "public/mimi-you.jsonld"
+        },
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "docs/structured-data.md"
+        }
+      ]
+    },
+    "build-08": {
+      "status": "IMPLEMENTED_IN_THIS_CANDIDATE",
+      "finding": "This developer-only compiler pins the exact handoff and reviewed observations, validates source paths at immutable commits, generates the first three P0 briefs and indexes all 95 nodes. It does not convert historical workspace claims into runtime proof.",
+      "next": "Regenerate and check after repository/release observations change; keep evidence and status review explicit.",
+      "sources": [
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "docs/specs/00-living-system-architecture.md"
+        }
+      ]
+    },
+    "build-09": {
+      "status": "OPTIONAL_AFTER_CORE_TRUST",
+      "finding": "Professional evidence and marketplace claims remain proposed trust work. There is no verified registry or blanket creator publication consent.",
+      "next": "Connect each optional claim to source, truth status and explicit creator approval; separate payment eligibility from portfolio evidence.",
+      "sources": [
+        {
+          "commit": "366cb066228f3207ca831914836d969adf12bbdf",
+          "path": "docs/specs/00-living-system-architecture.md"
+        }
+      ]
+    }
+  },
+  "capabilities": {
+    "editorial-baton": "gate-02",
+    "evidence-ledger": "gate-01",
+    "edition-register": "build-05",
+    "exposure-ledger": "gate-03",
+    "build-brief-compiler": "build-08",
+    "identity-migration": "gate-01",
+    "media-synthesis": "build-07",
+    "scribe-capture": "build-06",
+    "professional-evidence": "build-09",
+    "commerce-proof": "build-09"
+  },
+  "capabilityCaveats": {
+    "evidence-ledger": "URL metadata truth is only the first correction. EvidenceEntry, LacunaRecord and a cross-chamber truth-status graph remain proposed.",
+    "exposure-ledger": "A safe projection does not itself establish durable ExposureEvent persistence or creator consent.",
+    "identity-migration": "No whole-account isolation claim follows from MIO fixture cleanup or the PR16 local migration tests.",
+    "commerce-proof": "Core billing readiness is separately tracked by gate-04; marketplace credibility is optional later work."
+  },
+  "capabilityStatusOverrides": {
+    "evidence-ledger": "PROPOSED_LEDGER; URL_CORRECTION_LIVE",
+    "exposure-ledger": "PROPOSED_LEDGER; PROJECTION_PATCHED_STAGED",
+    "identity-migration": "PARTIAL; WHOLE_ACCOUNT_ISOLATION_OPEN",
+    "commerce-proof": "OPTIONAL_AFTER_CORE_TRUST"
+  }
+}

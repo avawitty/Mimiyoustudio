@@ -1,0 +1,4187 @@
+import type { SonicColophonSpec } from './types/sonicSignature';
+import type { EditorialPresentation } from './utils/editorialPresentation';
+export type { EditorialPresentation } from './utils/editorialPresentation';
+
+export interface ZineTombstone {
+  title: string;
+  temporal_range: string;
+  materials: string;
+  source: string;
+  accession_note: string;
+}
+
+export interface ZineAnalysis {
+  visualPalette: string[];
+  colorTheory?: string;
+  emotionalPalette: string[];
+  recurringThemes: string[];
+  centralMetaphor: string;
+  logicTrace?: string;
+  vibeIndex: string[];
+}
+
+export interface SemioticTouchpointObject {
+  id?: string;
+  name?: string;
+  title: string;
+  signified?: string;
+  category: string;
+  provenanceOrPrice?: string;
+  description?: string;
+  sourceUri?: string;
+  imageUrl?: string;
+  isSavedToPocket?: boolean;
+  primaryObject?: string;
+  secondaryObject?: string;
+  signifiedRealm?: string;
+  materialSubstrate?: string;
+  provocationNote?: string;
+}
+
+export interface SemioticTouchpointLexicon {
+    term: string;
+    partOfSpeech?: string;
+    etymologyOrCadence?: string;
+    definition?: string;
+    contextualUsage?: string;
+    termA?: string;
+    termB?: string;
+    termC?: string;
+    termD?: string;
+    termE?: string;
+    isSavedToLexicon?: boolean;
+}
+export interface SemioticTouchpointInquiry {
+    fieldOrTopic?: string;
+    guidingQuestion?: string;
+    suggestedScryQuery: string;
+    searchGroundingSources?: Array<{ title?: string; uri: string }>;
+    interrogationQuestion?: string;
+    curatorialThesis?: string;
+    speculativeDissonance?: string;
+    observationNote?: string;
+    noveltyKey?: string;
+    sourceIds?: string[];
+    searchGroundingBenefit?: string;
+}
+export interface SemioticTouchpointsPlate {
+  id?: string;
+  subtitle?: string;
+  numberCode?: string;
+  touchpoints?: SemioticTouchpointObject[];
+  object: SemioticTouchpointObject;
+  lexicon: SemioticTouchpointLexicon;
+  inquiry: SemioticTouchpointInquiry;
+  zineId?: string;
+  generationRunId?: string;
+  noveltyKey?: string;
+}
+
+export interface ChromaticSwatch {
+  hex: string;
+  name: string;
+  astrologicalRationale: string;
+}
+
+export interface CelestialInput {
+  birthDate?: string;
+  birthTime?: string | null;
+  utcOffset?: string | number | null;
+  utcOffsetMinutes?: number | null;
+  birthLocation?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  isUserAuthorized?: boolean;
+  includedInPublication?: boolean;
+  currentTransitDate?: string;
+  activeScryTags?: string[];
+  zineTitle?: string;
+  zineTheme?: string;
+}
+
+export interface AstronomicalEphemerisData {
+  julianDayUtc: number;
+  exactInstantVerified: boolean;
+  solarLongitudeDeg: number;
+  solarLongitudeRangeDeg?: [number, number];
+  sunSign: string | null;
+  sunCuspCandidates?: [string, string];
+  lunarLongitudeDeg: number | null;
+  lunarLongitudeSpanDeg?: [number, number];
+  moonSign: string | null;
+  moonCuspCandidates?: [string, string];
+  lunarElongationDeg: number | null;
+  lunarIlluminationFraction: number | null;
+  lunarPhaseLabel: string | null;
+  localSiderealTimeDeg: number | null;
+  ascendantLongitudeDeg: number | null;
+  risingSign: string | null;
+  verifiedInputs: {
+    birthDate: boolean;
+    birthTime: boolean;
+    utcOffset: boolean;
+    coordinates: boolean;
+  };
+  omittedMeasurements: string[];
+  astronomicalSummary: string;
+}
+
+export interface SymbolicCelestialInterpretation {
+  rulingPlanet?: string | null;
+  archetypalHouse?: string | null;
+  dominantElement?: 'Fire' | 'Earth' | 'Air' | 'Water' | null;
+  dominantModality?: 'Cardinal' | 'Fixed' | 'Mutable' | null;
+  temperamentSummary?: string;
+  canonicalSymbolism?: string;
+  scryThemeCrossover?: string;
+  materialAffinity: string[];
+  chromaticCalibration: ChromaticSwatch[];
+  symbolicBasis: string[];
+  symbolicDisclaimer: string;
+}
+
+export interface CelestialInputSnapshot {
+  birthDate?: string;
+  birthTime?: string | null;
+  utcOffsetMinutes?: number | null;
+  birthLocation?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface CelestialCalibrationPlate {
+  id?: string;
+  title?: string;
+  status?: 'unauthorized' | 'authorized';
+  sunSign: string;
+  moonSign?: string | null;
+  risingSign?: string | null;
+  astrologicalInsight?: string;
+  symbolicAlignments?: string[];
+  enabled?: boolean;
+  isUserAuthorized?: boolean;
+  includedInPublication?: boolean;
+  dominantElement?: string;
+  elementalPaletteBias: string[];
+  materialAffinity: string[];
+  temperamentSummary?: string;
+  narrativeMotif?: string;
+  calculatedDataSummary?: string;
+  canonicalSymbolism?: string;
+  scryThemeCrossover?: string;
+  activeScryTags?: string[];
+  chromaticCalibration?: ChromaticSwatch[];
+  astronomical?: AstronomicalEphemerisData | null;
+  symbolic?: SymbolicCelestialInterpretation | null;
+  inputSnapshot?: CelestialInputSnapshot | null;
+}
+
+export type ArtifactSourceCategory =
+  | 'source_specimen'
+  | 'uploaded_material'
+  | 'mimi_interpretation'
+  | 'community_contribution';
+
+export interface ZineArtifactBoxItem {
+  id: string;
+  title: string;
+  type: string;
+  url?: string;
+  imageUrl?: string;
+  description?: string;
+  metaLabel?: string;
+  savedAt?: number;
+  isDepositedToPocket?: boolean;
+  sourceUri?: string;
+  sourceCategory?: ArtifactSourceCategory;
+  authorHandle?: string;
+  specimenHandle?: string;
+}
+
+export interface ScreenwriteDialogueLine {
+  character: string;
+  parenthetical?: string;
+  line: string;
+}
+
+export interface ScreenwritePlate {
+  id: string;
+  sceneHeading: string;
+  setting: string;
+  action: string;
+  sensoryAtmosphere: string;
+  dialogue: ScreenwriteDialogueLine[];
+  visualPrompt?: string;
+  imageUrl?: string;
+}
+
+export interface ConclusionPlate {
+  id: string;
+  title: string;
+  centralQuestionRevisited: string;
+  keyDiscoveries: string[];
+  unresolvedTensions: string[];
+  finalEditorialObservation: string;
+  imagePrompt?: string;
+  imageUrl?: string;
+}
+
+export interface PlateVoiceComment {
+  id: string;
+  plateId: string;
+  authorId: string;
+  authorHandle: string;
+  audioUrl: string;
+  durationSeconds: number;
+  transcript: string;
+  promotedToNarrative?: boolean;
+  createdAt: string;
+}
+
+export interface GenerationProvenance {
+  id: string;
+  zineId: string;
+  plateId?: string;
+  modelId: string;
+  timestamp: string;
+  resolvedReferences: ResolvedReference[];
+  activeScryTags: string[];
+  groundingSources: { title: string; uri: string }[];
+  noveltyScore?: string;
+  summaryNote: string;
+}
+
+export interface BiosemioticsPlate {
+  id?: string;
+  mode: 'morphological' | 'systems-analogy' | 'scientific-inquiry';
+  title?: string;
+  concept: string;
+  biologicalDefinition: string;
+  creativeApplication: string;
+  relationshipType: string;
+  morphologicalPrinciple?: string;
+  signClassification?: string;
+  guardrailsNotice?: string;
+  svgDiagramDataUri?: string;
+  numberCode?: string;
+  imageUrl?: string;
+  organismAnalogy?: string;
+  editorialTranslation?: string;
+  ethicalGuardrailNote?: string;
+}
+
+export interface PalimpsestDirectiveProvenance {
+  directiveVersionId: string;
+  directiveVersion: string;
+  editionRoman: string;
+  revisionNumber: number;
+  directive: string;
+  decree: string;
+  revisionStatus: 'Original' | 'Revised';
+  originalDirectiveVersionId?: string;
+  originalDirective?: string;
+  originalDecree?: string;
+  boundAt: number;
+  constitutionalRef: '§2.1';
+}
+
+export interface GenerationMetrics {
+  modelUsed?: string;
+  mode: 'lite' | 'standard' | 'deep';
+  latencyMs: number;
+  timeoutMs?: number;
+  attemptedModels?: string[];
+  searchGroundingCount?: number;
+}
+
+export interface GenerationFailureState {
+  message: string;
+  code: 'AUTH_REQUIRED' | 'TIMEOUT' | 'NOT_CONFIGURED' | 'AI_FAILED' | 'INCOMPLETE_RESPONSE' | 'NETWORK_ERROR';
+  mode: 'lite' | 'standard' | 'deep';
+  timeoutMs?: number;
+  elapsedMs?: number;
+  retryable: boolean;
+  attemptedModels?: string[];
+  source: 'studio' | 'regenerate';
+  timestamp: number;
+}
+
+export interface ZineContent {
+  editorialBaton?: import('./utils/editorialBaton').EditorialBatonPacket;
+  usedContextReceipt?: import('./utils/editorialBaton').UsedContextReceipt;
+  referenceLedger?: { title: string; uri: string; domain?: string; snippet?: string }[];
+  generationMode?: 'ai' | 'local-template';
+  generationMetrics?: GenerationMetrics;
+  fallbackReason?: string;
+  title: string;
+  tombstone: ZineTombstone;
+  oracular_mirror: string;
+  expanded_reflection: string;
+  archetype_identity?: string;
+  culturalContext?: string;
+  analysis?: ZineAnalysis;
+  pages: ZinePage[];
+  voiceoverScript: string;
+  ambientDirection: string;
+  soundtrackUrl?: string;
+  soundtrackLyrics?: string;
+  sourceArtifacts?: {
+    url: string;
+    type: 'image' | 'video' | 'audio';
+    analysis?: string;
+    style?: Partial<EditorElementStyle>;
+  }[];
+  coverMediaUrl?: string;
+  coverImagePrompt?: string;
+  semioticTouchpoints?: SemioticTouchpointsPlate;
+  biosemioticsPlate?: BiosemioticsPlate;
+  mirrorSpecimenPlate?: MirrorSpecimenPlate;
+  seedPrompt?: string;
+  artifactBox?: ZineArtifactBoxItem[];
+  provocation?: string;
+  celestialCalibration?: CelestialCalibrationPlate;
+  structuralConclusion?: string;
+  screenwritePlate?: ScreenwritePlate;
+  conclusionPlate?: ConclusionPlate;
+  voiceComments?: PlateVoiceComment[];
+  colophonProvenance?: GenerationProvenance;
+  editorialDocument?: EditorialDocument;
+  accessionUsage?: AccessionUsage[];
+  accessionUsageLedger?: Array<{ accessionId: string; usedIn: string[]; notes?: string }>;
+  coverCovenantReceipt?: CoverCovenantReceipt;
+  directiveProvenance?: PalimpsestDirectiveProvenance;
+  coverComposite?: CoverCompositeMonograph;
+  culturalAtlas?: CulturalAtlasData;
+  researchIntelligence?: ZineResearchIntelligence;
+  editorialBlueprint?: EditorialBlueprint;
+  studioConfig?: StudioSessionConfig;
+  sessionProvenance?: StudioSessionProvenance;
+  activeTreatment?: TreatmentRecipe | null;
+  treatmentNegative?: TreatmentNegativeStamp | null;
+  treatmentIntensity?: number;
+  treatmentExecutionMode?: TreatmentExecutionMode;
+  treatmentScope?: TreatmentStudioScope;
+  treatmentSelectedPlates?: number[];
+  assetProvenance?: ProcessedAssetProvenance[];
+  sonicSignature?: SonicColophonSpec | null;
+  editorialPresentation?: EditorialPresentation;
+  /** Frozen Wardrobe & Edit material references authorized for this edition */
+  materialReferences?: MaterialReference[];
+  /** Immutable Material Index attribution ledger ("Objects in this edition") */
+  materialIndex?: MaterialIndexEntry[];
+}
+
+export interface ZinePage {
+  id?: string;
+  pageNumber: number;
+  layoutType:
+    | 'cover'
+    | 'full-bleed-image'
+    | 'editorial-spread'
+    | 'minimal-script'
+    | 'museum-label'
+    | 'brutalist-fragment'
+    | 'source-artifact'
+    | 'collage'
+    | 'two-column-text'
+    | 'split-image-text'
+    | 'sponsored-spread';
+  headline?: string;
+  subhead?: string;
+  bodyCopy?: string;
+  imagePrompt: string;
+  audioNotes?: string;
+  voiceNoteUrl?: string;
+  originalMediaUrl?: string;
+  generatedVideoUrl?: string;
+  mediaType?: 'audio' | 'video' | 'image';
+  groundingSources?: { title: string; uri: string }[];
+  references?: PlateReference[];
+  textRevisions?: PlateTextRevision[];
+  imageCandidates?: PlateImageCandidate[];
+  voiceComments?: PlateVoiceComment[];
+  carouselRole?: CarouselPlateRole;
+  authorshipOrigin?: 'user' | 'ai_assisted' | 'ai_proposed';
+  sourceAccessionId?: string;
+  touchpointIds?: string[];
+  directiveVersionId?: string;
+  directiveProvenance?: PalimpsestDirectiveProvenance;
+  tactileLedger?: PlateTactileLedger;
+  groundingCitations?: PlateGroundingCitation[];
+  visualDirection?: PlateVisualDirection;
+  informationStackIds?: string[];
+  epistemicSummary?: string;
+  treatmentOverride?: TreatmentRecipe | null;
+  imageTreatmentOverride?: TreatmentRecipe | null;
+  treatmentNegative?: TreatmentNegativeStamp | null;
+  lastProvenanceId?: string;
+  customLayout?: {
+    elements: EditorElement[];
+    backgroundColor?: string;
+    editTrace?: { timestamp: number; note: string }[];
+  };
+}
+
+export interface EditorElementStyle {
+  top: number;
+  left: number;
+  width: number;
+  height?: number;
+  fontSize?: number;
+  fontFamily?: 'serif' | 'sans' | 'mono';
+  fontWeight?: '400' | '900';
+  color?: string;
+  backgroundColor?: string;
+  zIndex: number;
+  textAlign?: 'left' | 'center' | 'right' | 'justify';
+  opacity?: number;
+  letterSpacing?: string;
+  lineHeight?: number;
+  fontStyle?: 'normal' | 'italic';
+  rotation?: number;
+  objectFit?: 'cover' | 'contain' | 'fill';
+  aspectRatio?: string;
+}
+
+export interface EditorElement {
+  id: string;
+  type: 'text' | 'image' | 'box';
+  content: string;
+  style: EditorElementStyle;
+  voiceNoteUrl?: string;
+}
+
+export enum AppState {
+  IDLE = 'IDLE',
+  THINKING = 'THINKING',
+  REVEALED = 'REVEALED',
+  ERROR = 'ERROR',
+}
+
+export type CliqueRole = 'Editor' | 'Witness' | 'Ghost';
+
+export interface CelestialProfile {
+  enabled: boolean;
+  isUserAuthorized?: boolean;
+  birthDate: string;
+  birthTime?: string | null;
+  utcOffsetMinutes?: number | null;
+  birthLocation?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  influenceStrength?: 'Off' | 'Subtle' | 'Expressive';
+  sunSign: string;
+  moonSign: string | null;
+  risingSign: string | null;
+  mercurySign?: string;
+  venusSign?: string;
+  marsSign?: string;
+  astronomical?: AstronomicalEphemerisData;
+  elementalBalance: {
+    dominantElement: string;
+    dominantModality: string;
+    temperamentSummary: string;
+  };
+  symbolicTranslation: {
+    paletteBias: string[];
+    materialityAndTexture: string[];
+    recurringMotifs: string[];
+  };
+  computedAt: number;
+}
+
+export interface EditorialFrequencyProfile {
+  version: number;
+  melancholy: number; // 0-100
+  irony: number; // 0-100
+  glamour: number; // 0-100
+  grit: number; // 0-100
+  esotericism: number; // 0-100
+  updatedAt: number;
+  presetName?: string;
+  // Legacy 4-property backward compatibility fields
+  restraint?: number;
+  granularity?: number;
+  chiaroscuro?: number;
+  temporalDrift?: number;
+}
+
+export interface PublicIdentityManifest {
+  schemaVersion: number;
+  kind: 'mimi.public_identity';
+  handle: string;
+  displayName: string;
+  avatarUrl?: string;
+  isSwan: boolean;
+  cliqueRole: CliqueRole;
+  joinedDate: string;
+  publicInterests: string[];
+  sunSign?: string;
+  verifiedAt: number;
+}
+
+export interface PersonalizationManifest {
+  schemaVersion: number;
+  kind: 'mimi.personalization';
+  frequency: {
+    melancholy: number;
+    irony: number;
+    glamour: number;
+    grit: number;
+    esotericism: number;
+  };
+  generation: {
+    defaultTreatmentId?: string | null;
+    applyFrequencyToText: boolean;
+    applyFrequencyToImages: boolean;
+    preserveExplicitInstructions: boolean;
+  };
+  sharing: {
+    shareTasteWithFriends: boolean;
+    discoverableByHandle: boolean;
+  };
+  tailorPreferences?: {
+    dominantArchetype?: string;
+    inspirations?: string;
+    keywords?: string;
+    palette?: string;
+  };
+  updatedAt: number;
+}
+
+export interface AccountDataExport {
+  schemaVersion: number;
+  kind: 'mimi.account_archive';
+  uid: string;
+  handle: string;
+  exportedAt: number;
+  publicIdentity: PublicIdentityManifest;
+  personalization: PersonalizationManifest;
+  summary: {
+    totalZinesCount: number;
+    totalPocketItemsCount: number;
+    friendsCount: number;
+  };
+}
+
+export interface UserProfile {
+  cloudRevision?: number;
+  activeStyleDna?: StyleDNA;
+  aestheticFrequency?: EditorialFrequencyProfile | { restraint: number; granularity: number; chiaroscuro: number; temporalDrift: number };
+  frequencyProfile?: EditorialFrequencyProfile;
+  uid: string;
+  handle: string;
+  displayName?: string;
+  photoURL?: string;
+  avatarUrl?: string;
+  avatar?: string;
+  processingMode: 'movie' | 'list' | 'fever-dream';
+  currentSeason: 'rotting' | 'blooming' | 'frozen' | 'burning';
+  coreNeed: 'truth' | 'comfort' | 'chaos' | 'silence';
+  createdAt: number;
+  syncedUsers?: string[];
+  lastActive?: number;
+  cliqueRole?: CliqueRole;
+  isSwan?: boolean;
+  tier?: CharacterTier;
+  mimiCharacter?: MimiCharacter;
+  discoverableByHandle?: boolean;
+  preferredLanguage?: string;
+  syncStatus?: 'local' | 'synced' | 'failed';
+  lastSyncedAt?: number;
+  tasteProfile?: {
+    inspirations?: string;
+    favoriteMedia?: string;
+    keywords?: string;
+    primary_palette?: string[];
+    dominant_archetypes?: string[];
+  };
+  celestialProfile?: CelestialProfile | null;
+}
+
+export type ZineLifecycleState =
+  | 'draft'
+  | 'composing'
+  | 'reviewing'
+  | 'review'
+  | 'finalized'
+  | 'archived'
+  | 'published';
+
+export enum PublicationStatus {
+  PRIVATE = 'private',
+  CLIQUE = 'clique',
+  MAISON = 'maison',
+  PROSCENIUM = 'proscenium',
+  DRAFT = 'draft',
+}
+
+export type AudiencePermission = 'private' | 'clique' | 'maison' | 'proscenium';
+
+export type AnnotationType = 'annotation' | 'counterpoint' | 'reference' | 'question' | 'appreciation';
+
+export type StickyNoteColor = 'amber' | 'bone' | 'rose' | 'sage' | 'slate';
+
+export interface ZineAnnotation {
+  id: string;
+  zineId: string;
+  pageIndex?: number;
+  targetQuote?: string;
+  authorHandle: string;
+  authorAvatar?: string;
+  type: AnnotationType;
+  content: string;
+  timestamp: number;
+  visibility: 'private' | 'clique' | 'public';
+  // Inline & Multimodal extensions:
+  targetType?: 'text' | 'media' | 'general';
+  mediaAnchorId?: string;
+  mediaLabel?: string;
+  voiceMemoUrl?: string;
+  voiceMemoDuration?: number;
+  audioUrl?: string;
+  audioTitle?: string;
+  audioSourceType?: 'mic' | 'suno' | 'archive';
+  attachedImageUrl?: string;
+  attachedImageName?: string;
+  mediaSourceType?: 'upload' | 'archive';
+  mediaOriginTitle?: string;
+  stickyColor?: StickyNoteColor;
+  positionX?: number;
+  positionY?: number;
+}
+
+export type BiosemioticMode = 'morphological' | 'systems-analogy' | 'scientific-inquiry';
+
+export interface BiosemioticAnalysis {
+  id: string;
+  mode: BiosemioticMode;
+  concept: string;
+  biologicalDefinition: string;
+  creativeApplication: string;
+  relationshipType: 'analogy' | 'hypothesis' | 'evidence';
+  limitations: string;
+  sources: Array<{ title: string; uri?: string; citation?: string }>;
+  guardrailsNotice: string;
+  createdAt: number;
+}
+
+export interface ZineMetadata {
+  isPublic?: boolean;
+  publicationStatus?: PublicationStatus;
+  audiencePermission?: AudiencePermission;
+  id: string;
+  userId: string;
+  userHandle: string;
+  userAvatar?: string;
+  title: string;
+  tone: ToneTag;
+  coverImagePrompt?: string;
+  coverImageUrl?: string | null;
+  timestamp: number;
+  likes: number;
+  content: ZineContent;
+  isDeepThinking?: boolean;
+  engagementSlots?: number;
+  lifecycleState?: ZineLifecycleState;
+  revisionId?: string;
+  revisionNumber?: number;
+  parentZineId?: string | null;
+  branchLabel?: string;
+  tags?: string[];
+  visualAnchor?: string;
+  slug?: string;
+  slugAliases?: string[];
+  subtitle?: string;
+  edition?: 'foundational' | 'standard' | 'continuum' | 'staple';
+  collections?: string[];
+  featured?: boolean;
+  disciplines?: string[];
+  abstract?: string;
+  conceptualThesis?: string;
+  authorCredit?: string;
+  publicationDate?: string;
+  visibility?: PublicationVisibility;
+  relatedPublicationIds?: string[];
+  externalLinks?: Array<{
+    label: string;
+    url: string;
+    kind?: 'website' | 'video' | 'audio' | 'archive';
+  }>;
+  mediaBindings?: {
+    coverPlateUrl?: string;
+    specimenStillUrl?: string;
+    trailerOrAudioUrl?: string;
+    audioEmbedUrl?: string;
+    posterAspectRatio?: string;
+  };
+  editorialPresentation?: EditorialPresentation;
+}
+
+export interface Echo {
+  id: string;
+  userId: string;
+  userHandle: string;
+  userAvatar?: string;
+  type: 'audio' | 'text';
+  audioUrl?: string;
+  text?: string;
+  timestamp: number;
+  duration?: number;
+}
+
+export interface PocketFolder {
+  id: string;
+  name: string;
+  description?: string;
+  createdAt: number;
+  ownerId?: string;
+  updatedAt?: number;
+  schemaVersion?: number;
+  source?: string;
+  approvalState?: ApprovalState;
+  visibility?: PublicationVisibility;
+  parentFolderId?: string | null;
+  colorAccent?: string;
+  coverImageUrl?: string;
+}
+
+export type RefractionAnalyticalLens =
+  | 'comprehensive'
+  | 'material_chromatic'
+  | 'semiotic_tension'
+  | 'drift_gap';
+
+export interface PocketPlatePreview {
+  pageNumber: number;
+  headline?: string;
+  subhead?: string;
+  bodyCopy?: string;
+  layoutType?: string;
+  imageUrl?: string;
+  imagePrompt?: string;
+}
+
+export interface PocketItem {
+  id: string;
+  userId: string;
+  folderId?: string;
+  anchorIds?: string[];
+  source?: string;
+  approvalState?: ApprovalState;
+  archived?: boolean;
+  pinned?: boolean;
+  type:
+    | 'image'
+    | 'saved_plate'
+    | 'zine_card'
+    | 'mirror_reading'
+    | 'refraction_report'
+    | 'echo'
+    | 'palette'
+    | 'omen'
+    | 'script';
+  savedAt: number;
+  content: {
+    imageUrl?: string;
+    coverImageUrl?: string;
+    prompt?: string;
+    aspectRatio?: string;
+    zineId?: string;
+    zineTitle?: string;
+    zineArchetype?: string;
+    zineTone?: ToneTag;
+    plateNumber?: number;
+    plateHeadline?: string;
+    plateLayout?: string;
+    platePreviews?: PocketPlatePreview[];
+    mirrorReading?: MirrorReading;
+    savedReport?: ClinicalAuditReport;
+    userHandle?: string;
+    userAvatar?: string;
+    audioUrl?: string;
+    duration?: number;
+    colors?: string[];
+    colorTheory?: string;
+    emotions?: string[];
+    metaphor?: string;
+    omenText?: string;
+    scriptBody?: string;
+    scriptHeadline?: string;
+    anchorIds?: string[];
+  };
+}
+
+export type ToneTag =
+  | 'Corporate'
+  | 'Chic'
+  | 'Unhinged'
+  | 'Romantic'
+  | 'Cryptic'
+  | '2014-Tumblr'
+  | 'Academic'
+  | 'Calculated'
+  | 'Clinical'
+  | 'Brutalist'
+  | 'Obsessive'
+  | 'Melancholic'
+  | 'Playful'
+  | 'Editorial'
+  | 'Nihilist'
+  | 'Sovereign'
+  | 'Flâneur'
+  | 'Acid House'
+  | (string & {});
+
+export type AspectRatio =
+  | '1:1'
+  | '2:3'
+  | '3:2'
+  | '3:4'
+  | '4:3'
+  | '9:16'
+  | '16:9'
+  | '21:9';
+
+export type ImageSize = '1K' | '2K' | '4K';
+
+export interface SeasonReport {
+  currentVibe: string;
+  topScandal: {
+    headline: string;
+    summary: string;
+    structuralRisk: string;
+  };
+  cliqueLogic: string;
+  timestamp: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'model';
+  text: string;
+  timestamp: number;
+  modelUsed?: string;
+  groundingSources?: { title: string; uri: string }[];
+}
+
+export type AnchorType =
+  | 'theme' | 'person' | 'cultural_reference' | 'place' | 'material' | 'mood' | 'visual_motif' | 'private_tag'
+  | 'archetype'
+  | 'aesthetic'
+  | 'narrative'
+  | 'historical'
+  | 'specimen'
+  | 'spatial'
+  | 'textual'
+  | 'tonal';
+
+export type ApprovalState =
+  | 'draft'
+  | 'review'
+  | 'approved'
+  | 'archived'
+  | 'rejected'
+  | 'proposed'
+  | 'applied';
+
+export type PublicationVisibility = 'private' | 'shared' | 'public' | 'unlisted' | 'clique';
+
+export interface CryptographicLedgerRecord {
+  ledgerId: string;
+  sha256: string;
+  shortHash: string;
+  assetHash: string;
+  timestampIso: string;
+  status: 'VERIFIED_LEDGER' | 'ASSET_BOUND' | 'PROPOSED_UNVERIFIED';
+  algorithm: string;
+}
+
+export interface Anchor {
+  id: string;
+  ownerId?: string;
+  title?: string;
+  type?: AnchorType;
+  anchorType: AnchorType;
+  label: string;
+  starTag?: string;
+  description?: string;
+  sourceUrl?: string;
+  imageUrl?: string;
+  assetDataUrl?: string;
+  assetName?: string;
+  assetMimeType?: string;
+  ledger?: CryptographicLedgerRecord;
+  approvalState?: ApprovalState;
+  visibility?: PublicationVisibility;
+  tags?: string[];
+  createdAt?: number;
+  updatedAt?: number;
+  schemaVersion?: number;
+  source?: string;
+  linkedZineIds?: string[];
+  linkedAssetIds?: string[];
+  usageCount?: number;
+}
+
+export type LikenessFriendAccessMode = 'private_only' | 'approved_friends';
+
+export interface LikenessUsagePolicy {
+  allowProfileAvatar: boolean;
+  allowSelfGeneration: boolean;
+  allowPublication: boolean;
+  friendAccessMode: LikenessFriendAccessMode;
+  authorizedFriendHandles?: string[];
+}
+
+export interface SpecimenPassport {
+  specimenId?: string;
+  canonicalTitle?: string;
+  description?: string;
+  assetType?: string;
+  rightsStatus: string;
+  creatorAttribution?: string;
+  usagePermissions?: {
+    allowAnalysis?: boolean;
+    allowImageGeneration?: boolean;
+    allowPublication?: boolean;
+    allowLikenessUse?: boolean;
+    allowProfileAvatar?: boolean;
+    friendAccessMode?: LikenessFriendAccessMode;
+    authorizedFriendHandles?: string[];
+  };
+  createdAt?: number;
+  approvedAttributes?: string[];
+}
+
+export interface SpecimenRecord {
+  id: string;
+  ownerId?: string;
+  title: string;
+  starTag?: string;
+  category: string;
+  dataUrl?: string;
+  imageUrl?: string;
+  previewSvgUrl?: string;
+  assetDataUrl?: string;
+  assetName?: string;
+  mimeType?: string;
+  notes?: string;
+  description?: string;
+  passport?: SpecimenPassport;
+  ledger?: CryptographicLedgerRecord;
+  approvalState?: ApprovalState;
+  visibility?: PublicationVisibility;
+  tags?: string[];
+  createdAt: number;
+  updatedAt?: number;
+  schemaVersion?: number;
+  source?: string;
+  code?: string;
+  structuredSpec: Record<string, any>;
+}
+
+export type DollFinish = 'porcelain' | 'opalescent' | 'resin';
+export type DollClothingTone = 'ivory' | 'ballet_blush' | 'taupe';
+export type SimulationIntensity = 'subtle' | 'balanced' | 'intense';
+export type CharacterTier = 'ghost' | 'swan';
+
+export interface MimiCharacter {
+  id: string;
+  userId: string;
+  displayName: string;
+  handle: string;
+  baseImageUrl: string;
+  codeImageUrl: string;
+  profileImageUrl: string;
+  userPhotoUrl?: string;
+  style: {
+    finish: DollFinish;
+    clothingTone: DollClothingTone;
+    simulationIntensity: SimulationIntensity;
+  };
+  /** Optional legacy field retained for backwards compatibility with earlier saved dolls. */
+  bioFragment?: string;
+  likenessUsage?: LikenessUsagePolicy;
+  likenessDescription?: string;
+  tier: CharacterTier;
+  characterVersion: number;
+  promptVersion: string;
+  createdAt: string;
+}
+
+export interface DollRecord {
+  id: string;
+  ownerId?: string;
+  createdAt: number;
+  updatedAt?: number;
+  schemaVersion?: number;
+  source?: string;
+  approvalState?: ApprovalState;
+  visibility?: PublicationVisibility;
+  name: string;
+  starTag?: string;
+  aliases?: string[];
+  canonicalPortraitUrl?: string;
+  baseDollUrl?: string;
+  characterMeta?: MimiCharacter;
+  additionalReferences?: string[];
+  appearanceTraits: string[];
+  narrativeDossier?: string;
+  personalityAndVoiceNotes?: string;
+  passport: SpecimenPassport;
+  ledger?: CryptographicLedgerRecord;
+  identityConsistencyStrength?: number;
+  negativeConstraints?: string[];
+}
+
+export type TreatmentMode = 'photographic' | 'generative' | 'hybrid';
+
+export type TreatmentApplicationScope = 'this_image' | 'this_zine' | 'visual_signature';
+
+export type TreatmentExecutionMode = 'generate_then_treat' | 'art_direction';
+
+export type TreatmentStudioScope = 'all_visuals' | 'new_generations_only' | 'selected_plates_only';
+
+export interface TreatmentHslCalibration {
+  hueShift: number; // -180 to 180 (calibrated target)
+  saturationShift: number; // 0 to 100
+  luminanceShift: number; // 0 to 100
+  shadowDepth: number; // 0 to 100
+  highlightRollOff: number; // 0 to 100
+  shadowTint?: string;
+  highlightTint?: string;
+}
+
+export interface TreatmentCalibrationParams {
+  grain: number; // 0-100
+  contrast: number; // 0-100
+  brightness: number; // 0-100
+  saturation: number; // 0-100
+  temperature: number; // 0-100 (cool to warm)
+  highlightSoftness: number; // 0-100
+  glow?: number; // 0-100
+  cyanToning?: number; // 0-100
+  halftone?: number; // 0-100
+  duotoneTint?: string;
+  blendMode?: string;
+  hsl?: TreatmentHslCalibration;
+}
+
+export interface TreatmentMachineSpec {
+  positiveInstructions: string;
+  preservationConstraints: string[];
+  negativeConstraints: string[];
+  compiledPrompt: string;
+  targetModel?: 'gemini-nano-banana-2.1' | 'gemini-3.1-flash-lite-image';
+}
+
+export interface TreatmentRevision {
+  version: number;
+  createdAt: number;
+  note?: string;
+  title: string;
+  editorialCommentary: string;
+  machineEditSpec: TreatmentMachineSpec;
+  calibration: TreatmentCalibrationParams;
+}
+
+export interface ProcessedAssetProvenance {
+  id: string;
+  originalAssetRef: string;
+  outputAssetRef?: string;
+  treatmentId: string;
+  treatmentTitle: string;
+  treatmentVersion: number;
+  resolvedSpec: string;
+  model: string;
+  executionMode: TreatmentExecutionMode | 'batch_edit' | 'test_preview';
+  latencyMs?: number;
+  status: 'queued' | 'processing' | 'completed' | 'failed';
+  approvalState: 'pending' | 'approved' | 'rejected';
+  error?: string;
+  outlierFlagged?: boolean;
+  outlierReason?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TreatmentParameters {
+  grain: number; // 0-100
+  contrast: number; // 0-100
+  glow: number; // 0-100
+  cyanToning: number; // 0-100
+  brightness?: number; // 0-100
+  highlightSoftness?: number; // 0-100
+  exposureBias?: number; // -100 to 100
+  colorTemperature?: number; // cool to warm
+  halftone?: number;
+  saturation?: number;
+  duotoneTint?: string;
+  blendMode?: string;
+  hsl?: TreatmentHslCalibration;
+}
+
+export interface ExtractedAesthetic {
+  sourceAssetId?: string;
+  sourceImageUrl?: string;
+  editorialCommentary?: string;
+  machineEditSpec?: TreatmentMachineSpec;
+  calibration?: TreatmentCalibrationParams;
+  contrastRatio?: number;
+  exposureBias?: number;
+  colorTemperature?: number;
+  cyanToning?: number;
+  atmosphericGlow?: number;
+  surfaceTexture?: string;
+  compositionalFraming?: string;
+  recommendedGenerativeDirective?: string;
+  palette?: string[];
+  lightingStyle?: string;
+  tonalCurve?: string;
+  grainAmount?: number;
+  preservationDirectives?: {
+    protectSubject?: boolean;
+    protectComposition?: boolean;
+    protectFaceLikeness?: boolean;
+  };
+  observed?: {
+    palette: string[];
+    contrast: number;
+    grain: number;
+    exposureBias: number;
+    colorTemperature: number;
+    composition: string;
+    lighting: string;
+    texture: string[];
+  };
+  inferred?: {
+    atmosphere: string[];
+    aestheticLineage: string[];
+    stylisticHypotheses: string[];
+  };
+  editableRecipe?: {
+    photographicOperations: Array<{
+      type: string;
+      value: number | string;
+      label: string;
+    }>;
+    editorialCommentary?: string;
+    generativeDirective: string;
+    negativeDirective: string;
+    preservationRules: string[];
+    suggestedName?: string;
+    suggestedMode?: TreatmentMode;
+  };
+}
+
+export interface PersonalTreatment {
+  id: string;
+  ownerId: string;
+  name: string;
+  description: string;
+  mode: TreatmentMode;
+  sourceAssetIds: string[];
+  previewAssetId?: string;
+  previewUrl?: string;
+  beforeImageUrl?: string;
+  afterImageUrl?: string;
+  parameters: TreatmentParameters;
+  generativePrompt?: string;
+  negativePrompt?: string;
+  preserveSubject: boolean;
+  preserveComposition: boolean;
+  version: number;
+  visibility: PublicationVisibility;
+  status: 'draft' | 'approved' | 'archived';
+  applicationScope?: TreatmentApplicationScope;
+  createdAt: string;
+  updatedAt: string;
+  starTag?: string;
+  ledger?: CryptographicLedgerRecord;
+  approvalState?: ApprovalState;
+}
+
+export interface MediaFile {
+  id: string;
+  url: string;
+  name: string;
+  type: string;
+  size?: number;
+  lastModified?: number;
+  mimeType?: string;
+  sourceAssetId?: string;
+}
+
+export type DarkroomJobStatus =
+  | 'queued'
+  | 'analyzing'
+  | 'previewing'
+  | 'awaiting_approval'
+  | 'rendering'
+  | 'saved'
+  | 'failed';
+
+export interface DarkroomJob {
+  id: string;
+  mediaFile: MediaFile;
+  status: DarkroomJobStatus;
+  progressPercent: number;
+  treatmentId?: string;
+  presetName?: string;
+  originalUrl: string;
+  previewUrl?: string;
+  derivativeUrl?: string;
+  error?: string;
+  metrics?: {
+    latencyMs?: number;
+    sourceHash?: string;
+    recipeVersion?: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TreatmentRecipe {
+  id: string;
+  name: string;
+  starTag?: string;
+  title?: string;
+  description: string;
+  imageUrl?: string;
+  assetDataUrl?: string;
+  ledger?: CryptographicLedgerRecord;
+  styleParams?: Record<string, any>;
+  parameters: Record<string, any>;
+  promptPrefix?: string;
+  promptSuffix?: string;
+  modelTransformPrompt?: string;
+  approvalState?: ApprovalState;
+  visibility?: PublicationVisibility;
+  createdAt: number;
+  updatedAt?: number;
+  ownerId?: string;
+  schemaVersion?: number;
+  source?: string;
+  mode?: TreatmentMode;
+  sourceAssetIds?: string[];
+  previewAssetId?: string;
+  previewUrl?: string;
+  beforeImageUrl?: string;
+  afterImageUrl?: string;
+  generativePrompt?: string;
+  negativePrompt?: string;
+  preserveSubject?: boolean;
+  preserveComposition?: boolean;
+  version?: number;
+  status?: 'draft' | 'approved' | 'archived';
+  applicationScope?: TreatmentApplicationScope;
+  editorialCommentary?: string;
+  machineEditSpec?: TreatmentMachineSpec;
+  calibration?: TreatmentCalibrationParams;
+  revisions?: TreatmentRevision[];
+  referenceThumbnailUrl?: string;
+  palette?: string[];
+  generationBehavior?: TreatmentExecutionMode;
+  studioScope?: TreatmentStudioScope;
+  selectedPlateNumbers?: number[];
+  isAccountDefault?: boolean;
+  negativeId?: string;
+  catalogueCode?: string;
+  sourceImageId?: string;
+  sourceImageLabel?: string;
+  sourceAnalysis?: string;
+  editInstructions?: string;
+  treatmentVersion?: number;
+}
+
+export interface TreatmentNegativeStamp {
+  negativeId: string;
+  catalogueCode: string;
+  name?: string;
+  title?: string;
+  version?: number;
+  treatmentVersion?: number;
+  sourceImageId?: string;
+  intensity?: number;
+  appliedAt?: number;
+}
+
+export interface TreatmentDerivativeRecord {
+  derivativeId: string;
+  ownerId: string;
+  negativeId: string;
+  catalogueCode: string;
+  treatmentName: string;
+  treatmentVersion: number;
+  sourceImageId: string;
+  sourceImageLabel?: string;
+  sourceImageUrl?: string;
+  targetImageId: string;
+  targetImageLabel: string;
+  targetImageUrl: string;
+  outputImageUrl: string;
+  compiledEditPrompt: string;
+  intensity: number;
+  modelUsed: string;
+  editionId?: string;
+  editionTitle?: string;
+  plateNumber?: number;
+  createdAt: number;
+}
+
+export interface ZineRevision {
+  id: string;
+  ownerId?: string;
+  createdAt: number;
+  updatedAt?: number;
+  schemaVersion?: number;
+  source?: string;
+  approvalState?: ApprovalState;
+  visibility?: PublicationVisibility;
+  projectId: string;
+  revisionNumber: number;
+  checkpointName?: string;
+  summaryNote?: string;
+  lifecycleState: ZineLifecycleState;
+  contentSnapshot: ZineContent;
+}
+
+export interface PublicationEditionManifest {
+  schemaVersion: number;
+  editionId: string;
+  zineId?: string;
+  slug?: string;
+  shareToken?: string;
+  allowComments?: boolean;
+  allowDownload?: boolean;
+  revisionId: string;
+  revisionNumber: number;
+  title: string;
+  description: string;
+  authorHandle: string;
+  tone: ToneTag;
+  createdAt: number;
+  publishedAt: number;
+  visibility: PublicationVisibility;
+  publishedUrl: string;
+  plates: PublicationPlateItem[];
+  provenanceCode: string;
+  tombstone?: ZineTombstone;
+  subtitle?: string;
+  edition?: 'foundational' | 'standard' | 'continuum' | 'staple';
+  collections?: string[];
+  featured?: boolean;
+  disciplines?: string[];
+  abstract?: string;
+  conceptualThesis?: string;
+  authorCredit?: string;
+  publicationDate?: string;
+  relatedPublicationIds?: string[];
+  externalLinks?: Array<{
+    label: string;
+    url: string;
+    kind?: 'website' | 'video' | 'audio' | 'archive';
+  }>;
+  coverComposite?: CoverCompositeMonograph;
+  coverMediaUrl?: string;
+  soundtrackUrl?: string;
+  sonicSignature?: SonicColophonSpec | null;
+  treatmentNegative?: TreatmentNegativeStamp | null;
+  culturalAtlas?: CulturalAtlasData;
+  researchIntelligence?: ZineResearchIntelligence;
+  editorialBlueprint?: EditorialBlueprint;
+  editorialPresentation?: EditorialPresentation;
+}
+
+export interface PublicationLedgerRecord {
+id: string;
+  editionId: string;
+  revisionNumber: number;
+  action: string;
+  timestamp: number;
+  details: string;
+  visibility: PublicationVisibility;
+  format?: ExportDistributionFormat;
+}
+
+export interface PublicationPlateItem {
+  id?: string;
+  plateNumber: number;
+  plateCode: string;
+  headline: string;
+  subhead: string;
+  bodyCopy: string;
+  imagePrompt: string;
+  imageUrl: string | null;
+  layoutType: string;
+  informationStackIds?: string[];
+  epistemicSummary?: string;
+  groundingCitations?: PlateGroundingCitation[];
+  treatmentNegative?: TreatmentNegativeStamp | null;
+  customLayout?: { elements: EditorElement[] };
+}
+
+export type ExportDistributionFormat = 'pdf' | 'png-zip' | 'html-bundle' | 'print-pdf' | 'link' | 'embed' | 'json' | 'jsonld' | 'manuscript';
+
+export type CompositionMode = 'lite' | 'standard' | 'deep';
+
+export type MediaRole =
+  | 'plate'
+  | 'facade'
+  | 'audio_memo'
+  | 'reference'
+  | 'narrative'
+  | 'aesthetic'
+  | 'direct_insert';
+
+export type EditorialUsageRole = 'facade' | 'plate' | 'reference' | 'evidence';
+export type AccessionCommentaryType = 'evidence' | 'commentary' | 'narration';
+
+export type AudioCaptureOrigin = 'app_media_recorder' | 'os_dictation' | 'uploaded_audio';
+
+export interface ScribeTranscriptProvenance {
+  captureOrigin: AudioCaptureOrigin;
+  transcriptionMode: 'verbatim' | 'editorial' | 'untranscribed' | 'os_dictation';
+  transcriptionStatus: 'verified_model' | 'os_live_dictation' | 'untranscribed' | 'unavailable';
+  model?: string;
+  rawTranscript?: string;
+  editedByCreator: boolean;
+  retainAudioAsset: boolean;
+  consentToScribe: boolean;
+  capturedAt: string;
+}
+
+export interface StudioMediaItem {
+  transcript?: string;
+  scribeProvenance?: ScribeTranscriptProvenance;
+  id: string;
+  accessionCode?: string; // e.g. ACC.001
+  name: string;
+  type: 'image' | 'video' | 'audio';
+  role: MediaRole;
+  editorialRoles?: EditorialUsageRole[]; // Allows multi-role e.g. ['facade', 'reference']
+  commentaryType?: AccessionCommentaryType; // Separate from mediaType & editorialRoles
+  subjectContext?: string; // 02 / SUBJECT & CONTEXT
+  userCommentary?: string; // 03 / YOUR COMMENTARY (Authored by user)
+  linkedObjectId?: string; // Link to Wardrobe garment or Cabinet specimen
+  starTag?: string;
+  touchpoint?: {
+    id?: string;
+    label: string;
+    kind: SemioticTouchpointKind;
+    pillarTags: SemioticPillarTag[];
+    sourceUrl?: string;
+    annotation?: string;
+    commercialRelationship?:
+      | 'independent'
+      | 'owned'
+      | 'gifted'
+      | 'borrowed'
+      | 'sponsored'
+      | 'affiliate';
+    savedToCabinet?: boolean;
+  };
+  permissions?: {
+    analyze: boolean; // Include in Mimi's analysis
+    publish: boolean; // Eligible for final zine placement
+    transform: boolean; // Allow image treatments
+  };
+  coverCovenant?: CoverCovenantConfig;
+  data: string;
+  mimeType: string;
+  url: string;
+  duration?: number;
+  timestamp?: number;
+}
+
+export interface CreativeDirectionBrief {
+  userProfile?: UserProfile | null;
+  seedPrompt: string;
+  collectiveThesis?: string;
+  tone: ToneTag;
+  driftLevel?: number;
+  compositionMode: CompositionMode;
+  editorialDepth?: EditorialDepth;
+  activeTreatmentId?: string | null;
+  linkedContinuumZineIds: string[];
+  activeAnchorIds: string[];
+  mediaItems: StudioMediaItem[];
+  useSearchGrounding?: boolean;
+  timestamp: number;
+}
+
+export interface WorktableDraft {
+  referenceMediaItems?: ReferenceMediaItem[];
+  customTopicTags?: string[];
+  tasks?: TaskIntelligenceItem[];
+  templateId?: string | null;
+  protocolPresetId?: string | null;
+  id: string;
+  ownerId?: string;
+  title: string;
+  input: string;
+  tone?: ToneTag;
+  selectedTone?: ToneTag;
+  compositionMode?: CompositionMode;
+  driftLevel?: number;
+  treatmentIntensity?: number;
+  mediaFiles: {
+    type: 'image' | 'video' | 'audio';
+    url: string;
+    data?: string;
+    mimeType?: string;
+    name?: string;
+    isFacade?: boolean;
+    accessionId?: string;
+    accessionCode?: string;
+    permissions?: {
+      analyze: boolean;
+      publish: boolean;
+      transform: boolean;
+    };
+  }[];
+  studioMediaItems: StudioMediaItem[];
+  facadeFile: {
+    type: 'image' | 'video' | 'audio';
+    url: string;
+    data?: string;
+    mimeType?: string;
+    name?: string;
+    isFacade?: boolean;
+    accessionId?: string;
+    accessionCode?: string;
+  } | null;
+  activeAnchorIds: string[];
+  selectedContinuumIds: string[];
+  activeTreatmentId?: string | null;
+  activeReferenceBindings?: ReferenceBinding[];
+  rawModeActive?: boolean;
+  tailorGuideConfig?: TailorStudioGuideConfig;
+  studioConfig?: StudioSessionConfig;
+  createdAt?: number;
+  updatedAt: number;
+}
+
+export interface ClinicalAuditReport {
+  id: string;
+  analyzedAt: number;
+  scope: RefractionScope;
+  sourceItemIds: string[];
+  analyticalLens?: RefractionAnalyticalLens;
+  curatorFocusPrompt?: string;
+  curatorAnnotation?: string;
+  folderId?: string;
+  diagnosisTitle: string;
+  summaryQuote: string;
+  resonanceScore: number;
+  stabilityPercent: number;
+  chromaticMandate: string;
+  materialProvenance: string;
+  semioticDensity: string;
+  aestheticTrajectory: string;
+  structuralRisk: string;
+  observedCharacteristics: {
+    materialsAndTextures: string[];
+    paletteAndLight: string[];
+    compositionalForms: string[];
+    concreteArtifactsCited: string[];
+  };
+  interpretiveHypotheses: {
+    curatorialIntent: string;
+    culturalArchetype: string;
+    subconsciousDrive: string;
+    criticalTension: string;
+  };
+}
+
+export interface CollectionAnalysisReport {
+folderId: string;
+  analyzedAt: number;
+  sourceAssetIds: string[];
+  insufficientEvidence: boolean;
+  insufficientReason?: string;
+  recurringVisualMotifs: string[];
+  paletteSynthesis: { colors: string[]; rationale: string };
+  referenceLineage: string;
+  sharedThemes: string[];
+  reusableStylePrompt: string;
+}
+
+export interface MirrorReading {
+  id: string;
+  ownerId: string;
+  createdAt: number;
+  updatedAt: number;
+  schemaVersion: number;
+  source: string;
+  approvalState: ApprovalState;
+  visibility: PublicationVisibility;
+  dateKey: string;
+  personalizationEnabled: boolean;
+  todaysMotif: { title: string; summary: string; attributedTo: string };
+  recurringCreativeTension: { poles: string[]; description: string; attributedTo: string };
+  associatedReference: { title: string; context: string; sourceType: string };
+  reflectiveInterpretation: string;
+  optionalCreativeExercise: string;
+  qualitativeAlignment: string;
+  emblemImageUrl?: string;
+  chromaticVectors?: Array<{ axis: string; score: number; description: string }>;
+  citationTrail?: string[];
+  audioFrequencyNote?: string;
+}
+
+export interface MirrorSpecimenPlate {
+  id?: string;
+  title: string;
+  motifTitle: string;
+  reflectiveInterpretation: string;
+  chromaticVectors?: Array<{ axis: string; score: number; description: string }>;
+  citationTrail?: string[];
+  audioFrequencyNote?: string;
+  qualitativeAlignment?: string;
+}
+
+export interface RefractionScope {
+type: 'all' | 'selected' | 'folder';
+  itemIds?: string[];
+  folderId?: string;
+  folderName?: string;
+}
+
+export interface ResearchFinding {
+  id: string;
+  ownerId?: string;
+  createdAt: number;
+  updatedAt?: number;
+  schemaVersion?: number;
+  source?: string;
+  approvalState?: ApprovalState;
+  visibility?: PublicationVisibility;
+  mode: ScryDiscoveryMode;
+  query: string;
+  title: string;
+  creatorOrEra: string;
+  category: string;
+  retrievedEvidence: string;
+  modelInterpretation: string;
+  whyItConnects: string;
+  sourceTitle: string;
+  sourceUri?: string;
+  visualPreviewUrl?: string;
+  proposedNodes?: { label: string; nodeType: TasteNodeType }[];
+  proposedNodeLabel?: string;
+  proposedRelation?: TasteEdgeRelation;
+  tasteResonanceScore?: number;
+  queryAlignmentScore?: number;
+  noveltyTensionScore?: number;
+  matchedZineKeywords?: string[];
+}
+
+export type ScryKeywordCadence = 'rising' | 'core' | 'dormant_shadow';
+export type ScryKeywordCategory =
+  | 'material'
+  | 'architecture'
+  | 'optics'
+  | 'atmosphere'
+  | 'lineage';
+
+export interface ScryKeywordTelemetryItem {
+  keyword: string;
+  count: number;
+  zineCount: number;
+  zineTitles: string[];
+  pocketCount: number;
+  cadence: ScryKeywordCadence;
+  category: ScryKeywordCategory;
+  tasteAffinity: number; // 0-100 cosine similarity to user's Composite Taste Vector
+  counterpointCandidate?: string;
+}
+
+export interface ScryEmergentThemeCluster {
+  id: string;
+  title: string;
+  subtitle: string;
+  keywords: string[];
+  sourceZineTitles: string[];
+  pocketCount: number;
+  resonanceScore: number; // 0-100
+  suggestedSeedPrompt: string;
+  dialecticalPair: [string, string];
+}
+
+export interface TasteVectorNodeWeight {
+  id: string;
+  label: string;
+  sourceType:
+    | 'anchor'
+    | 'zine'
+    | 'tailor_dna'
+    | 'scry_approved'
+    | 'scry_rejected'
+    | 'pocket';
+  polarity: 'positive' | 'negative';
+  weight: number;
+}
+
+export interface CompositeTasteVectorSummary {
+  dimensions: number;
+  modelId: string;
+  positiveCount: number;
+  negativeCount: number;
+  topAttractors: TasteVectorNodeWeight[];
+  topRepulsors: TasteVectorNodeWeight[];
+  centroidVector: number[];
+  queryVector: number[];
+  formulaExpression: string;
+  centroidPreview: number[];
+}
+
+export type CommencerSlotRole =
+  | 'self_silhouette'
+  | 'space_architecture'
+  | 'object_texture'
+  | 'cinema_reference'
+  | 'color_mood'
+  | (string & {});
+
+export interface CommencerGridSlot {
+  slotIndex: number; // 0 to 8
+  id: string;
+  imageUrl: string;
+  data?: string; // base64 payload for vision API
+  mimeType?: string;
+  fileName?: string;
+  roleTag: CommencerSlotRole;
+  dominantHex?: string;
+  visionNote?: string;
+  justification?: string;
+}
+
+export interface TailorAestheticDetailing {
+  opticalSignature: {
+    lensCharacter: '35mm Photojournalistic' | '50mm Standard Planar' | '85mm Portrait Compression' | 'Medium Format 6x7' | 'Anamorphic Wide';
+    lightingKey: 'Chiaroscuro Gallery' | 'Overcast North-Light' | 'Direct Flash Contact' | 'Tungsten Nocturne' | 'Golden Hour Rim';
+    filmEmulsion: 'Silver Gelatin Tri-X' | 'Portra Warm Halide' | 'Slide Chrome High-DMax' | 'Archival Digital Neutral' | 'Cyanotype / Wet Plate';
+    apertureDepth: 'f/1.4 Shallow Isolate' | 'f/4 Balanced Editorial' | 'f/11 Deep Architectural';
+  };
+  printFinishing: {
+    paperStock: '300gsm Uncoated Cotton Rag' | 'Newsprint 55gsm Pulp' | 'Silk-Coated Monograph' | 'Japanese Washi Vellum' | 'Raw Greyboard Folio';
+    grainIntensity: number; // 0-100
+    borderRule: 'Hairline 0.5pt Rule' | 'Double Archival Ledger' | 'Raw Full-Bleed' | '12mm Museum Shadow Gap' | 'Crop Marks & Registration';
+    cornerStyle: 'Razor Sharp 0px' | 'Micro-Chamfer 4px' | 'Soft Folio 12px';
+  };
+  proseMechanics: {
+    sentenceCadence: 'Clipped Staccato' | 'Measured Literary' | 'Labyrinthine Periodic' | 'Apothegmatic / Aphoristic';
+    syntaxDensity: number; // 0-100 (Sparse -> Baroque)
+    marginaliaStyle: 'Footnotes & Catalog Codes' | 'Poetic Epigraphs' | 'Clinical Timestamps' | 'Whispered Asides' | 'Unannotated Clean';
+    citationRegister: 'Curatorial Tombstone' | 'Continental Theory' | 'Field Notebook' | 'Salon Letter';
+  };
+}
+
+export interface CommencerAnalysisResult {
+  analyzedAt: number;
+  slotCount: number;
+  collectiveSummary: string;
+  slotReadings: {
+    slotIndex: number;
+    roleTag: CommencerSlotRole;
+    observation: string;
+    extractedMotifs: string[];
+    dominantHex: string;
+  }[];
+  proposedCalibration: Partial<TailorCalibrationInput>;
+  proposedFrequency: {
+    melancholy: number;
+    irony: number;
+    glamour: number;
+    grit: number;
+    esotericism: number;
+  };
+}
+
+export interface TailorStudioGuideConfig {
+  enabled: boolean;
+  applyToText: boolean;
+  applyToSuggestions: boolean;
+  applyToImages: boolean;
+  /** When true, overlays Tailor Axis 10 Brand Identity / House rules onto Studio generation. Defaults to false (pure personal taste). */
+  applyBrandLikeness?: boolean;
+  activeVersionNumber?: number;
+  styleDna?: StyleDNA;
+  calibration?: TailorCalibrationInput;
+}
+
+export interface StyleDNA {
+  primaryColors?: string[];
+  typographyStyle?: string;
+  compositionRule?: string;
+  summaryStatement: string;
+  visualDirection?: string;
+  paletteHexes: string[];
+  materialDirectives?: string[];
+  typographicCadence?: string;
+  opticalDirective?: string;
+  printFinishingDirective?: string;
+  proseVoiceDirective?: string;
+  frequencyDirective?: string;
+  negativeConstraints: string[];
+  compiledPromptBlock: string;
+  celestialNote?: string;
+  narrativeRegister?: string[];
+}
+
+export interface TailorCalibrationInput {
+  tonePreference?: ToneTag;
+  visualWeight?: string;
+  culturalLineage: string[];
+  visualVocabulary: string[];
+  materiality: string[];
+  narrativeRegister: string[];
+  chromatics: {
+    favoriteColors: string[];
+    rejectedColors: string[];
+    preferredPalettes?: string[];
+    contrast?: number;
+    warmth?: number;
+    saturation?: number;
+    paletteAssociation?: string;
+  };
+  creativeBoundaries: string[];
+  celestialProfile?: CelestialProfile | null;
+  composition: {
+    typography: string;
+    spacing: string;
+    symmetry: number | string;
+    density?: number | string;
+    imageToTextRatio: number | string;
+    imageCadence?: string;
+    layoutPreset?: string;
+    readingMode?: string;
+  };
+  editorialPresentation?: EditorialPresentation;
+  editorialIntent?: string;
+  detailing?: TailorAestheticDetailing;
+  editorialFrequency?: {
+    melancholy: number;
+    irony: number;
+    glamour: number;
+    grit: number;
+    esotericism: number;
+  };
+  commencerSlots?: CommencerGridSlot[];
+  brandIdentity?: {
+    brandName?: string;
+    brandThesis?: string;
+    houseRules?: string;
+    typographySystem?: string;
+    primarySwatch?: string;
+    accentSwatch?: string;
+    logoUrl?: string;
+    logoType?: 'upload' | 'monogram';
+    monogramText?: string;
+    monogramSubtext?: string;
+    scryDirectives?: string[];
+  };
+}
+
+export interface BrandDossierResult {
+  compiledAt: number;
+  houseName: string;
+  thesis: string;
+  curatorialSummary: string;
+  typographicDirectives: string[];
+  materialAndSubstrateRules: string[];
+  cameraAndOpticalDirectives: string[];
+  proseBehaviors: string[];
+  brandBehaviors: string[];
+  manifestText: string;
+}
+
+export type TasteEdgeRelation =
+  | 'co-occurs'
+  | 'influences'
+  | 'antithesis'
+  | 'harmonic'
+  | 'lineage'
+  | 'contrast'
+  | 'complement'
+  | 'references'
+  | 'influenced'
+  | 'contrasts'
+  | 'echoes'
+  | 'derived_from'
+  | 'supports'
+  | 'rejects'
+  | 'resembles'
+  | 'appears_in'
+  | 'approved_by'
+  | string;
+
+export type TasteNodeType =
+  | 'motif'
+  | 'material'
+  | 'lineage'
+  | 'palette'
+  | 'concept'
+  | 'affect'
+  | 'technique'
+  | 'cultural_reference'
+  | 'artist'
+  | 'color_material'
+  | 'archetype'
+  | 'zine'
+  | 'plate'
+  | 'saved_asset'
+  | 'approved_style'
+  | 'rejected_characteristic'
+  | string;
+
+export interface TasteDecision {
+  id: string;
+  decision: string;
+  timestamp?: number;
+  ownerId?: string;
+  createdAt?: number;
+  updatedAt?: number;
+  schemaVersion?: number;
+  source?: string;
+  approvalState?: ApprovalState;
+  visibility?: PublicationVisibility;
+  targetType?: string;
+  targetId?: string;
+  note?: string;
+}
+
+export interface TasteEdge {
+  id: string;
+  source?: string;
+  target?: string;
+  sourceNodeId: string;
+  targetNodeId: string;
+  weight?: number;
+  ownerId?: string;
+  createdAt?: number;
+  updatedAt?: number;
+  schemaVersion?: number;
+  approvalState?: ApprovalState;
+  visibility?: PublicationVisibility;
+  relation: TasteEdgeRelation;
+  rationale?: string;
+}
+
+export type TasteSemanticRing = 'core' | 'artifacts' | 'references' | 'boundary';
+
+export type TasteSourceChamber =
+  | 'identity'
+  | 'wardrobe'
+  | 'zine'
+  | 'edit'
+  | 'specimen'
+  | 'anchor'
+  | 'scry'
+  | 'darkroom'
+  | 'tailor';
+
+export interface TasteWeightBreakdown {
+  explicitApproval: number; // 0-40
+  crossChamberRecurrence: number; // 0-35
+  dossierAlignment: number; // 0-25
+  total: number; // 0-100
+}
+
+export interface TasteNode {
+  id: string;
+  label: string;
+  category?: string;
+  ownerId?: string;
+  createdAt?: number;
+  updatedAt?: number;
+  schemaVersion?: number;
+  source: string;
+  approvalState?: ApprovalState;
+  visibility?: PublicationVisibility;
+  nodeType: TasteNodeType;
+  subtitle?: string;
+  description?: string;
+  colorHex?: string;
+  provenanceNote?: string;
+  weight?: number;
+  linkedEntityId?: string;
+  thumbnailUrl?: string;
+  sourceChamber?: TasteSourceChamber;
+  accessionCode?: string;
+  semanticRing?: TasteSemanticRing;
+  weightBreakdown?: TasteWeightBreakdown;
+}
+
+export type SavePersistenceState =
+  | 'unsaved'
+  | 'saving'
+  | 'saved_local'
+  | 'saved_cloud'
+  | 'save_error';
+
+export type EditorialProofState = 'draft' | 'anchored' | 'approved';
+
+export interface TasteProfileVersion {
+  id: string;
+  ownerId: string;
+  createdAt: number;
+  updatedAt: number;
+  schemaVersion: number;
+  source: string;
+  approvalState: ApprovalState;
+  proofState?: EditorialProofState;
+  saveState?: SavePersistenceState;
+  proofCode?: string;
+  anchoredAt?: number;
+  approvedAt?: number;
+  plateId?: string;
+  plateTitle?: string;
+  visibility: PublicationVisibility;
+  versionNumber: number;
+  label: string;
+  calibration: TailorCalibrationInput;
+  styleDna: StyleDNA;
+  manifestationImageUrl: string;
+  manifestationPrompt?: string;
+  parentVersionId?: string | null;
+}
+
+export type DossierBoundaryCategory =
+  | 'not_me'
+  | 'strict_exclusion'
+  | 'project_only'
+  | 'core_identity';
+
+export interface DossierBoundaryItem {
+  id: string;
+  category: DossierBoundaryCategory;
+  rule: string;
+  rationale?: string;
+  createdAt: number;
+}
+
+export interface DossierDialecticItem {
+  id: string;
+  poleA: string;
+  poleB: string;
+  balance: number; // 0 to 100
+  notes: string;
+  status: 'active' | 'resolved' | 'emergent';
+  idiomaticSynthesis?: string;
+  idiomCue?: string;
+  evidenceSources?: string[];
+  origin?: 'account' | 'user' | 'jsonld';
+}
+
+export interface DossierEmergentInference {
+  id: string;
+  category: 'identity' | 'idiolect' | 'aesthetic' | 'dialectical' | 'behavioral' | 'semantic';
+  title: string;
+  insight: string;
+  inferenceBasis: string;
+  grounding: 'declared' | 'corroborated' | 'inferred';
+  evidenceSources: string[];
+  sourceOrigin: 'account' | 'idiolect' | 'jsonld';
+  directiveHint?: string;
+}
+
+export interface DossierIdiomaticSynthesis {
+  id: string;
+  title: string;
+  poleA: string;
+  poleB: string;
+  balance: number; // 0 to 100
+  synthesis: string;
+  idiomSignature: string;
+  evidenceSources: string[];
+  grounding: 'declared' | 'corroborated' | 'inferred';
+  sourceOrigin: 'account' | 'idiolect' | 'jsonld';
+}
+
+export interface DossierJsonLdSource {
+  id: string;
+  label: string;
+  importedAt: number;
+  nodeCount: number;
+  entityTypes: string[];
+  extractedSummary: string;
+  rawJson: string;
+}
+
+export interface DossierIdentitySummary {
+  displayName: string;
+  handle: string;
+  email?: string;
+  processingMode?: string;
+  currentSeason?: string;
+  coreNeed?: string;
+  inspirations?: string;
+  keywords: string[];
+  archetypes: string[];
+  knowsAbout: string[];
+  sameAs: string[];
+  alternateNames: string[];
+  celestialSummary?: string;
+  activeZineTitles: string[];
+  topMaterials: string[];
+}
+
+export interface DossierCulturalLineageItem {
+  name: string;
+  attribution: string;
+  era: string;
+  whyItMatters?: string;
+}
+
+export interface DossierMotifItem {
+  motif: string;
+  significance: string;
+  count: number;
+  status: 'approved' | 'exploring' | 'retired';
+}
+
+export interface DossierProvenanceLinkItem {
+  sourceId: string;
+  title: string;
+  type:
+    | 'specimen'
+    | 'pocket_item'
+    | 'zine'
+    | 'anchor'
+    | 'wardrobe'
+    | 'look'
+    | 'edit'
+    | 'identity'
+    | 'scry'
+    | 'darkroom';
+  intent: 'identity' | 'interest' | 'project' | 'rejection';
+  note: string;
+  thumbnailUrl?: string;
+  accessionCode?: string;
+  sourceChamber?: string;
+}
+
+export interface DossierReusableDirectiveItem {
+  id: string;
+  title: string;
+  promptBlock: string;
+  medium: 'editorial' | 'image' | 'spatial' | 'narrative';
+}
+
+export type DossierPortraitSource =
+  | 'identity_vault'
+  | 'profile_photo'
+  | 'latest_zine'
+  | 'monogram';
+
+export interface DossierPortraitOption {
+  id: string;
+  source: DossierPortraitSource;
+  label: string;
+  url: string;
+  provenance: string;
+}
+
+export interface DossierDriftAlert {
+  id: string;
+  title: string;
+  detail: string;
+  sourceChamber: string;
+  suggestedAction: 'promote_to_core' | 'mark_project_only' | 'mark_not_me';
+  resolved?: boolean;
+}
+
+export interface DossierAccountAudit {
+  lastReconciledAt: number;
+  totalArtifactsAnalyzed: number;
+  chamberCounts: Record<string, number>;
+  coverageScore: number;
+  proposedCount: number;
+  driftAlerts: DossierDriftAlert[];
+}
+
+export interface AestheticDossierRecord {
+  id: string;
+  ownerId: string;
+  version: number;
+  versionLabel: string;
+  updatedAt: number;
+  portraitUrl?: string;
+  portraitSource?: DossierPortraitSource;
+  availablePortraits?: DossierPortraitOption[];
+  accountAudit?: DossierAccountAudit;
+  statement: string;
+  dimensions: {
+    formal: {
+      palette: { hex: string; name: string; role: string }[];
+      textures: string[];
+      composition: { rule: string; ratio: string; typography: string };
+      contrast: number; // 0-100
+      warmth: number; // 0-100
+      saturation: number; // 0-100
+    };
+    atmospheric: {
+      temperature: 'arctic' | 'cool' | 'temperate' | 'warm' | 'feverish';
+      tension: number; // 0-100
+      theatricality: number; // 0-100
+      softness: number; // 0-100
+      keywords: string[];
+    };
+    cultural: {
+      lineages: DossierCulturalLineageItem[];
+      cinemaMusicCitations: string[];
+    };
+    symbolic: {
+      motifs: DossierMotifItem[];
+      metaphors: string[];
+    };
+  };
+  dialectics: DossierDialecticItem[];
+  boundaries: DossierBoundaryItem[];
+  provenanceLinks: DossierProvenanceLinkItem[];
+  reusableDirectives: DossierReusableDirectiveItem[];
+  notes?: string;
+  linguisticSignature?: LinguisticSignatureRecord;
+  identitySummary?: DossierIdentitySummary;
+  emergentInferences?: DossierEmergentInference[];
+  idiomaticSyntheses?: DossierIdiomaticSynthesis[];
+  jsonLdSources?: DossierJsonLdSource[];
+}
+
+export interface StylometryMetrics {
+  totalTokens: number;
+  uniqueTokens: number;
+  typeTokenRatio: number; // 0.0 - 1.0 (Vocabulary diversity)
+  averageSentenceLength: number; // Words per sentence
+  sentenceLengthVariance: number; // Cadence volatility
+  subordinationIndex: number; // Proportion of dependent clauses / qualifiers
+  punctuationCadence: {
+    dashesPer1k: number;
+    semicolonsPer1k: number;
+    parenthesesPer1k: number;
+    colonsPer1k: number;
+  };
+  hedgingDensity: number; // Frequency of epistemic qualifiers ("perhaps", "somewhat", etc.)
+  nominalRatio: number; // Noun-to-verb ratio (informational vs narrative stance)
+}
+
+export interface IdiolectEvidenceQuote {
+  sampleId: string;
+  excerpt: string;
+  charRange?: [number, number];
+  sourceTitle?: string;
+  modality?: 'writing' | 'speech';
+}
+
+export interface IdiolectObservation {
+  id: string;
+  category: 'lexical' | 'syntactic' | 'pragmatic' | 'discursive' | 'temporal';
+  claim: string;
+  explanation: string;
+  evidenceQuotes: IdiolectEvidenceQuote[];
+  confidence: number; // 0.0 - 1.0
+  userApproved?: boolean;
+}
+
+export interface LinguisticRefractionAnnotation {
+  term: string;
+  annotationType: 'qualifier' | 'pivot' | 'metaphor' | 'disfluency' | 'cadence';
+  explanation: string;
+}
+
+export interface LinguisticRefractionItem {
+  id: string;
+  sampleId: string;
+  originalText: string;
+  structuralAnnotations: LinguisticRefractionAnnotation[];
+  statedIntent: string;
+  refractedTranslation: string;
+  intendedAudience: string;
+}
+
+export interface LinguisticCorpusSample {
+  id: string;
+  title: string;
+  text: string;
+  modality: 'speech' | 'writing';
+  source: 'journal' | 'studio' | 'calibration' | 'pasted' | 'memo';
+  createdAt: number;
+  wordCount: number;
+  consented: boolean;
+  transcriptionType?: 'verbatim' | 'editorial' | 'none';
+}
+
+export interface LinguisticSignatureRecord {
+  id: string;
+  userId: string;
+  version: number;
+  updatedAt: number;
+  status: 'draft' | 'reviewed';
+  corpus: {
+    sampleCount: number;
+    totalTokens: number;
+    modalities: ('speech' | 'writing')[];
+    sampleIds: string[];
+    samples?: LinguisticCorpusSample[];
+  };
+  metrics: StylometryMetrics;
+  semanticClusters: Array<{
+    theme: string;
+    sampleIds: string[];
+    sampleExcerpts: string[];
+  }>;
+  observations: IdiolectObservation[];
+  refractions: LinguisticRefractionItem[];
+  approvedDirectives: string[];
+}
+
+export interface VisualDirective {
+  id?: string;
+  directive?: string;
+  numberCode: string;
+  label?: string;
+  title: string;
+  category: string;
+  directiveQuote: string;
+  sourceLabel?: string;
+  sourceUri?: string;
+  scrySignal?: string;
+  isHighlighted?: boolean;
+}
+
+export type ScryDiscoveryMode = 'Direct Search' | 'Visual Similarity' | 'Historical Lineage' | 'Contrast Discovery' | 'Shadow Memory' | 'Curiosity Exploration';
+export type ReferenceRole = 'identity' | 'insert' | 'generate' | 'narrative' | 'aesthetic' | 'treatment' | 'citation';
+export type ReferenceScope = 'zine' | 'plate';
+export interface ReferenceBinding {
+  // Set only by explicit Pocket confirmation; attachment alone is not a visual grant.
+  pocketSource?: { ownerId: string; savedAt: number; contentDigest: string };
+  id: string;
+  sourceObjectId: string;
+  sourceType: 'doll' | 'specimen' | 'treatment';
+  objectName: string;
+  previewUrl?: string;
+  roles: ReferenceRole[];
+  scope: ReferenceScope;
+  influenceStrength: number;
+  userInstruction: string;
+  dollRecord?: DollRecord;
+}
+export interface TaskIntelligenceItem { id: string; label: string; category: string; completed: boolean }
+export interface SonicDecouplingResult { transcript: string; tacticalManual: string; sourceName: string; timestamp: number }
+export interface ImageReadingReport {
+  observedVisualFacts: { subjectMatter: string; compositionAndFraming: string; lightingAndContrast: string; dominantColors: string[]; textureAndMedium: string; typographyOrSymbols: string };
+  interpretiveHypotheses: { symbolicReading: string; historicalEchoes: string; curatorialTension: string; confidenceNote: string };
+  extractedAesthetic?: ExtractedAesthetic;
+}
+
+// ---------------------------------------------------------------------------
+// Cognitive Sequence & Semantic Memory Contracts
+// ---------------------------------------------------------------------------
+
+export type CognitivePhase = 'create' | 'reflect' | 'refine' | 'signature' | 'observe' | 'system';
+
+export type SystemEra = 'genesis' | 'editorial' | 'ethereal';
+
+export type UserDecisionStatus = 'pending' | 'approved' | 'rejected' | 'edited';
+
+export interface Artifact {
+  id: string;
+  ownerId: string;
+  kind: 'reference' | 'composition' | 'plate' | 'voice_memo' | 'extract' | 'pocket_item';
+  sourceRefs: string[];
+  storagePath?: string;
+  rights: 'owned' | 'curated' | 'public_domain';
+  visibility: 'private' | 'shared' | 'published';
+  permissions: {
+    canAnalyze: boolean;
+    canGenerate: boolean;
+    canShare: boolean;
+    canPublish: boolean;
+  };
+  metadata: Record<string, unknown>;
+  schemaVersion: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InterpretationHypothesis {
+  id: string;
+  motif: string;
+  semioticAxis: string;
+  confidenceScore: number;
+  evidenceArtifactRefs: string[];
+  notes: string;
+}
+
+export interface Interpretation {
+  id: string;
+  ownerId: string;
+  artifactRefs: string[];
+  modelVersion: string;
+  promptVersion: string;
+  evidenceRefs: string[];
+  hypotheses: InterpretationHypothesis[];
+  confidenceNotes: string;
+  userDecision: UserDecisionStatus;
+  editedMotifText?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmbeddingRecord {
+  id: string;
+  artifactId: string;
+  ownerId: string;
+  modality: 'text' | 'image' | 'multimodal';
+  modelId: string;
+  modelVersion: string;
+  dimensions: number;
+  vectorIndexRef: string;
+  contentHash: string;
+  createdAt: string;
+  deletedAt?: string;
+}
+
+export interface Publication {
+  id: string;
+  ownerId: string;
+  approvedArtifactRefs: string[];
+  approvedInterpretationRefs: string[];
+  publicPayload: {
+    title: string;
+    description: string;
+    curatorNotes?: string;
+    plates: unknown[];
+    geoJsonLd?: Record<string, unknown>;
+  };
+  visibility: 'private' | 'unlisted' | 'public';
+  revision: number;
+  publishedAt?: string;
+}
+
+// ---------------------------------------------------------------------------
+// The Edit (Chamber 10) Publishing & Commerce Contracts
+// ---------------------------------------------------------------------------
+
+export type EditReportStatus = 'draft' | 'review' | 'approved' | 'published';
+
+export type EditLayoutTemplate =
+  | 'field_review'
+  | 'capsule_lookbook'
+  | 'comparison_matrix'
+  | 'citation_slip';
+
+export interface EditReportMotif {
+  id: string;
+  label: string;
+  confidenceBand: 'established' | 'emergent' | 'speculative';
+  evidenceArtifactIds: string[];
+  editorialCommentary: string;
+}
+
+export interface EditRecommendation {
+  id: string;
+  action: string;
+  rationale: string;
+  category: 'styling' | 'procurement' | 'content' | 'positioning';
+  evidenceArtifactIds: string[];
+}
+
+export interface ProductMention {
+  productId?: string;
+  productTitle: string;
+  brandOrMaker: string;
+  observedFacts: string[];
+  curatorialOpinion: string;
+  affiliateDisclosure?: string;
+  sourceUrl?: string;
+  imageUrl?: string;
+  provenancePhotos?: Array<{ role: string; url: string; label?: string }>;
+  starTag?: string;
+  wearCount?: number;
+  purchasePrice?: number;
+  costPerWear?: number;
+  fiber?: string;
+  weight?: string;
+  season?: string;
+  care?: string;
+  silhouette?: string;
+  condition?: string;
+}
+
+export interface EditReport {
+  id: string;
+  ownerId: string;
+  sourceSnapshotIds: string[];
+  title: string;
+  subtitle?: string;
+  inquiryQuestion: string;
+  editorialThesis: string;
+  motifs: EditReportMotif[];
+  tensions: string[];
+  recommendations: EditRecommendation[];
+  productMentions: ProductMention[];
+  status: EditReportStatus;
+  visibility: 'private' | 'unlisted' | 'public';
+  layoutTemplate?: EditLayoutTemplate;
+  editorialMode?: 'independent_critique' | 'commissioned_editorial' | 'opt_in_research';
+  embedToken?: string;
+  /** Addressable Studio @handle for this Curatorial Edit */
+  alias?: string;
+  aestheticTags?: string[];
+  /** Canonical Wardrobe item memberships (ID + version + role — never duplicates Wardrobe records) */
+  members?: EditCuratorialMember[];
+  /** Curatorial relationships linking items inside this Edit (only approved relationships steer Studio generation) */
+  relationships?: EditCuratorialRelationship[];
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Wardrobe / Personal Fashion Intelligence System (Chamber 05) Contracts
+// ---------------------------------------------------------------------------
+
+export type WardrobeCategory =
+  | 'Outerwear'
+  | 'Tailoring'
+  | 'Tops'
+  | 'Bottoms'
+  | 'Footwear'
+  | 'Objects & Accessories';
+
+export type WardrobeOwnershipStatus =
+  | 'owned'
+  | 'considering'
+  | 'borrowed'
+  | 'loaned'
+  | 'gifted'
+  | 'archived'
+  | 'wishlist';
+
+export type GarmentCondition =
+  | 'Pristine'
+  | 'Excellent'
+  | 'Good'
+  | 'Patina / Worn-In'
+  | 'Repaired';
+
+export type ObservationCategory =
+  | 'Material'
+  | 'Fit'
+  | 'Wear'
+  | 'Value'
+  | 'Critique';
+
+export type ClaimProvenanceState =
+  | 'documented'
+  | 'personal_observation'
+  | 'brand_reported'
+  | 'unverified';
+
+export interface GarmentObservation {
+  id: string;
+  garmentId: string;
+  category: ObservationCategory;
+  note: string;
+  provenance: ClaimProvenanceState;
+  createdAt: string;
+  context?: string;
+}
+
+export interface GarmentWearEvent {
+  id: string;
+  garmentId: string;
+  date: string;
+  occasion: string;
+  durationHours?: number;
+  notes?: string;
+}
+
+export interface GarmentClaimRecord {
+  id: string;
+  signal: string;
+  statement: string;
+  provenance: ClaimProvenanceState;
+  evidenceNote?: string;
+}
+
+export type GarmentImageRole =
+  | 'front'
+  | 'back'
+  | 'detail'
+  | 'material'
+  | 'label'
+  | 'on_body'
+  | 'main'
+  | 'fit'
+  | 'editorial';
+
+export interface GarmentImageDossierItem {
+  id: string;
+  role: GarmentImageRole;
+  url: string;
+  caption?: string;
+  label?: string;
+  isFactualSource?: boolean; // false if placeholder / decorative
+  isPrimary?: boolean;
+  provenanceType?: string | string[];
+  fallbackSource?: 'custom' | 'omni_default' | 'user_evidence';
+}
+
+export interface WardrobeItem {
+  bookmarked?: boolean;
+  id: string;
+  specimenCode?: string;
+  starTag?: string;
+  title: string;
+  category: WardrobeCategory;
+  brandOrMaker: string;
+  status: WardrobeOwnershipStatus;
+  condition?: GarmentCondition;
+  imageUrl: string;
+  images?: GarmentImageDossierItem[];
+  assetDataUrl?: string;
+  assetName?: string;
+  assetMimeType?: string;
+  ledger?: CryptographicLedgerRecord;
+  materials: string;
+  silhouette: string;
+  fiber?: string;
+  weight?: string;
+  care?: string;
+  season?: string[] | string;
+  color: string;
+  purchasePrice?: number;
+  wearCount: number;
+  repairCount?: number;
+  yearsInUse?: number;
+  sourceUrl?: string;
+  affiliateUrl?: string;
+  stylingNotes?: string;
+  provenance?: string;
+  makerProvenanceNotes?: string;
+  provenanceType?: string | string[];
+  isDemoRecord?: boolean;
+  placeholderStatus?: 'custom' | 'omni_default' | 'user_evidence';
+  lookIds?: string[];
+  observations?: GarmentObservation[];
+  wearEvents?: GarmentWearEvent[];
+  claims?: GarmentClaimRecord[];
+  sourcingHistory?: {
+    consideredAt?: string;
+    acquiredAt?: string;
+    sourceChannel?: string;
+    receiptVerified?: boolean;
+  };
+  scope?: 'personal' | 'editorial_project' | 'client_brief';
+  clientName?: string;
+  /** Cross-chamber Material Passport & Addressable Specimen extensions */
+  ownerId?: string;
+  aliases?: string[];
+  materialPassport?: WardrobeMaterialPassport;
+  userCommentary?: string;
+  aestheticTags?: string[];
+  semioticRefs?: string[];
+  researchRefs?: string[];
+  visibility?: 'private' | 'public';
+  generationAuthorized?: boolean;
+  publicationAuthorized?: boolean;
+  version?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WardrobeLook {
+  id: string;
+  title: string;
+  occasion?: string;
+  season?: string;
+  itemIds: string[];
+  stylingNotes?: string;
+  createdAt: string;
+  starTag?: string;
+}
+
+export interface WardrobeCapsule {
+  id: string;
+  starTag?: string;
+  title: string;
+  theme: string;
+  purpose?: 'occasion' | 'creative_project' | 'client_brief';
+  visibility?: 'private' | 'collaborative' | 'studio_export';
+  clientScope?: string;
+  scope?: string;
+  clientName?: string;
+  itemIds: string[];
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Unified Plate Generation & @ Specimen Reference Contracts (MIMI-PLATE-003)
+// ---------------------------------------------------------------------------
+
+export type SpecimenKind =
+  | 'character'
+  | 'garment'
+  | 'object'
+  | 'place'
+  | 'palette'
+  | 'texture'
+  | 'concept'
+  | 'artwork';
+
+export type SpecimenSourceChamber = 'cabinet' | 'wardrobe' | 'pocket' | 'upload';
+
+export interface Specimen {
+  id: string;
+  userId: string;
+  handle: string;
+  displayName: string;
+  kind: SpecimenKind;
+  sourceChamber: SpecimenSourceChamber;
+  summary: string;
+  visualDescriptors: string[];
+  styleTags: string[];
+  palette: string[];
+  referenceImages: Array<{
+    id: string;
+    url: string;
+    caption?: string;
+    isPrimary: boolean;
+  }>;
+  visibility: 'private' | 'clique' | 'public';
+  allowInGeneration: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type VisualImageRole =
+  | 'factual_source'
+  | 'decorative_fallback'
+  | 'specimen_reference'
+  | 'lineage_anchor';
+
+export type VisualOperation =
+  | 'ingest'
+  | 'scry'
+  | 'treatment'
+  | 'interlude';
+
+export type VisualFidelity =
+  | 'verbatim'
+  | 'stylized'
+  | 'conceptual';
+
+export type VisualPreset =
+  | 'the_relic'
+  | 'the_institution'
+  | 'the_specimen'
+  | null;
+
+export interface VisualIntentionContract {
+  imageRole?: VisualImageRole;
+  operation?: VisualOperation;
+  fidelity?: VisualFidelity;
+  exclusions?: string[];
+  preset?: VisualPreset;
+  isFactualSource?: boolean;
+  sourceHash?: string;
+  promptHash?: string;
+  provenanceVerified?: boolean;
+}
+
+export interface ImagePerformanceMetrics {
+  latencyMs?: number;
+  cacheHit?: boolean;
+  retryCount?: number;
+  errorReason?: string;
+  provenanceVerified?: boolean;
+  sourceHash?: string;
+  promptHash?: string;
+}
+
+export type PlateReferenceUsage = 'text' | 'image' | 'style';
+export type PlateReferenceStrength = 'subtle' | 'balanced' | 'strong';
+
+export interface PlateReference {
+  specimenId: string;
+  handle: string;
+  displayName?: string;
+  kind?: SpecimenKind;
+  sourceChamber?: SpecimenSourceChamber;
+  thumbnailUrl?: string;
+  usage: PlateReferenceUsage[];
+  strength: PlateReferenceStrength;
+  intention?: VisualIntentionContract;
+}
+
+export interface ResolvedReference {
+  specimenId: string;
+  handle: string;
+  displayName: string;
+  kind: SpecimenKind;
+  sourceChamber: SpecimenSourceChamber;
+  usage: PlateReferenceUsage[];
+  strength: PlateReferenceStrength;
+  compiledTextDirective: string;
+  compiledImageDirective: string;
+  compiledStyleDirective: string;
+  primaryImageUrl?: string;
+  intention?: VisualIntentionContract;
+}
+
+export type RegenerationScope = 'plate' | 'insights' | 'references';
+export type NoveltyThreshold = 'low' | 'medium' | 'high';
+
+export interface PlateTextRevision {
+  id: string;
+  plateId: string;
+  prompt: string;
+  references: PlateReference[];
+  scryTags?: string[];
+  scope: RegenerationScope;
+  novelty: NoveltyThreshold;
+  preserveApprovedQuotes: boolean;
+  generatedTitle: string;
+  generatedSubhead?: string;
+  generatedBody: string;
+  semioticNotes: string[];
+  citations: Array<{
+    id: string;
+    label: string;
+    url?: string;
+    sourceType: 'search' | 'specimen' | 'user_upload' | 'editorial';
+  }>;
+  status: 'candidate' | 'approved' | 'discarded';
+  createdAt: string;
+}
+
+export interface PlateImageCandidate {
+  id: string;
+  plateId: string;
+  prompt: string;
+  references: PlateReference[];
+  imageUrl: string;
+  aspectRatio: string;
+  status: 'candidate' | 'approved' | 'discarded';
+  createdAt: string;
+  intention?: VisualIntentionContract;
+  metrics?: ImagePerformanceMetrics;
+}
+
+export interface ZinePublication {
+  id: string;
+  zineId: string;
+  revisionId?: string;
+  slug: string;
+  shareToken: string;
+  canonicalUrl?: string;
+  unlistedShareUrl?: string;
+  visibility: PublicationVisibility;
+  allowComments: boolean;
+  allowDownloadPdf?: boolean;
+  allowDownload?: boolean;
+  publishedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Mimi Studio — Editorial Commentary System & Accession Architecture (V1)
+// ---------------------------------------------------------------------------
+
+export type AccessionRole = 'evidence' | 'inspiration' | 'subject' | 'cover_candidate';
+
+export type AccessionSourceKind =
+  | 'upload'
+  | 'wardrobe'
+  | 'thimble'
+  | 'cabinet'
+  | 'external_url';
+
+export interface Accession {
+  id: string;
+  accessionCode: string; // e.g. ACC.001
+  editorialId: string;
+  title: string;
+  subtitle?: string;
+  sourceKind: AccessionSourceKind;
+  assetId?: string;
+  objectId?: string;
+  starTag?: string;
+  sourceUrl?: string;
+  mediaUrl?: string;
+  mediaData?: string;
+  mimeType?: string;
+  mediaType?: 'image' | 'video' | 'audio' | 'text' | 'link';
+  role: AccessionRole;
+  roles?: string[];
+  targetPlateNumber?: number;
+  targetSection?: 'cover' | 'act' | 'carousel' | 'semiotic' | 'conclusion';
+  commentaryIds: string[];
+  touchpointIds: string[];
+  permissions: {
+    analyze: boolean;
+    publish: boolean;
+    transform: boolean;
+  };
+  scope?: 'output' | 'project' | 'profile';
+  provenance?: 'user-authored' | 'ai-generated';
+  order: number;
+  createdAt: string;
+}
+
+export type AccessionScope = 'output' | 'project' | 'profile';
+
+export interface UnifiedAccession {
+  id: string;
+  source: {
+    kind: 'upload' | 'pocket' | 'wardrobe' | 'link';
+    sourceId?: string;
+    mediaType: string;
+    url?: string;
+    dataUrl?: string;
+  };
+  roles: string[];
+  title: string;
+  context: string;
+  commentary: {
+    text: string;
+    author: 'user' | 'ai_assisted' | 'ai_proposed';
+  };
+  touchpointIds: string[];
+  anchorIds: string[];
+  directives: {
+    analysis: boolean;
+    publication: boolean;
+    treatments: boolean;
+    targetPlates: string[];
+    coverBehavior?: string;
+  };
+  scope: AccessionScope;
+  provenance: 'user-authored' | 'ai-generated';
+}
+
+export interface DirectionBrief {
+  thesis: string;
+  visualLanguage: string;
+  narrativePosition: string;
+  materialPriorities: string[];
+  proposedPlateRelationships: {
+    plateNumber: number;
+    role: string;
+    directive: string;
+  }[];
+  unresolvedQuestions: string[];
+  alignmentScore: number;
+  alignmentReason: string;
+  suggestedCorrections: string[];
+}
+
+export type SemioticTouchpointKind =
+  | 'product'
+  | 'brand'
+  | 'material'
+  | 'cultural'
+  | 'symbolic'
+  | 'source';
+
+export type SemioticPillarTag = 'Materiality' | 'Desire' | 'Reference';
+
+export interface SemioticTouchpoint {
+  id: string;
+  ownerId: string;
+  subjectObjectId?: string;
+  kind: SemioticTouchpointKind;
+  categoryLabel?: string; // e.g. OBJECT / FASHION / ACCESSORY
+  label: string;
+  subtitle?: string;
+  annotation?: string;
+  pillarTags: SemioticPillarTag[];
+  assetIds: string[];
+  assetUrl?: string;
+  assetDataUrl?: string;
+  starTag?: string;
+  ledger?: CryptographicLedgerRecord;
+  links: {
+    url: string;
+    relation: 'source' | 'shop' | 'affiliate' | 'reference';
+  }[];
+  tags: string[];
+  attribution?: string;
+  commercialRelationship?:
+    | 'independent'
+    | 'owned'
+    | 'gifted'
+    | 'borrowed'
+    | 'sponsored'
+    | 'affiliate';
+  commercialDisclosure?: string;
+  confidence?: 'verified' | 'inferred' | 'symbolic';
+  anchoredAccessionIds?: string[];
+  anchoredPlateNumbers?: number[];
+  createdAt: string;
+}
+
+export type CommentaryAuthorshipOrigin = 'user' | 'ai_assisted' | 'ai_proposed';
+
+export interface CommentaryBlock {
+  id: string;
+  editorialId: string;
+  text: string;
+  origin: CommentaryAuthorshipOrigin;
+  status: 'draft' | 'approved' | 'rejected';
+  sourceAccessionIds: string[];
+  sourceTouchpointIds: string[];
+  createdAt: string;
+}
+
+export type EditorialPerspective =
+  | 'personal'
+  | 'critical'
+  | 'educational'
+  | 'promotional'
+  | 'experimental';
+
+export type EditorialIntent =
+  | 'document'
+  | 'critique'
+  | 'recommend'
+  | 'showcase'
+  | 'collaborate';
+
+export type EditorialDepth = 'caption' | 'commentary' | 'essay' | 'deep_think';
+
+export interface EditorialPosition {
+  subject: string;
+  thesis: string;
+  evidenceSummary?: string;
+  perspective: EditorialPerspective;
+  intent: EditorialIntent;
+  editorialDepth: EditorialDepth;
+}
+
+export type CarouselPlateRole =
+  | '01_threshold'
+  | '02_observation'
+  | '03_touchpoint'
+  | '04_interpretation'
+  | '05_conclusion';
+
+export interface EditorialPlate {
+  id: string;
+  sequenceNumber: number;
+  carouselRole: CarouselPlateRole;
+  roleTitle: string;
+  headline: string;
+  bodyCopy: string;
+  authorshipOrigin: CommentaryAuthorshipOrigin;
+  accessionId?: string;
+  touchpointIds: string[];
+  imageUrl?: string;
+}
+
+export interface AccessionUsage {
+  accessionId: string;
+  accessionCode: string;
+  title: string;
+  role: AccessionRole;
+  analyzed: boolean;
+  placedInPlateIds: string[];
+  derivativeAssetIds: string[];
+  exclusionReason?: string;
+  processingError?: string;
+}
+
+export interface DisclosureMetadata {
+  relationshipType:
+    | 'independent'
+    | 'owned_garment'
+    | 'gifted'
+    | 'borrowed'
+    | 'sponsored'
+    | 'affiliate';
+  disclosureStatement: string;
+  requiresVisibleBanner: boolean;
+}
+
+export interface EditorialDocument {
+  id: string;
+  worktableCode: string; // e.g. WORKTABLE / 001
+  authorId: string;
+  title: string;
+  subtitle?: string;
+  thesis?: string;
+  intent: 'personal' | 'critical' | 'educational' | 'commercial';
+  position: EditorialPosition;
+  cover?: {
+    sourceAccessionId?: string;
+    sourceAssetUrl?: string;
+    isUserSelectedFacade: boolean;
+  };
+  accessions: Accession[];
+  touchpoints: SemioticTouchpoint[];
+  commentary: CommentaryBlock[];
+  plates: EditorialPlate[];
+  accessionUsage: AccessionUsage[];
+  treatmentSetId?: string;
+  treatmentIntensity?: number;
+  contextSnapshotId?: string;
+  disclosure: DisclosureMetadata;
+  visibility: 'private' | 'clique' | 'public';
+  status: 'draft' | 'review' | 'published';
+  updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Mimi Motif Intelligence Pulse — October 27, 2026
+// 01. The Cover Covenant · 02. The Worn Citation · 03. The Triplicate Slip
+// ---------------------------------------------------------------------------
+
+export type CoverCovenantMode =
+  | 'visual_anchor'
+  | 'narrative_premise'
+  | 'literal_source'
+  | 'presentation_only';
+
+export interface CoverCovenantConfig {
+  mode: CoverCovenantMode;
+  facadeAssetId: string;
+  facadeTitle: string;
+  facadeImageUrl?: string;
+  targetPlateIndices: number[]; // 0-indexed: [0, 2] => Plate 01, Plate 03
+  allowDarkroomTransform?: boolean;
+  darkroomTreatmentId?: string;
+  authorDirective?: string;
+}
+
+export interface CoverCovenantPlateAllocation {
+  plateIndex: number;
+  plateCode: string;
+  inheritsCoverDirection: boolean;
+  appliedMode?: CoverCovenantMode;
+  authorizedReferenceDirective?: string;
+}
+
+export interface CoverCovenantReceipt {
+  registrationCode: string;
+  mode: CoverCovenantMode;
+  facadeAssetId: string;
+  facadeTitle: string;
+  facadeImageUrl?: string;
+  targetPlateIndices: number[];
+  outcome: 'influenced_composition' | 'appeared_directly' | 'presentation_only';
+  plateAllocations: CoverCovenantPlateAllocation[];
+  lifecycle: {
+    plant: string;
+    echo: string;
+    mutate: string;
+    reveal: string;
+    callback: string;
+  };
+  verifiedAt: string;
+}
+
+export type TriplicateSlipPathway = 'to_lexicon' | 'to_acquire' | 'to_make';
+
+export interface TriplicateSlipState {
+  sourceId: string;
+  starTag: string;
+  title: string;
+  activatedPathways: Record<TriplicateSlipPathway, boolean>;
+  scryInquiryId?: string;
+  scryQuery?: string;
+  thimbleCandidateId?: string;
+  thimbleStatus?: 'considering';
+  studioSeedId?: string;
+  studioDirective?: string;
+  tailorMutated: boolean;
+  signatureMutated: boolean;
+  history: Array<{
+    pathway: TriplicateSlipPathway;
+    department: 'Scry' | 'Thimble' | 'Studio';
+    timestamp: string;
+    summary: string;
+  }>;
+}
+
+export type WornCitationState = 'saved' | 'acquired' | 'worn';
+
+export interface WornCitationSlip {
+  citationCode: string;
+  garmentId: string;
+  garmentTitle: string;
+  brandOrMaker: string;
+  state: WornCitationState;
+  wearCount: number;
+  firsthandExperienceClaimed: boolean;
+  archivalTagText: string;
+  editorialClaimStatement: string;
+  citedObservations: GarmentObservation[];
+  lifecycle: {
+    plant: string;
+    echo: string;
+    mutate: string;
+    reveal: string;
+    callback: string;
+  };
+}
+
+export type ReferenceProvenanceKind = 'verified' | 'url_derived' | 'placeholder';
+
+export interface ReferenceMediaItem {
+  id: string;
+  type: 'url_reference' | 'external_image';
+  url: string;
+  title: string;
+  description?: string;
+  thumbnailUrl?: string;
+  domain: string;
+  dateAdded: string;
+  provenanceKind?: ReferenceProvenanceKind;
+  metadataStatus?: 'verified_remote' | 'derived_url_slug' | 'extension_inferred' | 'placeholder_fallback' | 'derived_placeholder';
+  thumbnailStatus?: 'verified_remote_image' | 'direct_image_url' | 'extension_inferred' | 'none_unverified';
+  verifiedRemote?: boolean;
+  provenanceNote?: string;
+}
+
+// ==========================================
+// SHARED INTELLIGENCE & PLATE NARRATIVE TYPES
+// ==========================================
+
+export interface CoverAudioEmbed {
+  provider: 'lyria' | 'suno' | 'ambient_stream';
+  trackTitle: string;
+  trackSubtitle?: string;
+  streamUrl: string;
+  artworkUrl?: string;
+  ambientDescription: string;
+  durationLabel?: string;
+}
+
+export interface CoverSpecimenAnchor {
+  registryCode: string;
+  specimenTitle: string;
+  specimenOrigin: string;
+}
+
+export interface CoverTitleHierarchy {
+  mainTitle: string;
+  subtitle: string;
+}
+
+export interface CoverProvenanceTombstone {
+  classificationCode: string; // e.g. "F29 / Z30.46 ~ The Case of the ICD-10s"
+  caseCitation: string;
+  accessionDate: string;
+}
+
+export interface CoverEmbedCode {
+  iframeHtml: string;
+  shareUrl: string;
+}
+
+export interface CoverCompositeMonograph {
+  aspectRatio: '3:4' | 'US_Poster';
+  headerWatermark: string; // e.g. "M I M I : : Y O U"
+  coverMediaUrl: string;
+  coverImagePrompt?: string;
+  audioEmbed: CoverAudioEmbed;
+  specimenAnchor: CoverSpecimenAnchor;
+  titleHierarchy: CoverTitleHierarchy;
+  provenanceTombstone: CoverProvenanceTombstone;
+  issueNumeral: string; // e.g. "01"
+  footerWatermark: string; // e.g. "M I M I : : Y O U"
+  embedCode: CoverEmbedCode;
+}
+
+export interface PlateTactileLedger {
+  primarySubstrate: string; // e.g. "Uncoated porcelain stock 300gsm"
+  hardwareOrFinishes: string; // e.g. "Stepped cast bronze reveal joints"
+  sensoryProperties: string[]; // e.g. ["porous travertine texture", "glacial acetic fixer aroma"]
+}
+
+export type EpistemicClaimLevel =
+  | 'documented_fact'
+  | 'analytical_inference'
+  | 'speculative_interpretation';
+
+export type SourceConfidenceLevel =
+  | 'high'
+  | 'moderate'
+  | 'preliminary'
+  | 'unverified_context';
+
+export type ResearchRetrievalMethod =
+  | 'search_grounding'
+  | 'maps_grounding'
+  | 'user_supplied_accession'
+  | 'studio_anchor'
+  | 'continuum_issue'
+  | 'approved_commentary';
+
+export type SourceRetrievalStatus =
+  | 'retrieved'
+  | 'user_provided'
+  | 'contextual_only';
+
+export type SourceVerificationDetail =
+  | 'verified_grounding_uri'
+  | 'user_supplied_with_excerpt'
+  | 'user_supplied_reference_only'
+  | 'contextual_tag_only';
+
+export type ClaimSupportStatus =
+  | 'supported'
+  | 'inferred_from_sources'
+  | 'contextual_unverified'
+  | 'unsupported_downgraded'
+  | 'exceeds_evidence_flagged';
+
+export type InquiryScopeProfile =
+  | 'narrow'
+  | 'ambiguous'
+  | 'interdisciplinary'
+  | 'domain_specific'
+  | 'evidence_poor';
+
+export type EvidenceDensityLevel =
+  | 'rich'
+  | 'moderate'
+  | 'sparse'
+  | 'evidence_poor';
+
+export interface ResearchSourceProvenance {
+  sourceId: string;
+  title: string;
+  uri?: string;
+  domain?: string;
+  retrievalMethod: ResearchRetrievalMethod;
+  retrievedAt: string;
+  retrievalStatus?: SourceRetrievalStatus;
+  verificationStatus: 'verified_external' | 'user_supplied' | 'studio_context';
+  verificationDetail?: SourceVerificationDetail;
+  excerptOrNote?: string;
+}
+
+export interface ResearchClaimRecord {
+  claimId: string;
+  statement: string;
+  epistemicLevel: EpistemicClaimLevel;
+  citationIds: string[];
+  supportStatus?: ClaimSupportStatus;
+  exceedsEvidence?: boolean;
+  provenanceNote?: string;
+}
+
+export interface InformationStack {
+  stackId: string;
+  title: string;
+  clusterId: string;
+  claims: ResearchClaimRecord[];
+  sources: ResearchSourceProvenance[];
+  confidence: SourceConfidenceLevel;
+  evidenceLimitations: string;
+  relatedClusterIds: string[];
+  instrumentApplications: {
+    culturalAtlas?: string;
+    semiotics?: string;
+    editorialActs?: string;
+    screenwriter?: string;
+    conclusion?: string;
+  };
+}
+
+export interface ConceptualRelationship {
+  fromClusterId: string;
+  toClusterId: string;
+  relationType: 'reinforces' | 'contradicts' | 'historicizes' | 'refracts' | 'problematizes';
+  tensionSummary: string;
+  interpretiveOpportunity: string;
+}
+
+export interface EditorialBlueprint {
+  editorialRegister: string;
+  actCount: number;
+  activeInstruments: Record<
+    string,
+    {
+      status: 'active' | 'condensed' | 'omitted';
+      rationale: string;
+    }
+  >;
+  instrumentBriefs: {
+    culturalAtlasFocus: string;
+    semioticsFocus: string;
+    actsArc: string[];
+    screenwriterTension: string;
+    conclusionMandate: string;
+    carouselDistillationNote: string;
+  };
+}
+
+export interface ZineResearchIntelligence {
+  schemaVersion: '1.0.0';
+  packetId: string;
+  generatedAt: string;
+  synthesisMode: 'ai_grounded' | 'ai_ungrounded' | 'deterministic_studio';
+  inquiryProfile?: InquiryScopeProfile;
+  evidenceDensity?: EvidenceDensityLevel;
+  inquiryInterpretation: {
+    cleanInquiry: string;
+    primarySubject: string;
+    editorialIntent: string;
+    suppliedMaterialSummary: string;
+    requestedOutputType: string;
+  };
+  knowledgeDomains: string[];
+  researchPlan: {
+    objective: string;
+    retrievalQueries: string[];
+  };
+  sources: ResearchSourceProvenance[];
+  axes: {
+    yAxis: { high: string; low: string };
+    xAxis: { high: string; low: string };
+  };
+  clusters: CulturalClusterSpec[];
+  informationStacks: InformationStack[];
+  relationships: ConceptualRelationship[];
+  contradictionsAndOpenQuestions: string[];
+  temporalDynamics: AestheticClockSpec;
+  editorialSynthesis: string;
+  blueprint: EditorialBlueprint;
+}
+
+export interface PlateGroundingCitation {
+  sourceId: string;
+  sourceTitle: string;
+  citationText: string;
+  pageOrUrl?: string;
+  relation?: 'supports' | 'qualifies' | 'contextualizes';
+  epistemicLevel?: EpistemicClaimLevel;
+  verificationStatus?: 'verified_external' | 'user_supplied' | 'studio_context';
+}
+
+export interface PlateVisualDirection {
+  prompt: string;
+  aspectRatio: '3:4' | '1:1' | '16:9';
+  lighting: string;
+  filmStock: string;
+  paletteSwatches?: string[];
+}
+
+export interface CulturalClusterSpec {
+  clusterId: string;
+  name: string;
+  subtitle: string;
+  definition: string;
+  visualCodes: string[];
+  beautyCodes: string;
+  brandAnchors: string[];
+  psychologicalDrivers: string;
+  growthTrajectory:
+    | 'baseline_armor'
+    | 'spike_recurrence'
+    | 'stable_cyclical'
+    | 'upward_system'
+    | 'compounding_resale'
+    | 'mature_fragmenting'
+    | string;
+  citations: string[];
+  domainAnchorsLabel?: string;
+  formalSignalsLabel?: string;
+  structuralDriversLabel?: string;
+  epistemicConfidence?: SourceConfidenceLevel;
+  evidenceLimitations?: string;
+  stackIds?: string[];
+}
+
+export interface AestheticClockSpec {
+  modelName: string;
+  horizonSubtitle?: string;
+  legacyLabel?: string;
+  legacyBadge?: string;
+  contemporaryLabel?: string;
+  contemporaryBadge?: string;
+  legacyClock: { cadence: string; trendDuration: string; gatekeepers: string; conversion: string };
+  streamClock: { cadence: string; trendDuration: string; gatekeepers: string; conversion: string };
+  keyShifts: string[];
+}
+
+export interface CulturalAtlasData {
+  title: string;
+  scope: string;
+  editionLabel?: string;
+  topologySubtitle?: string;
+  provenanceMode?: 'ai_grounded' | 'ai_ungrounded' | 'deterministic_studio' | 'legacy';
+  knowledgeDomains?: string[];
+  signalDesign: string[];
+  dimensions: {
+    yAxis: { high: string; low: string };
+    xAxis: { high: string; low: string };
+  };
+  clusters: CulturalClusterSpec[];
+  aestheticClocks: AestheticClockSpec[];
+  informationStacks?: InformationStack[];
+  relationships?: ConceptualRelationship[];
+  contradictionsAndOpenQuestions?: string[];
+}
+
+export interface SharedIntelligenceRecord {
+  schema_version: '0.1.0';
+  document_id: string;
+  identity: {
+    subject_id: string;
+    handle: string;
+    calibration_id: string;
+  };
+  sources: Array<{
+    id: string;
+    type: 'uploaded_document' | 'search_grounded' | 'historical_archive' | 'studio_specimen';
+    title: string;
+    url?: string;
+    locator?: { kind: string; page?: number; section?: string };
+    verification: 'verified_published' | 'user_supplied_unverified' | 'peer_reviewed';
+  }>;
+  claims: Array<{
+    id: string;
+    statement: string;
+    kind: 'empirical_metric' | 'source_summary' | 'critical_dialectic' | 'aesthetic_hypothesis';
+    evidence: Array<{
+      source_id: string;
+      locator?: Record<string, any>;
+      relation: 'supports' | 'qualifies' | 'contradicts';
+      verbatim_quote?: string;
+    }>;
+    confidence: 'verified_consensus' | 'source_attributed' | 'speculative_theory';
+  }>;
+  entities: Array<{
+    id: string;
+    type: 'cultural_cluster' | 'brand_anchor' | 'material_specimen' | 'aesthetic_lineage';
+    label: string;
+    aliases?: string[];
+    attributes?: Record<string, any>;
+    claim_ids?: string[];
+  }>;
+  relations: Array<{
+    id: string;
+    from: string;
+    to: string;
+    predicate: string;
+    evidence_claim_ids?: string[];
+  }>;
+  taxonomies: Array<{
+    id: string;
+    label: string;
+    dimensions: Array<{
+      key: string;
+      type: 'ordinal' | 'continuous' | 'categorical';
+      labels: string[];
+    }>;
+    members: string[];
+  }>;
+  clocks: Array<{
+    id: string;
+    label: string;
+    granularity: 'day' | 'week' | 'era' | 'season';
+    states: string[];
+    observations?: any[];
+    methodology: string;
+  }>;
+  assets: Array<{
+    id: string;
+    type: 'image' | 'audio_score' | 'svg_plate' | 'document';
+    role: 'cover' | 'act_still' | 'specimen_pedestal' | 'ambient_tone';
+    uri: string | null;
+    prompt?: string;
+    dimensions?: string;
+  }>;
+  governance: {
+    requires_review: boolean;
+    sensitive_source_policy: string;
+    third_party_identity_policy: string;
+    fiction_separation: boolean;
+  };
+  lineage: {
+    seed_trace: string;
+    directive_ids: string[];
+    parent_issue_id: string | null;
+    derived_from?: string[];
+  };
+}
+
+export interface FoundationalOverrideRecord {
+  editionId: string;
+  curatorUid?: string;
+  title?: string;
+  subtitle?: string;
+  abstract?: string;
+  conceptualThesis?: string;
+  authorCredit?: string;
+  oracular_mirror?: string;
+  expanded_reflection?: string;
+  structuralConclusion?: string;
+  coverImageUrl?: string;
+  disciplines?: string[];
+  featured?: boolean;
+  visibility?: PublicationVisibility;
+  externalLinks?: Array<{
+    label: string;
+    url: string;
+    kind?: 'website' | 'video' | 'audio' | 'archive';
+  }>;
+  updatedAt: number;
+}
+
+export interface CollectionDefinition {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  curatorialStatement: string;
+  featuredEditionId?: string;
+  editionIds: string[];
+  referenceStapleIds: string[];
+}
+
+// ==========================================
+// STUDIO TOOLBAR & INSTRUMENT DRAWER SCHEMA
+// ==========================================
+
+export type StudioEffortMode = 'lite' | 'normal' | 'deep';
+
+export type StudioOutputType =
+  | 'zine'
+  | 'editorial'
+  | 'dossier'
+  | 'analysis'
+  | 'image'
+  | 'treatment'
+  | 'scene'
+  | 'json';
+
+export type StudioGroundingSource = 'web' | 'library' | 'mimi' | 'combined';
+
+export type StudioResearchDepth = 'quick' | 'focused' | 'comprehensive';
+
+export type StudioPrivacyLevel = 'private' | 'clique' | 'public';
+
+export type StudioWritebackPolicy = 'approval_required' | 'manual_only';
+
+export type StudioLensId =
+  | 'taste'
+  | 'semiotic'
+  | 'biosemiotic'
+  | 'cultural'
+  | 'historical'
+  | 'aesthetic'
+  | 'shadow_memory'
+  | 'editorial';
+
+export interface StudioLensSelection {
+  id: StudioLensId;
+  weight: number; // 0.0 to 1.0
+  mode?: BiosemioticMode;
+}
+
+export interface StudioSessionConfig {
+  studio: {
+    mode: StudioEffortMode;
+    grounding: {
+      enabled: boolean;
+      sources: StudioGroundingSource[];
+      researchDepth: StudioResearchDepth;
+      requireCitations: boolean;
+      useMaps?: boolean;
+    };
+    references: {
+      anchors: string[];
+      continuum: string[];
+      specimens: string[];
+      pocketItems: string[];
+      media: string[];
+      links: string[];
+      addressTags: string[];
+      topicTags: string[];
+    };
+    intelligence: {
+      tailorDna: boolean;
+      tailorScope?: {
+        prose: boolean;
+        spark: boolean;
+        plates: boolean;
+      };
+      brandLikeness?: boolean;
+      brandHouseName?: string;
+      linguisticSignature: boolean;
+      tasteGraph: boolean;
+      aestheticDossier: boolean;
+      lenses: StudioLensSelection[];
+      treatments: string[];
+      paletteMateriality: boolean;
+      visualGrammar: boolean;
+    };
+    generation: {
+      outputType: StudioOutputType;
+      protocolPreset: string | null;
+      template: string | null;
+      tone: ToneTag;
+      driftLevel: number;
+    };
+    governance: {
+      privacy: StudioPrivacyLevel;
+      memoryWriteback: StudioWritebackPolicy;
+      rawMode: boolean;
+      publishApprovalRequired: boolean;
+    };
+  };
+}
+
+export interface BrandLikenessOverlayConfig {
+  enabled: boolean;
+  brandName?: string;
+  brandThesis?: string;
+  typographySystem?: string;
+  primarySwatch?: string;
+  accentSwatch?: string;
+  houseRules?: string;
+}
+
+export interface StudioInvocationRecord<TMedia = any> {
+  text: string;
+  mediaFiles: TMedia[];
+  tone: ToneTag;
+  brandLikeness: boolean;
+  brandLikenessOverlay: BrandLikenessOverlayConfig | null;
+  options: Record<string, any>;
+}
+
+export type StudioInstrumentCategoryId =
+  | '01_reference_memory'
+  | '02_aesthetic_intelligence'
+  | '03_interpretive_lenses'
+  | '04_editorial_generative'
+  | '05_research_evidence'
+  | '06_output_publication'
+  | '07_governance_control';
+
+export type StudioContextPanelKey =
+  | 'anchors'
+  | 'continuum'
+  | 'specimens'
+  | 'pocket'
+  | 'media'
+  | 'dna'
+  | 'lens'
+  | 'treatments'
+  | 'grounding'
+  | 'generation'
+  | 'governance'
+  | 'camera'
+  | 'receipt'
+  | 'approval';
+
+export interface StudioInstrumentDefinition {
+  id: string;
+  category: StudioInstrumentCategoryId;
+  categoryTitle: string;
+  title: string;
+  purpose: string;
+  kind: 'context' | 'behavior' | 'output' | 'governance';
+  panelKey: StudioContextPanelKey;
+  quickAccess?: boolean;
+}
+
+export interface StudioProtocolPreset {
+  id: string;
+  name: string;
+  subtitle: string;
+  isBuiltin?: boolean;
+  config: StudioSessionConfig['studio'];
+  updatedAt: number;
+}
+
+export interface StudioPreflightCheck {
+  id: string;
+  label: string;
+  status: 'ok' | 'warning' | 'blocked';
+  detail: string;
+}
+
+export interface StudioPreflightReport {
+  ready: boolean;
+  warnings: string[];
+  blockers: string[];
+  checks: StudioPreflightCheck[];
+  activeInstrumentCount: number;
+  resolvedAddressTags: Array<{ raw: string; kind: string; id: string; label: string }>;
+  resolvedTopicTags: string[];
+}
+
+export interface StudioSessionProvenance {
+  compiledAt: number;
+  effortMode: StudioEffortMode;
+  outputType: StudioOutputType;
+  privacy: StudioPrivacyLevel;
+  groundingEnabled: boolean;
+  groundingSources: StudioGroundingSource[];
+  researchDepth: StudioResearchDepth;
+  activeLenses: StudioLensSelection[];
+  boundAnchorLabels: string[];
+  boundSpecimenLabels: string[];
+  linkedContinuumTitles: string[];
+  activeTreatmentName: string | null;
+  tailorDnaApplied: boolean;
+  brandLikenessApplied?: boolean;
+  brandHouseName?: string | null;
+  linguisticSignatureApplied: boolean;
+  addressTags: string[];
+  topicTags: string[];
+  protocolPresetName: string | null;
+  warnings: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Idiomatic Dialectical Synthesis Evolution (D3 Time-Series Model)
+// ---------------------------------------------------------------------------
+
+export interface DialecticEvolutionPoint {
+  id: string;
+  timestamp: number;
+  dateLabel: string;
+  versionLabel: string;
+  balance: number; // 0 (Pole A) .. 50 (Equilibrium) .. 100 (Pole B)
+  synthesis: string;
+  idiomSignature: string;
+  grounding: 'declared' | 'corroborated' | 'inferred';
+  sourceLabel: string;
+  sourceKind: 'snapshot' | 'jsonld' | 'zine' | 'idiolect' | 'live';
+}
+
+export interface DialecticEvolutionSeries {
+  id: string;
+  title: string;
+  poleA: string;
+  poleB: string;
+  color: string;
+  currentBalance: number;
+  deltaFromOrigin: number;
+  points: DialecticEvolutionPoint[];
+}
+
+// ---------------------------------------------------------------------------
+// The Unratified Lexicon (Candidate Vocabulary Lifecycle)
+// ---------------------------------------------------------------------------
+
+export type LexiconAdoptionState =
+  | 'encountered'
+  | 'contextualized'
+  | 'adopted'
+  | 'applied';
+
+export interface LexicalSourceRef {
+  label: string;
+  chamber: 'Obsidian Mirror' | 'Semiotics' | 'Scry' | 'Continuum' | 'Aesthetic Dossier' | 'External';
+  uri?: string;
+}
+
+export interface LexicalFirstApprovedUse {
+  zineId?: string;
+  zineTitle: string;
+  approvedAt: number;
+  excerpt?: string;
+}
+
+export interface LexicalRecord {
+  id: string;
+  term: string;
+  partOfSpeech?: string;
+  /** Established encyclopedic / external meaning — never overwritten by personal usage */
+  externalDefinition: string;
+  /** Creator-developed Mimi studio meaning — coexists alongside externalDefinition */
+  studioMeaning: string;
+  sourceRefs: LexicalSourceRef[];
+  adoptionState: LexiconAdoptionState;
+  firstApprovedUse?: LexicalFirstApprovedUse;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// ---------------------------------------------------------------------------
+// The Sovereign Manuscript (Portable Creator-Owned Publication Package)
+// ---------------------------------------------------------------------------
+
+export type SovereignPresentationProfile =
+  | 'archival_folio'
+  | 'stark_monograph'
+  | 'plaintext_reader';
+
+export interface SovereignManuscriptAssetEntry {
+  id: string;
+  plateCode: string;
+  role: 'cover' | 'plate' | 'specimen';
+  uri: string;
+  inclusion: 'included_embedded' | 'external_dependency';
+  mimeType?: string;
+}
+
+export interface SovereignManuscriptExcludedItem {
+  field: string;
+  reason: string;
+}
+
+export interface SovereignManuscriptPrivacyAudit {
+  passed: boolean;
+  checkedAt: string;
+  violations: string[];
+  excludedCount: number;
+}
+
+export interface SovereignManuscriptPackage {
+  schemaVersion: '1.0.0';
+  packageFormat: 'mimi.sovereign.manuscript';
+  exportedAt: string;
+  editionIdentity: {
+    editionId: string;
+    slug: string;
+    revisionNumber: number;
+    provenanceCode: string;
+    visibility: PublicationVisibility;
+  };
+  files: {
+    'manifest.jsonld': Record<string, unknown>;
+    'manuscript.json': {
+      title: string;
+      subtitle?: string;
+      tone: string;
+      archetypeIdentity?: string;
+      statement?: string;
+      plates: Array<{
+        plateNumber: number;
+        plateCode: string;
+        headline: string;
+        subhead?: string;
+        bodyCopy: string;
+        epistemicSummary?: string;
+      }>;
+      lexiconCallbacks?: Array<{
+        term: string;
+        studioMeaning: string;
+        externalDefinition: string;
+      }>;
+      materialIndex?: MaterialIndexEntry[];
+    };
+    'presentation.json': {
+      profile: SovereignPresentationProfile;
+      typography: {
+        displayFace: string;
+        bodyFace: string;
+        monoFace: string;
+      };
+      palette: string[];
+      plateLayouts: Array<{
+        plateCode: string;
+        layoutType: string;
+      }>;
+    };
+    'provenance.json': {
+      editionId: string;
+      provenanceCode: string;
+      revisionNumber: number;
+      createdAt: string;
+      exportedAt: string;
+      permittedCitations: string[];
+      visibility: PublicationVisibility;
+    };
+    assets: {
+      included: SovereignManuscriptAssetEntry[];
+      externalDependencies: SovereignManuscriptAssetEntry[];
+      excludedPrivateMaterial: SovereignManuscriptExcludedItem[];
+    };
+  };
+  privacyAudit: SovereignManuscriptPrivacyAudit;
+}
+
+// ---------------------------------------------------------------------------
+// Cross-Chamber Reference Intelligence: Wardrobe <-> The Edit <-> Studio <-> Zine
+// ---------------------------------------------------------------------------
+
+export interface WardrobeMaterialPassport {
+  materials: string[];
+  colors: string[];
+  textures: string[];
+  silhouette?: string;
+  brand?: string;
+  era?: string;
+  finish?: string;
+  construction?: string;
+}
+
+export type EditCuratorialRelationshipType =
+  | 'material_rhyme'
+  | 'chromatic_rhyme'
+  | 'historical_lineage'
+  | 'contrast'
+  | 'narrative_association'
+  | 'personal_significance'
+  | 'compositional_role';
+
+export interface EditCuratorialMember {
+  itemId: string;
+  itemVersion: number;
+  role: string;
+  commentary?: string;
+}
+
+export interface EditCuratorialRelationship {
+  id: string;
+  sourceItemId: string;
+  targetItemId: string;
+  relationshipType: EditCuratorialRelationshipType;
+  rationale: string;
+  approvalState: 'proposed' | 'approved';
+}
+
+export type MaterialReferenceIntent =
+  | 'feature'
+  | 'material'
+  | 'chromatic'
+  | 'styling'
+  | 'semiotic'
+  | 'research'
+  | 'narrative'
+  | 'composition'
+  | 'thesis';
+
+export type MaterialReferenceFidelity = 'literal' | 'interpretive' | 'abstract';
+
+export type MaterialReferenceInstrument =
+  | 'threshold'
+  | 'cover_composer'
+  | 'cultural_atlas'
+  | 'screenwriter'
+  | 'acts'
+  | 'semiotic_touchpoints'
+  | 'darkroom'
+  | 'conclusion'
+  | 'continuum'
+  | 'export';
+
+export interface MaterialReference {
+  referenceId: string;
+  sourceType: 'wardrobe_item' | 'edit';
+  sourceId: string;
+  sourceVersion: number;
+  /** Optional display label / @alias cached for Studio UI */
+  displayLabel?: string;
+  aliasToken?: string;
+  intent: MaterialReferenceIntent;
+  /** When referencing an Edit, optional subset of canonical Wardrobe item IDs */
+  selectedItemIds?: string[];
+  targetInstruments?: MaterialReferenceInstrument[];
+  fidelity: MaterialReferenceFidelity;
+  includeImages: boolean;
+  includeMetadata: boolean;
+  includeCommentary: boolean;
+  publicationPermission: boolean;
+}
+
+export type MaterialAttributionState =
+  | 'selected'
+  | 'included_in_model_request'
+  | 'represented_in_output';
+
+export interface MaterialIndexEntry {
+  catalogueCode: string;
+  referenceId: string;
+  sourceType: 'wardrobe_item' | 'edit';
+  sourceId: string;
+  sourceVersion: number;
+  title: string;
+  brandOrMaker?: string;
+  category?: string;
+  intent: MaterialReferenceIntent;
+  fidelity: MaterialReferenceFidelity;
+  derivedFromEditId?: string;
+  derivedFromEditTitle?: string;
+  instrumentsInfluenced: MaterialReferenceInstrument[];
+  attributionState: MaterialAttributionState;
+  publicationPermission: boolean;
+  /** Frozen summary at generation time — never mutated by later Wardrobe edits */
+  snapshotSummary: string;
+  materialPassportSnapshot?: WardrobeMaterialPassport;
+  /** Only populated when includeImages && publicationPermission allow it */
+  publicSafeImageUrl?: string;
+  /** Private user commentary — stripped from public exports */
+  privateUserCommentary?: string;
+}
+
+export interface ObjectLineageAppearance {
+  zineId: string;
+  zineTitle: string;
+  zineSlug?: string;
+  timestamp: number;
+  catalogueCode: string;
+  intent: MaterialReferenceIntent;
+  fidelity: MaterialReferenceFidelity;
+  instrumentsInfluenced: MaterialReferenceInstrument[];
+  derivedFromEditTitle?: string;
+  attributionState: MaterialAttributionState;
+}
+
+export interface MissingMaterialReference {
+  referenceId: string;
+  sourceType: 'wardrobe_item' | 'edit';
+  sourceId: string;
+  reason: string;
+}
+
+export interface ResolvedMaterialReference {
+  reference: MaterialReference;
+  title: string;
+  aliasToken: string;
+  userAuthoredFacts: string[];
+  observedAttributes: string[];
+  researchSignals: string[];
+  userCommentary?: string;
+  editThesis?: string;
+  approvedRelationships: Array<{
+    sourceTitle: string;
+    targetTitle: string;
+    relationshipType: EditCuratorialRelationshipType;
+    rationale: string;
+  }>;
+  unapprovedRelationshipCount: number;
+  resolvedItems: Array<{
+    id: string;
+    version: number;
+    title: string;
+    brandOrMaker: string;
+    category: string;
+    role?: string;
+    passport: WardrobeMaterialPassport;
+    userFacts: string[];
+    observedNotes: string[];
+    researchRefs: string[];
+    userCommentary?: string;
+    imageUrl?: string;
+    publicationPermission: boolean;
+  }>;
+  routedInstruments: MaterialReferenceInstrument[];
+  directiveSummary: string;
+}
+
+export interface CompiledMaterialReferenceContext {
+  resolved: ResolvedMaterialReference[];
+  missingReferences: MissingMaterialReference[];
+  instrumentMap: Record<MaterialReferenceInstrument, string[]>;
+  promptBlock: string;
+  materialIndex: MaterialIndexEntry[];
+  matchedAliasTokens: string[];
+}

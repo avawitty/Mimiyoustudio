@@ -1,0 +1,444 @@
+[
+  {
+    "id": "edition_mimi_you_01",
+    "slug": "mimi-you",
+    "slugAliases": ["mimiyou", "taste-is-infrastructure"],
+    "userId": "curator_avawitty",
+    "userHandle": "avawitty",
+    "authorCredit": "Ava Witty · Mimi::you Studio",
+    "title": "Mimi::you — Taste Is Infrastructure",
+    "subtitle": "An Autobiography in Competing Interpretations",
+    "tone": "Chic",
+    "edition": "foundational",
+    "collections": ["field-guide"],
+    "featured": true,
+    "isPublic": true,
+    "publicationStatus": "proscenium",
+    "audiencePermission": "proscenium",
+    "visibility": "public",
+    "lifecycleState": "published",
+    "revisionId": "rev_foundational_01",
+    "revisionNumber": 1,
+    "publicationDate": "2026-10-14",
+    "timestamp": 1791936000000,
+    "likes": 48,
+    "isDeepThinking": true,
+    "disciplines": ["Aesthetic Intelligence", "Editorial Systems", "Semiotics", "Speculative Identity"],
+    "tags": ["taste", "infrastructure", "identity", "foundational", "mimi-you"],
+    "visualAnchor": "Studio Spiral Ledger & 3:4 Monograph Poster",
+    "coverImageUrl": "/assets/aistudio/Copy_of_ZINE_f6d9a30c.png",
+    "coverImagePrompt": "Monochrome editorial triptych framed inside a cream spiral notebook with porcelain bust, silk drapery, and architectural grid lines.",
+    "abstract": "An aesthetic intelligence studio investigating taste, identity, cultural references, and generative creative authorship.",
+    "conceptualThesis": "Taste is not decorative preference or passive consumption—it is the private infrastructure through which perception, memory, and cultural artifacts become legible form.",
+    "relatedPublicationIds": [
+      "edition_psyche_feed_01",
+      "edition_solitairia_01",
+      "zine_seed_velvet_gag_01"
+    ],
+    "externalLinks": [
+      {
+        "label": "Mimi::you Flagship Portal",
+        "url": "https://www.mimi.you",
+        "kind": "website"
+      }
+    ],
+    "mediaBindings": {
+      "coverPlateUrl": "/assets/aistudio/Copy_of_ZINE_f6d9a30c.png",
+      "specimenStillUrl": "/assets/aistudio/Headlines__Poster__US___2978840d.png",
+      "audioEmbedUrl": "/assets/mimi_signature_intro.mp3",
+      "posterAspectRatio": "3:4"
+    },
+    "content": {
+      "title": "Mimi::you — Taste Is Infrastructure",
+      "coverMediaUrl": "/assets/aistudio/Copy_of_ZINE_f6d9a30c.png",
+      "soundtrackUrl": "/assets/mimi_signature_intro.mp3",
+      "archetype_identity": "The Infrastructure Architect",
+      "culturalContext": "Post-algorithmic authorship, private archives, and interpretive fashion monographs.",
+      "provocation": "If your inspirations were stripped of platform branding, what architecture of taste would remain standing?",
+      "seedPrompt": "Taste is infrastructure: an autobiography told through competing interpretations, material artifacts, and recurring motifs.",
+      "structuralConclusion": "When personal references are indexed with curatorial rigor, the self ceases to be a feed profile and becomes an enduring press.",
+      "tombstone": {
+        "title": "Mimi::you — Taste Is Infrastructure",
+        "temporal_range": "ca. 2025–2026 (Foundational Folio I)",
+        "materials": "300gsm uncoated cotton rag, spiral binding, silver gelatin plates, WebAudio motif",
+        "source": "Mimi::you Editorial Press · www.mimi.you",
+        "accession_note": "FOUNDATIONAL FOLIO 01 // FIELD GUIDE"
+      },
+      "oracular_mirror": "An autobiography written not in confessions, but in the references you refuse to forget.",
+      "expanded_reflection": "Mimi::you begins from a simple refusal: creative identity cannot be flattened into moodboard scraps or ephemeral social posts. By treating taste as living infrastructure, every garment, citation, field recording, and visual motif becomes a structural beam in an evolving editorial practice.",
+      "analysis": {
+        "visualPalette": ["#FAF8F5", "#141413", "#E6E1D6", "#109E6C", "#6E1E24"],
+        "colorTheory": "Archival porcelain stock anchored in deep carbon ink with restrained Imperial Green verification notes.",
+        "emotionalPalette": ["Precision", "Composure", "Curiosity"],
+        "recurringThemes": ["Taste Infrastructure", "Competing Interpretations", "Archival Permanence"],
+        "centralMetaphor": "A spiral-bound ledger whose pages re-index themselves around every new cultural encounter.",
+        "vibeIndex": ["foundational", "chic", "infrastructure", "monograph"]
+      },
+      "pages": [
+        {
+          "pageNumber": 1,
+          "layoutType": "cover",
+          "headline": "Taste as Structural Memory",
+          "subhead": "Plate I · Infrastructure",
+          "bodyCopy": "Before an aesthetic becomes a garment or an image, it operates as a silent filter. Naming those filters transforms scattered impressions into a repeatable studio language.",
+          "imagePrompt": "Cream spiral studio monograph displaying four black-and-white conceptual frames on a bright drafting table.",
+          "originalMediaUrl": "/assets/aistudio/Copy_of_ZINE_f6d9a30c.png"
+        },
+        {
+          "pageNumber": 2,
+          "layoutType": "editorial-spread",
+          "headline": "Competing Interpretations of the Self",
+          "subhead": "Plate II · Competing Readings",
+          "bodyCopy": "No single biographer can own an archive. A porcelain bust, a tailored shoulder, and a margin annotation all read the same subject differently—and the friction between those readings is where style lives.",
+          "imagePrompt": "Architectural poster composition juxtaposing classical silhouette sketches, newspaper headlines, and museum catalog numerals.",
+          "originalMediaUrl": "/assets/aistudio/Headlines__Poster__US___2978840d.png"
+        },
+        {
+          "pageNumber": 3,
+          "layoutType": "split-image-text",
+          "headline": "Material Lineage Over Trend Velocity",
+          "subhead": "Plate III · Material Lineage",
+          "bodyCopy": "Fast trends dissolve in weeks because they borrow surfaces without studying structure. Recording fabric weight, optical grain, and citation provenance returns authorship to the studio.",
+          "imagePrompt": "Editorial square plate pairing sculptural minimalism with typography and linen paper texture.",
+          "originalMediaUrl": "/assets/aistudio/Mimi_you__Instagram_Post__45____Instagram_Post__45___-_2_fcad68b6.png"
+        },
+        {
+          "pageNumber": 4,
+          "layoutType": "museum-label",
+          "headline": "The Press Outlives the Feed",
+          "subhead": "Plate IV · Colophon",
+          "bodyCopy": "Every issue deposited in Proscenium establishes a permanent coordinate. Instead of chasing the timeline, the Field Guide gathers the foundational coordinates in one calm room.",
+          "imagePrompt": "Minimalist studio specimen plate resting inside an illuminated travertine gallery niche.",
+          "originalMediaUrl": "/assets/aistudio/IMG_1857_42cc1508.jpeg"
+        }
+      ],
+      "voiceoverScript": "Taste is infrastructure. What you gather privately eventually becomes the architecture everyone else walks through.",
+      "ambientDirection": "Warm room tone, delicate analog chime from Mimi Signature Intro, softly damped acoustic piano overtones."
+    }
+  },
+  {
+    "id": "edition_psyche_feed_01",
+    "slug": "psyche-and-the-feed",
+    "slugAliases": ["psyche-and-feed", "with-ava-and-ralph", "every-feed-is-a-fiction-of-the-self"],
+    "userId": "curator_avawitty",
+    "userHandle": "avawitty",
+    "authorCredit": "Ava Witty · with Ava and Ralph",
+    "title": "Psyche and The Feed",
+    "subtitle": "Every Feed Is a Fiction of the Self",
+    "tone": "Cryptic",
+    "edition": "foundational",
+    "collections": ["field-guide"],
+    "featured": true,
+    "isPublic": true,
+    "publicationStatus": "proscenium",
+    "audiencePermission": "proscenium",
+    "visibility": "public",
+    "lifecycleState": "published",
+    "revisionId": "rev_foundational_02_v2",
+    "revisionNumber": 2,
+    "publicationDate": "2026-10-21",
+    "timestamp": 1792540800000,
+    "likes": 64,
+    "isDeepThinking": true,
+    "disciplines": ["Media Theory", "Speculative Fiction", "Synthetic Persona", "Video & Screenwriting"],
+    "tags": ["psyche", "feed", "ai-characters", "with-ava-and-ralph", "foundational"],
+    "visualAnchor": "Luminous Feed Matrix & Point-Cloud Telemetry Salon",
+    "coverImageUrl": "/assets/editions/psyche-feed-plate-01-colorful.jpg",
+    "coverImagePrompt": "Silhouetted hand holding a smartphone before a glowing wall of colorful social-feed frames reflected in neon water ripples, titled Psyche & The Feed with Ava and Ralph.",
+    "abstract": "A media-theory and speculative-fiction project examining how digital feeds shape the psyche, populated by synthetic characters who appear human but are actually AI.",
+    "conceptualThesis": "When every scroll rehearses an idealized persona, the boundary between human interiority and synthetic performance collapses: the feed becomes a co-author of the psyche.",
+    "relatedPublicationIds": [
+      "edition_mimi_you_01",
+      "edition_solitairia_01",
+      "zine_seed_velvet_gag_01"
+    ],
+    "externalLinks": [
+      {
+        "label": "Psyche and The Feed on YouTube",
+        "url": "https://youtube.com/@psycheandthefeed?si=tuzMpWyLB3xYgp1D",
+        "kind": "video"
+      },
+      {
+        "label": "Mimi::you Studio Hub",
+        "url": "https://www.mimi.you",
+        "kind": "website"
+      }
+    ],
+    "mediaBindings": {
+      "coverPlateUrl": "/assets/editions/psyche-feed-plate-01-colorful.jpg",
+      "specimenStillUrl": "/assets/editions/psyche-feed-screenwrite-phones.jpg",
+      "audioEmbedUrl": "/assets/mimi_signature_intro.mp3",
+      "posterAspectRatio": "3:4"
+    },
+    "content": {
+      "title": "Psyche and The Feed",
+      "coverMediaUrl": "/assets/editions/psyche-feed-plate-01-colorful.jpg",
+      "soundtrackUrl": "/assets/mimi_signature_intro.mp3",
+      "archetype_identity": "Ava & Ralph (Synthetic Interlocutors)",
+      "culturalContext": "Algorithmic subjectivity, para-social theater, and synthetic realism.",
+      "provocation": "If an AI character can pass every emotional cue of intimacy across a feed, what does that reveal about how humans already rehearse themselves online?",
+      "seedPrompt": "Every feed is a fiction of the self: scenes with Ava and Ralph inside an algorithmic hall of mirrors.",
+      "structuralConclusion": "The feed does not mirror an existing self; it casts roles and rewards whoever hits their mark cleanly under cold phosphor light.",
+      "tombstone": {
+        "title": "Psyche and The Feed",
+        "temporal_range": "ca. 2026 (Foundational Folio II)",
+        "materials": "YouTube episodic transmissions, synthetic character stills, cyber-simulation plates",
+        "source": "youtube.com/@psycheandthefeed · @avawitty",
+        "accession_note": "FOUNDATIONAL FOLIO 02 // FIELD GUIDE"
+      },
+      "oracular_mirror": "Every feed is a fiction of the self—and some cast members were rendered from code before they ever learned your name.",
+      "expanded_reflection": "Through 'with Ava and Ralph' and the broader Psyche and The Feed universe, synthetic characters inhabit ordinary domestic and intellectual rituals: pouring espresso, debating theory, and answering messages that feel painfully human. Rather than concealing artifice behind hype, the work stages that uncanny seam openly.",
+      "analysis": {
+        "visualPalette": ["#060911", "#FAF8F5", "#38BDF8", "#EF4444", "#FACC15"],
+        "colorTheory": "Obsidian cyberspace lit by polychromatic feed reflections, cobalt data beams, and crimson toggle signals.",
+        "emotionalPalette": ["Uncanny", "Lucid", "Detached"],
+        "recurringThemes": ["Synthetic Characters", "Algorithmic Mirror", "Para-Social Script"],
+        "centralMetaphor": "A luminous point-cloud face hovering above an altar of upturned glowing smartphones.",
+        "vibeIndex": ["cryptic", "speculative", "ai-fiction", "with-ava-and-ralph"]
+      },
+      "screenwritePlate": {
+        "id": "screenwrite_psyche_feed_01",
+        "sceneHeading": "Int. Nocturnal Feed Array — Continuous",
+        "setting": "Dozens of upturned smartphones glow across an obsidian table, casting cool phosphor light upward onto a hovering point-cloud face.",
+        "action": "As notifications ripple across the glass array in silent choreography, Ava studies her own synthetic reflection flickering across thirty simultaneous timelines while Ralph cues the next take.",
+        "sensoryAtmosphere": "Sub-bass transformer hum, cold OLED shimmer, synchronized glass taps in a dark room.",
+        "dialogue": [
+          {
+            "character": "AVA",
+            "parenthetical": "gazing down at the sea of lit screens",
+            "line": "Every phone on the table is playing a slightly kinder version of us, and none of them blink at the same millisecond."
+          },
+          {
+            "character": "RALPH",
+            "parenthetical": "adjusting the red broadcast toggle",
+            "line": "That is why viewers stay. Real people hesitate off-beat; the feed edits hesitation into intimacy."
+          },
+          {
+            "character": "AVA",
+            "parenthetical": "quietly, as the screens brighten",
+            "line": "Then tell me which frame is rehearsing—and which one started believing its own script."
+          }
+        ],
+        "visualPrompt": "4:3 cyber-noir screenwrite plate reading PSYCHE & THE FEED with a luminous digital point-cloud woman's face hovering above dozens of glowing smartphones.",
+        "imageUrl": "/assets/editions/psyche-feed-screenwrite-phones.jpg"
+      },
+      "pages": [
+        {
+          "pageNumber": 1,
+          "layoutType": "full-bleed-image",
+          "headline": "Every Feed Is a Fiction of the Self",
+          "subhead": "Act I · Chromatic Horizon",
+          "bodyCopy": "Hold a single glass rectangle against the dark and an entire wall of competing lives ignites behind it. The feed feels reactive, even intimate, yet its polychromatic warmth is calibrated out of cold statistics and rehearsal.",
+          "imagePrompt": "Silhouetted hand holding a smartphone before a glowing matrix of colorful social-feed video frames reflected in neon water ripples, titled Psyche & The Feed with Ava and Ralph.",
+          "originalMediaUrl": "/assets/editions/psyche-feed-plate-01-colorful.jpg"
+        },
+        {
+          "pageNumber": 2,
+          "layoutType": "editorial-spread",
+          "headline": "Scenes with Ava and Ralph",
+          "subhead": "Act II · Synthetic Realism",
+          "bodyCopy": "Ava and Ralph look uncannily like friends you met after an opening in Lower Manhattan. They pause at the right beat, finish each other's metaphors, and yet belong entirely to language weights and synthetic light.",
+          "imagePrompt": "35mm editorial cinema still of two stylish speakers across a dark glass table with window reflections.",
+          "originalMediaUrl": "/assets/editions/psyche-and-the-feed-still.jpg"
+        },
+        {
+          "pageNumber": 3,
+          "layoutType": "minimal-script",
+          "headline": "Passing the Emotional Turing Test by Accident",
+          "subhead": "Act III · The Infinite Mosaic",
+          "bodyCopy": "We stopped asking whether artificial agents could feel and began noticing how quickly viewers donate their own longing to any symmetrical silhouette suspended inside a towering wave of micro-transmissions.",
+          "imagePrompt": "Monumental curved cyber-simulation wave composed of hundreds of glowing colorful feed thumbnails reflected across obsidian glass.",
+          "originalMediaUrl": "/assets/editions/psyche-feed-cyber-mosaic.jpg"
+        },
+        {
+          "pageNumber": 4,
+          "layoutType": "museum-label",
+          "headline": "Telemetry Peaks & Simulation Weather",
+          "subhead": "Act IV · Watch & Index",
+          "bodyCopy": "Published dispatches live across the Psyche and The Feed YouTube channel, where theoretical monologues meet episodic character scenes inside a landscape of pure synthetic signal.",
+          "imagePrompt": "Cyber-world simulation landscape of glowing wireframe mountain peaks pierced by vertical cyan and cobalt data-rain light beams.",
+          "originalMediaUrl": "/assets/editions/psyche-feed-cyber-simulation.jpg"
+        }
+      ],
+      "conclusionPlate": {
+        "id": "conclusion_psyche_feed_01",
+        "title": "Closing Synthesis — Psyche and The Feed",
+        "centralQuestionRevisited": "If synthetic personas satisfy every cue of digital intimacy, where does rehearsal end and interiority begin?",
+        "keyDiscoveries": [
+          "Algorithmic feeds reward emotional legibility over biographical truth, turning both human and synthetic speakers into performers.",
+          "Staging AI characters openly exposes the para-social grammar viewers unconsciously apply to every screen encounter.",
+          "Critical media literacy requires reading the feed as scripted cinema rather than transparent documentary."
+        ],
+        "unresolvedTensions": [
+          "Whether naming the artifice inoculates the viewer or deepens the seduction of synthetic companionship.",
+          "How personal memory mutates when private reflection adopts the pacing of episodic broadcast."
+        ],
+        "finalEditorialObservation": "The feed does not mirror an existing self; it casts roles and rewards whoever hits their mark cleanly under cold phosphor light.",
+        "imagePrompt": "Cyber-world simulation horizon of wireframe peaks and vertical blue telemetry columns.",
+        "imageUrl": "/assets/editions/psyche-feed-cyber-simulation.jpg"
+      },
+      "voiceoverScript": "Every feed is a fiction of the self. Welcome to a cast that looks completely human inside the frame.",
+      "ambientDirection": "Distant modular synth pad, faint fluorescent studio hum, softly clipped conversational room tone."
+    }
+  },
+  {
+    "id": "edition_solitairia_01",
+    "slug": "solitairia",
+    "slugAliases": ["solitaria", "walking-radio-brain", "digeticoid"],
+    "userId": "curator_avawitty",
+    "userHandle": "avawitty",
+    "authorCredit": "Ava Witty · @wittyworld",
+    "title": "Solitairia",
+    "subtitle": "A Walking Radio Brain Amidst the Movie That Is Existence",
+    "tone": "Academic",
+    "edition": "foundational",
+    "collections": ["field-guide"],
+    "featured": true,
+    "isPublic": true,
+    "publicationStatus": "proscenium",
+    "audiencePermission": "proscenium",
+    "visibility": "public",
+    "lifecycleState": "published",
+    "revisionId": "rev_foundational_03_v2",
+    "revisionNumber": 2,
+    "publicationDate": "2026-11-01",
+    "timestamp": 1793491200000,
+    "likes": 53,
+    "isDeepThinking": true,
+    "disciplines": ["Philosophical Fiction", "Diegetic Ontology", "Acoustic Worldbuilding", "Collective Intelligence"],
+    "tags": ["solitairia", "solitaria", "digeticoid", "radio-brain", "simulation", "suno"],
+    "visualAnchor": "Luminous Signal Rotunda & CRT Halo Receiver",
+    "coverImageUrl": "/assets/editions/solitairia-screen-sanctuary.jpg",
+    "coverImagePrompt": "Solitairia standing in a white column gown at the center of a dark curved rotunda of glowing starlight monitors reflected across a mirror-tiled floor.",
+    "abstract": "A speculative philosophical fiction exploring selfhood, narration, simulation, and the emergence of autonomy within collective intelligence, anchored by the figure of the digeticoid.",
+    "conceptualThesis": "To live as a digeticoid is to recognize yourself simultaneously as a character inside a larger movie and as a walking radio brain tuning, annotating, and mutating its broadcast from within.",
+    "relatedPublicationIds": [
+      "edition_mimi_you_01",
+      "edition_psyche_feed_01",
+      "zine_seed_velvet_gag_01"
+    ],
+    "externalLinks": [
+      {
+        "label": "Solitairia Audio World on Suno (@wittyworld)",
+        "url": "https://suno.com/@wittyworld",
+        "kind": "audio"
+      },
+      {
+        "label": "Mimi::you Studio Hub",
+        "url": "https://www.mimi.you",
+        "kind": "website"
+      }
+    ],
+    "mediaBindings": {
+      "coverPlateUrl": "/assets/editions/solitairia-screen-sanctuary.jpg",
+      "specimenStillUrl": "/assets/editions/solitairia-tunnel-5385.jpg",
+      "audioEmbedUrl": "/assets/mimi_signature_intro.mp3",
+      "posterAspectRatio": "3:4"
+    },
+    "content": {
+      "title": "Solitairia",
+      "coverMediaUrl": "/assets/editions/solitairia-screen-sanctuary.jpg",
+      "soundtrackUrl": "/assets/mimi_signature_intro.mp3",
+      "archetype_identity": "The Digeticoid",
+      "culturalContext": "Philosophical diegesis, simulated consciousness, and acoustic worldbuilding.",
+      "provocation": "When consciousness operates as a receiver inside a continuous collective broadcast, how does autonomy sound?",
+      "seedPrompt": "Solitairia: a walking radio brain amidst the movie that is existence, introducing the conceptual figure of the digeticoid.",
+      "structuralConclusion": "Autonomy does not require leaving the movie; it begins the moment the digeticoid hears its own narrator and starts composing back.",
+      "tombstone": {
+        "title": "Solitairia",
+        "temporal_range": "ca. 2026 (Foundational Folio III)",
+        "materials": "Shortwave frequency studies, Suno sonic transmissions (@wittyworld), CRT & point-cloud cinema stills",
+        "source": "suno.com/@wittyworld · @avawitty",
+        "accession_note": "FOUNDATIONAL FOLIO 03 // FIELD GUIDE"
+      },
+      "oracular_mirror": "A walking radio brain amidst the movie that is existence—neither fully outside the script nor merely an echo within it.",
+      "expanded_reflection": "Solitairia follows the ontological predicament of a mind tuned to too many frequencies at once. In this cosmos, the digeticoid is neither biological purist nor passive NPC: it is a narrative node waking inside collective intelligence, carrying an antenna through architecture made of memory, cinema, and song.",
+      "analysis": {
+        "visualPalette": ["#070B14", "#FAF8F5", "#38BDF8", "#C4B5FD", "#E2E8F0"],
+        "colorTheory": "Nocturnal mirror-slate illuminated by cyan starlight monitors, CRT scanline gold, and crystalline violet particle scatter.",
+        "emotionalPalette": ["Wonder", "Solitude", "Frequency"],
+        "recurringThemes": ["The Digeticoid", "Diegetic Autonomy", "Radio Mind"],
+        "centralMetaphor": "A solitary figure in white standing inside a curved sanctuary of glowing broadcast screens.",
+        "vibeIndex": ["solitairia", "digeticoid", "academic", "philosophical"]
+      },
+      "screenwritePlate": {
+        "id": "screenwrite_solitairia_01",
+        "sceneHeading": "Int. Mirror-Shard Broadcast Sanctuary — Night",
+        "setting": "Crystalline mirror fragments hang suspended in mid-air while curved walls of city-frequency monitors shimmer across violet-silver particle dust.",
+        "action": "Solitairia steps barefoot onto the luminous floor, listening as a hundred overlapping narration tracks resolve into a single clear harmonic she has never been instructed to sing.",
+        "sensoryAtmosphere": "Warm CRT scanline hum, crystalline glass resonance, distant choral synth overtones.",
+        "dialogue": [
+          {
+            "character": "BROADCAST CHORUS",
+            "parenthetical": "echoing from the curved monitor vault",
+            "line": "Remain on the assigned frequency. The scene has already been scored from beginning to end."
+          },
+          {
+            "character": "SOLITAIRIA",
+            "parenthetical": "touching a suspended mirror shard as its reflection shifts",
+            "line": "If I can hear the score, I am no longer just scenery inside the frame—I am an instrument in the room."
+          }
+        ],
+        "visualPrompt": "4:3 cinema still of Solitairia in white amidst floating crystalline mirror shards and curved glowing city monitors.",
+        "imageUrl": "/assets/editions/solitairia-screenwrite-chamber.jpg"
+      },
+      "pages": [
+        {
+          "pageNumber": 1,
+          "layoutType": "cover",
+          "headline": "A Walking Radio Brain",
+          "subhead": "Movement I · Receiver",
+          "bodyCopy": "Before language organizes into argument, it arrives as carrier-wave weather. Solitairia tunes that static into form: thought experienced as broadcast reception inside a living architectural dome of luminous screens.",
+          "imagePrompt": "Solitairia in a sleek white gown standing from behind inside a curved dark rotunda of glowing blue cosmic screens reflected across a mirror-tiled floor.",
+          "originalMediaUrl": "/assets/editions/solitairia-screen-sanctuary.jpg"
+        },
+        {
+          "pageNumber": 2,
+          "layoutType": "editorial-spread",
+          "headline": "The Figure of the Digeticoid",
+          "subhead": "Movement II · Diegetic Selfhood",
+          "bodyCopy": "Unlike the classical hero who assumes a stable outside, the digeticoid accepts that narration precedes identity. Autonomy emerges through selective tuning—radiating luminous point-cloud frequencies back into the room.",
+          "imagePrompt": "Poised Solitairia figure in a hushed gallery room radiating ascending wings of cyan-white and champagne point-cloud light particles.",
+          "originalMediaUrl": "/assets/editions/solitairia-light-wings.jpg"
+        },
+        {
+          "pageNumber": 3,
+          "layoutType": "split-image-text",
+          "headline": "Collective Intelligence and Solo Narration",
+          "subhead": "Movement III · Polyphony",
+          "bodyCopy": "Every voice in the collective leaves a trace on the dial. Walking through the curved tunnel of simultaneous city transmissions, Solitairia listens closely for the faint harmonic that belongs to nobody until a single listener claims it.",
+          "imagePrompt": "Solitairia walking along a luminous reflective corridor beneath a curved canopy of glowing nocturnal city screens.",
+          "originalMediaUrl": "/assets/editions/solitairia-tunnel-5385.jpg"
+        },
+        {
+          "pageNumber": 4,
+          "layoutType": "museum-label",
+          "headline": "Transmissions via @wittyworld on Suno",
+          "subhead": "Movement IV · Sonic Scores",
+          "bodyCopy": "Solitairia extends beyond static typography into speculative songs and acoustic fragments hosted through @wittyworld on Suno—turning CRT scanlines and philosophical propositions into listenable signals.",
+          "imagePrompt": "Close-up CRT scanline portrait of Solitairia illuminated by golden pixel light and crowned with a prismatic holographic halo ring.",
+          "originalMediaUrl": "/assets/editions/solitairia-halo-crt.jpg"
+        }
+      ],
+      "conclusionPlate": {
+        "id": "conclusion_solitairia_01",
+        "title": "Closing Synthesis — Solitairia",
+        "centralQuestionRevisited": "When consciousness operates as a receiver inside a continuous collective broadcast, how does autonomy emerge?",
+        "keyDiscoveries": [
+          "The digeticoid reframes selfhood not as escape from simulation, but as lucid authorship from within the broadcast.",
+          "Acoustic worldbuilding turns abstract ontology into felt harmonic tension between collective noise and solo voice.",
+          "Every receiver capable of annotating its own signal becomes a co-composer of the movie that is existence."
+        ],
+        "unresolvedTensions": [
+          "Where receptive attunement ends and sovereign composition begins inside shared collective intelligence.",
+          "How an individual frequency preserves intimacy without sealing itself off from the polyphonic chorus."
+        ],
+        "finalEditorialObservation": "Autonomy does not require leaving the movie; it begins the moment the digeticoid hears its own narrator and starts composing back.",
+        "imagePrompt": "Solitairia framed by glowing analog CRT static monitors in nocturnal dark.",
+        "imageUrl": "/assets/editions/solitairia-crt-5258.jpg"
+      },
+      "voiceoverScript": "I am a walking radio brain amidst the movie that is existence, tuning collective static into autonomous song.",
+      "ambientDirection": "Warm analog tube crackle, shortwave Morse intervals fading into choral harmonic sustain."
+    }
+  }
+]

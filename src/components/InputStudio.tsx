@@ -1,0 +1,4602 @@
+import { useRecordDraft } from '../hooks/useRecordDraft';
+import { fetchCompleteDrafts, saveCompleteDraft, workspaceRecords } from '../services/workspaceRecords';
+import { getLocalPocket } from '../services/localArchive';
+import { compilePocketBaton } from '../utils/editorialBaton';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { mimiIcons } from '../constants/mimiIcons';
+import {
+  Anchor,
+  AnchorType,
+  CompositionMode,
+  CreativeDirectionBrief,
+  GenerationFailureState,
+  MediaRole,
+  ReferenceBinding,
+  ReferenceMediaItem,
+  StudioMediaItem,
+  TailorStudioGuideConfig,
+  TaskIntelligenceItem,
+  TasteProfileVersion,
+  ToneTag,
+  TreatmentExecutionMode,
+  TreatmentRecipe,
+  TreatmentStudioScope,
+  WorktableDraft,
+  LinguisticSignatureRecord,
+  StudioEffortMode,
+  StudioGroundingSource,
+  StudioResearchDepth,
+  StudioPrivacyLevel,
+  StudioWritebackPolicy,
+  StudioOutputType,
+  StudioLensId,
+  StudioLensSelection,
+  StudioContextPanelKey,
+  StudioProtocolPreset,
+  StudioSessionConfig,
+  StudioSessionProvenance,
+  MaterialReference,
+  MaterialIndexEntry,
+  MaterialReferenceIntent,
+  EditReport,
+} from '../types';
+import {
+  buildVerifiedReferenceItem,
+  resolveReferenceUrl,
+} from '../services/referenceResolver';
+import { useRecorder } from '../hooks/useRecorder';
+import {
+  MediaFile,
+  transcribeAudio,
+  generateFastSpark,
+  analyzeUploadedMedia,
+  extractTaskIntelligence,
+  scrapeOpenGraphLink,
+} from '../services/geminiService';
+import {
+  getLocalAnchors,
+  saveLocalAnchor,
+  getLocalTasteVersions,
+  getActiveStudioPalette,
+  getLocalZines,
+  getLocalSpecimens,
+  saveLocalSpecimen,
+  getLocalTreatmentRecipes,
+  getLocalDolls,
+  getLocalLinguisticSignature,
+  getLocalProtocolPresets,
+  saveLocalProtocolPreset,
+  deleteLocalProtocolPreset,
+  getAccountDefaultTreatment,
+  getLocalWardrobeItems,
+  getLocalSavedEdits,
+} from '../services/localArchive';
+import {
+  buildStarTagCatalog,
+  detectTrailingStarQuery,
+  resolveStarTagsForScene,
+  formatStarTag,
+  computeCryptographicLedger,
+  StarTagCatalogItem,
+} from '../utils/starTagLedger';
+import {
+  formatProofCode,
+  resolveActiveApprovedProof,
+} from '../utils/proofState';
+import {
+  buildEditorialCheckpoint,
+  EditorialCheckpointSpec,
+  recordAuthorizedOperation,
+  reconcileOperationResult,
+} from '../utils/editorialCheckpoint';
+import { EditorialCheckpointModal } from './EditorialCheckpointModal';
+import {
+  compileStudioSession,
+  detectTrailingAtQuery,
+  detectTrailingHashQuery,
+  mapCompositionToEffortMode,
+  mapEffortToCompositionMode,
+} from '../utils/studioSessionCompiler';
+import { buildDefaultWardrobeItems } from '../utils/wardrobeIntelligence';
+import {
+  buildDefaultAccessions,
+  buildDefaultSemioticTouchpoints,
+  buildDefaultCommentaryBlocks,
+  compileEditorialContextBundle,
+  CANONICAL_TREATMENT_SETS,
+} from '../utils/editorialIntelligence';
+import { stripEditorialContextBundle, compileStyleDna } from '../utils/zineLogic';
+import { formatChamberActionTooltip, getChamberContract } from '../utils/chamberContract';
+import { globalAudioSession } from '../utils/audioSessionController';
+import { MioApprovalGatewayModal } from './MioApprovalGatewayModal';
+import { MioProvenanceTracerModal } from './MioProvenanceTracerModal';
+import { mimiIntelligenceService } from '../services/mimiIntelligenceService';
+import { EditorialPresentationControl } from './EditorialPresentationControl';
+import {
+  EDITORIAL_LAYOUT_PRESETS,
+  EditorialPresentation,
+  loadTailorPresentationDefault,
+} from '../utils/editorialPresentation';
+import { ContinuumPrelude } from './ContinuumPrelude';
+import { ContinuumAdapter } from '../utils/continuumAdapter';
+import {
+  Accession,
+  BiosemioticAnalysis,
+  BiosemioticMode,
+  BrandLikenessOverlayConfig,
+  CommentaryBlock,
+  SemioticTouchpoint,
+  SpecimenRecord,
+  WardrobeItem,
+} from '../types';
+import { resolveBrandLikenessOverlay } from '../utils/brandLikeness';
+import { runBiosemioticLens, BIOSEMIOTIC_MODES } from '../services/biosemiotics';
+import { useUser } from '../contexts/UserContext';
+import {
+  BrainCircuit,
+  ChevronRight,
+  ChevronDown,
+  X,
+  Globe,
+  MapPin,
+  Bolt,
+  Upload,
+  Loader2,
+  Eye,
+  Headphones,
+  Sparkles,
+  CheckSquare,
+  Wand2,
+  RotateCcw,
+  Plus,
+  Image as ImageIcon,
+  Radio,
+  Crown,
+  Layers,
+  FileText,
+  Filter,
+  Check,
+  RefreshCw,
+  Unlink,
+  ShieldCheck,
+  Asterisk,
+  FolderOpen,
+  Save,
+  Bookmark,
+  Trash2,
+  Anchor as AnchorIcon,
+  Sliders,
+  CornerDownLeft,
+  Mic,
+  Camera,
+  AtSign,
+  Hash,
+  Lock,
+  Music,
+  LayoutTemplate,
+  Stamp,
+} from 'lucide-react';
+import { DailyTransmission } from './DailyTransmission';
+import { TONE_TAGS, SEED_ZINES } from '../utils/zineLogic';
+import {
+  CONSTITUTIONAL_INVARIANTS,
+  createImmutableDirectiveProvenance,
+  enforceReferenceAuthorizationInvariant,
+  loadPersistedEdictPalimpsest,
+  validateBlankAccountIssueInitiation,
+} from '../utils/livingConstitutionAndPalimpsest';
+import { PalimpsestDirectiveProvenance } from '../types';
+import { VoiceRecorderModal } from './VoiceRecorderModal';
+import { MediaManagerDrawer } from './MediaManagerDrawer';
+import { UniversalAttachmentDrawer } from './UniversalAttachmentDrawer';
+import { VisualTreatmentsDrawer } from './VisualTreatmentsDrawer';
+import { ContinuumDrawer } from './ContinuumDrawer';
+import { AnchorsDrawer } from './AnchorsDrawer';
+import { ContextReceiptModal } from './ContextReceiptModal';
+import { StudioReferenceTray } from './StudioReferenceTray';
+import { StudioMaterialReferenceDrawer } from './StudioMaterialReferenceDrawer';
+import { PocketReferencePicker } from './PocketReferencePicker';
+import {
+  buildEditAlias,
+  buildWardrobeAlias,
+  createEditMaterialReference,
+  createWardrobeMaterialReference,
+  getIntentMeta,
+  MATERIAL_REFERENCE_INTENTS,
+  resolveMaterialReferences,
+} from '../utils/materialReferenceResolver';
+import { StudioInstrumentDrawer } from './StudioInstrumentDrawer';
+import { StudioContextPanel } from './StudioContextPanel';
+import { SonicSignatureTailorControl } from './SonicSignatureTailorControl';
+import {
+  loadSonicSignature,
+  resolveEditionSonicColophon,
+} from '../services/sonicSignatureService';
+import {
+  extractPureBase64AndMime,
+  mergeStudioAccessions,
+  resolveStudioAnchorsAndTopicTags,
+  resolveStudioSpecimensAndTokens,
+} from '../utils/studioSubmissionCompiler';
+
+const SPECTRAL_PROMPTS = [
+  'What’s a question your too scared to ask?',
+  'The audience is always in the room, even when the room is empty.',
+  'The error is not a mistake; it is the truth breaking through the interface.',
+  'Travertine stone, cold espresso, and the geometry of hesitation.',
+];
+
+interface InputStudioProps {
+  onRefine: (
+    text: string,
+    mediaFiles: MediaFile[],
+    tone: ToneTag,
+    options: {
+      editorialBaton?: import('../utils/editorialBaton').EditorialBatonPacket;
+      useSearch?: boolean;
+      useMaps?: boolean;
+      deepThinking?: boolean;
+      liteMode?: boolean;
+      driftLevel?: number;
+      compositionMode?: CompositionMode;
+      activeAnchors?: any[];
+      linkedContinuumTitles?: string[];
+      activeReferenceBindings?: ReferenceBinding[];
+      materialReferences?: MaterialReference[];
+      materialIndex?: MaterialIndexEntry[];
+      facadeUrl?: string | null;
+      accessions?: Accession[];
+      touchpoints?: SemioticTouchpoint[];
+      commentary?: CommentaryBlock[];
+      activeTreatmentId?: string | null;
+      activeTreatment?: TreatmentRecipe | null;
+      treatmentNegative?: import('../types').TreatmentNegativeStamp | null;
+      sonicSignature?: import('../types/sonicSignature').SonicColophonSpec | null;
+      treatmentIntensity?: number;
+      treatmentExecutionMode?: TreatmentExecutionMode;
+      treatmentScope?: TreatmentStudioScope;
+      treatmentSelectedPlates?: number[];
+      worktableTitle?: string;
+      worktableSubtitle?: string;
+      biosemiotics?: {
+        enabled: boolean;
+        mode: BiosemioticMode;
+        analysis?: BiosemioticAnalysis;
+      };
+      tailorGuide?: TailorStudioGuideConfig | null;
+      brandLikeness?: boolean;
+      brandLikenessOverlay?: BrandLikenessOverlayConfig | null;
+      rawModeActive?: boolean;
+      directiveProvenance?: PalimpsestDirectiveProvenance;
+      studioConfig?: StudioSessionConfig;
+      sessionProvenance?: StudioSessionProvenance;
+      outputType?: StudioOutputType;
+      editorialPresentation?: EditorialPresentation;
+    }
+  ) => void;
+  isThinking: boolean;
+  onOpenTailor?: () => void;
+  onOpenAnchors?: () => void;
+  onOpenScry?: (seedQuery?: string) => void;
+  onOpenDossier?: () => void;
+  isFocusMode?: boolean;
+  generationError?: GenerationFailureState | null;
+  onRetryGeneration?: () => void;
+  onCreateFallbackDraft?: () => void;
+  onDismissGenerationError?: () => void;
+  initialTreatment?: TreatmentRecipe | null;
+  onConsumeInitialTreatment?: () => void;
+}
+
+export const InputStudio: React.FC<InputStudioProps> = ({
+  onRefine,
+  isThinking,
+  onOpenTailor,
+  onOpenAnchors,
+  onOpenScry,
+  onOpenDossier,
+  isFocusMode = false,
+  generationError = null,
+  onRetryGeneration,
+  onCreateFallbackDraft,
+  onDismissGenerationError,
+  initialTreatment = null,
+  onConsumeInitialTreatment,
+}) => {
+  const { user, profile, login, setIsOnboardingOpen } = useUser();
+  const uid = user?.uid || profile?.uid || 'ghost_user';
+  const [isSigningInForGeneration, setIsSigningInForGeneration] = useState(false);
+  const [authRecoveryMessage, setAuthRecoveryMessage] = useState<string | null>(null);
+
+  const handleSignInAndRetryGeneration = async () => {
+    setIsSigningInForGeneration(true);
+    setAuthRecoveryMessage(null);
+    try {
+      await login();
+      onDismissGenerationError?.();
+      onRetryGeneration?.();
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      if (code === 'auth/popup-blocked' || code === 'auth/unauthorized-domain') {
+        setAuthRecoveryMessage(
+          'Browser blocked the Google sign-in popup in this preview. Allow popups or open Account Sign-In.'
+        );
+      } else if (code !== 'auth/popup-closed-by-user') {
+        setAuthRecoveryMessage(err?.message || 'Sign-in could not complete. Try again or use Account Sign-In.');
+      }
+    } finally {
+      setIsSigningInForGeneration(false);
+    }
+  };
+
+  // Idiolect & Linguistic Signature state
+  const [idiolectSignature, setIdiolectSignature] = useState<LinguisticSignatureRecord>(() =>
+    getLocalLinguisticSignature(uid)
+  );
+  const [isIdiolectPopoverOpen, setIsIdiolectPopoverOpen] = useState(false);
+
+  useEffect(() => {
+    const handleSigChanged = (e: Event) => {
+      const custom = e as CustomEvent<{ signature: LinguisticSignatureRecord | null; uid: string }>;
+      if (custom.detail?.signature) {
+        setIdiolectSignature(custom.detail.signature);
+      }
+    };
+    const handleFocusStudioInput = () => {
+      const el = document.getElementById('studio-thought-input') as HTMLTextAreaElement | null;
+      if (el) {
+        el.focus();
+      }
+    };
+    window.addEventListener('mimi_idiolect_signature_changed', handleSigChanged);
+    window.addEventListener('mimi:focus-studio-input', handleFocusStudioInput);
+    return () => {
+      window.removeEventListener('mimi_idiolect_signature_changed', handleSigChanged);
+      window.removeEventListener('mimi:focus-studio-input', handleFocusStudioInput);
+    };
+  }, []);
+
+  // Dynamic available tone registers configured from Tailor Narrative Register (up to 9)
+  const [availableToneTags, setAvailableToneTags] = useState<string[]>(() => {
+    const fromProfile = profile?.activeStyleDna?.narrativeRegister;
+    if (Array.isArray(fromProfile) && fromProfile.length > 0) {
+      return fromProfile.slice(0, 9);
+    }
+    const current = getActiveStudioPalette(uid);
+    if (Array.isArray(current) && current.length > 0) {
+      return current.slice(0, 9);
+    }
+    return ['Chic', 'Cryptic', 'Academic'];
+  });
+
+  useEffect(() => {
+    const syncPalette = () => {
+      const fromProfile = profile?.activeStyleDna?.narrativeRegister;
+      if (Array.isArray(fromProfile) && fromProfile.length > 0) {
+        setAvailableToneTags(fromProfile.slice(0, 9));
+        return;
+      }
+      const palette = getActiveStudioPalette(uid);
+      if (Array.isArray(palette) && palette.length > 0) {
+        setAvailableToneTags(palette.slice(0, 9));
+      }
+    };
+
+    const handlePaletteEvent = (e: Event) => {
+      const customEvent = e as CustomEvent<{ registers?: string[] }>;
+      if (
+        customEvent.detail?.registers &&
+        Array.isArray(customEvent.detail.registers) &&
+        customEvent.detail.registers.length > 0
+      ) {
+        setAvailableToneTags(customEvent.detail.registers.slice(0, 9));
+      } else {
+        syncPalette();
+      }
+    };
+
+    window.addEventListener('mimi_active_palette_changed', handlePaletteEvent);
+    window.addEventListener('storage', syncPalette);
+    syncPalette();
+
+    return () => {
+      window.removeEventListener('mimi_active_palette_changed', handlePaletteEvent);
+      window.removeEventListener('storage', syncPalette);
+    };
+  }, [profile, uid]);
+
+  const [input, setInput] = useState('');
+  const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([]);
+  const [facadeFile, setFacadeFile] = useState<MediaFile | null>(null);
+  const [studioMediaItems, setStudioMediaItems] = useState<StudioMediaItem[]>([]);
+  const [referenceMediaItems, setReferenceMediaItems] = useState<ReferenceMediaItem[]>([]);
+  const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
+  const [linkInputVal, setLinkInputVal] = useState('');
+  const [isResolvingLink, setIsResolvingLink] = useState(false);
+  const [linkModalError, setLinkModalError] = useState<string | null>(null);
+
+  const handleOpenLinkModal = () => {
+    setIsLinkModalOpen(true);
+    setLinkInputVal('');
+    setLinkModalError(null);
+  };
+
+  const handleSubmitReferenceUrl = async (
+    rawUrl: string,
+    options?: { allowUnfetchedFallback?: boolean }
+  ) => {
+    if (!rawUrl.trim()) {
+      setLinkModalError('Please enter a valid URL.');
+      return;
+    }
+    setIsResolvingLink(true);
+    setLinkModalError(null);
+    try {
+      // Validate HTTP(S) scheme & compute honest fallback metadata first
+      const fallbackResolved = await resolveReferenceUrl(rawUrl);
+
+      let resolved = fallbackResolved;
+      let base64Data = '';
+      let resolvedMimeType =
+        fallbackResolved.type === 'external_image' ? 'image/png' : 'text/uri-list';
+      let annotationText = fallbackResolved.description || '';
+
+      if (!options?.allowUnfetchedFallback) {
+        try {
+          const scraped = await scrapeOpenGraphLink(fallbackResolved.url);
+          const hasImage = Boolean(scraped.imageUrl);
+          resolved = buildVerifiedReferenceItem({
+            url: scraped.resolvedUrl || fallbackResolved.url,
+            title: scraped.title || fallbackResolved.title,
+            description: scraped.description || fallbackResolved.description,
+            thumbnailUrl: scraped.imageUrl,
+            type: hasImage ? 'external_image' : 'url_reference',
+            provenanceNote: hasImage
+              ? `Verified OpenGraph preview extracted from ${scraped.domain || fallbackResolved.domain}.`
+              : `Verified page metadata extracted from ${scraped.domain || fallbackResolved.domain} (no preview image on page).`,
+          });
+          base64Data = scraped.base64Data || '';
+          resolvedMimeType = hasImage ? scraped.mimeType || 'image/jpeg' : 'text/uri-list';
+          annotationText = scraped.description || '';
+        } catch (scrapeErr: any) {
+          console.warn('OpenGraph link extraction failed:', scrapeErr);
+          setLinkModalError(
+            scrapeErr?.message ||
+              'Could not extract OpenGraph metadata from this URL. Check that the link is public or pin the URL without a preview.'
+          );
+          return;
+        }
+      }
+
+      setReferenceMediaItems((prev) => [...prev, resolved]);
+
+      const resolvedUrl = resolved.thumbnailUrl || resolved.url;
+      const newItem: StudioMediaItem = {
+        id: resolved.id,
+        name: resolved.title,
+        type: 'image',
+        role: 'reference',
+        data: base64Data,
+        mimeType: resolvedMimeType,
+        subjectContext: annotationText || undefined,
+        permissions: { analyze: true, publish: resolved.type === 'external_image', transform: false },
+        url: resolvedUrl,
+        timestamp: Date.now(),
+      };
+      setStudioMediaItems((prev) => [...prev, newItem]);
+      setMediaFiles((prev) => [
+        ...prev,
+        {
+          type: 'image',
+          url: resolvedUrl,
+          data: base64Data,
+          mimeType: newItem.mimeType,
+          name: resolved.title,
+          isFacade: false,
+          accessionId: resolved.id,
+          permissions: newItem.permissions,
+        },
+      ]);
+
+      setIsLinkModalOpen(false);
+      setLinkInputVal('');
+      setLinkModalError(null);
+    } catch (err: any) {
+      console.warn('Failed to resolve reference URL:', err);
+      setLinkModalError(err?.message || 'Could not resolve reference URL. Check the link and try again.');
+    } finally {
+      setIsResolvingLink(false);
+    }
+  };
+
+  const removeReferenceItem = (id: string) => {
+    setReferenceMediaItems((prev) => prev.filter((r) => r.id !== id));
+    setStudioMediaItems((prev) => prev.filter((m) => m.id !== id));
+    setMediaFiles((prev) => prev.filter((m) => m.accessionId !== id));
+  };
+  const [isDraftsModalOpen, setIsDraftsModalOpen] = useState(false);
+  const [draftTitleInput, setDraftTitleInput] = useState('');
+  const [savedDrafts, setSavedDrafts] = useState<WorktableDraft[]>([]);
+  const [saveDraftFeedback, setSaveDraftFeedback] = useState<string | null>(null);
+  const [treatmentIntensity, setTreatmentIntensity] = useState<number>(75);
+  const [effortMode, setEffortMode] = useState<StudioEffortMode>('normal');
+  const compositionMode: CompositionMode = mapEffortToCompositionMode(effortMode);
+  const setCompositionMode = (mode: CompositionMode) => {
+    setEffortMode(mapCompositionToEffortMode(mode));
+  };
+  const deepThinking = effortMode === 'deep';
+  const liteMode = effortMode === 'lite';
+  const [useSearch, setUseSearch] = useState(false);
+  const [groundingSources, setGroundingSources] = useState<StudioGroundingSource[]>(['library']);
+  const [researchDepth, setResearchDepth] = useState<StudioResearchDepth>('quick');
+  const [requireCitations, setRequireCitations] = useState(false);
+  const [useMaps, setUseMaps] = useState(false);
+  const [selectedTone, setSelectedTone] = useState<ToneTag>(() => (availableToneTags[0] as ToneTag) || 'Cryptic');
+
+  useEffect(() => {
+    if (availableToneTags.length > 0 && !availableToneTags.includes(selectedTone)) {
+      setSelectedTone(availableToneTags[0] as ToneTag);
+    }
+  }, [availableToneTags, selectedTone]);
+  const [driftLevel, setDriftLevel] = useState<number>(72);
+  const [promptIndex, setPromptIndex] = useState(0);
+  const [rawModeActive, setRawModeActive] = useState(false);
+
+  // Three-Surface Studio Instrument Drawer & Contextual Panel States
+  const [isInstrumentDrawerOpen, setIsInstrumentDrawerOpen] = useState(false);
+  const [activeContextPanel, setActiveContextPanel] = useState<StudioContextPanelKey | null>(null);
+  const [selectedSpecimenIds, setSelectedSpecimenIds] = useState<string[]>([]);
+  const [allSpecimens, setAllSpecimens] = useState<SpecimenRecord[]>(() => getLocalSpecimens(uid));
+  const [allContinuumZines, setAllContinuumZines] = useState(() => getLocalZines(uid));
+  const [activeLenses, setActiveLenses] = useState<StudioLensSelection[]>([
+    { id: 'editorial', weight: 0.75 },
+  ]);
+  const [linguisticSigEnabled, setLinguisticSigEnabled] = useState(true);
+  const [tasteGraphEnabled, setTasteGraphEnabled] = useState(false);
+  const [aestheticDossierEnabled, setAestheticDossierEnabled] = useState(false);
+  const [paletteMaterialityEnabled, setPaletteMaterialityEnabled] = useState(true);
+  const [visualGrammarEnabled, setVisualGrammarEnabled] = useState(true);
+  const [outputType, setOutputType] = useState<StudioOutputType>('zine');
+  const [protocolPresetId, setProtocolPresetId] = useState<string | null>(null);
+  const [templateId, setTemplateId] = useState<string | null>(null);
+  const [protocolPresets, setProtocolPresets] = useState<StudioProtocolPreset[]>(() =>
+    getLocalProtocolPresets(uid)
+  );
+  const [privacyLevel, setPrivacyLevel] = useState<StudioPrivacyLevel>('private');
+  const [memoryWriteback, setMemoryWriteback] = useState<StudioWritebackPolicy>('approval_required');
+  const [publishApprovalRequired, setPublishApprovalRequired] = useState(true);
+  const [isAddressMenuOpen, setIsAddressMenuOpen] = useState(false);
+  const [isTagMenuOpen, setIsTagMenuOpen] = useState(false);
+  const [customTopicTags, setCustomTopicTags] = useState<string[]>([]);
+  const [customTagInput, setCustomTagInput] = useState('');
+
+  // Progressive Console Drawer & Modal States
+  const [isUniversalAttachmentOpen, setIsUniversalAttachmentOpen] = useState(false);
+  const [isMioGatewayOpen, setIsMioGatewayOpen] = useState(false);
+  const [isMioTracerOpen, setIsMioTracerOpen] = useState(false);
+  const [selectedTraceArtifactId, setSelectedTraceArtifactId] = useState<string>('mio_art_demo');
+  const [isVoiceRecorderOpen, setIsVoiceRecorderOpen] = useState(false);
+  const [isDictating, setIsDictating] = useState(false);
+  const recognitionRef = useRef<any>(null);
+  const micTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastFinalResultIndexRef = useRef<number>(-1);
+
+  const stopOsDictation = () => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onend = null;
+        recognitionRef.current.stop();
+      } catch {}
+      recognitionRef.current = null;
+    }
+    lastFinalResultIndexRef.current = -1;
+    setIsDictating(false);
+    globalAudioSession.releaseExternalLock('studio_os_dictation');
+  };
+
+  useEffect(() => {
+    return () => {
+      if (micTimerRef.current) {
+        clearTimeout(micTimerRef.current);
+        micTimerRef.current = null;
+      }
+      stopOsDictation();
+    };
+  }, []);
+
+  const handleStartDictation = () => {
+    if (isVoiceRecorderOpen) return;
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setIsVoiceRecorderOpen(true);
+      return;
+    }
+
+    if (isDictating && recognitionRef.current) {
+      stopOsDictation();
+      return;
+    }
+
+    const acquired = globalAudioSession.acquireExternalLock(
+      'studio_os_dictation',
+      'dictation',
+      'os_dictation',
+      'scribe'
+    );
+    if (!acquired) {
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
+      lastFinalResultIndexRef.current = -1;
+
+      recognition.onresult = (event: any) => {
+        // Deduplicate: only commit newly finalized segments, never interim repeats or overlapping listener duplicates
+        let finalizedText = '';
+        for (let i = Math.max(event.resultIndex || 0, lastFinalResultIndexRef.current + 1); i < event.results.length; i++) {
+          const result = event.results[i];
+          if (result?.isFinal && result[0]?.transcript) {
+            finalizedText += result[0].transcript;
+            lastFinalResultIndexRef.current = i;
+          }
+        }
+        const cleaned = finalizedText.trim();
+        if (cleaned && globalAudioSession.registerTranscriptCommit('studio_os_dictation', cleaned)) {
+          setInput((prev) => {
+            const trimmed = prev.trim();
+            return trimmed ? `${trimmed} ${cleaned}` : cleaned;
+          });
+        }
+      };
+
+      recognition.onerror = () => {
+        stopOsDictation();
+      };
+
+      recognition.onend = () => {
+        stopOsDictation();
+      };
+
+      recognition.start();
+      recognitionRef.current = recognition;
+      setIsDictating(true);
+    } catch {
+      stopOsDictation();
+      setIsVoiceRecorderOpen(true);
+    }
+  };
+
+  const handleMicMouseDown = () => {
+    micTimerRef.current = setTimeout(() => {
+      if (isDictating && recognitionRef.current) {
+        stopOsDictation();
+      }
+      setIsVoiceRecorderOpen(true);
+    }, 450);
+  };
+
+  const handleMicMouseUp = () => {
+    if (micTimerRef.current) {
+      clearTimeout(micTimerRef.current);
+      micTimerRef.current = null;
+    }
+  };
+
+  const handleMicTap = () => {
+    if (isDictating) {
+      stopOsDictation();
+    } else if (isVoiceRecorderOpen) {
+      setIsVoiceRecorderOpen(false);
+    } else {
+      handleStartDictation();
+    }
+  };
+
+  const handleUniversalFileUpload = (files: FileList | File[]) => {
+    const fileArray = Array.from(files);
+    fileArray.forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = reader.result as string;
+        const extracted = extractPureBase64AndMime(result, file.type);
+        const mediaType: 'image' | 'video' | 'audio' = file.type.startsWith('video/')
+          ? 'video'
+          : file.type.startsWith('audio/')
+          ? 'audio'
+          : 'image';
+        const itemId = `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const resolvedMime =
+          extracted.normalizedMimeType || file.type || 'image/png';
+
+        const newItem: StudioMediaItem = {
+          id: itemId,
+          name: file.name,
+          type: mediaType,
+          role: 'plate',
+          data: extracted.pureBase64 || result,
+          mimeType: resolvedMime,
+          url: result,
+          timestamp: Date.now(),
+        };
+
+        setStudioMediaItems((prev) => [...prev, newItem]);
+        setMediaFiles((prev) => [
+          ...prev,
+          {
+            type: mediaType,
+            url: result,
+            data: extracted.pureBase64 || result,
+            mimeType: resolvedMime,
+            name: file.name,
+            isFacade: false,
+            accessionId: itemId,
+          },
+        ]);
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const [isMediaDrawerOpen, setIsMediaDrawerOpen] = useState(false);
+  const [isTreatmentsDrawerOpen, setIsTreatmentsDrawerOpen] = useState(false);
+  const [isContinuumDrawerOpen, setIsContinuumDrawerOpen] = useState(false);
+  const [isAnchorsDrawerOpen, setIsAnchorsDrawerOpen] = useState(false);
+  const [isReceiptOpen, setIsReceiptOpen] = useState(false);
+  const [isPreFlightBriefCollapsed, setIsPreFlightBriefCollapsed] = useState(false);
+  const [isPocketPickerOpen, setIsPocketPickerOpen] = useState(false);
+  const [isReferenceTrayOpen, setIsReferenceTrayOpen] = useState(false);
+  const [isPreFlightBriefOpen, setIsPreFlightBriefOpen] = useState(false);
+  const [isAnchorsTrayOpen, setIsAnchorsTrayOpen] = useState(false);
+
+  // Biosemiotic Lens Intelligence Layer State
+  const [enableBiosemiotics, setEnableBiosemiotics] = useState(false);
+  const [biosemioticMode, setBiosemioticMode] = useState<BiosemioticMode>('morphological');
+  const [isBiosemioticModalOpen, setIsBiosemioticModalOpen] = useState(false);
+
+  // *Name-Tag Specimen / Marker / Asset Theme / Wardrobe Picker State
+  const [isStarTagTrayOpen, setIsStarTagTrayOpen] = useState(false);
+  const [starTagFilterKind, setStarTagFilterKind] = useState<
+    'all' | 'specimen' | 'wardrobe_garment' | 'semantic_marker' | 'asset_theme'
+  >('all');
+  const [starTagSearchQuery, setStarTagSearchQuery] = useState('');
+  const [starTagCatalog, setStarTagCatalog] = useState<StarTagCatalogItem[]>([]);
+
+  // Active creative direction contexts
+  const [activeTreatment, setActiveTreatment] = useState<TreatmentRecipe | null>(initialTreatment);
+  const [treatmentExecutionMode, setTreatmentExecutionMode] =
+    useState<TreatmentExecutionMode>('generate_then_treat');
+  const [treatmentScope, setTreatmentScope] =
+    useState<TreatmentStudioScope>('all_visuals');
+  const [treatmentSelectedPlates, setTreatmentSelectedPlates] = useState<number[]>([
+    1, 2, 3, 4, 5,
+  ]);
+  const [accountDefaultTreatment, setAccountDefaultTreatment] =
+    useState<TreatmentRecipe | null>(() =>
+      getAccountDefaultTreatment(uid, CANONICAL_TREATMENT_SETS)
+    );
+  const [selectedContinuumIds, setSelectedContinuumIds] = useState<string[]>([]);
+  const [activeAnchorIds, setActiveAnchorIds] = useState<string[]>([]);
+  const [activeReferenceBindings, setActiveReferenceBindings] = useState<ReferenceBinding[]>([]);
+  const [activeMaterialReferences, setActiveMaterialReferences] = useState<MaterialReference[]>([]);
+  const [isMaterialRefDrawerOpen, setIsMaterialRefDrawerOpen] = useState(false);
+  const [wardrobeLibrary, setWardrobeLibrary] = useState<WardrobeItem[]>(() =>
+    getLocalWardrobeItems(uid)
+  );
+  const [savedEditLibrary, setSavedEditLibrary] = useState<EditReport[]>(() =>
+    getLocalSavedEdits(uid)
+  );
+  const [editionSonicSpec, setEditionSonicSpec] = useState<
+    import('../types/sonicSignature').SonicColophonSpec | null
+  >(null);
+  const [editionPresentation, setEditionPresentation] = useState<EditorialPresentation>(() =>
+    loadTailorPresentationDefault(uid)
+  );
+  const [activeStudioInstrumentPanel, setActiveStudioInstrumentPanel] = useState<
+    'sonic' | 'layout' | 'brand' | null
+  >(null);
+
+  useEffect(() => {
+    setEditionPresentation(loadTailorPresentationDefault(uid));
+    setWardrobeLibrary(getLocalWardrobeItems(uid));
+    setSavedEditLibrary(getLocalSavedEdits(uid));
+  }, [uid]);
+
+  useEffect(() => {
+    if (isMaterialRefDrawerOpen) {
+      setWardrobeLibrary(getLocalWardrobeItems(uid));
+      setSavedEditLibrary(getLocalSavedEdits(uid));
+    }
+  }, [isMaterialRefDrawerOpen, uid]);
+
+  useEffect(() => {
+    const targetUserId = user?.uid || 'guest';
+    const sig = loadSonicSignature(targetUserId);
+    const storedMode = sig.perZineModes?.studio_draft || 'inherited';
+    const resolved = resolveEditionSonicColophon({
+      userId: targetUserId,
+      zineId: 'studio_draft',
+      modeOverride: storedMode,
+    });
+    setEditionSonicSpec(resolved);
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (initialTreatment) {
+      setActiveTreatment(initialTreatment);
+      if (initialTreatment.generationBehavior) {
+        setTreatmentExecutionMode(initialTreatment.generationBehavior);
+      }
+      if (initialTreatment.studioScope) {
+        setTreatmentScope(initialTreatment.studioScope);
+      }
+      onConsumeInitialTreatment?.();
+    }
+  }, [initialTreatment, onConsumeInitialTreatment]);
+
+  useEffect(() => {
+    setAccountDefaultTreatment(
+      getAccountDefaultTreatment(uid, CANONICAL_TREATMENT_SETS)
+    );
+  }, [uid, isTreatmentsDrawerOpen]);
+
+  // Studio POV Inline Anchor Replacement & Creation State
+  const [inlineNewAnchorLabel, setInlineNewAnchorLabel] = useState('');
+  const [inlineNewAnchorType, setInlineNewAnchorType] = useState<AnchorType>('mood');
+  const [inlineReplacingId, setInlineReplacingId] = useState<string | null>(null);
+  const [inlineReplaceLabel, setInlineReplaceLabel] = useState('');
+  const [inlineReplaceType, setInlineReplaceType] = useState<AnchorType>('mood');
+  const hasInitializedAnchorsRef = useRef(false);
+
+  // Active Taste Version & Approved Anchors
+  const [activeTasteVersion, setActiveTasteVersion] = useState<TasteProfileVersion | null>(
+    null
+  );
+  const [approvedAnchors, setApprovedAnchors] = useState<Anchor[]>([]);
+  const [palimpsestEdictState, setPalimpsestEdictState] = useState(() =>
+    loadPersistedEdictPalimpsest()
+  );
+
+  useEffect(() => {
+    const handleEdictVersionChanged = () => {
+      setPalimpsestEdictState(loadPersistedEdictPalimpsest());
+    };
+    window.addEventListener('mimi:edict-version-changed', handleEdictVersionChanged);
+    return () => {
+      window.removeEventListener('mimi:edict-version-changed', handleEdictVersionChanged);
+    };
+  }, []);
+
+  // Studio Tailor Profile Guide (Personal Taste + Electable Brand Likeness ON/OFF)
+  const [tailorGuideState, setTailorGuideState] = useState<{
+    enabled: boolean;
+    applyToText: boolean;
+    applyToSuggestions: boolean;
+    applyToImages: boolean;
+    applyBrandLikeness: boolean;
+  }>(() => {
+    try {
+      const raw = localStorage.getItem('mimi_studio_tailor_guide_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          enabled: parsed.enabled ?? true,
+          applyToText: parsed.applyToText ?? true,
+          applyToSuggestions: parsed.applyToSuggestions ?? true,
+          applyToImages: parsed.applyToImages ?? true,
+          applyBrandLikeness: parsed.applyBrandLikeness ?? false,
+        };
+      }
+    } catch {}
+    return {
+      enabled: true,
+      applyToText: true,
+      applyToSuggestions: true,
+      applyToImages: true,
+      applyBrandLikeness: false,
+    };
+  });
+  const [isTailorGuideExpanded, setIsTailorGuideExpanded] = useState(false);
+
+  const updateTailorGuideState = (
+    updater: (prev: typeof tailorGuideState) => typeof tailorGuideState
+  ) => {
+    setTailorGuideState((prev) => {
+      const next = updater(prev);
+      try {
+        localStorage.setItem('mimi_studio_tailor_guide_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  // Resolve configured Brand Identity (Tailor Axis 10) for electable Studio Brand Likeness toggle
+  const resolvedBrandIdentity = useMemo(() => {
+    const fromVersion = activeTasteVersion?.calibration?.brandIdentity;
+    if (fromVersion?.brandName) return fromVersion;
+    try {
+      const brandName = localStorage.getItem('mimi_brand_name') || 'STUDIO NOUS';
+      return {
+        brandName,
+        brandThesis: localStorage.getItem('mimi_brand_tagline') || '',
+        primarySwatch: localStorage.getItem('mimi_brand_primary') || '#1C1917',
+        accentSwatch: localStorage.getItem('mimi_brand_accent') || '#109E6C',
+        typographySystem:
+          localStorage.getItem('mimi_brand_typography') ||
+          'Editorial Serif & Indexical Mono',
+        houseRules: localStorage.getItem('mimi_brand_rules') || '',
+      };
+    } catch {
+      return { brandName: 'STUDIO NOUS' };
+    }
+  }, [activeTasteVersion]);
+
+  const resolvedTailorGuide: TailorStudioGuideConfig | null = activeTasteVersion
+    ? {
+        enabled: rawModeActive ? false : tailorGuideState.enabled,
+        applyToText: rawModeActive ? false : tailorGuideState.applyToText,
+        applyToSuggestions: rawModeActive ? false : tailorGuideState.applyToSuggestions,
+        applyToImages: rawModeActive ? false : tailorGuideState.applyToImages,
+        applyBrandLikeness: rawModeActive ? false : tailorGuideState.applyBrandLikeness,
+        activeVersionNumber: activeTasteVersion.versionNumber,
+        styleDna:
+          activeTasteVersion.styleDna || compileStyleDna(activeTasteVersion.calibration),
+        calibration: {
+          ...activeTasteVersion.calibration,
+          brandIdentity:
+            activeTasteVersion.calibration.brandIdentity || resolvedBrandIdentity,
+        },
+      }
+    : tailorGuideState.applyBrandLikeness && !rawModeActive
+    ? {
+        enabled: false,
+        applyToText: false,
+        applyToSuggestions: false,
+        applyToImages: false,
+        applyBrandLikeness: true,
+        calibration: {
+          visualVocabulary: [],
+          materiality: [],
+          narrativeRegister: [],
+          culturalLineage: [],
+          creativeBoundaries: [],
+          chromatics: {
+            favoriteColors: [],
+            rejectedColors: [],
+          },
+          composition: {
+            typography: 'Editorial Serif & Indexical Mono',
+            spacing: 'generous',
+            symmetry: 'asymmetric',
+            density: 'airy',
+            imageToTextRatio: '40/60',
+          },
+          brandIdentity: resolvedBrandIdentity,
+        },
+      }
+    : null;
+
+  const brandLikenessState = useMemo(
+    () =>
+      resolveBrandLikenessOverlay({
+        rawModeActive,
+        brandLikeness: tailorGuideState.applyBrandLikeness,
+        tailorGuide: resolvedTailorGuide,
+        fallbackIdentity: resolvedBrandIdentity,
+      }),
+    [rawModeActive, tailorGuideState.applyBrandLikeness, resolvedTailorGuide, resolvedBrandIdentity]
+  );
+
+  const [isSparkLoading, setIsSparkLoading] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [isTasksLoading, setIsTasksLoading] = useState(false);
+  const [tasks, setTasks] = useState<TaskIntelligenceItem[]>([]);
+  const [showToolbarGuide, setShowToolbarGuide] = useState(false);
+  const [analyzingIndex, setAnalyzingIndex] = useState<number | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [pendingLiftCheckpoint, setPendingLiftCheckpoint] =
+    useState<EditorialCheckpointSpec | null>(null);
+
+  const activeApprovedProofCode = useMemo(() => {
+    if (!activeTasteVersion || rawModeActive || !tailorGuideState.enabled) return null;
+    return activeTasteVersion.proofCode || formatProofCode(activeTasteVersion.versionNumber);
+  }, [activeTasteVersion, rawModeActive, tailorGuideState.enabled]);
+
+  const {
+    isRecording,
+    startRecording,
+    stopRecording,
+    audioBlob,
+    resetRecording,
+    recorderError,
+    clearError,
+  } = useRecorder();
+  const mediaInputRef = useRef<HTMLInputElement>(null);
+  const facadeInputRef = useRef<HTMLInputElement>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
+
+  const refreshStarTagCatalog = () => {
+    const allAnchors = getLocalAnchors(uid);
+    const allSpecimens = getLocalSpecimens(uid);
+    const allRecipes = getLocalTreatmentRecipes(uid);
+    const allDolls = getLocalDolls(uid);
+    let wardrobeItems = buildDefaultWardrobeItems();
+    try {
+      const savedWardrobe = localStorage.getItem('mimi_wardrobe_items');
+      if (savedWardrobe) {
+        wardrobeItems = JSON.parse(savedWardrobe);
+      } else {
+        localStorage.setItem('mimi_wardrobe_items', JSON.stringify(wardrobeItems));
+      }
+    } catch {}
+    setStarTagCatalog(
+      buildStarTagCatalog({
+        specimens: allSpecimens,
+        anchors: allAnchors,
+        recipes: allRecipes,
+        dolls: allDolls,
+        wardrobeItems,
+      })
+    );
+  };
+
+  useEffect(() => {
+    const versions = getLocalTasteVersions(uid);
+    // Proof State contract: Studio strictly consumes only an explicitly Approved proof—never an unapproved anchored proof or draft.
+    setActiveTasteVersion(resolveActiveApprovedProof(versions));
+
+    const anchors = getLocalAnchors(uid).filter(
+      (a) => a.approvalState === 'approved' || a.approvalState === 'applied'
+    );
+    setApprovedAnchors(anchors);
+    setAllSpecimens(getLocalSpecimens(uid));
+    setAllContinuumZines(getLocalZines(uid));
+    setProtocolPresets(getLocalProtocolPresets(uid));
+    fetchCompleteDrafts(uid).then(drafts => setSavedDrafts(drafts.filter(draft => draft.id !== 'worktable_active'))).catch(error => setSaveDraftFeedback(error.message));
+    refreshStarTagCatalog();
+
+    const handleOverflowHydrated = () => setAllContinuumZines(getLocalZines(uid));
+    window.addEventListener('mimi:vault-overflow-hydrated', handleOverflowHydrated);
+    const handleCollectionHydrated = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.uid === uid && ['wardrobe', 'capsules'].includes(detail.family)) refreshStarTagCatalog();
+    };
+    window.addEventListener('mimi:collections-hydrated', handleCollectionHydrated);
+
+    return () => {
+      window.removeEventListener('mimi:vault-overflow-hydrated', handleOverflowHydrated);
+      window.removeEventListener('mimi:collections-hydrated', handleCollectionHydrated);
+    };
+  }, [uid]);
+
+  // Keep biosemiotic state synchronized with activeLenses
+  useEffect(() => {
+    const bio = activeLenses.find((l) => l.id === 'biosemiotic');
+    setEnableBiosemiotics(Boolean(bio));
+    if (bio?.mode) {
+      setBiosemioticMode(bio.mode);
+    }
+  }, [activeLenses]);
+
+  const handleInsertStarTag = (starTag: string) => {
+    const formatted = formatStarTag(starTag);
+    const trailingQuery = detectTrailingStarQuery(input);
+    if (trailingQuery !== null) {
+      setInput((prev) => prev.replace(/\*([a-zA-Z0-9_-]*)$/, `${formatted} `));
+    } else {
+      setInput((prev) =>
+        prev.includes(formatted)
+          ? prev
+          : prev.trim()
+          ? `${prev.trim()} ${formatted} `
+          : `${formatted} `
+      );
+    }
+    setStarTagSearchQuery('');
+    setValidationError(null);
+  };
+
+  const handleInlineCreateAnchor = (replaceAllActive: boolean = false) => {
+    if (!inlineNewAnchorLabel.trim()) return;
+    const now = Date.now();
+    const starTag = formatStarTag(inlineNewAnchorLabel.trim());
+    const desc = `Studio-defined ${inlineNewAnchorType.replace('_', ' ')} anchor.`;
+    const newAnchor: Anchor = {
+      id: `anchor_${now}`,
+      ownerId: uid,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+      source: 'user_stated',
+      approvalState: 'approved',
+      visibility: 'private',
+      anchorType: inlineNewAnchorType,
+      label: inlineNewAnchorLabel.trim(),
+      starTag,
+      description: desc,
+      ledger: computeCryptographicLedger({
+        id: `anchor_${now}`,
+        starTag,
+        title: inlineNewAnchorLabel.trim(),
+        category: inlineNewAnchorType,
+        description: desc,
+        timestampMs: now,
+      }),
+      linkedZineIds: [],
+      linkedAssetIds: [],
+      usageCount: 1,
+    };
+    const updated = saveLocalAnchor(uid, newAnchor);
+    setApprovedAnchors(updated);
+    refreshStarTagCatalog();
+    if (replaceAllActive) {
+      setActiveAnchorIds([newAnchor.id]);
+    } else {
+      setActiveAnchorIds((prev) => [...prev, newAnchor.id]);
+    }
+    setInlineNewAnchorLabel('');
+  };
+
+  const handleInlineCommitReplace = (anchor: Anchor) => {
+    if (!inlineReplaceLabel.trim()) return;
+    const now = Date.now();
+    const starTag = formatStarTag(inlineReplaceLabel.trim());
+    const desc = `Replaced ${inlineReplaceType.replace('_', ' ')} anchor from Studio.`;
+    const replaced: Anchor = {
+      ...anchor,
+      label: inlineReplaceLabel.trim(),
+      starTag,
+      anchorType: inlineReplaceType,
+      description: desc,
+      ledger: computeCryptographicLedger({
+        id: anchor.id,
+        starTag,
+        title: inlineReplaceLabel.trim(),
+        category: inlineReplaceType,
+        description: desc,
+        assetPayload: anchor.assetDataUrl,
+        timestampMs: now,
+      }),
+      updatedAt: now,
+    };
+    const updated = saveLocalAnchor(uid, replaced);
+    setApprovedAnchors(updated);
+    refreshStarTagCatalog();
+    if (!activeAnchorIds.includes(anchor.id)) {
+      setActiveAnchorIds((prev) => [...prev, anchor.id]);
+    }
+    setInlineReplacingId(null);
+  };
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (!input) setPromptIndex((prev) => (prev + 1) % SPECTRAL_PROMPTS.length);
+    }, 6000);
+    return () => clearInterval(interval);
+  }, [input]);
+
+  const handleAudioFileTranscribe = (file: File) => {
+    clearError();
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      setIsTranscribing(true);
+      try {
+        const text = await transcribeAudio(
+          e.target?.result as string,
+          file.type || 'audio/mp3'
+        );
+        if (text) {
+          setInput((prev) => (prev ? `${prev} ${text}` : text));
+        }
+      } catch (err) {
+        console.warn('Audio file transcription error:', err);
+      } finally {
+        setIsTranscribing(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleFileUpload = (file: File, isFacade: boolean = false) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const dataUrl = e.target?.result as string;
+      const extracted = extractPureBase64AndMime(dataUrl, file.type);
+      const base64 = extracted.pureBase64 || (dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl);
+      const mediaType: 'image' | 'video' | 'audio' = file.type.startsWith('image')
+        ? 'image'
+        : file.type.startsWith('video')
+        ? 'video'
+        : 'audio';
+      const role: MediaRole = isFacade ? 'facade' : 'plate';
+      const itemId = `media_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const resolvedMime = extracted.normalizedMimeType || file.type || 'image/png';
+
+      const newItem: StudioMediaItem = {
+        id: itemId,
+        name: file.name,
+        type: mediaType,
+        role,
+        data: base64,
+        mimeType: resolvedMime,
+        url: dataUrl,
+        timestamp: Date.now(),
+      };
+      setStudioMediaItems((prev) => [...prev, newItem]);
+
+      const media: MediaFile = {
+        type: mediaType,
+        url: dataUrl,
+        data: base64,
+        mimeType: resolvedMime,
+        name: file.name,
+        isFacade,
+        accessionId: itemId,
+      };
+      if (isFacade) {
+        setFacadeFile(media);
+      } else {
+        setMediaFiles((prev) => [...prev, media]);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAddMediaFiles = (files: File[], defaultRole: MediaRole = 'plate') => {
+    files.forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e.target?.result as string;
+        const extracted = extractPureBase64AndMime(dataUrl, file.type);
+        const base64 = extracted.pureBase64 || (dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl);
+        const mediaType: 'image' | 'video' | 'audio' = file.type.startsWith('image')
+          ? 'image'
+          : file.type.startsWith('video')
+          ? 'video'
+          : 'audio';
+        const itemId = `media_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+        const resolvedMime =
+          extracted.normalizedMimeType ||
+          file.type ||
+          (mediaType === 'image' ? 'image/png' : mediaType === 'video' ? 'video/mp4' : 'audio/mp3');
+        const newItem: StudioMediaItem = {
+          id: itemId,
+          name: file.name,
+          type: mediaType,
+          role: defaultRole,
+          data: base64,
+          mimeType: resolvedMime,
+          url: dataUrl,
+          timestamp: Date.now(),
+        };
+        setStudioMediaItems((prev) => [...prev, newItem]);
+        const media: MediaFile = {
+          type: mediaType,
+          url: dataUrl,
+          data: base64,
+          mimeType: resolvedMime,
+          name: file.name,
+          isFacade: defaultRole === 'facade',
+          accessionId: itemId,
+        };
+        if (defaultRole === 'facade') {
+          setFacadeFile(media);
+        } else {
+          setMediaFiles((prev) => [...prev, media]);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleVoiceTranscriptionComplete = (
+    text: string,
+    audioBlob?: Blob,
+    durationSec?: number
+  ) => {
+    if (text) {
+      setInput((prev) => (prev ? `${prev} ${text}` : text));
+    }
+    if (audioBlob) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e.target?.result as string;
+        const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+        const memoItem: StudioMediaItem = {
+          id: `memo_${Date.now()}`,
+          name: `Voice Memo (${Math.round(durationSec || 0)}s)`,
+          type: 'audio',
+          role: 'audio_memo',
+          data: base64,
+          mimeType: audioBlob.type || 'audio/webm',
+          url: URL.createObjectURL(audioBlob),
+          duration: durationSec,
+          timestamp: Date.now(),
+        };
+        setStudioMediaItems((prev) => [...prev, memoItem]);
+      };
+      reader.readAsDataURL(audioBlob);
+    }
+  };
+
+  const handleAnalyzeMedia = async (idx: number) => {
+    const target = mediaFiles[idx];
+    if (!target) return;
+    setAnalyzingIndex(idx);
+    try {
+      const analysis = await analyzeUploadedMedia(target);
+      setMediaFiles((prev) =>
+        prev.map((m, i) => (i === idx ? { ...m, analysis } : m))
+      );
+      setInput((prev) =>
+        prev ? `${prev}\n\n[Curatorial Artifact Note: ${analysis}]` : analysis
+      );
+    } catch (err) {
+      console.warn('Media analysis error:', err);
+    } finally {
+      setAnalyzingIndex(null);
+    }
+  };
+
+  const handlePromptEngine = async () => {
+    setIsSparkLoading(true);
+    setValidationError(null);
+    try {
+      const spark = await generateFastSpark(
+        input || SPECTRAL_PROMPTS[promptIndex],
+        selectedTone,
+        resolvedTailorGuide,
+        brandLikenessState.overlay
+      );
+      if (spark) {
+        setInput(spark);
+      }
+    } catch (err) {
+      console.warn('Prompt engine fallback:', err);
+    } finally {
+      setIsSparkLoading(false);
+    }
+  };
+
+  const handleTaskIntelligence = async () => {
+    setIsTasksLoading(true);
+    try {
+      const items = await extractTaskIntelligence(
+        input || SPECTRAL_PROMPTS[promptIndex],
+        selectedTone
+      );
+      setTasks(items);
+    } finally {
+      setIsTasksLoading(false);
+    }
+  };
+
+  const handleMicToggle = async () => {
+    if (isRecording) {
+      stopRecording();
+    } else {
+      await startRecording();
+    }
+  };
+
+  useEffect(() => {
+    if (audioBlob) {
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        setIsTranscribing(true);
+        try {
+          const text = await transcribeAudio(e.target?.result as string, audioBlob.type);
+          if (text) {
+            setInput((prev) => (prev ? `${prev} ${text}` : text));
+          }
+        } catch (err) {
+          console.warn('Audio transcription error:', err);
+        } finally {
+          setIsTranscribing(false);
+          resetRecording();
+        }
+      };
+      reader.readAsDataURL(audioBlob);
+    }
+  }, [audioBlob, resetRecording]);
+
+  const handleClearInput = () => {
+    setInput('');
+    setMediaFiles([]);
+    setFacadeFile(null);
+    setStudioMediaItems([]);
+    setSelectedContinuumIds([]);
+    setActiveAnchorIds([]);
+    setSelectedSpecimenIds([]);
+    setActiveReferenceBindings([]);
+    setActiveTreatment(null);
+    setCustomTopicTags([]);
+    setTasks([]);
+    setValidationError(null);
+    clearError();
+  };
+
+  const handleSaveCurrentDraft = async (customTitle?: string) => {
+    try {
+      const title =
+        customTitle?.trim() ||
+        draftTitleInput.trim() ||
+        (input.trim() ? input.trim().slice(0, 36) : 'Untitled Worktable Draft');
+      const now = Date.now();
+      const newDraft: WorktableDraft = { ...activeDraft, id: `draft_${crypto.randomUUID()}`, title, createdAt: now, updatedAt: now };
+      const updated = await saveCompleteDraft(uid, newDraft);
+      setSavedDrafts(updated.filter(draft => draft.id !== 'worktable_active'));
+      setDraftTitleInput('');
+      setSaveDraftFeedback(`Saved draft "${title}"`);
+      setTimeout(() => setSaveDraftFeedback(null), 3000);
+    } catch (error) { setSaveDraftFeedback(error instanceof Error ? error.message : 'Draft could not be saved.'); }
+  };
+
+  const handleRestoreDraft = (draft: WorktableDraft) => {
+    setInput(draft.input || '');
+    setReferenceMediaItems(draft.referenceMediaItems || []);
+    setCustomTopicTags(draft.customTopicTags || []);
+    setTasks(draft.tasks || []);
+    if (draft.tailorGuideConfig) {
+      setTailorGuideState({
+        enabled: draft.tailorGuideConfig.enabled ?? true,
+        applyToText: draft.tailorGuideConfig.applyToText ?? true,
+        applyToSuggestions: draft.tailorGuideConfig.applyToSuggestions ?? true,
+        applyToImages: draft.tailorGuideConfig.applyToImages ?? true,
+        applyBrandLikeness: draft.tailorGuideConfig.applyBrandLikeness ?? false,
+      });
+    }
+    if (draft.templateId !== undefined) setTemplateId(draft.templateId);
+    if (draft.protocolPresetId !== undefined) setProtocolPresetId(draft.protocolPresetId);
+    if (draft.tone) setSelectedTone(draft.tone);
+    if (typeof draft.driftLevel === 'number') setDriftLevel(draft.driftLevel);
+    if (draft.compositionMode) setCompositionMode(draft.compositionMode);
+    if (typeof draft.treatmentIntensity === 'number') setTreatmentIntensity(draft.treatmentIntensity);
+    setSelectedContinuumIds(draft.selectedContinuumIds || []);
+    setActiveAnchorIds(draft.activeAnchorIds || []);
+    setActiveReferenceBindings(draft.activeReferenceBindings || []);
+    setFacadeFile(draft.facadeFile || null);
+    setMediaFiles(draft.mediaFiles || []);
+    setStudioMediaItems(draft.studioMediaItems || []);
+    if (draft.studioConfig?.studio) {
+      const st = draft.studioConfig.studio;
+      setEffortMode(st.mode || 'normal');
+      setUseSearch(Boolean(st.grounding?.enabled));
+      if (st.grounding?.sources?.length) setGroundingSources(st.grounding.sources);
+      if (st.grounding?.researchDepth) setResearchDepth(st.grounding.researchDepth);
+      setRequireCitations(Boolean(st.grounding?.requireCitations));
+      if (Array.isArray(st.references?.specimens)) setSelectedSpecimenIds(st.references.specimens);
+      if (Array.isArray(st.intelligence?.lenses)) setActiveLenses(st.intelligence.lenses);
+      if (st.generation?.outputType) setOutputType(st.generation.outputType);
+      if (st.governance?.privacy) setPrivacyLevel(st.governance.privacy);
+      setRawModeActive(Boolean(st.governance?.rawMode));
+      setMemoryWriteback(st.governance?.memoryWriteback || 'approval_required');
+      setPublishApprovalRequired(Boolean(st.governance?.publishApprovalRequired));
+      setUseMaps(Boolean(st.grounding?.useMaps));
+    }
+    if (draft.activeTreatmentId) {
+      const recipes = getLocalTreatmentRecipes(uid);
+      const matched = recipes.find((r) => r.id === draft.activeTreatmentId);
+      setActiveTreatment(matched || null);
+    } else {
+      setActiveTreatment(null);
+    }
+    setIsDraftsModalOpen(false);
+  };
+
+  const handleDeleteDraft = async (draftId: string) => {
+    try {
+      await workspaceRecords.remove(uid, 'worktable', draftId);
+      setSavedDrafts((await fetchCompleteDrafts(uid)).filter(draft => draft.id !== 'worktable_active'));
+    } catch (error) { setSaveDraftFeedback(error instanceof Error ? error.message : 'Draft could not be deleted.'); }
+  };
+
+  const handleLoadBaselineTemplate = (templateZine: (typeof SEED_ZINES)[number]) => {
+    setTemplateId(templateZine.id);
+    setInput(templateZine.content?.culturalContext || templateZine.title);
+    setSelectedTone(templateZine.tone || 'Cryptic');
+    if (templateZine.coverImageUrl) {
+      const facade: MediaFile = {
+        type: 'image',
+        url: templateZine.coverImageUrl,
+        data: '',
+        mimeType: 'image/jpeg',
+        name: `${templateZine.title} Facade`,
+        isFacade: true,
+      };
+      setFacadeFile(facade);
+    }
+    const pages = templateZine.content?.pages;
+    if (pages && pages.length > 0) {
+      const templateMedia: StudioMediaItem[] = pages
+        .filter((p) => Boolean(p.originalMediaUrl))
+        .slice(0, 2)
+        .map((p, idx) => ({
+          id: `template_item_${idx + 1}`,
+          accessionCode: `ACC.${String(idx + 1).padStart(3, '0')}`,
+          name: `${templateZine.title} - Plate 0${idx + 1}`,
+          type: 'image',
+          role: 'plate',
+          editorialRoles: ['plate', 'reference'],
+          commentaryType: 'evidence',
+          subjectContext: p.headline || templateZine.title,
+          userCommentary: p.bodyCopy?.slice(0, 100) || '',
+          permissions: { analyze: true, publish: true, transform: false },
+          data: '',
+          mimeType: 'image/jpeg',
+          url: p.originalMediaUrl!,
+          timestamp: Date.now(),
+        }));
+      setStudioMediaItems(templateMedia);
+      setMediaFiles(
+        templateMedia.map((m) => ({
+          type: m.type,
+          url: m.url,
+          data: m.data,
+          mimeType: m.mimeType,
+          name: m.name,
+          accessionId: m.id,
+          accessionCode: m.accessionCode,
+          permissions: m.permissions,
+        }))
+      );
+    }
+    setIsDraftsModalOpen(false);
+  };
+
+  // Live Resolved @/Cabinet/* Specimens & # Anchors
+  const resolvedStudioRefs = useMemo(
+    () =>
+      resolveStudioSpecimensAndTokens({
+        promptText: input,
+        selectedSpecimenIds,
+        allSpecimens,
+        starTagCatalog,
+        explicitBindings: activeReferenceBindings,
+      }),
+    [input, selectedSpecimenIds, allSpecimens, starTagCatalog, activeReferenceBindings]
+  );
+
+  const resolvedStudioAnchors = useMemo(
+    () =>
+      resolveStudioAnchorsAndTopicTags({
+        promptText: input,
+        activeAnchorIds,
+        approvedAnchors,
+        customTopicTags,
+        uid,
+      }),
+    [input, activeAnchorIds, approvedAnchors, customTopicTags, uid]
+  );
+
+  // Live Cross-Chamber Material Reference Resolution (Wardrobe + The Edit + @mentions)
+  const compiledMaterialContext = useMemo(
+    () =>
+      resolveMaterialReferences({
+        references: activeMaterialReferences,
+        promptText: input,
+        wardrobeItems: wardrobeLibrary,
+        edits: savedEditLibrary,
+      }),
+    [activeMaterialReferences, input, wardrobeLibrary, savedEditLibrary]
+  );
+
+  // Compiled Studio Session State (Pure Compiler)
+  const activePresetObj = protocolPresets.find((p) => p.id === protocolPresetId) || null;
+  const compiledSession = useMemo(
+    () =>
+      compileStudioSession({
+        promptText: input,
+        effortMode,
+        groundingEnabled: useSearch,
+        groundingSources,
+        researchDepth,
+        requireCitations,
+        useMaps,
+        anchors: resolvedStudioAnchors,
+        activeAnchorIds: resolvedStudioAnchors.map((a) => a.id),
+        continuumZines: allContinuumZines,
+        selectedContinuumIds,
+        specimens: allSpecimens,
+        selectedSpecimenIds: resolvedStudioRefs.matchedSpecimens.map((s) => s.id),
+        activeReferenceBindings: resolvedStudioRefs.resolvedReferenceBindings,
+        mediaItems: studioMediaItems,
+        linkUrls: referenceMediaItems.map((r) => r.url),
+        tailorDnaEnabled: tailorGuideState.enabled,
+        tailorScope: {
+          prose: tailorGuideState.applyToText,
+          spark: tailorGuideState.applyToSuggestions,
+          plates: tailorGuideState.applyToImages,
+        },
+        brandLikenessEnabled: brandLikenessState.enabled,
+        brandHouseName: brandLikenessState.overlay?.brandName,
+        linguisticSignatureEnabled: linguisticSigEnabled,
+        tasteGraphEnabled,
+        aestheticDossierEnabled,
+        paletteMaterialityEnabled,
+        visualGrammarEnabled,
+        activeLenses,
+        activeTreatment,
+        outputType,
+        protocolPresetId,
+        protocolPresetName: activePresetObj?.name || null,
+        templateId,
+        tone: selectedTone,
+        driftLevel,
+        privacy: privacyLevel,
+        memoryWriteback,
+        rawMode: rawModeActive,
+        publishApprovalRequired,
+        explicitTopicTags: customTopicTags,
+      }),
+    [
+      input,
+      effortMode,
+      useSearch,
+      groundingSources,
+      researchDepth,
+      requireCitations,
+      useMaps,
+      resolvedStudioAnchors,
+      allContinuumZines,
+      selectedContinuumIds,
+      allSpecimens,
+      resolvedStudioRefs,
+      studioMediaItems,
+      referenceMediaItems,
+      tailorGuideState,
+      brandLikenessState,
+      linguisticSigEnabled,
+      tasteGraphEnabled,
+      aestheticDossierEnabled,
+      paletteMaterialityEnabled,
+      visualGrammarEnabled,
+      activeLenses,
+      activeTreatment,
+      outputType,
+      protocolPresetId,
+      activePresetObj?.name,
+      templateId,
+      selectedTone,
+      driftLevel,
+      privacyLevel,
+      memoryWriteback,
+      rawModeActive,
+      publishApprovalRequired,
+      customTopicTags,
+    ]
+  );
+
+  const sessionCreatedAt = useRef(Date.now());
+  const activeDraft: WorktableDraft = {
+    id: 'worktable_active', ownerId: uid, title: 'Current Studio session', input, tone: selectedTone,
+    driftLevel, compositionMode, activeTreatmentId: activeTreatment?.id, treatmentIntensity,
+    selectedContinuumIds, activeAnchorIds, activeReferenceBindings, facadeFile, mediaFiles, studioMediaItems,
+    referenceMediaItems, customTopicTags, tasks, tailorGuideConfig: tailorGuideState,
+    templateId, protocolPresetId, studioConfig: compiledSession.config,
+    createdAt: sessionCreatedAt.current, updatedAt: sessionCreatedAt.current,
+  };
+  const sessionPersistence = useRecordDraft(uid, 'worktable', activeDraft, restored => {
+    sessionCreatedAt.current = restored.createdAt || sessionCreatedAt.current;
+    handleRestoreDraft(restored);
+  });
+
+  const [dismissedPartialPrelude, setDismissedPartialPrelude] = useState(false);
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const persistedTreatmentInventory = useMemo(() => {
+    const localRecipes = getLocalTreatmentRecipes(uid);
+    const knownIds = new Set<string>([
+      ...CANONICAL_TREATMENT_SETS.map((r) => r.id),
+      ...localRecipes.map((r) => r.id),
+    ]);
+    return {
+      availableCount: localRecipes.length,
+      knownIds: Array.from(knownIds),
+    };
+  }, [uid, activeTreatment, isTreatmentsDrawerOpen]);
+
+  const continuumPrelude = useMemo(
+    () =>
+      ContinuumAdapter.adapt({
+        config: compiledSession.config,
+        provenance: compiledSession.provenance,
+        sessionPersistence: {
+          ready: sessionPersistence.ready,
+          error: sessionPersistence.error || null,
+          restoredFound: sessionPersistence.restoredFound,
+          hasDraftInput: Boolean(input.trim()),
+          hasReferences:
+            activeAnchorIds.length > 0 ||
+            selectedContinuumIds.length > 0 ||
+            selectedSpecimenIds.length > 0 ||
+            studioMediaItems.length > 0 ||
+            referenceMediaItems.length > 0,
+          hasEditorialSettings: Boolean(selectedTone || activeLenses.length > 0),
+          started: true,
+        },
+        inventory: {
+          issues: {
+            availableCount: allContinuumZines.length,
+            knownIds: allContinuumZines.map((z) => z.id),
+          },
+          treatments: persistedTreatmentInventory,
+          anchors: {
+            availableCount: approvedAnchors.length,
+            knownIds: approvedAnchors.map((a) => a.id),
+          },
+          specimens: {
+            availableCount: allSpecimens.length,
+            knownIds: allSpecimens.map((s) => s.id),
+          },
+          lenses: {
+            availableCount: activeLenses.length + (activeTasteVersion ? 1 : 0),
+          },
+        },
+        reducedMotion: prefersReducedMotion,
+        dismissOnReady: true,
+      }),
+    [
+      compiledSession.config,
+      compiledSession.provenance,
+      sessionPersistence.ready,
+      sessionPersistence.error,
+      sessionPersistence.restoredFound,
+      input,
+      activeAnchorIds.length,
+      selectedContinuumIds.length,
+      selectedSpecimenIds.length,
+      studioMediaItems.length,
+      referenceMediaItems.length,
+      selectedTone,
+      activeLenses.length,
+      allContinuumZines,
+      persistedTreatmentInventory,
+      approvedAnchors,
+      allSpecimens,
+      activeTasteVersion,
+      prefersReducedMotion,
+    ]
+  );
+
+  const shouldShowContinuumPrelude =
+    !sessionPersistence.ready ||
+    Boolean(sessionPersistence.error) ||
+    (continuumPrelude.phase === 'partial' && !dismissedPartialPrelude);
+
+  // Incoming work takes precedence over the restored session and is consumed only after hydration.
+  useEffect(() => {
+    if (!sessionPersistence.ready) return;
+    // Check if user returned from AnalysisDisplay via Refine
+    const pendingRefineRaw = localStorage.getItem('mimi_pending_studio_refine');
+    if (pendingRefineRaw) {
+      localStorage.removeItem('mimi_pending_studio_refine');
+      try {
+        const parsed = JSON.parse(pendingRefineRaw);
+        if (parsed.text) setInput(parsed.text);
+        if (parsed.tone) setSelectedTone(parsed.tone);
+        if (parsed.studioConfig?.studio) {
+          const st = parsed.studioConfig.studio;
+          setEffortMode(st.mode || 'normal');
+          setUseSearch(Boolean(st.grounding?.enabled));
+          if (st.grounding?.sources?.length) setGroundingSources(st.grounding.sources);
+          if (st.grounding?.researchDepth) setResearchDepth(st.grounding.researchDepth);
+          setRequireCitations(Boolean(st.grounding?.requireCitations));
+          setUseMaps(Boolean(st.grounding?.useMaps));
+          if (Array.isArray(st.references?.anchors)) setActiveAnchorIds(st.references.anchors);
+          if (Array.isArray(st.references?.continuum)) setSelectedContinuumIds(st.references.continuum);
+          if (Array.isArray(st.references?.specimens)) setSelectedSpecimenIds(st.references.specimens);
+          if (Array.isArray(st.intelligence?.lenses)) setActiveLenses(st.intelligence.lenses);
+          if (typeof st.intelligence?.brandLikeness === 'boolean') {
+            updateTailorGuideState((prev) => ({
+              ...prev,
+              applyBrandLikeness: Boolean(st.intelligence.brandLikeness),
+            }));
+          }
+          if (st.generation?.outputType) setOutputType(st.generation.outputType);
+          if (st.governance?.privacy) setPrivacyLevel(st.governance.privacy);
+          setRawModeActive(Boolean(st.governance?.rawMode));
+          setMemoryWriteback(st.governance?.memoryWriteback || 'approval_required');
+          setPublishApprovalRequired(Boolean(st.governance?.publishApprovalRequired));
+          setUseMaps(Boolean(st.grounding?.useMaps));
+        }
+        if (Array.isArray(parsed.materialReferences) && parsed.materialReferences.length > 0) {
+          setActiveMaterialReferences(parsed.materialReferences);
+        }
+      } catch {}
+    }
+
+    // Consume structured Wardrobe / Edit material references sent from Wardrobe or The Edit chambers
+    const pendingMaterialRefsRaw = localStorage.getItem('mimi_pending_studio_material_refs');
+    if (pendingMaterialRefsRaw) {
+      localStorage.removeItem('mimi_pending_studio_material_refs');
+      try {
+        const incoming: MaterialReference[] = JSON.parse(pendingMaterialRefsRaw);
+        if (Array.isArray(incoming) && incoming.length > 0) {
+          setWardrobeLibrary(getLocalWardrobeItems(uid));
+          setSavedEditLibrary(getLocalSavedEdits(uid));
+          setActiveMaterialReferences((prev) => {
+            const next = [...prev];
+            for (const ref of incoming) {
+              if (!next.some((r) => r.sourceType === ref.sourceType && r.sourceId === ref.sourceId)) {
+                next.push(ref);
+              }
+            }
+            return next;
+          });
+        }
+      } catch {}
+    }
+
+    // Check if user bridged a *name-tag or full Scry Studio seed prompt
+    const pendingPrompt = localStorage.getItem('mimi_pending_studio_prompt');
+    if (pendingPrompt) {
+      localStorage.removeItem('mimi_pending_studio_prompt');
+      setInput(pendingPrompt);
+    }
+
+    const pendingTag = localStorage.getItem('mimi_pending_star_tag');
+    if (pendingTag) {
+      localStorage.removeItem('mimi_pending_star_tag');
+      setInput((prev) =>
+        prev.includes(pendingTag) ? prev : prev.trim() ? `${prev.trim()} ${pendingTag} ` : `${pendingTag} `
+      );
+    }
+
+    const applyPendingScryBinding = (rawPayload?: any) => {
+      try {
+        const parsed =
+          rawPayload ||
+          JSON.parse(
+            localStorage.getItem('mimi_pending_studio_scry_binding') || 'null'
+          );
+        if (!parsed || !parsed.scryTag) return;
+        localStorage.removeItem('mimi_pending_studio_scry_binding');
+        setInput((prev) =>
+          prev.includes(parsed.scryTag)
+            ? prev
+            : prev.trim()
+            ? `${prev.trim()} ${parsed.scryTag} `
+            : `${parsed.scryTag} `
+        );
+        const now = Date.now();
+        setActiveReferenceBindings((prev) => {
+          if (
+            prev.some(
+              (b) =>
+                b.sourceObjectId === parsed.findingId ||
+                b.objectName.includes(parsed.scryTag)
+            )
+          ) {
+            return prev;
+          }
+          return [
+            {
+              id: `bind_scry_${now}`,
+              sourceObjectId: parsed.findingId || `scry_${now}`,
+              sourceType: 'specimen',
+              objectName: `${parsed.label} (${parsed.scryTag})`,
+              previewUrl: parsed.visualPreviewUrl,
+              roles: ['citation', 'narrative'],
+              scope: 'zine',
+              influenceStrength: 85,
+              userInstruction:
+                parsed.retrievedEvidence ||
+                `Ground composition in Scry lineage reference ${parsed.scryTag}.`,
+            },
+            ...prev,
+          ];
+        });
+      } catch {}
+    };
+
+    applyPendingScryBinding();
+
+    const handleBridgeEvent = (ev: Event) => {
+      const custom = ev as CustomEvent<{
+        starTag?: string;
+        promptText?: string;
+        scryBinding?: any;
+        materialReferences?: MaterialReference[];
+      }>;
+      const promptText = custom.detail?.promptText || localStorage.getItem('mimi_pending_studio_prompt');
+      if (promptText) {
+        localStorage.removeItem('mimi_pending_studio_prompt');
+        setInput(promptText);
+      }
+      const starTag = custom.detail?.starTag || localStorage.getItem('mimi_pending_star_tag');
+      if (starTag) {
+        localStorage.removeItem('mimi_pending_star_tag');
+        refreshStarTagCatalog();
+        setInput((prev) =>
+          prev.includes(starTag) ? prev : prev.trim() ? `${prev.trim()} ${starTag} ` : `${starTag} `
+        );
+      }
+      if (custom.detail?.scryBinding || localStorage.getItem('mimi_pending_studio_scry_binding')) {
+        applyPendingScryBinding(custom.detail?.scryBinding);
+      }
+      if (Array.isArray(custom.detail?.materialReferences) && custom.detail.materialReferences.length > 0) {
+        setWardrobeLibrary(getLocalWardrobeItems(uid));
+        setSavedEditLibrary(getLocalSavedEdits(uid));
+        setActiveMaterialReferences((prev) => {
+          const next = [...prev];
+          for (const ref of custom.detail.materialReferences as MaterialReference[]) {
+            if (!next.some((r) => r.sourceType === ref.sourceType && r.sourceId === ref.sourceId)) {
+              next.push(ref);
+            }
+          }
+          return next;
+        });
+      }
+    };
+    window.addEventListener('mimi:bridge-to-studio', handleBridgeEvent);
+    return () => {
+      window.removeEventListener('mimi:bridge-to-studio', handleBridgeEvent);
+    };
+  }, [uid, sessionPersistence.ready]);
+
+  const [dismissedAutocompleteInput, setDismissedAutocompleteInput] = useState<string | null>(null);
+  const trailingAtQuery = detectTrailingAtQuery(input);
+  const trailingHashQuery = detectTrailingHashQuery(input);
+
+  const addressCandidates = useMemo(() => {
+    const list: Array<{ id: string; token: string; title: string; kind: string }> = [
+      ...wardrobeLibrary.map((w) => ({
+        id: w.id,
+        token: buildWardrobeAlias(w),
+        title: w.title,
+        kind: `Wardrobe · ${w.category}`,
+      })),
+      ...savedEditLibrary.map((ed) => ({
+        id: ed.id,
+        token: buildEditAlias(ed),
+        title: ed.title,
+        kind: 'The Edit · Curatorial Set',
+      })),
+      ...allSpecimens.map((sp) => ({
+        id: sp.id,
+        token: '@' + (sp.starTag || sp.title).replace(/^[\*@]+/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-'),
+        title: sp.title,
+        kind: `Specimen · ${sp.category}`,
+      })),
+      ...approvedAnchors.map((anc) => ({
+        id: anc.id,
+        token: '@' + anc.label.toLowerCase().replace(/[^a-z0-9_-]+/g, '-'),
+        title: anc.label,
+        kind: `Anchor · ${anc.anchorType}`,
+      })),
+      ...allContinuumZines.slice(0, 6).map((z) => ({
+        id: z.id,
+        token: '@' + (z.slug || z.title).toLowerCase().replace(/[^a-z0-9_-]+/g, '-'),
+        title: z.title,
+        kind: 'Continuum',
+      })),
+    ];
+    const q = trailingAtQuery || '';
+    if (!q) return list.slice(0, 14);
+    return list
+      .filter(
+        (item) =>
+          item.token.toLowerCase().includes(q) || item.title.toLowerCase().includes(q)
+      )
+      .slice(0, 14);
+  }, [wardrobeLibrary, savedEditLibrary, allSpecimens, approvedAnchors, allContinuumZines, trailingAtQuery]);
+
+  const defaultTopicMotifs = [
+    '#material-memory',
+    '#brutalism',
+    '#chiaroscuro',
+    '#biosemiotics',
+    '#archival-silhouettes',
+    '#travertine',
+    '#composure',
+    '#post-digital',
+  ];
+
+  const handleInsertAtToken = (token: string, id?: string, kind?: string) => {
+    if (trailingAtQuery !== null) {
+      setInput((prev) => prev.replace(/@([a-zA-Z0-9._-]*)$/, `${token} `));
+    } else {
+      setInput((prev) =>
+        prev.includes(token) ? prev : prev.trim() ? `${prev.trim()} ${token} ` : `${token} `
+      );
+    }
+    if (id && kind?.startsWith('Wardrobe')) {
+      const wItem = wardrobeLibrary.find((w) => w.id === id);
+      if (wItem && !activeMaterialReferences.some((r) => r.sourceType === 'wardrobe_item' && r.sourceId === id)) {
+        setActiveMaterialReferences((prev) => [...prev, createWardrobeMaterialReference(wItem)]);
+      }
+    } else if (id && kind?.startsWith('The Edit')) {
+      const edItem = savedEditLibrary.find((e) => e.id === id);
+      if (edItem && !activeMaterialReferences.some((r) => r.sourceType === 'edit' && r.sourceId === id)) {
+        setActiveMaterialReferences((prev) => [...prev, createEditMaterialReference(edItem)]);
+      }
+    } else if (id && kind?.startsWith('Specimen') && !selectedSpecimenIds.includes(id)) {
+      setSelectedSpecimenIds((prev) => [...prev, id]);
+    } else if (id && kind?.startsWith('Anchor') && !activeAnchorIds.includes(id)) {
+      setActiveAnchorIds((prev) => [...prev, id]);
+    }
+    setIsAddressMenuOpen(false);
+  };
+
+  const handleInsertHashTag = (tag: string) => {
+    const normalized = tag.startsWith('#') ? tag.toLowerCase() : `#${tag.toLowerCase()}`;
+    if (trailingHashQuery !== null) {
+      setInput((prev) => prev.replace(/#([a-zA-Z0-9_-]*)$/, `${normalized} `));
+    } else {
+      setInput((prev) =>
+        prev.includes(normalized)
+          ? prev
+          : prev.trim()
+          ? `${prev.trim()} ${normalized} `
+          : `${normalized} `
+      );
+    }
+    if (!customTopicTags.includes(normalized)) {
+      setCustomTopicTags((prev) => [...prev, normalized]);
+    }
+    setCustomTagInput('');
+    setIsTagMenuOpen(false);
+  };
+
+  const handleOpenContextPanel = (panelKey: StudioContextPanelKey) => {
+    if (panelKey === 'anchors') setIsAnchorsDrawerOpen(true);
+    else if (panelKey === 'continuum') setIsContinuumDrawerOpen(true);
+    else if (panelKey === 'treatments') setIsTreatmentsDrawerOpen(true);
+    else if (panelKey === 'media') setIsMediaDrawerOpen(true);
+    else if (panelKey === 'pocket') setIsPocketPickerOpen(true);
+    else if (panelKey === 'receipt') setIsReceiptOpen(true);
+    else if (panelKey === 'approval') setIsMioGatewayOpen(true);
+    else setActiveContextPanel(panelKey);
+  };
+
+  const handleToggleInstrumentFromDrawer = (instrumentId: string) => {
+    switch (instrumentId) {
+      case 'intel_tailor_dna':
+        updateTailorGuideState((prev) => ({ ...prev, enabled: !prev.enabled }));
+        break;
+      case 'intel_linguistic_sig':
+        setLinguisticSigEnabled((prev) => !prev);
+        break;
+      case 'intel_taste_graph':
+        setTasteGraphEnabled((prev) => !prev);
+        break;
+      case 'intel_aesthetic_dossier':
+        setAestheticDossierEnabled((prev) => !prev);
+        break;
+      case 'intel_palette_materiality':
+        setPaletteMaterialityEnabled((prev) => !prev);
+        break;
+      case 'intel_visual_grammar':
+        setVisualGrammarEnabled((prev) => !prev);
+        break;
+      case 'res_search_grounding':
+        setUseSearch((prev) => !prev);
+        break;
+      case 'res_citations_evidence':
+        setRequireCitations((prev) => !prev);
+        break;
+      case 'res_claim_verification':
+        setUseMaps((prev) => !prev);
+        break;
+      case 'gov_approval_gateways':
+        setPublishApprovalRequired((prev) => !prev);
+        break;
+      case 'gov_raw_clear_mode':
+        setRawModeActive((prev) => !prev);
+        break;
+      default:
+        if (instrumentId.startsWith('lens_')) {
+          const lensId = instrumentId.replace('lens_', '') as StudioLensId;
+          setActiveLenses((prev) =>
+            prev.some((l) => l.id === lensId)
+              ? prev.filter((l) => l.id !== lensId)
+              : [
+                  ...prev,
+                  {
+                    id: lensId,
+                    weight: 0.75,
+                    ...(lensId === 'biosemiotic' ? { mode: biosemioticMode } : {}),
+                  },
+                ]
+          );
+        }
+        break;
+    }
+  };
+
+  const handleApplyProtocolPreset = (preset: StudioProtocolPreset) => {
+    const cfg = preset.config;
+    setProtocolPresetId(preset.id);
+    setEffortMode(cfg.mode);
+    setUseSearch(cfg.grounding.enabled);
+    setGroundingSources(cfg.grounding.sources);
+    setResearchDepth(cfg.grounding.researchDepth);
+    setRequireCitations(cfg.grounding.requireCitations);
+    setUseMaps(Boolean(cfg.grounding.useMaps));
+    updateTailorGuideState((prev) => ({
+      ...prev,
+      enabled: cfg.intelligence.tailorDna,
+      applyToText: cfg.intelligence.tailorScope?.prose ?? cfg.intelligence.tailorDna,
+      applyToSuggestions: cfg.intelligence.tailorScope?.spark ?? cfg.intelligence.tailorDna,
+      applyToImages: cfg.intelligence.tailorScope?.plates ?? cfg.intelligence.tailorDna,
+    }));
+    setLinguisticSigEnabled(cfg.intelligence.linguisticSignature);
+    setTasteGraphEnabled(cfg.intelligence.tasteGraph);
+    setAestheticDossierEnabled(cfg.intelligence.aestheticDossier);
+    setPaletteMaterialityEnabled(cfg.intelligence.paletteMateriality);
+    setVisualGrammarEnabled(cfg.intelligence.visualGrammar);
+    setActiveLenses(cfg.intelligence.lenses);
+    setOutputType(cfg.generation.outputType);
+    if (availableToneTags.includes(cfg.generation.tone)) {
+      setSelectedTone(cfg.generation.tone);
+    }
+    setDriftLevel(cfg.generation.driftLevel);
+    setPrivacyLevel(cfg.governance.privacy);
+    setMemoryWriteback(cfg.governance.memoryWriteback);
+    setRawModeActive(cfg.governance.rawMode);
+    setPublishApprovalRequired(cfg.governance.publishApprovalRequired);
+  };
+
+  const handleRemoveChip = (chipId: string) => {
+    if (chipId === 'chip_grounding') setUseSearch(false);
+    else if (chipId === 'chip_anchors') {
+      setActiveAnchorIds([]);
+      setCustomTopicTags([]);
+      setInput((prev) => prev.replace(/(?:^|\s)#[a-zA-Z0-9_-]{2,48}/g, ' ').replace(/\s+/g, ' ').trim());
+    } else if (chipId === 'chip_continuum') setSelectedContinuumIds([]);
+    else if (chipId === 'chip_specimens') {
+      setSelectedSpecimenIds([]);
+      setInput((prev) => prev.replace(/(?:^|\s)@[a-zA-Z0-9._-]{2,64}/g, ' ').replace(/\s+/g, ' ').trim());
+    } else if (chipId === 'chip_treatment') setActiveTreatment(null);
+    else if (chipId === 'chip_dna')
+      updateTailorGuideState((prev) => ({ ...prev, enabled: false }));
+    else if (chipId === 'chip_brand_likeness')
+      updateTailorGuideState((prev) => ({ ...prev, applyBrandLikeness: false }));
+    else if (chipId === 'chip_idiolect') setLinguisticSigEnabled(false);
+    else if (chipId === 'chip_output_type') setOutputType('zine');
+    else if (chipId === 'chip_raw_mode') setRawModeActive(false);
+    else if (chipId.startsWith('chip_lens_')) {
+      const lid = chipId.replace('chip_lens_', '') as StudioLensId;
+      setActiveLenses((prev) => prev.filter((l) => l.id !== lid));
+    }
+  };
+
+  const resolvedStarScene = resolveStarTagsForScene(input, starTagCatalog);
+  const trailingStarQuery = detectTrailingStarQuery(input);
+  const effectiveStarQuery =
+    trailingStarQuery !== null ? trailingStarQuery : starTagSearchQuery.replace(/^\*+/, '').toLowerCase();
+  const filteredStarCatalog = starTagCatalog.filter((item) => {
+    const matchesKind = starTagFilterKind === 'all' || item.kind === starTagFilterKind;
+    const matchesQuery =
+      !effectiveStarQuery ||
+      (item.starTag || '').toLowerCase().includes(effectiveStarQuery) ||
+      (item.title || '').toLowerCase().includes(effectiveStarQuery) ||
+      (item.category || '').toLowerCase().includes(effectiveStarQuery);
+    return matchesKind && matchesQuery;
+  });
+
+  const handleRequestLift = () => {
+    const initiationCheck = validateBlankAccountIssueInitiation({
+      promptText: input,
+      userProfile: null,
+      attachedSpecimensCount:
+        studioMediaItems.length + resolvedStudioRefs.matchedSpecimens.length,
+      activeAnchorsCount: resolvedStudioAnchors.length,
+      rawModeActive,
+    });
+    if (!initiationCheck.canInitiate) {
+      setValidationError(
+        initiationCheck.validationError ||
+          'Enter a raw thought, secret, or attach a specimen/anchor to seed the session.'
+      );
+      return;
+    }
+    setValidationError(null);
+
+    const isGhostSession = !user || user.isAnonymous || uid.startsWith('ghost_');
+    const fundingModeLabel = isGhostSession
+      ? 'Ghost Mode (Local / Zero Platform Spend)'
+      : 'Account Managed / Studio Allowance';
+    const estimatedAllowanceLabel = isGhostSession
+      ? 'No metered cloud charge'
+      : effortMode === 'deep'
+      ? 'Deep Monograph tier (reconciled on actual usage)'
+      : 'Standard / Lite tier (reconciled on actual usage)';
+
+    const spec = buildEditorialCheckpoint({
+      actionType: 'generate',
+      premise: input.trim(),
+      effortMode: effortMode.toUpperCase(),
+      outputType: outputType.toUpperCase(),
+      activeProofCode: activeApprovedProofCode,
+      activeProofLabel: activeTasteVersion?.label || null,
+      useSearchGrounding: useSearch,
+      boundReferencesCount:
+        resolvedStudioAnchors.length +
+        selectedContinuumIds.length +
+        studioMediaItems.length +
+        resolvedStudioRefs.matchedSpecimens.length,
+      fundingModeLabel,
+      estimatedAllowanceLabel,
+      blockers: compiledSession.preflight?.blockers || [],
+      warnings: compiledSession.preflight?.warnings || [],
+    });
+
+    setPendingLiftCheckpoint(spec);
+  };
+
+  const submissionLock = useRef(false);
+  const handleSubmit = async () => {
+    if (submissionLock.current) return;
+    const initiationCheck = validateBlankAccountIssueInitiation({
+      promptText: input,
+      userProfile: null,
+      attachedSpecimensCount:
+        studioMediaItems.length + resolvedStudioRefs.matchedSpecimens.length,
+      activeAnchorsCount: resolvedStudioAnchors.length,
+      rawModeActive,
+    });
+    if (!initiationCheck.canInitiate) {
+      setValidationError(
+        initiationCheck.validationError ||
+          'Enter a raw thought, secret, or attach a specimen/anchor to seed the session.'
+      );
+      return;
+    }
+    setValidationError(null);
+
+    const starResolved = resolvedStudioRefs.starResolved;
+    const derivedAccessions = mergeStudioAccessions(
+      studioMediaItems,
+      resolvedStudioRefs.specimenAccessions
+    );
+
+    const derivedTouchpoints: SemioticTouchpoint[] = [
+      ...studioMediaItems
+        .filter((m) => Boolean(m.touchpoint?.label))
+        .map((m, idx) => ({
+          id: m.touchpoint?.id || `tp_${m.id}_${idx}`,
+          ownerId: uid,
+          subjectObjectId: m.linkedObjectId || m.id,
+          kind: m.touchpoint!.kind,
+          categoryLabel: `OBJECT / ${m.touchpoint!.kind.toUpperCase()}`,
+          label: m.touchpoint!.label,
+          subtitle: m.subjectContext || m.name,
+          annotation: m.touchpoint!.annotation || m.userCommentary || '',
+          pillarTags: m.touchpoint!.pillarTags || ['Materiality'],
+          assetIds: [m.id],
+          assetUrl: m.url,
+          starTag: m.starTag || formatStarTag(m.touchpoint!.label),
+          links: m.touchpoint!.sourceUrl
+            ? [{ url: m.touchpoint!.sourceUrl, relation: 'source' as const }]
+            : [],
+          tags: [m.touchpoint!.kind],
+          commercialRelationship: m.touchpoint!.commercialRelationship || 'independent',
+          anchoredAccessionIds: [m.id],
+          anchoredPlateNumbers: [idx + 1],
+          createdAt: new Date().toISOString(),
+        })),
+    ];
+
+    const derivedCommentary: CommentaryBlock[] = [
+      {
+        id: 'comm_collective_thesis',
+        editorialId: 'worktable_001',
+        text: stripEditorialContextBundle(input.trim()),
+        origin: 'user',
+        status: 'approved',
+        sourceAccessionIds: derivedAccessions.map((a) => a.id),
+        sourceTouchpointIds: derivedTouchpoints.map((t) => t.id),
+        createdAt: new Date().toISOString(),
+      },
+      ...studioMediaItems
+        .filter((m) => Boolean(m.userCommentary?.trim()))
+        .map((m) => ({
+          id: `comm_${m.id}`,
+          editorialId: 'worktable_001',
+          text: m.userCommentary!.trim(),
+          origin: 'user' as const,
+          status: 'approved' as const,
+          sourceAccessionIds: [m.id],
+          sourceTouchpointIds: m.touchpoint?.label ? [`tp_${m.id}`] : [],
+          createdAt: new Date().toISOString(),
+        })),
+    ];
+
+    const facadeFromModal = studioMediaItems.find(
+      (m) => m.mimeType !== 'text/uri-list' && (m.role === 'facade' || m.editorialRoles?.includes('facade'))
+    );
+    const resolvedFacadeUrl = (facadeFile?.mimeType !== 'text/uri-list' && facadeFile?.url) || facadeFromModal?.url || null;
+
+    const nonFacadeMedia: MediaFile[] = studioMediaItems
+      .filter((m) => m.mimeType !== 'text/uri-list')
+      .filter((m) => m.url !== resolvedFacadeUrl)
+      .map((m) => {
+        const extracted = extractPureBase64AndMime(m.data || m.url, m.mimeType, m.url);
+        return {
+          type: m.type,
+          url: m.url,
+          data: extracted.pureBase64 || m.data,
+          mimeType: extracted.normalizedMimeType || m.mimeType,
+          name: m.name,
+          accessionId: m.id,
+          accessionCode: m.accessionCode,
+          permissions: m.permissions || {
+            analyze: true,
+            publish: m.type !== 'audio',
+            transform: Boolean(activeTreatment),
+          },
+        };
+      });
+
+    const combinedFiles = [...nonFacadeMedia, ...resolvedStudioRefs.specimenMediaFiles];
+
+    const linkedContinuumTitles = allContinuumZines
+      .filter((z) => selectedContinuumIds.includes(z.id))
+      .map((z) => z.title);
+
+    const activeAnchors = resolvedStudioAnchors;
+
+    const cleanSubjectSeed =
+      derivedAccessions[0]?.title ||
+      stripEditorialContextBundle(input).slice(0, 68).trim() ||
+      'Editorial Study';
+
+    const compiledPrompt = compileEditorialContextBundle({
+      rawPrompt: starResolved.enrichedPrompt,
+      worktableTitle: '',
+      worktableSubtitle: '',
+      position: {
+        subject: cleanSubjectSeed,
+        thesis: stripEditorialContextBundle(input.trim()),
+        perspective: 'critical',
+        intent: 'critique',
+        editorialDepth:
+          compositionMode === 'deep'
+            ? 'deep_think'
+            : compositionMode === 'lite'
+            ? 'caption'
+            : 'commentary',
+      },
+      accessions: derivedAccessions,
+      touchpoints: derivedTouchpoints,
+      commentary: derivedCommentary,
+      activeTreatment,
+      treatmentIntensity,
+    });
+
+    const bioLens = activeLenses.find((l) => l.id === 'biosemiotic');
+    const resolvedBioMode = bioLens?.mode || biosemioticMode;
+    let biosemioticAnalysis: BiosemioticAnalysis | undefined = undefined;
+    if (Boolean(bioLens) || enableBiosemiotics) {
+      biosemioticAnalysis = runBiosemioticLens({
+        premise: input.trim(),
+        mode: resolvedBioMode,
+        tone: selectedTone,
+      });
+    }
+
+    const baseWithBio = biosemioticAnalysis
+      ? `${compiledPrompt}\n\n[BIOSEMIOTIC LENS // MODE: ${biosemioticAnalysis.mode.toUpperCase()}]\nConcept: ${biosemioticAnalysis.concept}\nBiological Principle: ${biosemioticAnalysis.biologicalDefinition}\nCreative Application: ${biosemioticAnalysis.creativeApplication}\nRelationship Type: ${biosemioticAnalysis.relationshipType}\nScope Guardrail: ${biosemioticAnalysis.guardrailsNotice}`
+      : compiledPrompt;
+
+    const finalPrompt = `${baseWithBio}\n\n${compiledSession.promptAppendix}`;
+
+    const availableLibraryMap = new Map<string, { id: string; title: string; type: string }>();
+    for (const item of starTagCatalog) {
+      availableLibraryMap.set(item.id, {
+        id: item.id,
+        title: item.title,
+        type: item.kind,
+      });
+    }
+    for (const sp of allSpecimens) {
+      if (!availableLibraryMap.has(sp.id)) {
+        availableLibraryMap.set(sp.id, {
+          id: sp.id,
+          title: sp.title,
+          type: 'specimen',
+        });
+      }
+    }
+
+    const referenceAuthResult = enforceReferenceAuthorizationInvariant({
+      availableLibraryItems: Array.from(availableLibraryMap.values()),
+      explicitlyBoundReferences: resolvedStudioRefs.resolvedReferenceBindings,
+      rawModeActive,
+    });
+
+    const latestPalimpsest = loadPersistedEdictPalimpsest();
+    const directiveProvenance = createImmutableDirectiveProvenance(
+      latestPalimpsest.currentDirective,
+      latestPalimpsest.originalDirective
+    );
+
+    const materialPromptSuffix = compiledMaterialContext.promptBlock
+      ? `\n\n${compiledMaterialContext.promptBlock}`
+      : '';
+    const finalPromptWithDirective = `${finalPrompt}${materialPromptSuffix}\n\n[PALIMPSEST DIRECTIVE // §2.1 EDITION ${directiveProvenance.editionRoman} · ${directiveProvenance.revisionStatus.toUpperCase()} v${directiveProvenance.directiveVersion}]\nDirective: ${directiveProvenance.directive}\nDecree: "${directiveProvenance.decree}"`;
+
+    const effectiveStudioTreatment = activeTreatment || accountDefaultTreatment;
+    const treatmentSnapshot: TreatmentRecipe | null = effectiveStudioTreatment
+      ? {
+          ...effectiveStudioTreatment,
+          generationBehavior: treatmentExecutionMode,
+          studioScope: treatmentScope,
+          selectedPlateNumbers: treatmentSelectedPlates,
+        }
+      : null;
+
+    const treatmentNegativeStamp: import('../types').TreatmentNegativeStamp | null =
+      treatmentSnapshot
+        ? {
+            negativeId: treatmentSnapshot.negativeId || treatmentSnapshot.id,
+            catalogueCode: treatmentSnapshot.catalogueCode || 'TN-001',
+            title: treatmentSnapshot.name,
+            treatmentVersion: treatmentSnapshot.version || 1,
+            sourceImageId: treatmentSnapshot.sourceImageId || 'specimen_default_oculi',
+            intensity: treatmentIntensity,
+            appliedAt: Date.now(),
+          }
+        : null;
+
+    submissionLock.current = true;
+    let pocketContext;
+    try {
+      pocketContext = await compilePocketBaton({
+        ownerId: uid,
+        compositionId: crypto.randomUUID(),
+        bindings: referenceAuthResult.authorizedBindings,
+        items: getLocalPocket(uid),
+      });
+    } catch (error) {
+      setValidationError(error instanceof Error ? error.message : 'Pocket context unavailable.');
+      submissionLock.current = false;
+      return;
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mimi:meaningful-creation'));
+    }
+
+    try {
+      await onRefine(finalPromptWithDirective, [...combinedFiles, ...pocketContext.mediaFiles], selectedTone, {
+        editorialBaton: pocketContext.packet,
+        useSearch,
+        useMaps,
+        deepThinking,
+        liteMode,
+        driftLevel,
+        compositionMode,
+        activeAnchors,
+        linkedContinuumTitles,
+        activeReferenceBindings: referenceAuthResult.authorizedBindings,
+        materialReferences: compiledMaterialContext.resolved.map((r) => r.reference),
+        materialIndex: compiledMaterialContext.materialIndex,
+        facadeUrl: resolvedFacadeUrl,
+        accessions: derivedAccessions,
+        touchpoints: derivedTouchpoints,
+        commentary: derivedCommentary,
+        activeTreatmentId: treatmentSnapshot?.id || null,
+        activeTreatment: treatmentSnapshot,
+        treatmentNegative: treatmentNegativeStamp,
+        sonicSignature: editionSonicSpec,
+        treatmentIntensity,
+        treatmentExecutionMode,
+        treatmentScope,
+        treatmentSelectedPlates,
+        worktableTitle: '',
+        worktableSubtitle: '',
+        biosemiotics: {
+          enabled: Boolean(bioLens) || enableBiosemiotics,
+          mode: resolvedBioMode,
+          analysis: biosemioticAnalysis,
+        },
+        tailorGuide: resolvedTailorGuide,
+        brandLikeness: brandLikenessState.enabled,
+        brandLikenessOverlay: brandLikenessState.overlay,
+        rawModeActive,
+        directiveProvenance,
+        studioConfig: compiledSession.config,
+        sessionProvenance: compiledSession.provenance,
+        outputType,
+        editorialPresentation: editionPresentation,
+      });
+    } finally {
+      submissionLock.current = false;
+    }
+  };
+
+  const brief: CreativeDirectionBrief = {
+    seedPrompt: input || SPECTRAL_PROMPTS[promptIndex],
+    compositionMode,
+    tone: selectedTone,
+    mediaItems: studioMediaItems,
+    activeAnchorIds,
+    linkedContinuumZineIds: selectedContinuumIds,
+    useSearchGrounding: useSearch,
+    driftLevel,
+    userProfile: null,
+    activeTreatmentId: activeTreatment?.id || null,
+    timestamp: Date.now(),
+  };
+
+  return (
+    <div
+      className={`${
+        isFocusMode
+          ? 'w-full py-4 sm:py-6 px-4 sm:px-6'
+          : 'min-h-[calc(100vh-76px)] w-full studio-grid-bg pb-16 sm:pb-20 pt-4 sm:pt-6 px-4 sm:px-6 md:px-10 xl:px-14'
+      }`}
+    >
+      {shouldShowContinuumPrelude && (
+        <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-6xl'} mx-auto mb-5 sm:mb-6`}>
+          <ContinuumPrelude
+            prelude={continuumPrelude}
+            onRetry={() => {
+              setDismissedPartialPrelude(false);
+              sessionPersistence.retry();
+            }}
+            onDismiss={() => {
+              setDismissedPartialPrelude(true);
+              if (sessionPersistence.error || !sessionPersistence.ready) {
+                sessionPersistence.dismissError();
+              }
+            }}
+          />
+        </div>
+      )}
+      <fieldset disabled={!sessionPersistence.ready} className="contents">
+      <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-6xl'} mx-auto space-y-5 sm:space-y-6`}>
+        {/* 1. Daily Transmission / Clique Pulse Header (Hidden in Focus Mode for writing-first clarity) */}
+        {!isFocusMode && <DailyTransmission />}
+
+        {/* 2. STUDIO EDITORIAL SPREAD: CENTERED SINGLE COLUMN IN FOCUS MODE, OR 7/5 SPREAD */}
+        <div
+          className={
+            isFocusMode
+              ? 'max-w-3xl mx-auto'
+              : 'grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start'
+          }
+        >
+          {/* LEFT COLUMN: CALM COMPOSER */}
+          <div className={`${isFocusMode ? 'w-full' : 'lg:col-span-7'} min-w-0 space-y-5`}>
+            {generationError && generationError.source === 'studio' && (() => {
+              const isAuthRequiredError =
+                generationError.code === 'AUTH_REQUIRED' ||
+                /firebase id token|sign in with google|unauthenticated/i.test(generationError.message);
+              return (
+              <div
+                role="alert"
+                data-testid="studio-generation-error"
+                className="rounded-2xl border border-amber-500/40 bg-amber-50/90 dark:bg-amber-950/30 p-4 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-amber-800 dark:text-amber-300 font-semibold">
+                      {isAuthRequiredError
+                        ? 'Sign In Required · Studio AI'
+                        : `AI Generation Interrupted · ${generationError.code} (${generationError.mode})`}
+                    </p>
+                    <p className="text-sm font-sans text-nous-text leading-snug">
+                      {isAuthRequiredError
+                        ? 'Sign in with Google to generate with Mimi AI. Your prompt, media attachments, and Studio settings are intact below.'
+                        : generationError.message}
+                    </p>
+                    {!isAuthRequiredError && (
+                      <p className="text-xs font-sans text-nous-subtle">
+                        Your prompt, media attachments, and Studio settings are intact below.
+                        {typeof generationError.elapsedMs === 'number'
+                          ? ` Elapsed: ${(generationError.elapsedMs / 1000).toFixed(1)}s`
+                          : ''}
+                        {typeof generationError.timeoutMs === 'number'
+                          ? ` / Limit: ${(generationError.timeoutMs / 1000).toFixed(0)}s.`
+                          : ''}
+                      </p>
+                    )}
+                    {authRecoveryMessage && (
+                      <p className="text-xs font-sans text-amber-800 dark:text-amber-200 pt-1">
+                        {authRecoveryMessage}
+                      </p>
+                    )}
+                  </div>
+                  {onDismissGenerationError && (
+                    <button
+                      type="button"
+                      onClick={onDismissGenerationError}
+                      aria-label="Dismiss generation error"
+                      className="p-1 rounded-full text-nous-subtle hover:text-nous-text"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isAuthRequiredError && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleSignInAndRetryGeneration}
+                        disabled={isSigningInForGeneration}
+                        className="px-3.5 py-1.5 rounded-full bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-[0.18em] hover:opacity-90 disabled:opacity-50 flex items-center gap-1.5"
+                      >
+                        <Sparkles size={11} />
+                        <span>{isSigningInForGeneration ? 'Signing In…' : 'Sign in with Google'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsOnboardingOpen(true)}
+                        className="px-3.5 py-1.5 rounded-full border border-nous-border bg-white/80 dark:bg-white/5 text-nous-text font-mono text-[10px] uppercase tracking-[0.18em] hover:border-nous-text"
+                      >
+                        Email / Account Sign-In
+                      </button>
+                    </>
+                  )}
+                  {!isAuthRequiredError && onRetryGeneration && (
+                    <button
+                      type="button"
+                      onClick={onRetryGeneration}
+                      disabled={isThinking}
+                      className="px-3.5 py-1.5 rounded-full bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-[0.18em] hover:opacity-90 disabled:opacity-50 flex items-center gap-1.5"
+                    >
+                      <RefreshCw size={11} />
+                      <span>Retry Generation</span>
+                    </button>
+                  )}
+                  {onCreateFallbackDraft && (
+                    <button
+                      type="button"
+                      onClick={onCreateFallbackDraft}
+                      className="px-3.5 py-1.5 rounded-full border border-nous-border bg-white/80 dark:bg-white/5 text-nous-text font-mono text-[10px] uppercase tracking-[0.18em] hover:border-nous-text"
+                    >
+                      Open Local Template Draft
+                    </button>
+                  )}
+                </div>
+              </div>
+              );
+            })()}
+            <section
+              data-testid="studio-journal-container"
+              className="bg-white dark:bg-[#121110] paper-container paper-card p-5 sm:p-7 rounded-3xl border border-nous-border/80 shadow-md backdrop-blur-xs relative transition-all duration-200"
+            >
+          {/* Top Row: Calm Editorial Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/50 pb-3 mb-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-serif italic text-lg text-nous-text">
+                Studio
+              </span>
+              <span className="h-3.5 w-px bg-nous-border" />
+              <button
+                type="button"
+                onClick={() => setActiveContextPanel('generation')}
+                title="Change output format or apply a preset"
+                className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Format: <span className="text-nous-text font-semibold">{outputType}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  fetchCompleteDrafts(uid).then(drafts => setSavedDrafts(drafts.filter(draft => draft.id !== 'worktable_active'))).catch(error => setSaveDraftFeedback(error.message));
+                  setIsDraftsModalOpen(true);
+                }}
+                title="Open saved drafts & templates"
+                className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Drafts{savedDrafts.length > 0 ? ` (${savedDrafts.length})` : ''}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveContextPanel('governance')}
+                title="Privacy & sharing controls"
+                className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Lock size={11} />
+                <span className="capitalize">{privacyLevel}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="studio-clear-state-bubble-btn"
+                onClick={() => setRawModeActive((prev) => !prev)}
+                title={
+                  rawModeActive
+                    ? 'Raw Mode active: personal style layers bypassed'
+                    : 'Bypass personal style & taste layers for this session'
+                }
+                className={`font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                  rawModeActive
+                    ? 'text-[#0D7A53] font-bold underline underline-offset-4'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                {rawModeActive ? 'Raw On' : 'Raw'}
+              </button>
+            </div>
+          </div>
+
+          {/* ACTIVE CUSTOMIZATION CHIPS (Shown only for user-customized tools beyond defaults) */}
+          {(() => {
+            const visibleChips = compiledSession.activeChips.filter((chip) => {
+              if (chip.id === 'chip_dna') return false;
+              if (chip.id === 'chip_lens_editorial' && activeLenses.length === 1) return false;
+              return true;
+            });
+            if (visibleChips.length === 0) return null;
+            return (
+              <div
+                data-testid="studio-active-chips"
+                aria-label="Active Studio Instruments"
+                className="flex flex-wrap items-center gap-1.5 pb-3 mb-2 border-b border-nous-border/40"
+              >
+                {visibleChips.map((chip) => (
+                  <div
+                    key={chip.id}
+                    data-testid={`studio-chip-${chip.id}`}
+                    className="inline-flex items-center rounded-md border border-[#109E6C]/35 bg-[#E6F7F0]/45 dark:bg-emerald-950/30 text-nous-text overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleOpenContextPanel(chip.panelKey)}
+                      className="px-2 py-0.5 font-mono text-[10px] flex items-center gap-1 hover:bg-[#109E6C]/15 cursor-pointer whitespace-nowrap"
+                    >
+                      <span className="font-semibold text-[#0D7A53] dark:text-emerald-300">
+                        {chip.label}:
+                      </span>
+                      <span>{chip.valueLabel}</span>
+                    </button>
+                    {chip.removable && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveChip(chip.id)}
+                        aria-label={`Remove ${chip.label} instrument`}
+                        className="px-1.5 py-0.5 text-nous-subtle hover:text-red-600 hover:bg-black/5 cursor-pointer"
+                      >
+                        <X size={10} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+
+          {/* Compact Studio Instrument Icon Bar — Sonic Colophon, Editorial Layout, Brand Likeness */}
+          <div className="pb-2.5 pt-1 space-y-2.5">
+            <div
+              data-testid="studio-instrument-icon-bar"
+              role="toolbar"
+              aria-label="Studio edition controls"
+              className="flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2 shrink-0">
+                {/* 1. Sonic Colophon Icon Trigger */}
+                <button
+                  type="button"
+                  data-testid="tailor-sound-toggle"
+                  aria-label="Tailor Sound · Sonic Colophon"
+                  aria-expanded={activeStudioInstrumentPanel === 'sonic'}
+                  aria-pressed={activeStudioInstrumentPanel === 'sonic'}
+                  title={
+                    editionSonicSpec
+                      ? `Sonic Colophon · ${editionSonicSpec.registrationCode} · ${editionSonicSpec.title}`
+                      : 'Sonic Colophon · Omitted'
+                  }
+                  onClick={() =>
+                    setActiveStudioInstrumentPanel((prev) => (prev === 'sonic' ? null : 'sonic'))
+                  }
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 ${
+                    activeStudioInstrumentPanel === 'sonic'
+                      ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                      : editionSonicSpec
+                      ? 'bg-[#E6F7F0]/55 dark:bg-emerald-950/30 border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C]'
+                      : 'bg-[#FAF8F5] dark:bg-stone-900 border-nous-border text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/60'
+                  }`}
+                >
+                  <Music size={16} />
+                </button>
+
+                {/* 2. Editorial Layout Icon Trigger */}
+                <button
+                  type="button"
+                  data-testid="studio-editorial-layout-toggle"
+                  aria-label="Editorial Layout"
+                  aria-expanded={activeStudioInstrumentPanel === 'layout'}
+                  aria-pressed={activeStudioInstrumentPanel === 'layout'}
+                  title={`Editorial Layout · ${
+                    EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name ||
+                    'Asymmetric Monograph'
+                  } · ${editionPresentation.readingMode === 'spread' ? 'Spread / Flip' : 'Scroll'}`}
+                  onClick={() =>
+                    setActiveStudioInstrumentPanel((prev) => (prev === 'layout' ? null : 'layout'))
+                  }
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 ${
+                    activeStudioInstrumentPanel === 'layout'
+                      ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                      : 'bg-[#FAF8F5] dark:bg-stone-900 border-nous-border text-nous-text hover:text-[#0D7A53] hover:border-[#109E6C]/60'
+                  }`}
+                >
+                  <LayoutTemplate size={16} />
+                </button>
+
+                {/* 3. Brand Likeness Icon Trigger */}
+                <button
+                  type="button"
+                  data-testid="studio-brand-likeness-icon-toggle"
+                  aria-label="Brand Likeness"
+                  aria-expanded={activeStudioInstrumentPanel === 'brand'}
+                  aria-pressed={activeStudioInstrumentPanel === 'brand'}
+                  title={
+                    brandLikenessState.enabled
+                      ? `Brand Likeness · ON · ${brandLikenessState.overlay?.brandName || 'House Identity'}`
+                      : rawModeActive
+                      ? 'Brand Likeness · Bypassed (Raw)'
+                      : 'Brand Likeness · Personal Only'
+                  }
+                  onClick={() =>
+                    setActiveStudioInstrumentPanel((prev) => (prev === 'brand' ? null : 'brand'))
+                  }
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 ${
+                    activeStudioInstrumentPanel === 'brand'
+                      ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                      : brandLikenessState.enabled
+                      ? 'bg-[#E6F7F0]/55 dark:bg-emerald-950/30 border-[#109E6C]/60 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C]'
+                      : 'bg-[#FAF8F5] dark:bg-stone-900 border-nous-border text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/60'
+                  }`}
+                >
+                  <Stamp size={16} />
+                </button>
+              </div>
+
+              {/* Quiet unboxed archival metadata readout */}
+              <div className="min-w-0 flex items-center justify-end gap-1.5 font-mono text-[10px] text-nous-subtle truncate">
+                {activeStudioInstrumentPanel === 'sonic' ? (
+                  <span className="text-[#0D7A53] dark:text-emerald-300 font-medium truncate">
+                    Sonic Colophon
+                  </span>
+                ) : activeStudioInstrumentPanel === 'layout' ? (
+                  <span className="text-[#0D7A53] dark:text-emerald-300 font-medium truncate">
+                    Editorial Layout
+                  </span>
+                ) : activeStudioInstrumentPanel === 'brand' ? (
+                  <span className="text-[#0D7A53] dark:text-emerald-300 font-medium truncate">
+                    Brand Likeness
+                  </span>
+                ) : (
+                  <span className="truncate">
+                    {editionSonicSpec ? `${editionSonicSpec.registrationCode} · ` : ''}
+                    {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name ||
+                      'Asymmetric Monograph'}
+                    {brandLikenessState.enabled
+                      ? ` · ${brandLikenessState.overlay?.brandName || 'Brand On'}`
+                      : ''}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Expandable Panel Drawer for Selected Icon */}
+            {activeStudioInstrumentPanel === 'sonic' && (
+              <div
+                data-testid="studio-sonic-colophon-panel"
+                className="rounded-2xl border border-nous-border bg-[#FAF8F5]/90 dark:bg-stone-900/75 p-4 animate-in fade-in duration-150"
+              >
+                <SonicSignatureTailorControl
+                  userId={user?.uid || 'guest'}
+                  compact={true}
+                  embedded={true}
+                  onChangeSonicSpec={setEditionSonicSpec}
+                  onClose={() => setActiveStudioInstrumentPanel(null)}
+                />
+              </div>
+            )}
+
+            {activeStudioInstrumentPanel === 'layout' && (
+              <div
+                data-testid="studio-editorial-layout-panel"
+                className="rounded-2xl border border-nous-border bg-[#FAF8F5]/90 dark:bg-stone-900/75 p-4 space-y-3 animate-in fade-in duration-150"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="font-serif italic text-base text-nous-text font-medium block">
+                      Editorial Layout
+                    </span>
+                    <span className="font-mono text-[10px] text-nous-subtle block truncate mt-0.5">
+                      {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name ||
+                        'Asymmetric Monograph'}{' '}
+                      · {editionPresentation.readingMode === 'spread' ? 'Spread / Flip' : 'Scroll'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStudioInstrumentPanel(null)}
+                    aria-label="Close Editorial Layout panel"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+                <div className="pt-2.5 border-t border-nous-border/70">
+                  <EditorialPresentationControl
+                    value={editionPresentation}
+                    onChange={setEditionPresentation}
+                    source="studio-override"
+                    compact={true}
+                    title="Issue Layout Override"
+                    subtitle="Inherits your Tailor default. Adjust layout, typography, spacing, or reading mode for this publication."
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeStudioInstrumentPanel === 'brand' && (
+              <div
+                data-testid="studio-brand-likeness-panel"
+                className={`rounded-2xl border p-4 space-y-3 transition-colors animate-in fade-in duration-150 ${
+                  brandLikenessState.enabled
+                    ? 'border-[#109E6C]/60 bg-[#E6F7F0]/35 dark:bg-emerald-950/25'
+                    : 'border-nous-border bg-[#FAF8F5]/90 dark:bg-stone-900/75'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="font-serif italic text-base text-nous-text font-medium block">
+                      Brand Likeness
+                    </span>
+                    <span className="font-mono text-[10px] text-nous-subtle block truncate mt-0.5">
+                      {brandLikenessState.enabled
+                        ? `${brandLikenessState.overlay?.brandName || 'House Identity'} · Overlay Active`
+                        : rawModeActive
+                        ? 'Bypassed while Raw Mode is active'
+                        : 'Personal Taste Default · Overlay Off'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStudioInstrumentPanel(null)}
+                    aria-label="Close Brand Likeness panel"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+
+                <div className="pt-2.5 border-t border-nous-border/70 flex flex-wrap items-center justify-between gap-3">
+                  <p className="font-sans text-xs text-nous-subtle max-w-md leading-relaxed">
+                    Toggle your house identity overlay on to enforce brand palette, typography
+                    cadence, and editorial voice for this Studio run.
+                  </p>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {onOpenTailor && (
+                      <button
+                        type="button"
+                        onClick={onOpenTailor}
+                        className="px-3 py-1.5 rounded-lg border border-nous-border bg-nous-surface font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-nous-text/40 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Edit in Tailor
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={brandLikenessState.enabled}
+                      aria-label="Toggle Brand Likeness overlay in Studio"
+                      data-testid="studio-brand-likeness-toggle"
+                      disabled={rawModeActive}
+                      onClick={() =>
+                        updateTailorGuideState((prev) => ({
+                          ...prev,
+                          applyBrandLikeness: !prev.applyBrandLikeness,
+                        }))
+                      }
+                      className={`px-3.5 py-1.5 rounded-lg border font-mono text-[10px] font-bold uppercase tracking-[0.16em] transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap ${
+                        brandLikenessState.enabled
+                          ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                          : 'bg-white dark:bg-zinc-800 border-nous-border text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      {brandLikenessState.enabled ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                </div>
+
+                {brandLikenessState.enabled && brandLikenessState.overlay && (
+                  <div
+                    data-testid="studio-brand-likeness-overlay"
+                    className="border-t border-[#109E6C]/25 pt-2.5 flex flex-wrap items-center justify-between gap-2 text-left"
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <div className="flex items-center gap-1 shrink-0" aria-hidden="true">
+                        <span
+                          className="w-2.5 h-2.5 border border-black/20 inline-block"
+                          style={{
+                            backgroundColor:
+                              brandLikenessState.overlay.primarySwatch || '#1C1917',
+                          }}
+                        />
+                        <span
+                          className="w-2.5 h-2.5 border border-black/20 inline-block"
+                          style={{
+                            backgroundColor:
+                              brandLikenessState.overlay.accentSwatch || '#109E6C',
+                          }}
+                        />
+                      </div>
+                      <p className="font-sans text-xs text-nous-text/85 truncate">
+                        {brandLikenessState.overlay.brandThesis
+                          ? brandLikenessState.overlay.brandThesis
+                          : `${brandLikenessState.overlay.typographySystem || 'House editorial cadence'} · Style adherence active`}
+                      </p>
+                    </div>
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300 shrink-0">
+                      Overlay Active
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* MAIN WRITING TEXTAREA — Spacious Serif Prompt Area */}
+          <div className="py-4 sm:py-6 space-y-3">
+            <label htmlFor="studio-thought-input" className="sr-only">
+              Journal text input
+            </label>
+            <textarea
+              id="studio-thought-input"
+              value={input}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setInput(nextVal);
+                setValidationError(null);
+                if (detectTrailingStarQuery(nextVal) !== null) {
+                  refreshStarTagCatalog();
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setIsAddressMenuOpen(false);
+                  setIsTagMenuOpen(false);
+                  setIsStarTagTrayOpen(false);
+                  setDismissedAutocompleteInput(input);
+                }
+              }}
+              placeholder="Write a thought, paste a link, or describe what you want to create…"
+              rows={4}
+              className="w-full bg-transparent border-none p-0 font-serif font-normal text-2xl sm:text-4xl md:text-[42px] text-nous-text placeholder:text-nous-text/30 placeholder:font-serif placeholder:font-normal focus:outline-none leading-[1.24] resize-none tracking-normal"
+            />
+          </div>
+
+          {/* @ ADDRESSING AUTOCOMPLETE POPOVER */}
+          {(isAddressMenuOpen || (trailingAtQuery !== null && dismissedAutocompleteInput !== input)) && (
+            <div
+              role="region"
+              aria-label="@ Addressing Picker"
+              data-testid="studio-address-picker"
+              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-3.5 space-y-2.5 shadow-md mb-4"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-nous-border/60 pb-2">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#0D7A53]">
+                  @ Address Specimen, Anchor, or Project
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddressMenuOpen(false);
+                    setDismissedAutocompleteInput(input);
+                  }}
+                  aria-label="Close @ Addressing Picker"
+                  className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto">
+                {addressCandidates.map((cand) => (
+                  <button
+                    key={`${cand.kind}_${cand.id}`}
+                    type="button"
+                    onClick={() => handleInsertAtToken(cand.token, cand.id, cand.kind)}
+                    className="p-2.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] text-left cursor-pointer"
+                  >
+                    <span className="font-mono text-[10px] font-bold text-[#0D7A53] block truncate">
+                      {cand.token}
+                    </span>
+                    <span className="font-serif text-xs text-nous-text block truncate">
+                      {cand.title} · {cand.kind}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* # TAGS POPOVER */}
+          {(isTagMenuOpen || (trailingHashQuery !== null && dismissedAutocompleteInput !== input)) && (
+            <div
+              role="region"
+              aria-label="# Thematic Tag Picker"
+              data-testid="studio-tag-picker"
+              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-3.5 space-y-2.5 shadow-md mb-4"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-nous-border/60 pb-2">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#0D7A53]">
+                  # Assign Thematic Tags & Motifs
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsTagMenuOpen(false);
+                    setDismissedAutocompleteInput(input);
+                  }}
+                  aria-label="Close # Tag Picker"
+                  className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={customTagInput}
+                  onChange={(e) => setCustomTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && customTagInput.trim()) {
+                      e.preventDefault();
+                      handleInsertHashTag(customTagInput.trim());
+                    }
+                  }}
+                  placeholder="Add #tag (press Enter)..."
+                  className="flex-1 px-3 py-1.5 rounded-lg bg-white dark:bg-stone-800 border border-nous-border font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
+                <button
+                  type="button"
+                  disabled={!customTagInput.trim()}
+                  onClick={() => handleInsertHashTag(customTagInput.trim())}
+                  className="px-3 py-1.5 rounded-lg bg-[#109E6C] text-white font-mono text-[10px] uppercase font-bold disabled:opacity-40 cursor-pointer"
+                >
+                  Add
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {defaultTopicMotifs
+                  .filter((t) => !trailingHashQuery || t.includes(trailingHashQuery))
+                  .map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => handleInsertHashTag(tag)}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] font-mono text-[10px] text-nous-text cursor-pointer"
+                    >
+                      {tag}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {/* Floating Star-Tag Cabinet Tray if open */}
+          {(isStarTagTrayOpen || trailingStarQuery !== null) && (
+            <div
+              role="region"
+              aria-label="*Name-Tag Specimen Cabinet & Semantic Marker Index"
+              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-4 space-y-3 shadow-md mb-4 animate-in fade-in duration-150"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/60 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck size={14} className="text-[#0D7A53] dark:text-emerald-400" />
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-nous-text">
+                    *NAME-TAG SPECIMEN CABINET ({starTagCatalog.length})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsStarTagTrayOpen(false)}
+                  className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+
+              <input
+                type="text"
+                value={starTagSearchQuery}
+                onChange={(e) => setStarTagSearchQuery(e.target.value)}
+                placeholder="Filter by *tag (e.g. *boiled-wool, *honed-travertine)..."
+                className="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+              />
+
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
+                {filteredStarCatalog.map((item) => (
+                  <button
+                    key={`${item.kind}_${item.id}`}
+                    type="button"
+                    onClick={() => handleInsertStarTag(item.starTag)}
+                    className="p-2.5 rounded-xl bg-white dark:bg-stone-800/90 hover:bg-[#E6F7F0]/60 border border-nous-border hover:border-[#109E6C] flex items-center justify-between gap-2 text-left transition-all cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono text-[10px] font-bold text-[#0D7A53] dark:text-emerald-300 block truncate">
+                        {item.starTag}
+                      </span>
+                      <p className="font-serif italic text-xs text-nous-text truncate">
+                        {item.title}
+                      </p>
+                    </div>
+                    <span className="font-mono text-[8.5px] uppercase text-[#0D7A53] shrink-0">
+                      Insert
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Bound Star-Tags Ledger Strip */}
+          {resolvedStarScene.matchedItems.length > 0 && (
+            <div className="p-3 rounded-2xl bg-[#FAF8F5] dark:bg-stone-900/80 border border-[#109E6C]/45 space-y-1.5 mb-4">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300 block">
+                BOUND SPECIMENS & MARKERS ({resolvedStarScene.matchedItems.length}):
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {resolvedStarScene.matchedItems.map((item) => (
+                  <span
+                    key={`resolved_${item.id}`}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-white dark:bg-stone-800 border border-[#109E6C]/40 font-mono text-[10px] font-semibold text-[#0D7A53] dark:text-emerald-300"
+                  >
+                    <span>{item.starTag}</span>
+                    <span className="font-serif italic text-xs text-nous-text font-normal">{item.title}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {validationError && (
+            <p role="alert" className="text-xs font-sans text-red-600 font-semibold mb-3">
+              {validationError}
+            </p>
+          )}
+
+          {/* PRIMARY TOOLBAR ROW */}
+          <div
+            data-testid="studio-primary-toolbar"
+            className="relative flex flex-wrap items-center justify-between gap-2.5 border-t border-nous-border/50 pt-3.5 pb-2.5"
+          >
+            {/* Composition & Input Controls */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* + Media Attachment Drawer */}
+              <button
+                type="button"
+                onClick={() => setIsUniversalAttachmentOpen(true)}
+                title="Add images, links, files, or references"
+                aria-label="Add to composition"
+                className="h-8 px-2.5 rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 flex items-center gap-1 font-mono text-[10px] font-medium text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus size={13} />
+                <span className="hidden sm:inline">Media</span>
+                {studioMediaItems.length > 0 && (
+                  <span className="ml-0.5 text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                    ({studioMediaItems.length})
+                  </span>
+                )}
+              </button>
+
+              {/* Camera Capture */}
+              <button
+                type="button"
+                onClick={() => setActiveContextPanel('camera')}
+                title="Camera capture"
+                aria-label="Capture visual specimen"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+              >
+                <Camera size={15} />
+              </button>
+
+              {/* Voice Dictation & Audio Recording */}
+              <button
+                type="button"
+                onClick={handleMicTap}
+                onMouseDown={handleMicMouseDown}
+                onMouseUp={handleMicMouseUp}
+                onTouchStart={handleMicMouseDown}
+                onTouchEnd={handleMicMouseUp}
+                title={
+                  isDictating
+                    ? 'Stop dictation'
+                    : isVoiceRecorderOpen
+                    ? 'Stop audio recording'
+                    : 'Tap to dictate · Hold to record audio'
+                }
+                aria-label={isDictating ? 'Stop speech dictation' : 'Start speech dictation or record voice note'}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  isDictating || isVoiceRecorderOpen
+                    ? 'bg-red-600 text-white'
+                    : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                {isDictating || isVoiceRecorderOpen ? (
+                  <span className="text-[11px] font-bold font-mono">■</span>
+                ) : (
+                  <Mic size={15} />
+                )}
+              </button>
+
+              {/* @ Addressing */}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAddressMenuOpen((prev) => !prev);
+                  setIsTagMenuOpen(false);
+                }}
+                title="Reference a saved specimen, anchor, or issue (@)"
+                aria-label="Address artifact with @"
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  isAddressMenuOpen
+                    ? 'bg-[#109E6C] text-white'
+                    : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                <AtSign size={14} />
+              </button>
+
+              {/* # Tags */}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsTagMenuOpen((prev) => !prev);
+                  setIsAddressMenuOpen(false);
+                }}
+                title="Add thematic tag (#)"
+                aria-label="Add thematic # tag"
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  isTagMenuOpen
+                    ? 'bg-[#109E6C] text-white'
+                    : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                <Hash size={14} />
+              </button>
+
+              {/* Reset Composition */}
+              {(input.trim().length > 0 || studioMediaItems.length > 0) && (
+                <button
+                  type="button"
+                  onClick={handleClearInput}
+                  title="Clear prompt"
+                  aria-label="Clear active composition"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-red-600 transition-colors cursor-pointer"
+                >
+                  <RotateCcw size={14} />
+                </button>
+              )}
+            </div>
+
+            {/* Effort Mode + Tone + Generate */}
+            <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+              {/* Effort Mode Selector: Lite | Normal | Deep (Strictly decoupled from Search Grounding) */}
+              <div
+                role="group"
+                aria-label="Composition Effort Mode"
+                data-testid="studio-effort-mode-selector"
+                className="inline-flex items-center rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 p-0.5 shrink-0"
+              >
+                {(['lite', 'normal', 'deep'] as const).map((modeKey) => (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    aria-pressed={effortMode === modeKey}
+                    onClick={() => setEffortMode(modeKey)}
+                    className={`px-2 sm:px-2.5 py-1 rounded-md font-mono text-[10px] font-medium uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                      effortMode === modeKey
+                        ? 'bg-[#141413] text-white dark:bg-white dark:text-black font-semibold'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    {modeKey === 'normal' ? 'Normal' : modeKey === 'lite' ? 'Lite' : 'Deep'}
+                  </button>
+                ))}
+              </div>
+
+              {/* Narrative Tone Register */}
+              <div className="relative shrink-0" title="Narrative tone">
+                <select
+                  value={selectedTone}
+                  onChange={(e) => setSelectedTone(e.target.value as ToneTag)}
+                  aria-label="Select Narrative Tone"
+                  className="h-8 px-2.5 pr-6 rounded-lg bg-[#FAF8F5] dark:bg-stone-800 border border-nous-border/80 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text appearance-none cursor-pointer hover:border-[#109E6C] whitespace-nowrap"
+                >
+                  {availableToneTags.map((t) => (
+                    <option key={t} value={t} className="bg-stone-900 text-white font-mono text-xs">
+                      {t}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={11} className="absolute right-2 top-1/2 -translate-y-1/2 text-nous-subtle pointer-events-none" />
+              </div>
+
+              {/* Submit / Generate Button */}
+              <button
+                type="button"
+                data-testid="studio-generate-submit-btn"
+                onClick={handleRequestLift}
+                disabled={isThinking}
+                title="Lift issue"
+                aria-label="Lift composition"
+                className="h-8 px-4 rounded-lg bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                {isThinking ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <span>[ |Lift| ]</span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* CALM ZERO-PILL OPTIONS STRIP */}
+          <div
+            data-testid="studio-quick-access-strip"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-3 border-t border-nous-border/40"
+          >
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              {/* Search Grounding */}
+              <button
+                type="button"
+                data-testid="quick-access-grounding"
+                onClick={() => setActiveContextPanel('grounding')}
+                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  useSearch
+                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                <Globe size={11} />
+                <span>Search{useSearch ? ' · On' : ''}</span>
+              </button>
+
+              {/* Wardrobe & The Edit Material References */}
+              <button
+                type="button"
+                data-testid="quick-access-material-refs"
+                onClick={() => setIsMaterialRefDrawerOpen(true)}
+                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  compiledMaterialContext.resolved.length > 0
+                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                <span>
+                  Wardrobe / Edit
+                  {compiledMaterialContext.resolved.length > 0
+                    ? ` (${compiledMaterialContext.resolved.length})`
+                    : ''}
+                </span>
+              </button>
+
+              {/* Anchors */}
+              <button
+                type="button"
+                data-testid="quick-access-anchors"
+                onClick={() => setIsAnchorsDrawerOpen(true)}
+                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  activeAnchorIds.length > 0
+                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                <span>Anchors{activeAnchorIds.length > 0 ? ` (${activeAnchorIds.length})` : ''}</span>
+              </button>
+
+              {/* Continuum */}
+              <button
+                type="button"
+                data-testid="quick-access-continuum"
+                onClick={() => setIsContinuumDrawerOpen(true)}
+                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  selectedContinuumIds.length > 0
+                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                <span>Continuum{selectedContinuumIds.length > 0 ? ` (${selectedContinuumIds.length})` : ''}</span>
+              </button>
+
+              {/* Look / Visual Treatments */}
+              <button
+                type="button"
+                data-testid="quick-access-treatments"
+                onClick={() => setIsTreatmentsDrawerOpen(true)}
+                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  activeTreatment || accountDefaultTreatment
+                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                <span>
+                  {activeTreatment
+                    ? activeTreatment.name
+                    : accountDefaultTreatment
+                    ? `Look · ${accountDefaultTreatment.name}`
+                    : 'Look'}
+                </span>
+              </button>
+
+              {/* Style / DNA */}
+              <button
+                type="button"
+                data-testid="quick-access-dna"
+                onClick={() => setActiveContextPanel('dna')}
+                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  rawModeActive
+                    ? 'text-nous-subtle/60 line-through'
+                    : tailorGuideState.enabled
+                    ? 'text-nous-text hover:text-[#0D7A53]'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                <span>
+                  Style{activeApprovedProofCode ? ` · ${activeApprovedProofCode}` : ''}
+                </span>
+              </button>
+
+              {/* Lenses */}
+              <button
+                type="button"
+                data-testid="quick-access-lens"
+                onClick={() => setActiveContextPanel('lens')}
+                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  activeLenses.some((l) => l.id !== 'editorial') || activeLenses.length > 1
+                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                <span>
+                  Lenses
+                  {activeLenses.length > 1 || activeLenses.some((l) => l.id !== 'editorial')
+                    ? ` (${activeLenses.length})`
+                    : ''}
+                </span>
+              </button>
+            </div>
+
+            {/* All Tools Drawer Trigger */}
+            <button
+              type="button"
+              data-testid="studio-open-instruments-drawer-btn"
+              onClick={() => setIsInstrumentDrawerOpen(true)}
+              className="font-mono text-[10px] font-semibold uppercase tracking-wider text-nous-text hover:text-[#0D7A53] flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <Sliders size={11} />
+              <span>All Tools →</span>
+            </button>
+          </div>
+
+          {/* ACTIVE MATERIAL REFERENCES INLINE STRIP (WARDROBE & THE EDIT) */}
+          {compiledMaterialContext.resolved.length > 0 && (
+            <div
+              data-testid="studio-active-material-references"
+              className="mt-3 pt-3 border-t border-nous-border/40 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400">
+                  {compiledMaterialContext.materialIndex.length} material reference
+                  {compiledMaterialContext.materialIndex.length === 1 ? '' : 's'} bound
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsMaterialRefDrawerOpen(true)}
+                  className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer"
+                >
+                  Configure →
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {compiledMaterialContext.resolved.map((res) => (
+                  <div
+                    key={res.reference.referenceId}
+                    className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-900 text-xs"
+                  >
+                    <span className="font-mono text-[10px] font-semibold text-[#0D7A53] dark:text-emerald-400">
+                      {res.aliasToken}
+                    </span>
+                    <span className="font-serif italic text-nous-text max-w-[140px] truncate">
+                      {res.title}
+                    </span>
+                    <select
+                      value={res.reference.intent}
+                      aria-label={`Intent for ${res.title}`}
+                      onChange={(e) => {
+                        const nextIntent = e.target.value as MaterialReferenceIntent;
+                        setActiveMaterialReferences((prev) => {
+                          const exists = prev.some((r) => r.referenceId === res.reference.referenceId);
+                          if (exists) {
+                            return prev.map((r) =>
+                              r.referenceId === res.reference.referenceId
+                                ? { ...r, intent: nextIntent }
+                                : r
+                            );
+                          }
+                          return [...prev, { ...res.reference, intent: nextIntent }];
+                        });
+                      }}
+                      className="px-1.5 py-0.5 rounded border border-nous-border/80 bg-white dark:bg-stone-800 font-mono text-[9.5px] text-nous-text cursor-pointer"
+                    >
+                      {MATERIAL_REFERENCE_INTENTS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.shortLabel}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveMaterialReferences((prev) =>
+                          prev.filter((r) => r.referenceId !== res.reference.referenceId)
+                        )
+                      }
+                      aria-label={`Remove ${res.title}`}
+                      className="text-nous-subtle hover:text-red-600 cursor-pointer"
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {compiledMaterialContext.missingReferences.length > 0 && (
+                <p className="font-mono text-[10px] text-amber-700 dark:text-amber-400">
+                  Unresolved reference:{' '}
+                  {compiledMaterialContext.missingReferences.map((m) => m.reason).join(' · ')}
+                </p>
+              )}
+            </div>
+          )}
+            </section>
+          </div>
+
+          {/* RIGHT COLUMN: SINGLE UNIFIED EDITION DESK CARD */}
+          {!isFocusMode && (
+            <aside className="lg:col-span-5 lg:sticky lg:top-20 min-w-0">
+              <section
+                data-testid="studio-accession-worktable"
+                className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-[#121110] paper-container paper-card border border-nous-border/80 shadow-xs space-y-5"
+              >
+                {/* Cover + Live Draft Summary */}
+                <div className="flex items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => facadeInputRef.current?.click()}
+                    title={facadeFile ? 'Replace cover image' : 'Attach optional cover image'}
+                    aria-label={facadeFile ? 'Replace Facade Cover Image' : 'Attach Facade Cover Image'}
+                    className="relative w-20 h-20 rounded-2xl bg-[#141413] dark:bg-stone-900 flex items-center justify-center shrink-0 border border-nous-border overflow-hidden group cursor-pointer hover:border-[#109E6C] transition-colors"
+                  >
+                    {facadeFile ? (
+                      <img src={facadeFile.url} alt="Issue cover facade" className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-white text-2xl font-serif">{mimiIcons.specimens}</span>
+                    )}
+                    <span className="absolute inset-x-1 bottom-1 px-1.5 py-0.5 rounded-md bg-black/70 text-white font-mono text-[8px] uppercase tracking-wider text-center opacity-85 group-hover:opacity-100 transition-opacity">
+                      {facadeFile ? 'Swap' : '+ Cover'}
+                    </span>
+                  </button>
+
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                        Edition Desk
+                      </span>
+                      {facadeFile && (
+                        <button
+                          type="button"
+                          onClick={() => setFacadeFile(null)}
+                          aria-label="Remove Facade Cover Image"
+                          className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:text-red-500 cursor-pointer"
+                        >
+                          Remove cover
+                        </button>
+                      )}
+                    </div>
+                    <h3 className="font-serif font-medium text-2xl text-nous-text truncate">
+                      {input.trim() ? input.trim().slice(0, 32) : 'Untitled Draft'}
+                    </h3>
+                    <p className="font-mono text-[10px] text-nous-subtle tracking-wider capitalize truncate">
+                      {outputType} · {effortMode} · {selectedTone} · {privacyLevel}
+                      {brandLikenessState.enabled
+                        ? ` · Brand: ${brandLikenessState.overlay?.brandName || 'House'}`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Materials & References Dropzone */}
+                <div className="pt-4 border-t border-nous-border/50 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
+                      Materials &amp; References
+                    </span>
+                    {studioMediaItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setIsMediaDrawerOpen(true)}
+                        aria-label="Open Artifact Drawer Inspector"
+                        className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
+                      >
+                        Manage ({studioMediaItems.length}) →
+                      </button>
+                    )}
+                  </div>
+
+                  <div
+                    onClick={() => setIsMediaDrawerOpen(true)}
+                    className="p-4 rounded-2xl border border-dashed border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900/50 flex flex-col items-center justify-center text-center cursor-pointer hover:border-[#109E6C] transition-colors group"
+                  >
+                    <span className="font-serif italic text-base text-nous-text">
+                      + Add material
+                    </span>
+                    <span className="font-sans text-xs text-nous-subtle mt-0.5">
+                      Images, links, audio, or saved Pocket items
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => mediaInputRef.current?.click()}
+                      className="py-2 px-2.5 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
+                    >
+                      Upload
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleOpenLinkModal}
+                      className="py-2 px-2.5 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
+                    >
+                      Link
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsPocketPickerOpen(true)}
+                      className="py-2 px-2.5 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
+                    >
+                      Pocket
+                    </button>
+                  </div>
+
+                  {studioMediaItems.length > 0 && (
+                    <div className="pt-2 border-t border-nous-border/40 space-y-1.5">
+                      {studioMediaItems.slice(0, 6).map((item) => {
+                        const hasPreviewImage =
+                          item.type === 'image' &&
+                          item.mimeType !== 'text/uri-list' &&
+                          Boolean(item.url) &&
+                          (item.url!.startsWith('data:image/') ||
+                            item.url!.startsWith('blob:') ||
+                            item.url!.startsWith('https://') ||
+                            item.url!.startsWith('http://'));
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-center gap-2 p-1.5 rounded-xl bg-[#FAF8F5] dark:bg-stone-800/80 border border-nous-border/70 hover:border-[#109E6C] transition-colors"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setIsMediaDrawerOpen(true)}
+                              className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                            >
+                              {hasPreviewImage ? (
+                                <img
+                                  src={item.url}
+                                  alt={item.name}
+                                  className="w-9 h-9 rounded-lg object-cover border border-nous-border/60 shrink-0 bg-stone-200 dark:bg-stone-700"
+                                />
+                              ) : (
+                                <div className="w-9 h-9 rounded-lg bg-stone-100 dark:bg-stone-700 border border-nous-border/60 flex items-center justify-center shrink-0 text-nous-subtle font-mono text-xs">
+                                  {item.type === 'audio' ? '♪' : item.type === 'video' ? '▶' : <Globe size={13} />}
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="font-sans text-xs font-medium text-nous-text truncate">
+                                  {item.name}
+                                </p>
+                                <p className="font-mono text-[9px] text-nous-subtle truncate">
+                                  {item.subjectContext || item.role}
+                                </p>
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeReferenceItem(item.id)}
+                              aria-label={`Remove ${item.name}`}
+                              className="p-1 text-nous-subtle hover:text-rose-600 transition-colors shrink-0 cursor-pointer"
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Quiet Brief Link */}
+                <div className="pt-3 border-t border-nous-border/50 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-nous-subtle">
+                  <span>
+                    {studioMediaItems.length} media · {resolvedStudioRefs.resolvedReferenceBindings.length} refs
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsReceiptOpen(true)}
+                    className="text-[#0D7A53] dark:text-emerald-400 hover:underline font-semibold cursor-pointer"
+                  >
+                    Preview brief →
+                  </button>
+                </div>
+              </section>
+            </aside>
+          )}
+        </div>
+      </div>
+
+      {/* Voice Recorder Modal (App-controlled capture + Gemini 3.5 Transcribe into Scribe with Provenance) */}
+      <VoiceRecorderModal
+        isOpen={isVoiceRecorderOpen}
+        onClose={() => setIsVoiceRecorderOpen(false)}
+        onConfirmTranscript={(transcript, audioItem, provenance) => {
+          if (transcript) {
+            setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+          }
+          if (audioItem) {
+            const memoItem: StudioMediaItem = {
+              id: `memo_${Date.now()}`,
+              name:
+                provenance?.transcriptionMode === 'verbatim'
+                  ? 'Voice Memo (Verbatim)'
+                  : 'Voice Memo',
+              type: 'audio',
+              role: 'audio_memo',
+              data: audioItem.data,
+              mimeType: audioItem.mimeType,
+              url: audioItem.url,
+              transcript,
+              scribeProvenance: provenance,
+              timestamp: Date.now(),
+            };
+            setStudioMediaItems((prev) => [...prev, memoItem]);
+          }
+        }}
+      />
+
+      {/* Accession & Annotation Inspector Modal (Evolved from Multimodal Accession) */}
+      <MediaManagerDrawer
+        isOpen={isMediaDrawerOpen}
+        onClose={() => setIsMediaDrawerOpen(false)}
+        mediaItems={studioMediaItems}
+        onAddMedia={(item: StudioMediaItem) => {
+          setStudioMediaItems((prev) => [...prev, item]);
+          const media: MediaFile = {
+            type: item.type,
+            url: item.url,
+            data: item.data,
+            mimeType: item.mimeType,
+            name: item.name,
+            isFacade: item.role === 'facade' || item.editorialRoles?.includes('facade'),
+            accessionId: item.id,
+            accessionCode: item.accessionCode,
+            permissions: item.permissions,
+          };
+          if (media.isFacade) {
+            setFacadeFile(media);
+          } else {
+            setMediaFiles((prev) => [...prev, media]);
+          }
+        }}
+        onRemoveMedia={(id: string) => {
+          setStudioMediaItems((prev) => prev.filter((m) => m.id !== id));
+          setMediaFiles((prev) => prev.filter((m) => m.accessionId !== id));
+        }}
+        onUpdateRole={(id: string, role: MediaRole) => {
+          setStudioMediaItems((prev) =>
+            prev.map((m) => (m.id === id ? { ...m, role } : m))
+          );
+        }}
+        onUpdateItem={(id: string, patch: Partial<StudioMediaItem>) => {
+          setStudioMediaItems((prev) =>
+            prev.map((m) => {
+              if (m.id !== id) return m;
+              const updated = { ...m, ...patch };
+              if (updated.mimeType !== 'text/uri-list' && (
+                updated.role === 'facade' || updated.editorialRoles?.includes('facade')
+              )) {
+                setFacadeFile({
+                  type: updated.type,
+                  url: updated.url,
+                  data: updated.data,
+                  mimeType: updated.mimeType,
+                  name: updated.name,
+                  isFacade: true,
+                });
+              }
+              return updated;
+            })
+          );
+        }}
+        collectiveThesis={input}
+        onChangeCollectiveThesis={(val) => setInput(val)}
+        onSaveTouchpointToCabinet={(item) => {
+          if (!item.touchpoint?.label) return;
+          const now = Date.now();
+          const starTag = formatStarTag(item.touchpoint.label);
+          const desc =
+            item.touchpoint.annotation ||
+            item.userCommentary ||
+            item.subjectContext ||
+            'Saved Semiotic Touchpoint from Studio Accession & Annotation Inspector.';
+          const newSpec: any = {
+            id: `spec_tp_${now}`,
+            ownerId: uid,
+            createdAt: now,
+            updatedAt: now,
+            schemaVersion: 1,
+            source: 'user_stated',
+            approvalState: 'approved',
+            visibility: 'private',
+            title: item.touchpoint.label,
+            name: item.touchpoint.label,
+            code: `SPEC.TP.${String(now).slice(-3)}`,
+            starTag,
+            category:
+              item.touchpoint.kind === 'material'
+                ? 'Material'
+                : item.touchpoint.kind === 'product'
+                ? 'Garment'
+                : 'Symbol',
+            description: desc,
+            notes: desc,
+            tags: [
+              item.touchpoint.kind,
+              ...(item.touchpoint.pillarTags || []).map((t) => t.toLowerCase()),
+            ],
+            imageUrl: item.url,
+            ledger: computeCryptographicLedger({
+              id: `spec_tp_${now}`,
+              starTag,
+              title: item.touchpoint.label,
+              category: item.touchpoint.kind,
+              description: desc,
+              timestampMs: now,
+            }),
+            provenanceNote: item.touchpoint.sourceUrl || 'Studio Semiotic Touchpoint',
+          };
+          saveLocalSpecimen(uid, newSpec);
+          refreshStarTagCatalog();
+        }}
+        wardrobeItems={(() => {
+          try {
+            const saved = localStorage.getItem('mimi_wardrobe_items');
+            if (saved) return JSON.parse(saved) as WardrobeItem[];
+          } catch {}
+          return buildDefaultWardrobeItems();
+        })()}
+        cabinetSpecimens={getLocalSpecimens(uid)}
+      />
+
+      {/* Visual Treatments Drawer (Archival tactile recipes & darkroom shaders) */}
+      <VisualTreatmentsDrawer
+        isOpen={isTreatmentsDrawerOpen}
+        onClose={() => setIsTreatmentsDrawerOpen(false)}
+        activeTreatmentId={activeTreatment?.id || null}
+        activeIntensity={treatmentIntensity}
+        executionMode={treatmentExecutionMode}
+        onChangeExecutionMode={setTreatmentExecutionMode}
+        applicationScope={treatmentScope}
+        onChangeApplicationScope={setTreatmentScope}
+        selectedPlates={treatmentSelectedPlates}
+        onToggleSelectedPlate={(plateNum) =>
+          setTreatmentSelectedPlates((prev) =>
+            prev.includes(plateNum)
+              ? prev.filter((p) => p !== plateNum)
+              : [...prev, plateNum].sort((a, b) => a - b)
+          )
+        }
+        onSelectTreatment={(recipe, intensity) => {
+          setActiveTreatment(recipe);
+          if (typeof intensity === 'number') setTreatmentIntensity(intensity);
+        }}
+        uid={uid}
+      />
+
+      {/* Continuum Drawer (Link earlier zine issues from user archive as context) */}
+      <ContinuumDrawer
+        isOpen={isContinuumDrawerOpen}
+        onClose={() => setIsContinuumDrawerOpen(false)}
+        selectedZineIds={selectedContinuumIds}
+        onToggleZine={(id: string) => {
+          setSelectedContinuumIds((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+          );
+        }}
+        uid={uid}
+      />
+
+      {/* Anchors Drawer (Inspect, replace, or unbind semantic tags) */}
+      <AnchorsDrawer
+        isOpen={isAnchorsDrawerOpen}
+        onClose={() => setIsAnchorsDrawerOpen(false)}
+        activeAnchorIds={activeAnchorIds}
+        onToggleAnchor={(anchorId) => {
+          setActiveAnchorIds((prev) =>
+            prev.includes(anchorId)
+              ? prev.filter((id) => id !== anchorId)
+              : [...prev, anchorId]
+          );
+        }}
+        onSetActiveAnchorIds={setActiveAnchorIds}
+        onAnchorsUpdated={(updated) => setApprovedAnchors(updated)}
+        uid={uid}
+      />
+
+      {/* Wardrobe & The Edit Material Reference Picker Drawer */}
+      <StudioMaterialReferenceDrawer
+        isOpen={isMaterialRefDrawerOpen}
+        onClose={() => setIsMaterialRefDrawerOpen(false)}
+        wardrobeItems={wardrobeLibrary}
+        edits={savedEditLibrary}
+        activeReferences={activeMaterialReferences}
+        onAddReference={(ref) =>
+          setActiveMaterialReferences((prev) =>
+            prev.some((r) => r.sourceType === ref.sourceType && r.sourceId === ref.sourceId)
+              ? prev
+              : [...prev, ref]
+          )
+        }
+        onUpdateReference={(referenceId, patch) =>
+          setActiveMaterialReferences((prev) =>
+            prev.map((r) => (r.referenceId === referenceId ? { ...r, ...patch } : r))
+          )
+        }
+        onRemoveReference={(referenceId) =>
+          setActiveMaterialReferences((prev) =>
+            prev.filter((r) => r.referenceId !== referenceId)
+          )
+        }
+        onInsertAliasIntoPrompt={(aliasToken) =>
+          setInput((prev) =>
+            prev.includes(aliasToken)
+              ? prev
+              : prev.trim()
+              ? `${prev.trim()} ${aliasToken} `
+              : `${aliasToken} `
+          )
+        }
+      />
+
+      {/* Pre-Flight Context Receipt Modal (Inspect entire creative brief before binding) */}
+      <ContextReceiptModal
+        isOpen={isReceiptOpen}
+        onClose={() => setIsReceiptOpen(false)}
+        brief={brief}
+        activeTreatment={activeTreatment}
+        studioConfig={compiledSession.config}
+        preflight={compiledSession.preflight}
+        activeProofCode={activeApprovedProofCode}
+        activeProofLabel={activeTasteVersion?.label || null}
+        pocketGrantLabels={resolvedStudioRefs.resolvedReferenceBindings.filter(b => b.pocketSource && b.influenceStrength > 0 && !rawModeActive).map(b => b.objectName)}
+        onProceedToBind={() => {
+          setIsReceiptOpen(false);
+          handleRequestLift();
+        }}
+      />
+
+      {/* Shared Editorial Checkpoint: Action-Specific Generation Release */}
+      <EditorialCheckpointModal
+        spec={pendingLiftCheckpoint}
+        isBusy={isThinking}
+        onCancel={() => setPendingLiftCheckpoint(null)}
+        onConfirm={(spec) => {
+          const op = recordAuthorizedOperation({
+            spec,
+            subjectLabel: input.trim().slice(0, 64) || 'Studio Composition',
+          });
+          setPendingLiftCheckpoint(null);
+          reconcileOperationResult(op.id, {
+            status: 'completed',
+            actualResultSummary: `Dispatched Studio Lift (${effortMode}${
+              activeApprovedProofCode ? `, proof ${activeApprovedProofCode}` : ''
+            }).`,
+          });
+          handleSubmit();
+        }}
+      />
+
+      {/* Surface 2: Full 53-Instrument Drawer */}
+      <StudioInstrumentDrawer
+        isOpen={isInstrumentDrawerOpen}
+        onClose={() => setIsInstrumentDrawerOpen(false)}
+        config={compiledSession.config}
+        mediaCount={studioMediaItems.length}
+        activeTreatmentName={activeTreatment?.name || null}
+        onToggleInstrument={handleToggleInstrumentFromDrawer}
+        onOpenPanel={(panelKey) => handleOpenContextPanel(panelKey)}
+      />
+
+      {/* Surface 3: Contextual Configuration Panels */}
+      <StudioContextPanel
+        activePanel={activeContextPanel}
+        onClose={() => setActiveContextPanel(null)}
+        config={compiledSession.config}
+        activeLenses={activeLenses}
+        onToggleLens={(id) =>
+          setActiveLenses((prev) =>
+            prev.some((l) => l.id === id)
+              ? prev.filter((l) => l.id !== id)
+              : [
+                  ...prev,
+                  {
+                    id,
+                    weight: 0.75,
+                    ...(id === 'biosemiotic' ? { mode: biosemioticMode } : {}),
+                  },
+                ]
+          )
+        }
+        onUpdateLensWeight={(id, weight) =>
+          setActiveLenses((prev) =>
+            prev.map((l) => (l.id === id ? { ...l, weight } : l))
+          )
+        }
+        onSetBiosemioticMode={(mode) => {
+          setBiosemioticMode(mode);
+          setActiveLenses((prev) =>
+            prev.some((l) => l.id === 'biosemiotic')
+              ? prev.map((l) => (l.id === 'biosemiotic' ? { ...l, mode } : l))
+              : [...prev, { id: 'biosemiotic', weight: 0.75, mode }]
+          );
+        }}
+        onSetGroundingEnabled={setUseSearch}
+        onToggleGroundingSource={(source) =>
+          setGroundingSources((prev) => {
+            if (source === 'combined') return ['combined'];
+            const cleaned = prev.filter((s) => s !== 'combined');
+            if (cleaned.includes(source)) {
+              const next = cleaned.filter((s) => s !== source);
+              return next.length > 0 ? next : ['library'];
+            }
+            return [...cleaned, source];
+          })
+        }
+        onSetResearchDepth={setResearchDepth}
+        onSetRequireCitations={setRequireCitations}
+        onSetUseMaps={setUseMaps}
+        specimens={allSpecimens}
+        selectedSpecimenIds={selectedSpecimenIds}
+        onToggleSpecimen={(id) =>
+          setSelectedSpecimenIds((prev) =>
+            prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]
+          )
+        }
+        tailorScope={{
+          prose: tailorGuideState.applyToText,
+          spark: tailorGuideState.applyToSuggestions,
+          plates: tailorGuideState.applyToImages,
+        }}
+        brandLikeness={{
+          enabled: !rawModeActive && tailorGuideState.applyBrandLikeness,
+          brandName: resolvedBrandIdentity.brandName || 'STUDIO NOUS',
+          brandThesis: resolvedBrandIdentity.brandThesis,
+        }}
+        onUpdateTailorScope={(patch) => {
+          if (patch.tailorDna !== undefined) {
+            updateTailorGuideState((prev) => ({ ...prev, enabled: Boolean(patch.tailorDna) }));
+          }
+          if (patch.prose !== undefined) {
+            updateTailorGuideState((prev) => ({ ...prev, applyToText: Boolean(patch.prose) }));
+          }
+          if (patch.spark !== undefined) {
+            updateTailorGuideState((prev) => ({ ...prev, applyToSuggestions: Boolean(patch.spark) }));
+          }
+          if (patch.plates !== undefined) {
+            updateTailorGuideState((prev) => ({ ...prev, applyToImages: Boolean(patch.plates) }));
+          }
+          if (patch.brandLikeness !== undefined) {
+            updateTailorGuideState((prev) => ({
+              ...prev,
+              applyBrandLikeness: Boolean(patch.brandLikeness),
+            }));
+          }
+          if (patch.linguisticSignature !== undefined) {
+            setLinguisticSigEnabled(Boolean(patch.linguisticSignature));
+          }
+          if (patch.tasteGraph !== undefined) {
+            setTasteGraphEnabled(Boolean(patch.tasteGraph));
+          }
+          if (patch.aestheticDossier !== undefined) {
+            setAestheticDossierEnabled(Boolean(patch.aestheticDossier));
+          }
+          if (patch.paletteMateriality !== undefined) {
+            setPaletteMaterialityEnabled(Boolean(patch.paletteMateriality));
+          }
+          if (patch.visualGrammar !== undefined) {
+            setVisualGrammarEnabled(Boolean(patch.visualGrammar));
+          }
+        }}
+        idiolectSignature={idiolectSignature}
+        onOpenTailor={onOpenTailor}
+        onOpenDossier={onOpenDossier}
+        availableTones={availableToneTags}
+        onSetOutputType={setOutputType}
+        onSetTone={setSelectedTone}
+        onSetDriftLevel={setDriftLevel}
+        protocolPresets={protocolPresets}
+        onApplyPreset={handleApplyProtocolPreset}
+        onSavePreset={(name) => {
+          const created: StudioProtocolPreset = {
+            id: `preset_${Date.now()}`,
+            name,
+            subtitle: `${effortMode.toUpperCase()} · ${outputType} · ${activeLenses.length} lenses`,
+            isBuiltin: false,
+            config: compiledSession.config.studio,
+            updatedAt: Date.now(),
+          };
+          setProtocolPresets(saveLocalProtocolPreset(created, uid));
+          setProtocolPresetId(created.id);
+        }}
+        onDeletePreset={(id) => {
+          setProtocolPresets(deleteLocalProtocolPreset(id, uid));
+          if (protocolPresetId === id) setProtocolPresetId(null);
+        }}
+        onOpenDrafts={() => {
+          fetchCompleteDrafts(uid).then(drafts => setSavedDrafts(drafts.filter(draft => draft.id !== 'worktable_active'))).catch(error => setSaveDraftFeedback(error.message));
+          setIsDraftsModalOpen(true);
+        }}
+        onSetPrivacy={setPrivacyLevel}
+        onSetMemoryWriteback={setMemoryWriteback}
+        onSetPublishApprovalRequired={setPublishApprovalRequired}
+        onToggleRawMode={() => setRawModeActive((prev) => !prev)}
+        onResetSession={handleClearInput}
+        onCaptureImageFile={(file) => handleFileUpload(file, false)}
+      />
+
+      {/* Pocket Reference Picker Modal */}
+      <PocketReferencePicker
+        isOpen={isPocketPickerOpen}
+        onClose={() => setIsPocketPickerOpen(false)}
+        onBindReference={(binding) => {
+          setActiveReferenceBindings((prev) => [
+            ...prev.filter((b) => b.sourceObjectId !== binding.sourceObjectId),
+            binding,
+          ]);
+        }}
+        userId={uid}
+      />
+
+      {/* Worktable Drafts & Templates Modal */}
+      {isDraftsModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-[#FAF8F5] dark:bg-stone-900 border border-nous-border rounded-3xl max-w-3xl w-full p-6 sm:p-8 space-y-6 shadow-2xl overflow-y-auto max-h-[90vh]">
+            <div className="flex items-center justify-between border-b border-nous-border/80 pb-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <FolderOpen size={18} className="text-[#109E6C]" />
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.24em] text-[#0D7A53]">
+                    WORKTABLE ARCHIVE // DRAFTS & BASELINE TEMPLATES
+                  </span>
+                </div>
+                <h2 className="font-serif italic text-2xl text-nous-text">
+                  Worktable Session & Templates
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDraftsModalOpen(false)}
+                className="p-1 rounded-full border border-nous-border text-nous-subtle hover:text-nous-text"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Current Active Worktable State & Actions */}
+            <div className="p-4 rounded-2xl bg-white dark:bg-stone-800/80 border border-nous-border space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle font-bold">
+                  ACTIVE WORKTABLE CONTEXT
+                </span>
+                <span className="font-mono text-[9px] text-[#109E6C] font-semibold">
+                  {studioMediaItems.length} media · {activeAnchorIds.length} anchors · {selectedContinuumIds.length} prequels
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={draftTitleInput}
+                  onChange={(e) => setDraftTitleInput(e.target.value)}
+                  placeholder="Draft title (e.g. Objects of Affection v2)..."
+                  className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl bg-nous-panel border border-nous-border font-serif italic text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleSaveCurrentDraft()}
+                  className="px-4 py-2 rounded-xl bg-[#141413] text-white font-mono text-[9.5px] font-bold uppercase tracking-wider hover:bg-[#109E6C] transition-colors flex items-center gap-1.5"
+                >
+                  <Save size={12} />
+                  <span>Save Worktable</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearInput}
+                  className="px-3.5 py-2 rounded-xl border border-dashed border-red-400 text-red-600 dark:text-red-400 font-mono text-[9px] font-bold uppercase tracking-wider hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors flex items-center gap-1"
+                >
+                  <RotateCcw size={11} />
+                  <span>Clean Slate (Reset)</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Saved User Drafts */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-text font-bold">
+                  SAVED USER DRAFTS ({savedDrafts.length})
+                </span>
+                <span className="font-mono text-[8.5px] text-nous-subtle">
+                  Only restores when explicitly opened
+                </span>
+              </div>
+
+              {savedDrafts.length === 0 ? (
+                <div className="p-6 rounded-2xl border border-dashed border-nous-border bg-white/40 dark:bg-stone-800/40 text-center space-y-1">
+                  <p className="font-serif italic text-xs text-nous-subtle">
+                    No saved drafts yet. Save worktable sessions at any point to revisit or branch concepts.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {savedDrafts.map((d) => (
+                    <div
+                      key={d.id}
+                      className="p-3.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border hover:border-nous-text/40 flex items-center justify-between gap-3 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-serif italic text-sm text-nous-text font-semibold truncate">
+                            {d.title}
+                          </h4>
+                          <span className="font-mono text-[8px] px-1.5 py-0.5 rounded bg-nous-panel text-nous-subtle">
+                            {d.tone || 'Draft'}
+                          </span>
+                        </div>
+                        <p className="font-mono text-[8.5px] text-nous-subtle truncate">
+                          {(d.input || '').slice(0, 60) || 'Clean draft'} · {d.mediaFiles?.length || 0} media · {d.activeAnchorIds?.length || 0} anchors
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleRestoreDraft(d)}
+                          className="px-3 py-1 rounded-lg bg-[#109E6C] text-white font-mono text-[9px] font-bold uppercase tracking-wider hover:bg-[#0D7A53] transition-colors"
+                        >
+                          Restore →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDraft(d.id)}
+                          title="Delete draft"
+                          className="p-1.5 rounded-lg border border-nous-border text-nous-subtle hover:text-red-600 transition-colors"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Baseline Issue Templates (At most 3) */}
+            <div className="space-y-3 pt-2 border-t border-nous-border/80">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-text font-bold">
+                  OPTIONAL BASELINE TEMPLATES ({SEED_ZINES.length})
+                </span>
+                <span className="font-mono text-[8.5px] text-nous-subtle">
+                  Unselected by default · Choose one to seed
+                </span>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3">
+                {SEED_ZINES.slice(0, 3).map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className="p-3.5 rounded-2xl bg-white dark:bg-stone-800 border border-nous-border flex flex-col justify-between space-y-2.5"
+                  >
+                    <div className="space-y-1.5">
+                      {tpl.coverImageUrl && (
+                        <img
+                          src={tpl.coverImageUrl}
+                          alt={tpl.title}
+                          className="w-full h-20 rounded-lg object-cover border border-nous-border"
+                        />
+                      )}
+                      <h5 className="font-serif italic text-sm text-nous-text font-bold leading-tight">
+                        {tpl.title}
+                      </h5>
+                      <p className="font-mono text-[8px] text-[#0D7A53] uppercase tracking-wider">
+                        {tpl.tone} · {tpl.content?.pages?.length || 0} Plates
+                      </p>
+                      <p className="font-serif italic text-[11px] text-nous-subtle line-clamp-2">
+                        {tpl.content?.culturalContext || tpl.title}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleLoadBaselineTemplate(tpl)}
+                      className="w-full py-1.5 rounded-xl border border-nous-border bg-nous-panel hover:bg-[#109E6C] hover:text-white font-mono text-[9px] font-bold uppercase tracking-wider text-nous-text transition-colors"
+                    >
+                      Use As Template
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isLinkModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-[#FAF8F5] dark:bg-stone-900 border border-nous-border rounded-3xl max-w-md w-full p-6 sm:p-8 space-y-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-nous-border pb-4">
+              <div className="flex items-center gap-2">
+                <Globe size={18} className="text-[#109E6C]" />
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.24em] text-[#0D7A53]">
+                  ACCESSION // ONLINE REFERENCE LINK
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLinkModalOpen(false)}
+                className="text-nous-subtle hover:text-nous-text p-1"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <label className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
+                ENTER WEB URL / OPENGRAPH REFERENCE
+              </label>
+              <input
+                type="url"
+                value={linkInputVal}
+                onChange={(e) => {
+                  setLinkInputVal(e.target.value);
+                  setLinkModalError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSubmitReferenceUrl(linkInputVal);
+                }}
+                placeholder="https://example.com/exhibit or image.png"
+                autoFocus
+                className="w-full rounded-xl bg-white dark:bg-stone-800 border border-nous-border p-3.5 font-serif text-base text-nous-text focus:outline-none focus:border-[#109E6C]"
+              />
+              {linkModalError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 space-y-2"
+                >
+                  <p className="font-mono text-[11px] leading-relaxed text-rose-700 dark:text-rose-300">
+                    {linkModalError}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={isResolvingLink || !linkInputVal.trim()}
+                    onClick={() => handleSubmitReferenceUrl(linkInputVal, { allowUnfetchedFallback: true })}
+                    className="font-mono text-[9.5px] uppercase tracking-wider font-semibold text-rose-700 dark:text-rose-300 underline hover:opacity-80 cursor-pointer"
+                  >
+                    Pin URL without preview instead →
+                  </button>
+                </div>
+              )}
+              <p className="font-serif italic text-xs text-nous-subtle">
+                Mimi will extract OpenGraph metadata, preview imagery, title, and domain coordinates to pin the reference into your Accession Pile.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsLinkModalOpen(false)}
+                className="px-4 py-2 rounded-full border border-nous-border font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSubmitReferenceUrl(linkInputVal)}
+                disabled={isResolvingLink || !linkInputVal.trim()}
+                className="px-6 py-2 rounded-full bg-[#109E6C] text-white font-mono text-[9.5px] font-bold uppercase tracking-[0.2em] hover:bg-[#0D7A53] disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+              >
+                {isResolvingLink ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                <span>{isResolvingLink ? 'RESOLVING...' : 'PIN REFERENCE'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* UNIVERSAL ATTACHMENT DRAWER MODAL */}
+      <UniversalAttachmentDrawer
+        isOpen={isUniversalAttachmentOpen}
+        onClose={() => setIsUniversalAttachmentOpen(false)}
+        chamber="journal"
+        onFileUpload={handleUniversalFileUpload}
+        onOpenLinkModal={handleOpenLinkModal}
+        onOpenLibrary={() => setIsMediaDrawerOpen(true)}
+        onOpenVoiceRecorder={() => setIsVoiceRecorderOpen(true)}
+        onOpenCameraCapture={() => setActiveContextPanel('camera')}
+      />
+
+      {/* MIO CONSENT & APPROVAL GATEWAY MODAL */}
+      <MioApprovalGatewayModal
+        isOpen={isMioGatewayOpen}
+        onClose={() => setIsMioGatewayOpen(false)}
+      />
+
+      {/* MIO PROVENANCE TRACER MODAL */}
+      <MioProvenanceTracerModal
+        isOpen={isMioTracerOpen}
+        onClose={() => setIsMioTracerOpen(false)}
+        artifactId={selectedTraceArtifactId}
+      />
+
+      <input
+        type="file"
+        ref={mediaInputRef}
+        accept="image/*,video/*,audio/*"
+        multiple
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []);
+          files.forEach((f) => handleFileUpload(f, false));
+        }}
+        className="hidden"
+      />
+      <input
+        type="file"
+        ref={facadeInputRef}
+        accept="image/*"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFileUpload(f, true);
+        }}
+        className="hidden"
+      />
+      <input
+        type="file"
+        ref={audioInputRef}
+        accept="audio/*"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleAudioFileTranscribe(f);
+        }}
+        className="hidden"
+      />
+      </fieldset>
+    </div>
+  );
+};

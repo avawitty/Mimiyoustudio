@@ -1,0 +1,349 @@
+import { auth } from './firebase';
+import type { BillingInterval, PatronagePlanId } from '../data/patronageData';
+import type {
+  CommerceOperationalUiState,
+  ServerMimiKeyRecord,
+  StripeOperationalReadiness,
+  UserCommerceSnapshot,
+} from '../types/commerce';
+
+async function waitForAuthReady(timeoutMs = 2500): Promise<void> {
+  const readyFn = (auth as { authStateReady?: () => Promise<void> }).authStateReady;
+  if (typeof readyFn !== 'function') return;
+  try {
+    await Promise.race([
+      readyFn.call(auth),
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  } catch {
+    // Non-fatal: fall back to current auth.currentUser state
+  }
+}
+
+export function hasSignedInFirebaseSession(): boolean {
+  const currentUser = auth.currentUser;
+  return Boolean(currentUser && !currentUser.isAnonymous);
+}
+
+export async function getAuthenticatedBearerHeaders(
+  options?: { forceRefresh?: boolean }
+): Promise<Record<string, string> | null> {
+  await waitForAuthReady();
+  const currentUser = auth.currentUser;
+  if (!currentUser || currentUser.isAnonymous) {
+    return null;
+  }
+  const forceRefresh = Boolean(options?.forceRefresh);
+  try {
+    let idToken = await currentUser.getIdToken(forceRefresh);
+    if (!idToken && !forceRefresh) {
+      idToken = await currentUser.getIdToken(true);
+    }
+    if (!idToken) return null;
+    return {
+      Authorization: `Bearer ${idToken}`,
+    };
+  } catch {
+    if (!forceRefresh) {
+      try {
+        const refreshed = await currentUser.getIdToken(true);
+        if (refreshed) {
+          return { Authorization: `Bearer ${refreshed}` };
+        }
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+export async function buildAuthenticatedAiHeaders(
+  customApiKey?: string | null,
+  options?: { forceRefresh?: boolean }
+): Promise<Record<string, string>> {
+  const cleanKey = (customApiKey || '').trim();
+  const authHeaders = (await getAuthenticatedBearerHeaders(options)) || {};
+  return {
+    'Content-Type': 'application/json',
+    ...authHeaders,
+    ...(cleanKey
+      ? {
+          'x-gemini-api-key': cleanKey,
+          'x-mimi-funding-mode': 'byok',
+        }
+      : {
+          'x-mimi-funding-mode': 'managed',
+        }),
+  };
+}
+
+export async function fetchStripeOperationalReadiness(): Promise<StripeOperationalReadiness | null> {
+  try {
+    const res = await fetch('/api/stripe/config-status', {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && typeof data.configured === 'boolean') {
+      return data as StripeOperationalReadiness;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAuthenticatedCommerceSnapshot(): Promise<UserCommerceSnapshot | null> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders) return null;
+  try {
+    const res = await fetch('/api/commerce/me', {
+      headers: {
+        ...authHeaders,
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as UserCommerceSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+export async function startAuthenticatedStripeCheckout(params: {
+  planId: PatronagePlanId;
+  billingInterval: BillingInterval;
+  mimiKeyPrefix?: string;
+  targetZineId?: string;
+  targetZineTitle?: string;
+}): Promise<
+  | { ok: true; url: string; sessionId: string }
+  | { ok: false; status: number; code?: string; error: string }
+> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'AUTH_REQUIRED',
+      error:
+        'Sign in with Google first so Mimi can bind your Stripe billing profile, receipts, and entitlements to a verified account.',
+    };
+  }
+
+  try {
+    const res = await fetch('/api/stripe/create-checkout-session', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({
+        planId: params.planId,
+        billingInterval: params.billingInterval,
+        ...(params.mimiKeyPrefix ? { mimiKeyPrefix: params.mimiKeyPrefix } : {}),
+        ...(params.targetZineId ? { targetZineId: params.targetZineId } : {}),
+        ...(params.targetZineTitle ? { targetZineTitle: params.targetZineTitle } : {}),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && typeof data?.url === 'string' && data.url) {
+      return {
+        ok: true,
+        url: data.url,
+        sessionId: String(data.sessionId || ''),
+      };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      code: typeof data?.code === 'string' ? data.code : undefined,
+      error:
+        typeof data?.error === 'string'
+          ? data.error
+          : 'Unable to prepare Stripe Checkout session.',
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 0,
+      code: 'NETWORK_ERROR',
+      error: err?.message || 'Network error while contacting /api/stripe/create-checkout-session.',
+    };
+  }
+}
+
+export async function openAuthenticatedBillingPortal(): Promise<
+  | { ok: true; url: string }
+  | { ok: false; status: number; code?: string; error: string }
+> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'AUTH_REQUIRED',
+      error: 'Sign in with your verified Google account to open the Stripe Customer Billing Portal.',
+    };
+  }
+
+  try {
+    const res = await fetch('/api/stripe/create-portal-session', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && typeof data?.url === 'string' && data.url) {
+      return { ok: true, url: data.url };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      code: typeof data?.code === 'string' ? data.code : undefined,
+      error:
+        typeof data?.error === 'string'
+          ? data.error
+          : 'Unable to open Stripe Customer Billing Portal.',
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 0,
+      code: 'NETWORK_ERROR',
+      error: err?.message || 'Network error while opening Stripe Billing Portal.',
+    };
+  }
+}
+
+export async function verifyAuthenticatedCheckoutReturn(sessionId: string): Promise<{
+  status: string | null;
+  offerId: string | null;
+  snapshot: UserCommerceSnapshot;
+} | null> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders || !sessionId.trim()) return null;
+  try {
+    const res = await fetch(
+      `/api/stripe/verify-session?sessionId=${encodeURIComponent(sessionId.trim())}`,
+      {
+        headers: {
+          ...authHeaders,
+          Accept: 'application/json',
+        },
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data?.snapshot) return null;
+    return {
+      status: data.status || null,
+      offerId: data.offerId || null,
+      snapshot: data.snapshot as UserCommerceSnapshot,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function issueAuthenticatedServerMimiKey(label?: string): Promise<{
+  rawKey: string;
+  record: Omit<ServerMimiKeyRecord, 'keyHash'>;
+} | null> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders) return null;
+  try {
+    const res = await fetch('/api/commerce/mimi-keys', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({ label }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (typeof data?.rawKey === 'string' && data?.record) {
+      return data;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function revokeAuthenticatedServerMimiKey(keyId: string): Promise<boolean> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders || !keyId.trim()) return false;
+  try {
+    const res = await fetch(`/api/commerce/mimi-keys/${encodeURIComponent(keyId.trim())}/revoke`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({}),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export function formatOperationalStateMeta(
+  state: CommerceOperationalUiState,
+  checkoutReady?: boolean
+): {
+  label: string;
+  toneClass: string;
+} {
+  switch (state) {
+    case 'entitlement_activated':
+      return {
+        label: 'Membership Active',
+        toneClass: 'text-[#0D7A53] dark:text-emerald-400',
+      };
+    case 'publishing_placement_pending':
+      return {
+        label: 'Placement in Review',
+        toneClass: 'text-amber-700 dark:text-amber-300',
+      };
+    case 'payment_confirmed':
+      return {
+        label: 'Payment Confirmed',
+        toneClass: 'text-[#0D7A53] dark:text-emerald-400',
+      };
+    case 'checkout_processing':
+      return {
+        label: 'Checkout Processing',
+        toneClass: 'text-nous-text',
+      };
+    case 'billing_action_required':
+      return {
+        label: 'Billing Action Required',
+        toneClass: 'text-rose-700 dark:text-rose-300',
+      };
+    case 'available_for_purchase':
+    default:
+      if (checkoutReady === true) {
+        return {
+          label: 'Available for Purchase',
+          toneClass: 'text-[#0D7A53] dark:text-emerald-400',
+        };
+      }
+      if (checkoutReady === false) {
+        return {
+          label: 'Checkout Offline',
+          toneClass: 'text-nous-subtle',
+        };
+      }
+      return {
+        label: 'Reader & Local Atelier',
+        toneClass: 'text-nous-subtle',
+      };
+  }
+}

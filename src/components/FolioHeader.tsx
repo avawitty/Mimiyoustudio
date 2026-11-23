@@ -1,0 +1,1192 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Search,
+  User,
+  Sun,
+  Moon,
+  Volume2,
+  VolumeX,
+  Square,
+  Loader2,
+  Sparkles,
+  Wand2,
+  Compass,
+  Network,
+  Archive,
+  Eye,
+  Sliders,
+  MessageSquare,
+  Radio,
+  Share2,
+  Info,
+  Shield,
+  HelpCircle,
+  BookOpen,
+  ShoppingBag,
+  Shirt,
+  CheckCircle2,
+  Circle,
+  ArrowRight,
+  Maximize2,
+  MoreHorizontal,
+  Pin,
+  PinOff,
+  Feather,
+  Key,
+} from 'lucide-react';
+import { PALETTES, useTheme } from '../contexts/ThemeContext';
+import { useUser } from '../contexts/UserContext';
+import { PalettePicker } from '../design-system/components/PalettePicker';
+import { ViewMode } from './NavigationMenu';
+import { CHAMBER_WORKBENCH_DATA } from './WorkbenchFold';
+import { MimiWordmark } from './MimiWordmark';
+import { triggerHaptic } from '../utils/haptics';
+import { hasActiveSovereignToken } from '../utils/sovereignApiVault';
+import {
+  getSavedSoundscapePreset,
+  getSavedSoundscapeVolume,
+  SOUNDSCAPE_PRESETS,
+  soundscapeEngine,
+  SoundscapePresetId,
+} from '../utils/soundscapeEngine';
+import { SonicDecouplingPlayer } from './SonicDecouplingPlayer';
+import { isFounderCuratorEmail, TIER_EMOJIS } from '../utils/founderAndTierDiscernment';
+
+interface FolioHeaderProps {
+  activeView: ViewMode;
+  onSelectView: (view: ViewMode) => void;
+  userHandle?: string;
+  isSwan?: boolean;
+  onOpenCommand: () => void;
+  onOpenIdentityShare: () => void;
+  onOpenSentinel: () => void;
+  onOpenCuratorNote: () => void;
+  onOpenOnboarding: () => void;
+  onOpenSystemManual: () => void;
+  onResetAppState: () => void;
+  onToggleZenMode?: () => void;
+  isZenMode?: boolean;
+  isRailPinned?: boolean;
+  canDockRail?: boolean;
+  onTogglePinRail?: () => void;
+  onOpenPatronageModal?: () => void;
+}
+
+export const FolioHeader: React.FC<FolioHeaderProps> = ({
+  activeView,
+  onSelectView,
+  userHandle = 'subject_01',
+  onOpenCommand,
+  onOpenIdentityShare,
+  onOpenSentinel,
+  onOpenCuratorNote,
+  onOpenOnboarding,
+  onOpenSystemManual,
+  onResetAppState,
+  onToggleZenMode,
+  isZenMode = false,
+  isRailPinned = false,
+  canDockRail = false,
+  onTogglePinRail,
+  onOpenPatronageModal,
+}) => {
+  const { theme, toggleTheme, currentPalette, applyPalette } = useTheme();
+  const { user, profile, sonicDecouplingEnabled, setSonicDecouplingEnabled } = useUser();
+  const isFounderPatron = Boolean(
+    user && !user.isAnonymous && isFounderCuratorEmail(user.email, user.emailVerified)
+  );
+  const isGhostEntry = !user || user.isAnonymous || (user.uid || '').startsWith('ghost_');
+  const headerTierEmoji = isFounderPatron
+    ? TIER_EMOJIS.highest
+    : isGhostEntry
+    ? TIER_EMOJIS.entry
+    : '';
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isMobileOverflowOpen, setIsMobileOverflowOpen] = useState(false);
+  const [isPlayingMimi, setIsPlayingMimi] = useState(false);
+  const [isLoadingMimi, setIsLoadingMimi] = useState(false);
+  const [completedTaskIds, setCompletedTaskIds] = useState<Record<string, boolean>>({});
+  const [soundscapePreset, setSoundscapePreset] = useState<SoundscapePresetId>(() =>
+    getSavedSoundscapePreset()
+  );
+  const [soundscapeVolume, setSoundscapeVolume] = useState<number>(() =>
+    getSavedSoundscapeVolume()
+  );
+
+  const mimiAudioRef = useRef<HTMLAudioElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+
+  // Keyboard Escape to close drawers
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isDrawerOpen) setIsDrawerOpen(false);
+        if (isMobileOverflowOpen) setIsMobileOverflowOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isDrawerOpen, isMobileOverflowOpen]);
+
+  // Clean up audio on unmount
+  useEffect(() => {
+    return () => {
+      if (mimiAudioRef.current) {
+        mimiAudioRef.current.pause();
+      }
+    };
+  }, []);
+
+  // Keep FolioHeader soundscapePreset and soundscapeVolume synced with AudioSessionController
+  useEffect(() => {
+    const handleSoundscapeSync = () => {
+      const st = soundscapeEngine.getState();
+      setSoundscapePreset(st.preset);
+      setSoundscapeVolume(st.volume);
+    };
+    window.addEventListener('mimi:soundscape-state-changed', handleSoundscapeSync);
+    return () =>
+      window.removeEventListener('mimi:soundscape-state-changed', handleSoundscapeSync);
+  }, []);
+
+  const handleToggleMimiVoice = async () => {
+    if (isPlayingMimi && mimiAudioRef.current) {
+      mimiAudioRef.current.pause();
+      mimiAudioRef.current.currentTime = 0;
+      setIsPlayingMimi(false);
+      return;
+    }
+    setIsLoadingMimi(true);
+    try {
+      const audio = new Audio('/assets/mimi_signature_intro.mp3');
+      mimiAudioRef.current = audio;
+      audio.onended = () => setIsPlayingMimi(false);
+      audio.onerror = () => setIsPlayingMimi(false);
+      await audio.play();
+      setIsPlayingMimi(true);
+    } catch (e) {
+      console.warn('Mimi signature voice playback error:', e);
+    } finally {
+      setIsLoadingMimi(false);
+    }
+  };
+
+  const chambers: {
+    id: ViewMode;
+    code: string;
+    label: string;
+    subtitle: string;
+    icon: React.ReactNode;
+  }[] = [
+    {
+      id: 'dossier',
+      code: '00',
+      label: 'Aesthetic Dossier',
+      subtitle: 'Living Taste Identity & Provenance',
+      icon: <BookOpen size={14} className="text-[#109E6C]" />,
+    },
+    {
+      id: 'studio',
+      code: '01',
+      label: 'The Studio',
+      subtitle: 'Structural Reading & Issue Binding',
+      icon: <Sparkles size={14} className="text-[#109E6C]" />,
+    },
+    {
+      id: 'tailor',
+      code: '02',
+      label: 'The Tailor',
+      subtitle: 'Taste Calibration & Style DNA',
+      icon: <Wand2 size={14} className="text-[#109E6C]" />,
+    },
+    {
+      id: 'scry',
+      code: '03',
+      label: 'Scry Engine',
+      subtitle: '6 Discovery Modes & Directives',
+      icon: <Compass size={14} className="text-[#109E6C]" />,
+    },
+    {
+      id: 'graph',
+      code: '04',
+      label: 'Taste Graph',
+      subtitle: '3D Constellation & 2D Map',
+      icon: <Network size={14} className="text-[#109E6C]" />,
+    },
+    {
+      id: 'archive',
+      code: '05',
+      label: 'Stands & Pocket',
+      subtitle: 'Foldered Specimen Cabinet',
+      icon: <Archive size={14} className="text-[#109E6C]" />,
+    },
+    {
+      id: 'mirror',
+      code: '06',
+      label: 'Obsidian Mirror',
+      subtitle: '5-Part Contemplative Synthesis',
+      icon: <Eye size={14} className="text-[#109E6C]" />,
+    },
+    {
+      id: 'darkroom',
+      code: '07',
+      label: 'The Darkroom',
+      subtitle: 'Image Reading & Shaders',
+      icon: <Sliders size={14} className="text-[#109E6C]" />,
+    },
+    {
+      id: 'clique',
+      code: '09',
+      label: 'The Proscenium',
+      subtitle: 'Public exhibitions, curated works & private circles.',
+      icon: <Radio size={14} className="text-[#6E1E24]" />,
+    },
+    {
+      id: 'the_edit',
+      code: '10',
+      label: 'The Edit',
+      subtitle: 'Publishing & Shopify Embeds',
+      icon: <ShoppingBag size={14} className="text-[#109E6C]" />,
+    },
+    {
+      id: 'wardrobe',
+      code: '11',
+      label: 'The Wardrobe',
+      subtitle: 'Garments, Objects & Capsules',
+      icon: <Shirt size={14} className="text-[#109E6C]" />,
+    },
+    {
+      id: 'profile',
+      code: '12',
+      label: 'Identity Vault',
+      subtitle: 'Cosmic Coordinates & Swan Status',
+      icon: <User size={14} className="text-[#109E6C]" />,
+    },
+    {
+      id: 'colophon',
+      code: '13',
+      label: 'The Colophon',
+      subtitle: 'Origin, Methodology & Chamber Guide',
+      icon: <Feather size={14} className="text-[#109E6C]" />,
+    },
+  ];
+
+  const activeChamberObj = chambers.find((c) => c.id === activeView);
+  const workbenchData = CHAMBER_WORKBENCH_DATA[activeView] || CHAMBER_WORKBENCH_DATA.studio;
+
+  const isTaskDone = (taskId: string, defaultDone?: boolean) => {
+    if (taskId in completedTaskIds) {
+      return completedTaskIds[taskId];
+    }
+    return Boolean(defaultDone);
+  };
+
+  const toggleTaskDone = (taskId: string, defaultDone?: boolean) => {
+    setCompletedTaskIds((prev) => ({
+      ...prev,
+      [taskId]: !isTaskDone(taskId, defaultDone),
+    }));
+  };
+
+  const completedCount = workbenchData.tasks.filter((t) => isTaskDone(t.id, t.done)).length;
+
+  return (
+    <>
+      {/* Backdrop when spring drawer or mobile overflow menu is open */}
+      <AnimatePresence>
+        {(isDrawerOpen || isMobileOverflowOpen) && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => {
+              setIsDrawerOpen(false);
+              setIsMobileOverflowOpen(false);
+            }}
+            aria-hidden="true"
+            className={`fixed inset-0 z-40 ${
+              isDrawerOpen ? 'bg-black/30 backdrop-blur-[2px]' : 'bg-transparent'
+            }`}
+          />
+        )}
+      </AnimatePresence>
+
+      <header
+        ref={headerRef}
+        style={{
+          backgroundColor: 'var(--color-surface)',
+          color: 'var(--color-foreground)',
+          borderColor: 'var(--color-border)',
+        }}
+        className="sticky top-0 z-40 bg-nous-surface text-nous-text border-b border-nous-border transition-colors duration-200 pt-[env(safe-area-inset-top,0px)] shadow-2xs"
+      >
+        {/* Single-Tier Masthead Bar with Flex-Grow Layout & Mobile '···' Overflow Menu */}
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-20 sm:h-24 flex items-center justify-between gap-2 sm:gap-4 relative">
+          {/* Left Column: Flex-1 Chamber indicator / Quick Badge */}
+          <div className="flex-1 flex items-center justify-start min-w-0">
+            <button
+              type="button"
+              onClick={() => onSelectView(activeView)}
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-nous-border bg-nous-panel text-nous-subtle hover:text-nous-text hover:border-nous-text transition-colors text-[10px] font-mono font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <span>
+                {activeView === 'clique'
+                  ? 'PROSCENIUM'
+                  : activeView.replace(/_/g, ' ').toUpperCase()}
+              </span>
+            </button>
+          </div>
+
+          {/* Center Column: Un-collidable Protected Mimi Name & Sub-Navigation */}
+          <div className="flex-none sm:flex-1 flex flex-col items-center justify-center text-center gap-1 z-20 px-2 min-w-fit">
+            <a
+              href="#studio"
+              onClick={(e) => {
+                e.preventDefault();
+                onResetAppState();
+                onSelectView('studio');
+                setIsDrawerOpen(false);
+                setIsMobileOverflowOpen(false);
+              }}
+              aria-label="Mimi Home"
+              style={{ color: 'var(--color-foreground)' }}
+              className="inline-flex items-center justify-center text-nous-text hover:opacity-80 transition-opacity rounded-md focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
+            >
+              <span
+                style={{ color: 'var(--color-foreground)' }}
+                className="font-serif italic font-normal text-3xl sm:text-4xl tracking-tight text-nous-text leading-none select-none whitespace-nowrap"
+              >
+                Mimi
+              </span>
+            </a>
+
+            <div className="flex items-center gap-2 sm:gap-3 font-mono text-[8.5px] sm:text-[9.5px] uppercase tracking-[0.2em] sm:tracking-[0.24em] text-nous-subtle whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => onSelectView('studio')}
+                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'studio' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
+              >
+                STUDIO
+              </button>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={() => onSelectView('scry')}
+                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'scry' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
+              >
+                SCRY
+              </button>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={() => onSelectView('archive')}
+                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'archive' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
+              >
+                ATELIER
+              </button>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={() => onSelectView('tailor')}
+                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'tailor' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
+              >
+                TAILOR
+              </button>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={() => onSelectView('colophon')}
+                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'colophon' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
+              >
+                COLOPHON
+              </button>
+            </div>
+          </div>
+
+          {/* Right Column: Flex-1 Clean Action Icons Group with Desktop Inline Icons & Mobile Overflow */}
+          <div className="flex-1 flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 min-w-0 relative">
+            {/* Desktop Only: Visitor Handle */}
+            <button
+              type="button"
+              onClick={onOpenIdentityShare}
+              aria-label={`Open Identity Badge for @${userHandle}`}
+              title={`Visitor Identity: @${userHandle}`}
+              className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-nous-border bg-nous-panel text-nous-text hover:border-nous-text transition-colors shadow-2xs font-mono text-xs truncate max-w-[180px] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
+            >
+              {profile?.photoURL ? (
+                <img
+                  src={profile.photoURL}
+                  alt={userHandle}
+                  className="w-4 h-4 rounded-full object-cover shrink-0 border border-[#109E6C]/50"
+                />
+              ) : (
+                <User size={12} className="text-nous-text shrink-0" />
+              )}
+              <span className="truncate font-semibold">@{userHandle}</span>
+              {headerTierEmoji && (
+                <span
+                  aria-label={isFounderPatron ? 'Highest Tier Swan Patron' : 'Entry Ghost Tier'}
+                  title={isFounderPatron ? 'Proscenium Patron · Highest Tier 🦢' : 'Reader / Ghost Entry Tier 👻'}
+                  className="shrink-0"
+                >
+                  {headerTierEmoji}
+                </span>
+              )}
+            </button>
+
+            {/* Desktop Only: ⌘K Quick Jump Trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onOpenCommand();
+              }}
+              aria-label="Open Quick Command Index"
+              title="Search & Jump (⌘K)"
+              className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-nous-border bg-nous-panel text-nous-text items-center justify-center hover:border-nous-text transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
+            >
+              <Search size={13} className="text-nous-text" />
+            </button>
+
+            {/* Desktop Only: Zen Mode Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onToggleZenMode?.();
+              }}
+              aria-label="Toggle Zen Mode"
+              title="Zen Mode (⌘⇧Z)"
+              className="hidden sm:inline-flex w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-nous-border bg-nous-panel text-nous-text items-center justify-center hover:border-nous-text transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
+            >
+              <Maximize2 size={13} className="text-nous-text" />
+            </button>
+
+            {/* Desktop Only: Light / Dark Appearance Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('medium');
+                toggleTheme();
+              }}
+              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-nous-border bg-nous-panel text-nous-text items-center justify-center hover:border-nous-text transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
+            >
+              {theme === 'dark' ? <Moon size={13} /> : <Sun size={13} />}
+            </button>
+
+            {/* Mobile Overflow '···' Button (Visible only on sm:hidden) */}
+            <button
+              type="button"
+              aria-expanded={isMobileOverflowOpen}
+              onClick={() => {
+                triggerHaptic('light');
+                setIsDrawerOpen(false);
+                setIsMobileOverflowOpen((prev) => !prev);
+              }}
+              aria-label="Open Mobile Menu Options"
+              title="More Actions (···)"
+              className="sm:hidden w-8 h-8 rounded-full border border-nous-border bg-nous-panel text-nous-text flex items-center justify-center hover:border-nous-text transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
+            >
+              <MoreHorizontal size={15} className="text-nous-text" />
+            </button>
+
+            {/* Top-Right Down-Caret (🔻) Workbench Spring Drawer Trigger */}
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.9 }}
+              onClick={() => {
+                triggerHaptic('selection');
+                setIsMobileOverflowOpen(false);
+                setIsDrawerOpen((prev) => !prev);
+              }}
+              aria-expanded={isDrawerOpen}
+              aria-label={
+                isDrawerOpen
+                  ? 'Fold Workbench Drawer Back Into Header'
+                  : 'Sling Open Workbench & Folio Drawer'
+              }
+              title={isDrawerOpen ? 'Close Workbench Drawer' : 'Open Workbench & Folio Drawer'}
+              style={
+                isDrawerOpen
+                  ? {
+                      backgroundColor: 'var(--color-accent)',
+                      color: 'var(--color-on-accent)',
+                      borderColor: 'var(--color-accent)',
+                    }
+                  : undefined
+              }
+              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                isDrawerOpen
+                  ? 'bg-nous-accent text-[var(--color-on-accent)] border-nous-accent'
+                  : 'bg-nous-panel border-nous-border text-nous-text hover:border-nous-text'
+              }`}
+            >
+              <motion.svg
+                width="11"
+                height="10"
+                viewBox="0 0 12 10"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                animate={{ rotate: isDrawerOpen ? 180 : 0 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 24 }}
+                className={isDrawerOpen ? 'text-[var(--color-on-accent)]' : 'text-nous-text'}
+                aria-hidden="true"
+              >
+                <path
+                  d="M6 9.5L0.803848 0.5L11.1962 0.5L6 9.5Z"
+                  fill="currentColor"
+                />
+              </motion.svg>
+            </motion.button>
+
+            {/* Mobile Popover Menu when '···' is clicked */}
+            <AnimatePresence>
+              {isMobileOverflowOpen && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95, y: 4 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 4 }}
+                  transition={{ duration: 0.15 }}
+                  style={{
+                    backgroundColor: 'var(--color-surface-raised, var(--color-surface))',
+                    color: 'var(--color-foreground)',
+                    borderColor: 'var(--color-border)',
+                  }}
+                  className="sm:hidden absolute right-0 top-11 z-[70] min-w-[210px] p-2 rounded-2xl border border-nous-border bg-white dark:bg-[#161514] text-nous-text shadow-2xl space-y-1"
+                >
+                  {/* Quick Search */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileOverflowOpen(false);
+                      onOpenCommand();
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Search size={14} />
+                      <span>Search (⌘K)</span>
+                    </span>
+                  </button>
+
+                  {/* Theme Toggle */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleTheme();
+                      setIsMobileOverflowOpen(false);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      {theme === 'dark' ? <Moon size={14} /> : <Sun size={14} />}
+                      <span>Mode: {theme.toUpperCase()}</span>
+                    </span>
+                  </button>
+
+                  {/* Zen Mode */}
+                  {onToggleZenMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleZenMode();
+                        setIsMobileOverflowOpen(false);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Maximize2 size={14} />
+                        <span>{isZenMode ? 'Exit Zen Mode' : 'Zen Mode'}</span>
+                      </span>
+                    </button>
+                  )}
+
+                  {/* Identity / User Profile */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileOverflowOpen(false);
+                      onOpenIdentityShare();
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer border-t border-nous-border/50 pt-2 mt-1"
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      <User size={14} />
+                      <span className="truncate">@{userHandle}</span>
+                    </span>
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+
+        {/* Sling-Out Spring Drawer (Workbench + Archival Folio Grid) */}
+        <AnimatePresence>
+          {isDrawerOpen && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{
+                height: 'auto',
+                opacity: 1,
+                transition: {
+                  height: { type: 'spring', stiffness: 420, damping: 28, mass: 0.85 },
+                  opacity: { duration: 0.16 },
+                },
+              }}
+              exit={{
+                height: 0,
+                opacity: 0,
+                transition: {
+                  height: { type: 'spring', stiffness: 460, damping: 34, mass: 0.75 },
+                  opacity: { duration: 0.14 },
+                },
+              }}
+              className="overflow-hidden border-t border-nous-border bg-nous-surface text-nous-text shadow-2xl origin-top"
+            >
+              <motion.div
+                initial={{ y: -24, scaleY: 0.96 }}
+                animate={{
+                  y: 0,
+                  scaleY: 1,
+                  transition: { type: 'spring', stiffness: 440, damping: 24, mass: 0.8 },
+                }}
+                exit={{
+                  y: -16,
+                  scaleY: 0.97,
+                  transition: { duration: 0.14 },
+                }}
+                className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-4 space-y-6 max-h-[82vh] overflow-y-auto no-scrollbar origin-top"
+              >
+                {/* Section 00: Live Chamber Workbench & Voice Engine */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  {/* Active Chamber Workbench Card */}
+                  <div className="lg:col-span-7 p-4 sm:p-5 rounded-2xl border border-nous-border bg-nous-panel shadow-2xs flex flex-col justify-between gap-4">
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-3 border-b border-nous-border/70 pb-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="w-2 h-2 rounded-full"
+                              style={{ backgroundColor: 'var(--color-accent)' }}
+                            />
+                            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-nous-subtle">
+                              00 // ACTIVE WORKBENCH · {workbenchData.stageLabel}
+                            </span>
+                          </div>
+                          <h3 className="font-serif italic text-xl font-semibold text-nous-text mt-0.5">
+                            {workbenchData.title}
+                          </h3>
+                        </div>
+                        <span className="font-mono text-[10px] font-bold uppercase tracking-widest px-2.5 py-1 rounded-full bg-nous-surface border border-nous-border text-nous-subtle shrink-0">
+                          {completedCount} / {workbenchData.tasks.length} READY
+                        </span>
+                      </div>
+
+                      {/* Interactive Chamber Tasks Checklist */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
+                        {workbenchData.tasks.map((task) => {
+                          const done = isTaskDone(task.id, task.done);
+                          return (
+                            <button
+                              key={task.id}
+                              type="button"
+                              onClick={() => toggleTaskDone(task.id, task.done)}
+                              className="flex items-start gap-2.5 text-left text-xs leading-snug py-1 group cursor-pointer"
+                            >
+                              {done ? (
+                                <CheckCircle2
+                                  size={14}
+                                  className="text-nous-text shrink-0 mt-0.5 transition-transform group-hover:scale-110"
+                                />
+                              ) : (
+                                <Circle
+                                  size={14}
+                                  className="text-nous-subtle group-hover:text-nous-text shrink-0 mt-0.5 transition-colors"
+                                />
+                              )}
+                              <div className="flex-1 min-w-0">
+                                <span
+                                  className={
+                                    done
+                                      ? 'text-nous-subtle line-through'
+                                      : 'text-nous-text group-hover:opacity-80 transition-opacity'
+                                  }
+                                >
+                                  {task.label}
+                                </span>
+                                {task.required && !done && (
+                                  <span className="ml-1.5 text-[9.5px] font-mono uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                                    *req
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Recommended Next Action Bar */}
+                    {workbenchData.nextAction && (
+                      <div className="pt-3 border-t border-nous-border/70 flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
+                          NEXT PROTOCOL:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (workbenchData.nextView) {
+                              onSelectView(workbenchData.nextView);
+                            }
+                            setIsDrawerOpen(false);
+                          }}
+                          style={{
+                            backgroundColor: 'var(--color-accent)',
+                            color: 'var(--color-on-accent)',
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full font-mono text-[10px] font-bold uppercase tracking-[0.16em] hover:opacity-95 transition-opacity cursor-pointer shadow-2xs"
+                        >
+                          <span>{workbenchData.nextAction}</span>
+                          <ArrowRight size={12} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Mimi::you Voice Engine & Identity Card */}
+                  <div className="lg:col-span-5 p-4 sm:p-5 rounded-2xl border border-nous-border bg-nous-panel flex flex-col justify-between gap-4 shadow-2xs">
+                    <div className="flex items-start gap-3.5">
+                      <div className="p-3 rounded-xl bg-[#0E0D0D] text-white shrink-0 shadow-2xs border border-white/10">
+                        <MimiWordmark height={26} variant="white" title={null} />
+                      </div>
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className="w-2 h-2 rounded-full animate-pulse"
+                            style={{ backgroundColor: 'var(--color-accent)' }}
+                          />
+                          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-nous-text">
+                            VOICE ENGINE: MIMI::YOU
+                          </span>
+                          <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                            24KHZ WAV
+                          </span>
+                        </div>
+                        <p className="font-serif italic text-xs sm:text-sm text-nous-subtle leading-relaxed">
+                          “Hello darling, I’m Mimi. Not quite a muse, not quite a machine...”
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-nous-border/70">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsDrawerOpen(false);
+                            onOpenIdentityShare();
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text transition-colors font-mono text-[10px] font-semibold truncate cursor-pointer"
+                        >
+                          <User size={11} className="text-nous-text shrink-0" />
+                          <span className="truncate">@{userHandle}</span>
+                          {headerTierEmoji && <span className="shrink-0">{headerTierEmoji}</span>}
+                        </button>
+                        {(hasActiveSovereignToken(user?.uid || profile?.uid || 'ghost_user') ||
+                          (typeof window !== 'undefined' && Boolean(localStorage.getItem('mimi_active_sovereign_key_id')))) && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#109E6C]/20 border border-[#109E6C]/40 text-emerald-400 font-mono text-[8px] uppercase tracking-wider font-bold">
+                            <Shield size={10} />
+                            MIMI KEY
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleToggleMimiVoice}
+                        disabled={isLoadingMimi}
+                        style={{
+                          backgroundColor: 'var(--color-accent)',
+                          color: 'var(--color-on-accent)',
+                        }}
+                        className="px-4 py-2 rounded-full font-sans text-[10px] font-bold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity shrink-0 shadow-2xs cursor-pointer"
+                      >
+                        {isLoadingMimi ? (
+                          <>
+                            <Loader2 size={12} className="animate-spin" />
+                            <span>LOADING...</span>
+                          </>
+                        ) : isPlayingMimi ? (
+                          <>
+                            <Square size={10} />
+                            <span>STOP INTRO (4:42)</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 size={12} />
+                            <span>SAMPLE VOICE (4:42)</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 01: Editorial Chambers Grid */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between px-1 gap-2">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                      01 // EDITORIAL CHAMBERS
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {canDockRail && onTogglePinRail && (
+                        <button
+                          type="button"
+                          data-testid="header-pin-rail-btn"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            onTogglePinRail();
+                            setIsDrawerOpen(false);
+                          }}
+                          className={`hidden lg:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-mono text-[8.5px] uppercase tracking-wider transition-colors cursor-pointer ${
+                            isRailPinned
+                              ? 'bg-[#109E6C]/15 border-[#109E6C] text-[#0D7A53] dark:text-emerald-300 font-bold'
+                              : 'bg-nous-panel border-nous-border text-nous-subtle hover:text-nous-text hover:border-nous-text'
+                          }`}
+                        >
+                          {isRailPinned ? <PinOff size={10} /> : <Pin size={10} />}
+                          <span>{isRailPinned ? 'Unpin Rail' : 'Pin Side Rail'}</span>
+                        </button>
+                      )}
+                      <span className="font-mono text-[9px] text-nous-subtle">
+                        ACTIVE: {activeView.toUpperCase()}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {chambers.map((ch) => {
+                      const active = activeView === ch.id;
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          onClick={() => {
+                            onResetAppState();
+                            onSelectView(ch.id);
+                            setIsDrawerOpen(false);
+                          }}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: 'var(--color-selection)',
+                                  borderColor: 'var(--color-accent)',
+                                  color: 'var(--color-foreground)',
+                                }
+                              : undefined
+                          }
+                          className={`p-3.5 rounded-2xl border text-left flex items-start justify-between gap-3 transition-all cursor-pointer ${
+                            active
+                              ? 'shadow-xs'
+                              : 'bg-nous-panel border-nous-border text-nous-text hover:border-nous-text shadow-2xs'
+                          }`}
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10px] opacity-75">
+                                {ch.code}
+                              </span>
+                              {ch.icon}
+                              <span className="font-serif italic text-lg leading-none font-medium">
+                                {ch.label}
+                              </span>
+                            </div>
+                            <p className="font-sans text-[10.5px] text-nous-subtle truncate">
+                              {ch.subtitle}
+                            </p>
+                          </div>
+
+                          {active && (
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0 mt-1"
+                              style={{ backgroundColor: 'var(--color-accent)' }}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Section 02: Chromatic Palette Selection */}
+                <div className="pt-3 border-t border-nous-border/60">
+                  <PalettePicker />
+                </div>
+
+                {/* Sonic Decoupling Soundscape Mixer */}
+                <div className="pt-3 border-t border-nous-border/60">
+                  <div className="p-4 rounded-2xl border border-nous-border bg-nous-panel space-y-3.5 shadow-2xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Volume2 size={14} style={{ color: 'var(--color-accent)' }} />
+                        <div className="min-w-0">
+                          <span className="font-mono text-[9.5px] text-nous-subtle uppercase tracking-wider block">
+                            SONIC DECOUPLING ·{' '}
+                            {sonicDecouplingEnabled
+                              ? `ACTIVE (${Math.round(soundscapeVolume * 100)}%)`
+                              : 'STANDBY'}
+                          </span>
+                          <h4 className="font-serif italic text-sm font-semibold text-nous-text truncate">
+                            Ambient Soundscape Mixer
+                          </h4>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('success');
+                          const nextEnabled = !sonicDecouplingEnabled;
+                          // Synchronously unlock & start/stop audio inside user click gesture for iOS Safari
+                          if (nextEnabled) {
+                            soundscapeEngine.start(soundscapePreset, soundscapeVolume);
+                          } else {
+                            soundscapeEngine.stop();
+                          }
+                          setSonicDecouplingEnabled(nextEnabled);
+                        }}
+                        style={{
+                          backgroundColor: sonicDecouplingEnabled ? 'var(--color-accent)' : 'var(--color-surface)',
+                          color: sonicDecouplingEnabled ? 'var(--color-on-accent)' : 'var(--color-foreground)',
+                          borderColor: 'var(--color-border)',
+                        }}
+                        className="px-3.5 py-1.5 rounded-lg border text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0 whitespace-nowrap"
+                      >
+                        {sonicDecouplingEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                        {sonicDecouplingEnabled ? 'SOUNDSCAPE ON' : 'MUTE'}
+                      </button>
+                    </div>
+
+                    {/* 4 Acoustic Profile Presets */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {SOUNDSCAPE_PRESETS.map((preset) => {
+                        const isSelected = soundscapePreset === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              setSoundscapePreset(preset.id);
+                              soundscapeEngine.setPreset(preset.id);
+                              if (!sonicDecouplingEnabled) {
+                                soundscapeEngine.start(preset.id, soundscapeVolume);
+                                setSonicDecouplingEnabled(true);
+                              }
+                            }}
+                            style={
+                              isSelected
+                                ? {
+                                    backgroundColor: 'var(--color-accent)',
+                                    color: 'var(--color-on-accent)',
+                                    borderColor: 'var(--color-accent)',
+                                  }
+                                : undefined
+                            }
+                            className={`px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                              isSelected
+                                ? 'shadow-2xs'
+                                : 'bg-nous-surface border-nous-border text-nous-text hover:border-nous-text'
+                            }`}
+                          >
+                            <span className="block font-mono text-[9px] font-bold uppercase tracking-wider truncate">
+                              {preset.label}
+                            </span>
+                            <span className="block font-mono text-[8px] opacity-75 truncate">
+                              {preset.frequencyLabel}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Inline Track Metadata, Transport Controls, Visualizer & Profile Selector */}
+                    <SonicDecouplingPlayer isActive={true} inline={true} />
+
+                    {/* Gain / Volume Control */}
+                    <div className="flex items-center gap-3 pt-1">
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle shrink-0">
+                        GAIN
+                      </span>
+                      <input
+                        type="range"
+                        aria-label="Soundscape Gain Volume"
+                        min={0.05}
+                        max={1}
+                        step={0.05}
+                        value={soundscapeVolume}
+                        onChange={(e) => {
+                          const nextVol = Number(e.target.value);
+                          setSoundscapeVolume(nextVol);
+                          soundscapeEngine.setVolume(nextVol);
+                        }}
+                        className="flex-1 accent-[#141413] dark:accent-emerald-400 cursor-pointer h-1.5"
+                      />
+                      <span className="font-mono text-[9.5px] font-semibold tabular-nums text-nous-text w-9 text-right shrink-0">
+                        {Math.round(soundscapeVolume * 100)}%
+                      </span>
+                    </div>
+
+                    <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                      {
+                        SOUNDSCAPE_PRESETS.find((p) => p.id === soundscapePreset)
+                          ?.subtitle
+                      }
+                    </p>
+                  </div>
+                </div>
+
+                {/* Section 03: Utilities & System Protocols */}
+                <div className="space-y-2 pt-2 border-t border-nous-border/60">
+                  <span className="block font-mono text-[9.5px] uppercase tracking-[0.24em] text-nous-subtle font-bold px-1">
+                    03 // SYSTEM UTILITIES & PROTOCOLS
+                  </span>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsDrawerOpen(false);
+                        onOpenIdentityShare();
+                      }}
+                      className="p-2.5 rounded-xl border border-nous-border bg-nous-panel text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
+                    >
+                      <Share2 size={12} className="text-nous-subtle" />
+                      <span>SOVEREIGN SHARE</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsDrawerOpen(false);
+                        onOpenCuratorNote();
+                      }}
+                      className="p-2.5 rounded-xl border border-nous-border bg-nous-panel text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
+                    >
+                      <Info size={12} className="text-nous-subtle" />
+                      <span>CURATOR NOTE</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsDrawerOpen(false);
+                        onOpenSentinel();
+                      }}
+                      className="p-2.5 rounded-xl border border-nous-border bg-nous-panel text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
+                    >
+                      <Shield size={12} className="text-nous-subtle" />
+                      <span>SENTINEL ESCAPE</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsDrawerOpen(false);
+                        onOpenOnboarding();
+                      }}
+                      className="p-2.5 rounded-xl border border-[#109E6C]/40 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-[#109E6C] transition-colors cursor-pointer"
+                    >
+                      <Sparkles size={12} className="text-[#109E6C]" />
+                      <span>DOLL SUITE LIKENESS</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsDrawerOpen(false);
+                        onOpenOnboarding();
+                      }}
+                      className="p-2.5 rounded-xl border border-nous-border bg-nous-panel text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
+                    >
+                      <HelpCircle size={12} className="text-nous-subtle" />
+                      <span>ONBOARDING GUIDE</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsDrawerOpen(false);
+                        onOpenSystemManual();
+                      }}
+                      className="p-2.5 rounded-xl border border-nous-border bg-nous-panel text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
+                    >
+                      <BookOpen size={12} className="text-nous-subtle" />
+                      <span>SYSTEM MANUAL & TOS</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsDrawerOpen(false);
+                        onResetAppState();
+                        onSelectView('colophon');
+                      }}
+                      className="p-2.5 rounded-xl border border-nous-border bg-nous-panel text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
+                    >
+                      <Feather size={12} className="text-[#109E6C]" />
+                      <span>COLOPHON & GUIDE</span>
+                    </button>
+
+                    {onOpenPatronageModal && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsDrawerOpen(false);
+                          onOpenPatronageModal();
+                        }}
+                        className="p-2.5 rounded-xl border border-nous-border bg-nous-panel text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
+                      >
+                        <Key size={12} className="text-[#109E6C]" />
+                        <span>PATRONAGE & MIMI KEY</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Bottom Spring Latch Handle inside Open Drawer */}
+                <div className="pt-2 border-t border-nous-border/60 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setIsDrawerOpen(false)}
+                    className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full font-mono text-[9.5px] uppercase tracking-[0.22em] text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                  >
+                    <svg
+                      width="10"
+                      height="8"
+                      viewBox="0 0 12 10"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      className="rotate-180 text-nous-text"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M6 9.5L0.803848 0.5L11.1962 0.5L6 9.5Z"
+                        fill="currentColor"
+                      />
+                    </svg>
+                    <span>FOLD WORKBENCH INTO HEADER</span>
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </header>
+    </>
+  );
+};

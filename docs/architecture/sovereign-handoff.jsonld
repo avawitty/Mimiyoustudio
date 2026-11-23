@@ -1,0 +1,2251 @@
+{
+  "@context": {
+    "@vocab": "https://schema.org/",
+    "schema": "https://schema.org/",
+    "mimi": "https://www.mimi.you/ontology/codex-handoff#",
+    "hasPart": {
+      "@id": "schema:hasPart",
+      "@type": "@id"
+    },
+    "about": {
+      "@id": "schema:about",
+      "@type": "@id"
+    },
+    "isBasedOn": {
+      "@id": "schema:isBasedOn",
+      "@type": "@id"
+    },
+    "dependsOn": {
+      "@id": "mimi:dependsOn",
+      "@type": "@id"
+    },
+    "implementedBy": {
+      "@id": "mimi:implementedBy",
+      "@type": "@id"
+    },
+    "produces": {
+      "@id": "mimi:produces",
+      "@type": "@id"
+    },
+    "consumes": {
+      "@id": "mimi:consumes",
+      "@type": "@id"
+    },
+    "ownedBy": {
+      "@id": "mimi:ownedBy",
+      "@type": "@id"
+    },
+    "verifiedAgainst": {
+      "@id": "mimi:verifiedAgainst",
+      "@type": "@id"
+    },
+    "status": "mimi:status",
+    "priority": "mimi:priority",
+    "acceptanceCriteria": "mimi:acceptanceCriteria",
+    "evidenceClass": "mimi:evidenceClass",
+    "assertionType": "mimi:assertionType"
+  },
+  "@graph": [
+    {
+      "@id": "urn:mimi:sovereign-architecture:handoff/2026-11-20",
+      "@type": [
+        "TechArticle",
+        "mimi:EngineeringHandoff"
+      ],
+      "name": "Mimi::you — The Sovereign Architecture | Codex Comprehensive Handoff",
+      "dateCreated": "2026-11-20",
+      "inLanguage": "en",
+      "version": "2.0-synthesis",
+      "description": "Opinionated end-to-end product canon and verification-first Codex architecture handoff. Encodes the existing chamber map, missing contracts, proposed internal instruments, data model, workflows, tests, risk register, and release boundaries.",
+      "about": "urn:mimi:sovereign-architecture:product/mimiyou",
+      "mimi:thesis": "Mimi does not primarily need more rooms; it needs one reliable, creator-authorized transformation from captured material to observed evidence to approved direction to used context to editable artifact to private edition to public projection and returnable memory.",
+      "mimi:architectureMandate": "Complete the connective tissue. Preserve existing chamber identity, existing data/routes, the creator-authoritative editable zine, and the seven-plate legacy compatibility path. Consolidate overlapping services, not distinct creator purposes.",
+      "mimi:sourceOfTruthRule": "Code checked in the selected commit is source-observed, never assumed deployed. Conversation-supplied workspace reports are unverified until inspected in the target branch. Product proposals are design intent, not existing implementations. Tests locally reported passing do not establish live Firebase/Vercel/Stripe behavior.",
+      "mimi:readOrder": [
+        "Product thesis and evidence hierarchy",
+        "Current chamber ownership and gaps",
+        "Five missing connective contracts",
+        "Data objects and authorization invariants",
+        "Journeys and acceptance tests",
+        "P0/P1/P2 implementation queue",
+        "Explicit deployment stop conditions"
+      ],
+      "mimi:executionAuthority": "Design and audit handoff. No authorization to change infrastructure, merge PRs, deploy Firestore rules, promote production, activate Stripe prices, or publish creator data.",
+      "mimi:mostImportantDecision": "Do not add five top-level chambers. The proposed Editorial Baton, Evidence Ledger, Edition Register, Exposure Ledger, and Build Brief Compiler are primarily services and contextual instruments in current chambers.",
+      "mimi:terminologyRule": "Reuse the Mimi lexicon; names such as Lacuna Register and Double-Entry Edition designate optional internal views, not new navigation destinations.",
+      "hasPart": [
+        "urn:mimi:sovereign-architecture:product/mimiyou",
+        "urn:mimi:sovereign-architecture:evidence/repo-main",
+        "urn:mimi:sovereign-architecture:evidence/workspace-transcript",
+        "urn:mimi:sovereign-architecture:evidence/product-history",
+        "urn:mimi:sovereign-architecture:invariant/blank-account",
+        "urn:mimi:sovereign-architecture:invariant/selection",
+        "urn:mimi:sovereign-architecture:invariant/creator-authority",
+        "urn:mimi:sovereign-architecture:invariant/editable-authority",
+        "urn:mimi:sovereign-architecture:invariant/state-honesty",
+        "urn:mimi:sovereign-architecture:invariant/privacy",
+        "urn:mimi:sovereign-architecture:invariant/immutable-lineage",
+        "urn:mimi:sovereign-architecture:invariant/provenance",
+        "urn:mimi:sovereign-architecture:invariant/sovereignty",
+        "urn:mimi:sovereign-architecture:invariant/commercial",
+        "urn:mimi:sovereign-architecture:invariant/safe-release",
+        "urn:mimi:sovereign-architecture:invariant/identity",
+        "urn:mimi:sovereign-architecture:existing/studio",
+        "urn:mimi:sovereign-architecture:existing/tailor",
+        "urn:mimi:sovereign-architecture:existing/taste",
+        "urn:mimi:sovereign-architecture:existing/pocket",
+        "urn:mimi:sovereign-architecture:existing/scry",
+        "urn:mimi:sovereign-architecture:existing/darkroom",
+        "urn:mimi:sovereign-architecture:existing/dolls",
+        "urn:mimi:sovereign-architecture:existing/identity",
+        "urn:mimi:sovereign-architecture:existing/continuum",
+        "urn:mimi:sovereign-architecture:existing/scribe",
+        "urn:mimi:sovereign-architecture:existing/press",
+        "urn:mimi:sovereign-architecture:existing/proscenium",
+        "urn:mimi:sovereign-architecture:existing/wardrobe",
+        "urn:mimi:sovereign-architecture:existing/obsidian",
+        "urn:mimi:sovereign-architecture:existing/governance",
+        "urn:mimi:sovereign-architecture:existing/installation",
+        "urn:mimi:sovereign-architecture:proposal/editorial-baton",
+        "urn:mimi:sovereign-architecture:proposal/evidence-ledger",
+        "urn:mimi:sovereign-architecture:proposal/edition-register",
+        "urn:mimi:sovereign-architecture:proposal/exposure-ledger",
+        "urn:mimi:sovereign-architecture:proposal/build-brief-compiler",
+        "urn:mimi:sovereign-architecture:proposal/identity-migration",
+        "urn:mimi:sovereign-architecture:proposal/media-synthesis",
+        "urn:mimi:sovereign-architecture:proposal/scribe-capture",
+        "urn:mimi:sovereign-architecture:proposal/professional-evidence",
+        "urn:mimi:sovereign-architecture:proposal/commerce-proof",
+        "urn:mimi:sovereign-architecture:model/SourcePassport",
+        "urn:mimi:sovereign-architecture:model/EvidenceEntry",
+        "urn:mimi:sovereign-architecture:model/LacunaRecord",
+        "urn:mimi:sovereign-architecture:model/InferenceProposal",
+        "urn:mimi:sovereign-architecture:model/ConsentReceipt",
+        "urn:mimi:sovereign-architecture:model/ContextGrant",
+        "urn:mimi:sovereign-architecture:model/EditorialBatonPacket",
+        "urn:mimi:sovereign-architecture:model/UsedContextReceipt",
+        "urn:mimi:sovereign-architecture:model/ProofVersion",
+        "urn:mimi:sovereign-architecture:model/TreatmentNegative",
+        "urn:mimi:sovereign-architecture:model/TreatmentDerivativeRecord",
+        "urn:mimi:sovereign-architecture:model/IssueAuthoringEnvelope",
+        "urn:mimi:sovereign-architecture:model/EditionRevision",
+        "urn:mimi:sovereign-architecture:model/PublicApertureProjection",
+        "urn:mimi:sovereign-architecture:model/ExposureEvent",
+        "urn:mimi:sovereign-architecture:model/AuthorizedOperationRecord",
+        "urn:mimi:sovereign-architecture:model/MediaSynthesisExport",
+        "urn:mimi:sovereign-architecture:model/BuildBriefDeltaItem",
+        "urn:mimi:sovereign-architecture:model/AccountMigrationReceipt",
+        "urn:mimi:sovereign-architecture:journey/blank-guest",
+        "urn:mimi:sovereign-architecture:journey/scry-to-studio",
+        "urn:mimi:sovereign-architecture:journey/tailor-issue",
+        "urn:mimi:sovereign-architecture:journey/optical-reuse",
+        "urn:mimi:sovereign-architecture:journey/publish-privacy",
+        "urn:mimi:sovereign-architecture:journey/clique",
+        "urn:mimi:sovereign-architecture:journey/sonic",
+        "urn:mimi:sovereign-architecture:journey/semantic-export",
+        "urn:mimi:sovereign-architecture:journey/commercial",
+        "urn:mimi:sovereign-architecture:journey/codex",
+        "urn:mimi:sovereign-architecture:ticket/gate-00",
+        "urn:mimi:sovereign-architecture:ticket/gate-01",
+        "urn:mimi:sovereign-architecture:ticket/gate-02",
+        "urn:mimi:sovereign-architecture:ticket/gate-03",
+        "urn:mimi:sovereign-architecture:ticket/gate-04",
+        "urn:mimi:sovereign-architecture:ticket/build-05",
+        "urn:mimi:sovereign-architecture:ticket/build-06",
+        "urn:mimi:sovereign-architecture:ticket/build-07",
+        "urn:mimi:sovereign-architecture:ticket/build-08",
+        "urn:mimi:sovereign-architecture:ticket/build-09",
+        "urn:mimi:sovereign-architecture:risk/R-01",
+        "urn:mimi:sovereign-architecture:risk/R-02",
+        "urn:mimi:sovereign-architecture:risk/R-03",
+        "urn:mimi:sovereign-architecture:risk/R-04",
+        "urn:mimi:sovereign-architecture:risk/R-05",
+        "urn:mimi:sovereign-architecture:risk/R-06",
+        "urn:mimi:sovereign-architecture:risk/R-07",
+        "urn:mimi:sovereign-architecture:risk/R-08",
+        "urn:mimi:sovereign-architecture:risk/R-09",
+        "urn:mimi:sovereign-architecture:risk/R-10",
+        "urn:mimi:sovereign-architecture:release/checklist",
+        "urn:mimi:sovereign-architecture:sample/editorial-baton",
+        "urn:mimi:sovereign-architecture:instruction/codex"
+      ],
+      "isBasedOn": [
+        "urn:mimi:sovereign-architecture:evidence/repo-main",
+        "urn:mimi:sovereign-architecture:evidence/workspace-transcript",
+        "urn:mimi:sovereign-architecture:evidence/product-history"
+      ],
+      "mimi:invariantIds": [
+        "urn:mimi:sovereign-architecture:invariant/blank-account",
+        "urn:mimi:sovereign-architecture:invariant/selection",
+        "urn:mimi:sovereign-architecture:invariant/creator-authority",
+        "urn:mimi:sovereign-architecture:invariant/editable-authority",
+        "urn:mimi:sovereign-architecture:invariant/state-honesty",
+        "urn:mimi:sovereign-architecture:invariant/privacy",
+        "urn:mimi:sovereign-architecture:invariant/immutable-lineage",
+        "urn:mimi:sovereign-architecture:invariant/provenance",
+        "urn:mimi:sovereign-architecture:invariant/sovereignty",
+        "urn:mimi:sovereign-architecture:invariant/commercial",
+        "urn:mimi:sovereign-architecture:invariant/safe-release",
+        "urn:mimi:sovereign-architecture:invariant/identity"
+      ],
+      "mimi:proposedCoreIds": [
+        "urn:mimi:sovereign-architecture:proposal/editorial-baton",
+        "urn:mimi:sovereign-architecture:proposal/evidence-ledger",
+        "urn:mimi:sovereign-architecture:proposal/edition-register",
+        "urn:mimi:sovereign-architecture:proposal/exposure-ledger",
+        "urn:mimi:sovereign-architecture:proposal/build-brief-compiler"
+      ],
+      "mimi:currentBranchHead": "1103ad9f74458cd0778c3a8c62c7206143be1510"
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:product/mimiyou",
+      "@type": [
+        "SoftwareApplication",
+        "mimi:ProductCanon"
+      ],
+      "name": "Mimi::you",
+      "alternateName": [
+        "Mimi Studio",
+        "Mimi::you"
+      ],
+      "url": "https://www.mimi.you",
+      "codeRepository": "https://github.com/avawitty/mimiyou",
+      "description": "Private editorial and aesthetic intelligence studio: user-controlled capture, interpretation, approval, composition, and selectively public circulation.",
+      "mimi:ontologyLineage": [
+        "Nous = intelligence substrate",
+        "Mimi = editorial persona and interpretation",
+        "Studio = creator worktable",
+        "Zine = edited authored artifact",
+        "Proscenium = selective public aperture"
+      ],
+      "mimi:primaryLoop": [
+        "Collect",
+        "Read",
+        "Propose",
+        "Approve",
+        "Apply",
+        "Compose",
+        "Review",
+        "Save",
+        "Circulate",
+        "Remember"
+      ],
+      "mimi:primaryOutput": "Creator-owned editable publication draft; rendered plates, reader views, exports and semantic derivatives are projections of an approved revision.",
+      "mimi:interfacePrinciple": "One editorial world with a central composition surface, contextual instruments, progressive disclosure, and provenance visible when consequential; no chamber explosion or dashboardification.",
+      "mimi:visualDNA": [
+        "chic / cryptic / academic editorial",
+        "museum placards and marginalia",
+        "camera-obscura and silver-halide materiality",
+        "serif + mono typographic hierarchy",
+        "deep plum, warm paper, lead-grain dark mode",
+        "mobile instruments as contextual sheets",
+        "avoid green calls-to-action and gratuitous cards"
+      ],
+      "mimi:canonicalNavigation": [
+        "Studio",
+        "Tailor",
+        "Taste Graph",
+        "Signature / Dossier",
+        "Pocket",
+        "Darkroom",
+        "Proscenium",
+        "Identity Vault"
+      ],
+      "mimi:adjacentExistingInstruments": [
+        "Scry",
+        "Scribe",
+        "Continuum",
+        "Dolls",
+        "Obsidian Muse",
+        "Wardrobe",
+        "The Edit",
+        "Thimble",
+        "Clique / Curatorial Salon",
+        "Press / Export"
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:evidence/repo-main",
+      "@type": "mimi:EvidenceRecord",
+      "name": "Direct repository observation — main",
+      "evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repository": "https://github.com/avawitty/mimiyou",
+      "mimi:branch": "main",
+      "mimi:commit": "1103ad9f74458cd0778c3a8c62c7206143be1510",
+      "mimi:commitTimestampUTC": "2026-11-20T19:37:38Z",
+      "mimi:commitMessage": "Merge pull request #6 from avawitty/fix/separate-mimi-and-gemini-keys-20261117",
+      "mimi:inspectionScope": "Repository metadata, recursive main tree, selected sections of living architecture, Studio compiler, chamber contract, blank-account intelligence service, reference resolver and palimpsest utilities. Not a full audit or live test run.",
+      "mimi:sourceObserved": [
+        "Studio/Tailor/Pocket/Darkroom/Taste Graph/Scry/Proscenium/Identity/Dolls/Wardrobe/Edit components exist.",
+        "Chamber contract defines five shared action meanings only for Studio/Pocket/Darkroom.",
+        "mimiIntelligenceService constructor invokes seedDefaults when its local MIO map is empty.",
+        "referenceResolver guesses metadata from paths and uses a fixed Unsplash thumbnail for non-image links.",
+        "Living Constitution stores blank-account and explicit binding invariants in code.",
+        "The main tree does not contain reported later files publicAperture.ts, proofState.ts, editorialCheckpoint.ts, treatmentCompiler.ts, onboardingIdentityCompromise.ts or distributedAiUsageStore.ts."
+      ],
+      "mimi:references": [
+        "https://github.com/avawitty/mimiyou/blob/main/docs/specs/00-living-system-architecture.md",
+        "https://github.com/avawitty/mimiyou/blob/main/src/utils/chamberContract.ts",
+        "https://github.com/avawitty/mimiyou/blob/main/src/services/mimiIntelligenceService.ts",
+        "https://github.com/avawitty/mimiyou/blob/main/src/services/referenceResolver.ts",
+        "https://github.com/avawitty/mimiyou/blob/main/src/utils/studioSubmissionCompiler.ts"
+      ],
+      "mimi:caution": "Only verified on that particular main commit; newer branches, local workspace and production state were not inspected."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:evidence/workspace-transcript",
+      "@type": "mimi:EvidenceRecord",
+      "name": "November 17–20 workspace implementation reports",
+      "evidenceClass": "WORKSPACE_REPORTED",
+      "mimi:claimSources": [
+        "Gemini 4 Carbon user-shared action histories",
+        "Gemini 4 Neon proof/aperture/checkpoint report",
+        "Gemini 4 Hydrogen architecture review and last four-file checkpoint"
+      ],
+      "mimi:reportedButNotVerifiedOnMain": [
+        "Distributed commerce in memeindex, global-spend sharding and cancellation accounting",
+        "Treatment Negative ledger, derivative use and Continuum side-by-side UI",
+        "Sonic Colophon and Pocket Edition/PWA changes",
+        "Identity Calibration formatting plus Monogram / Upload / Doll Suite compromise",
+        "Public Aperture strict publish/embed projection",
+        "Proof State anchored-versus-approved versioning",
+        "Editorial Checkpoint scoped action confirmations and operation ledger",
+        "Latest edits in mimiIntelligenceService, referenceResolver, billingCatalog and mimiIntelligence types"
+      ],
+      "mimi:claimedTestResults": [
+        "260/260 non-emulator commerce/motif tests reported",
+        "14/14 onboarding and doll tests reported",
+        "18/18 proof/aperture/checkpoint tests reported",
+        "Local browser journeys reported"
+      ],
+      "mimi:caution": "Test counts and screenshots are supplied in action history; do not upgrade them to independently verified evidence. Reconcile exact branch/commit and run tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:evidence/product-history",
+      "@type": "mimi:EvidenceRecord",
+      "name": "Longitudinal product decisions and prior work",
+      "evidenceClass": "HISTORICAL_DESIGN_CONTEXT",
+      "mimi:source": "Earlier architecture discussions and user-directed product specifications",
+      "mimi:knownDecisions": [
+        "Creator approval precedes durable memory/reuse/publication.",
+        "Scry handles outside-world evidence; Scribe and Build Brief handle authored observations and implementation memory.",
+        "Mimi You represents private self-model; Mimi Intelligence represents outside-world research.",
+        "Existing seven-plate publications and routes remain compatible; never require a nine-room migration.",
+        "The editable zine is authoritative and usable privately without publishing.",
+        "No silent reference selection; available != attached != authorized != used.",
+        "One scene/issue has a stable ID across source, generation, candidate revision, archive and export.",
+        "Prevent one client conversation/source from being promoted into creator profile, training, public metadata, or social graph without scope-specific consent."
+      ],
+      "mimi:caution": "Historic plans are not deployed capabilities."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/blank-account",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Blank Account Constitution",
+      "description": "A new real account must be empty of founder specimens, demo motifs and default approved taste; may create text-only private issue; demo fixtures exist only in a visibly separate sample namespace.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/selection",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Reference Scope Constitution",
+      "description": "available != attached != authorized != used; explicit excludes override inherited defaults; every model payload must be explainable by an active scoped grant and a Used Context receipt.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/creator-authority",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Creator Authorship",
+      "description": "AI observations and inferences may propose, but cannot silently approve personal memory, edits, market placements, publishing or subscriptions.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/editable-authority",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Editable Edition Authority",
+      "description": "Editable issue revision is the single content authority; plates, reader, embeds, PDF, JSON-LD and social excerpts are derived projections with revision IDs.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/state-honesty",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Proof and Persistence Honesty",
+      "description": "saved_local != saved_cloud; anchored != approved; approved != used; published != generally available; show exact state and enforce transitions.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/privacy",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Public Aperture Minimum Disclosure",
+      "description": "Publish only a public allowlist projection; private Pocket, Tailor, raw uploads, prompt history, provider keys, personal identifiers, undisclosed sources and unpublished annotations never cross the public boundary.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/immutable-lineage",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Revision Without Erasure",
+      "description": "Approved creative directions, treatment negatives, source records and published editions remain immutable snapshots; edits fork new drafts/revisions.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/provenance",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Evidence Not Interpretation",
+      "description": "Observed, creator-stated, inferred, simulated, derived-placeholder, verified and unsupported must remain distinguishable; inferred metadata is not described as fetched evidence.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/sovereignty",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Scoped Consent and Revocation",
+      "description": "Interpret, remember, apply, share, publish and data export require distinct permissions. Revocation blocks future use and removes controlled projections where possible; do not imply global deletion from external captures.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/commercial",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Payment and Compute Honesty",
+      "description": "Generation spend has reservation/reconciliation states; price claims resolve from the correct active catalog; AI usage, charge, subscription and publication are distinct authorized operations.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/safe-release",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Production Release Boundaries",
+      "description": "GitHub merge, Firebase rule deployment, Vercel production assignment and Stripe activation require separate authorization and validation; errors fail closed for gated operations.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:invariant/identity",
+      "@type": "mimi:ArchitecturalInvariant",
+      "name": "Identity and Likeness",
+      "description": "Founder sample portraits can never stand in for user identity or source likeness. Ghost experience remains functional without cloud generation or unannounced costs.",
+      "mimi:enforcement": "Server and service layer where trust boundaries apply; UI feedback never substitutes for authorization.",
+      "mimi:verificationMode": "Regression test plus flow-level inspection; include fail-closed and negative tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/studio",
+      "@type": "mimi:ExistingCapability",
+      "name": "Studio / Worktable",
+      "description": "Central authoring, preflight, context binding, text/media generation, editorial revision and private zine creation.",
+      "mimi:implementationClassification": "Central creator surface",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/InputStudio.tsx",
+        "src/utils/studioSubmissionCompiler.ts",
+        "src/utils/studioSessionCompiler.ts"
+      ],
+      "mimi:ownership": "studio",
+      "mimi:continuityGap": "An explicit cross-chamber baton, edition revision authority and actual-used-context receipt may be incomplete.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/tailor",
+      "@type": "mimi:ExistingCapability",
+      "name": "Tailor / Anchor Plate",
+      "description": "User-authored calibration, taste/style directives, art direction and active creative proof.",
+      "mimi:implementationClassification": "Existing chamber",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/TailorChamber.tsx",
+        "src/utils/studioPaletteSync.test.ts"
+      ],
+      "mimi:ownership": "tailor",
+      "mimi:continuityGap": "Reported P/01 approvals exist in later workspace; verify branch, persistence and true account binding before relying on them.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/taste",
+      "@type": "mimi:ExistingCapability",
+      "name": "Taste Graph / Signature / Dossier",
+      "description": "Creator-reviewed taste relations, observed linguistic/style tendencies and application projections.",
+      "mimi:implementationClassification": "Existing chamber/instrument",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/TasteGraphChamber.tsx",
+        "src/components/AestheticDossier.tsx",
+        "src/services/idiolectService.ts"
+      ],
+      "mimi:ownership": "taste",
+      "mimi:continuityGap": "Avoid circular self-inference and stale profile propagation; distinguish person-declared and model-inferred signals, use opt-in stylometry.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/pocket",
+      "@type": "mimi:ExistingCapability",
+      "name": "Pocket / Archive / Specimens",
+      "description": "Private references, custody, shelves, media evidence, source objects and retrieval.",
+      "mimi:implementationClassification": "Existing chamber",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/Pocket.tsx",
+        "src/components/Shelf.tsx",
+        "src/services/localArchive.ts"
+      ],
+      "mimi:ownership": "pocket",
+      "mimi:continuityGap": "Source passports, cross-device storage truth, explicit grants and use receipts need a consistent contract.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/scry",
+      "@type": "mimi:ExistingCapability",
+      "name": "Scry / Intelligence Research",
+      "description": "External source discovery, evidence gathering, themes, source validation and research synthesis.",
+      "mimi:implementationClassification": "Existing specialist instrument",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/ScryChamber.tsx",
+        "src/utils/scryTelemetryAndVectors.ts"
+      ],
+      "mimi:ownership": "scry",
+      "mimi:continuityGap": "Scry results should become evidence candidates with freshness, fetched-versus-derived status, citations and selective approval.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/darkroom",
+      "@type": "mimi:ExistingCapability",
+      "name": "Darkroom / Treatments",
+      "description": "Image reading, optical treatment design, source-target transformation, original preservation.",
+      "mimi:implementationClassification": "Existing chamber",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/DarkroomView.tsx",
+        "src/components/VisualTreatmentsDrawer.tsx"
+      ],
+      "mimi:ownership": "darkroom",
+      "mimi:continuityGap": "Reported versioned Treatment Negative pipeline must be checked against current branch and reconciled with derivative lineage.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/dolls",
+      "@type": "mimi:ExistingCapability",
+      "name": "Doll Suite / Character Pipeline",
+      "description": "Identity avatar, personas, specimens and deliberate portrait transformations.",
+      "mimi:implementationClassification": "Existing instrument in Identity Vault",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/OnboardingModal.tsx",
+        "src/services/characterPipeline.ts"
+      ],
+      "mimi:ownership": "dolls",
+      "mimi:continuityGap": "Preserve the three-path identity compromise but verify it is truly installed; no founder-character leakage or 401 masking.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/identity",
+      "@type": "mimi:ExistingCapability",
+      "name": "Identity Vault / Personal Account",
+      "description": "Identity, private personal-intelligence custody, profile marks, consent and social relationship controls.",
+      "mimi:implementationClassification": "Existing chamber",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/UserProfileView.tsx",
+        "src/components/OnboardingModal.tsx",
+        "src/utils/identityManifests.ts"
+      ],
+      "mimi:ownership": "identity",
+      "mimi:continuityGap": "Needs coherent permissions center for identity, memory scopes, app keys, exports and external circulation.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/continuum",
+      "@type": "mimi:ExistingCapability",
+      "name": "Continuum / Palimpsest",
+      "description": "Relates editions, anchors, historical treatments, source changes and callbacks.",
+      "mimi:implementationClassification": "Existing contextual instrument",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/ContinuumDrawer.tsx",
+        "src/utils/livingConstitutionAndPalimpsest.ts"
+      ],
+      "mimi:ownership": "continuum",
+      "mimi:continuityGap": "Needs one authoritative cross-artifact Edition Register instead of separate uncorrelated timelines.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/scribe",
+      "@type": "mimi:ExistingCapability",
+      "name": "Scribe / Audio Capture",
+      "description": "Voice notes, transcript-led inquiry, speech observation and private editorial documentation.",
+      "mimi:implementationClassification": "Existing capability",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/AudioSessionController.tsx",
+        "src/utils/audioSessionController.ts",
+        "src/components/VoiceRecorderModal.tsx"
+      ],
+      "mimi:ownership": "scribe",
+      "mimi:continuityGap": "True OS dictation separation, callback de-duplication, transcript/recording linkage and explicit capture consent remain to verify.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/press",
+      "@type": "mimi:ExistingCapability",
+      "name": "Press / Export / Published Reader",
+      "description": "Issue review, private readers, CSS render, PDF/export, stable publish and embed surfaces.",
+      "mimi:implementationClassification": "Existing capability",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/ExportChamber.tsx",
+        "src/components/PublishedZineReader.tsx",
+        "src/components/ExportDistributionPanels.tsx"
+      ],
+      "mimi:ownership": "press",
+      "mimi:continuityGap": "Reported Public Aperture module and scoped publish checkpoint are not in inspected main tree; preserve authoritative edit revisions.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/proscenium",
+      "@type": "mimi:ExistingCapability",
+      "name": "Proscenium / Curatorial Salon / Clique",
+      "description": "Public and selected-audience circulation, curated exhibitions, friend feeds, approved social derivatives.",
+      "mimi:implementationClassification": "Existing chamber",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/ProsceniumView.tsx",
+        "src/components/CuratorialSalon.tsx",
+        "src/services/friendSystem.ts"
+      ],
+      "mimi:ownership": "proscenium",
+      "mimi:continuityGap": "Recipient-scoped access, revisions, revocation claims and public/private projection isolation need contract tests.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/wardrobe",
+      "@type": "mimi:ExistingCapability",
+      "name": "Wardrobe / Thimble / The Edit",
+      "description": "Owned garments, wanted pieces, marketplace research, semiotic touchpoints and authored editorial commerce.",
+      "mimi:implementationClassification": "Existing chamber family",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/WardrobeChamber.tsx",
+        "src/components/TheEditChamber.tsx",
+        "src/utils/wardrobeIntelligence.ts"
+      ],
+      "mimi:ownership": "wardrobe",
+      "mimi:continuityGap": "Provenance and ownership must gate commercial editorial claims; avoid recommending purchases from unsupported inference.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/obsidian",
+      "@type": "mimi:ExistingCapability",
+      "name": "Obsidian Muse / Mirror",
+      "description": "Reflective interpretation and creative alternative perspectives rather than external claims of fact.",
+      "mimi:implementationClassification": "Existing chamber/instrument",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/ObsidianMirror.tsx",
+        "src/components/ObsidianMuseFlipToolbar.tsx"
+      ],
+      "mimi:ownership": "obsidian",
+      "mimi:continuityGap": "Keep it clearly interpretive; no private psychological inferences entering profile or public output without review.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/governance",
+      "@type": "mimi:ExistingCapability",
+      "name": "Commerce / AI Gateway / Entitlements",
+      "description": "AI provider routing, quota reservations, authentication, price catalogs and transactional ledger.",
+      "mimi:implementationClassification": "Infrastructure",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/services/billingCatalog.ts",
+        "src/services/stripeCommerceService.ts",
+        "src/services/firebaseConfig.ts",
+        "tests/stripe-commerce-architecture.test.ts"
+      ],
+      "mimi:ownership": "governance",
+      "mimi:continuityGap": "Reported distributed persistence, webhook hardening and 8-shard controls remain branch and production verification targets; dual catalogs risk routing mistakes.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:existing/installation",
+      "@type": "mimi:ExistingCapability",
+      "name": "Pocket Edition / PWA",
+      "description": "Installability and offline-capable local affordances without promising offline live AI.",
+      "mimi:implementationClassification": "Cross-surface utility",
+      "mimi:evidenceClass": "MAIN_SOURCE_OBSERVED",
+      "mimi:repositoryPaths": [
+        "src/components/AddToHomeScreenModal.tsx"
+      ],
+      "mimi:ownership": "installation",
+      "mimi:continuityGap": "The full installable PWA asset/service-worker package is reported in later workspace; verify manifest, route exclusion and network behavior.",
+      "mimi:instruction": "Preserve; inspect current implementation and extend its contracts rather than creating a replacement chamber."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:proposal/editorial-baton",
+      "@type": "mimi:ProposedCapability",
+      "name": "Editorial Baton — Cross-Chamber Context Contract",
+      "description": "Formalizes the difference between access, attachment, authorization and actual use at every handoff.",
+      "priority": "P0",
+      "status": "PROPOSED_OR_PARTIAL_VERIFY_BEFORE_BUILD",
+      "mimi:kind": "INTERNAL_SERVICE_WITH_CONTEXTUAL_UI",
+      "implementedBy": [
+        "urn:mimi:sovereign-architecture:existing/studio",
+        "urn:mimi:sovereign-architecture:existing/pocket",
+        "urn:mimi:sovereign-architecture:existing/scry",
+        "urn:mimi:sovereign-architecture:existing/tailor",
+        "urn:mimi:sovereign-architecture:existing/darkroom",
+        "urn:mimi:sovereign-architecture:existing/taste"
+      ],
+      "mimi:whyImpliedByExistingDesign": "References, annotations, treatments, source passages, taste plates and media can be selected in multiple places while a single issue is composed. Without a typed baton, meanings are silently dropped or inherited.",
+      "mimi:proposedPlacement": "One shared Context/Used Context receipt mounted in Studio preflight; contextual selectors remain in existing chambers.",
+      "mimi:consumesModelNames": [
+        "SourcePassport",
+        "ReferenceBinding",
+        "ApprovedProofVersion",
+        "TreatmentNegative",
+        "EvidenceObservation",
+        "ContextGrant"
+      ],
+      "mimi:producesModelNames": [
+        "EditorialBatonPacket",
+        "UsedContextReceipt",
+        "GenerationInputManifest"
+      ],
+      "mimi:contract": [
+        "Resolve account/project/issue scope before lookup.",
+        "Only explicitly attached and authorized source versions can enter request assembly.",
+        "Include intended use (quote, image, style, grounding), strength, applicable plate, expiration and exclusion.",
+        "Persist an immutable input manifest with SHA-256 digest, model/provider reference and exact source versions actually sent.",
+        "Do not describe a reference as used merely because it was visible in a tray.",
+        "Reject unavailable/revoked/unauthorized contexts; do not auto-replace with founder or demo records."
+      ],
+      "acceptanceCriteria": [
+        "Fresh text-only account produces a valid empty-context baton.",
+        "Explicit exclusion wins when an inherited Tailor default conflicts.",
+        "A Pocket attachment is invisible to Gemini payload until an explicit grant.",
+        "A Used Context receipt lists only the source versions actually dispatched.",
+        "Regeneration preserves or intentionally changes bindings; changes are visible."
+      ],
+      "mimi:failureMode": "Silent identity contamination, false context attribution, inconsistent generation, privacy leakage.",
+      "mimi:smallestSafeImplementation": "Trace one selected Pocket image from picker → Studio → compiled request → endpoint → saved issue; add a single typed receipt and negative test.",
+      "mimi:requiresCurrentBranchAudit": true,
+      "mimi:doNotAddTopLevelChamber": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:proposal/evidence-ledger",
+      "@type": "mimi:ProposedCapability",
+      "name": "Evidence Ledger and Lacuna Register",
+      "description": "A truth-status graph for facts, interpretations and source gaps; no decorative credibility score.",
+      "priority": "P0",
+      "status": "PROPOSED_OR_PARTIAL_VERIFY_BEFORE_BUILD",
+      "mimi:kind": "INTERNAL_SERVICE_WITH_INSPECTOR",
+      "implementedBy": [
+        "urn:mimi:sovereign-architecture:existing/scry",
+        "urn:mimi:sovereign-architecture:existing/pocket",
+        "urn:mimi:sovereign-architecture:existing/taste",
+        "urn:mimi:sovereign-architecture:existing/studio"
+      ],
+      "mimi:whyImpliedByExistingDesign": "Scry external research, AI image readings, inferred taste and link metadata must not be conflated with verified evidence.",
+      "mimi:proposedPlacement": "Scry evidence inspector, Pocket provenance, Dossier readback, and Studio preflight citation detail.",
+      "mimi:consumesModelNames": [
+        "SourcePassport",
+        "ImportedSourceItem",
+        "EvidenceObservation",
+        "ReferenceMediaItem"
+      ],
+      "mimi:producesModelNames": [
+        "EvidenceEntry",
+        "InferenceProposal",
+        "LacunaRecord",
+        "SourceCorrection"
+      ],
+      "mimi:contract": [
+        "Preserve exact source locator, capture time, access method and optional checksum.",
+        "Use statuses creator_attested, source_observed, verified_external, inferred, derived_placeholder, simulated, unsupported, stale.",
+        "Record extraction method, dated evidence and revision supersessions.",
+        "Link AI interpretations to source observations and allow user corrections/rejections.",
+        "Expose missing evidence as a lacuna rather than filling with plausible titles/thumbnails.",
+        "Never invent source passages, verified authors, publication dates or generic thumbnail provenance."
+      ],
+      "acceptanceCriteria": [
+        "Unfetched link from referenceResolver is derived_placeholder, not successfully retrieved metadata.",
+        "Opening the evidence inspector shows origin and confidence basis.",
+        "An unsupported claim is excluded from cited public output or explicitly labeled.",
+        "Creator correction changes future synthesis without rewriting historical source.",
+        "A source becomes stale under policy while the archived version remains identifiable."
+      ],
+      "mimi:failureMode": "Hallucinated citations, misleading thumbnails, contaminated taste signals and publishing inaccurate claims.",
+      "mimi:smallestSafeImplementation": "Fix metadataStatus and thumbnail fallback first, then create one EvidenceEntry for Scry URLs and a negative citation test.",
+      "mimi:requiresCurrentBranchAudit": true,
+      "mimi:doNotAddTopLevelChamber": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:proposal/edition-register",
+      "@type": "mimi:ProposedCapability",
+      "name": "Edition Register — Authoritative Artifact and Revision Lineage",
+      "description": "A zine is one editable work with multiple immutable proofs, candidate changes and publication projections.",
+      "priority": "P1",
+      "status": "PROPOSED_OR_PARTIAL_VERIFY_BEFORE_BUILD",
+      "mimi:kind": "INTERNAL_SERVICE_WITH_CONTINUUM_VIEW",
+      "implementedBy": [
+        "urn:mimi:sovereign-architecture:existing/studio",
+        "urn:mimi:sovereign-architecture:existing/continuum",
+        "urn:mimi:sovereign-architecture:existing/press",
+        "urn:mimi:sovereign-architecture:existing/darkroom"
+      ],
+      "mimi:whyImpliedByExistingDesign": "Separate source, plate, treatments, drafts, reader, PDF, public slug and Continuum history cannot make conflicting claims about the same edition.",
+      "mimi:proposedPlacement": "Continuum side-by-side revision inspector and Press proof footer, not a new chamber.",
+      "mimi:consumesModelNames": [
+        "EditorialBatonPacket",
+        "IssueAuthoringEnvelope",
+        "ApprovedProofVersion",
+        "TreatmentDerivativeRecord"
+      ],
+      "mimi:producesModelNames": [
+        "EditionRevision",
+        "PublicationManifest",
+        "ArtifactLineageEdge",
+        "EditionDiff"
+      ],
+      "mimi:contract": [
+        "One durable issueId and stable plateIds throughout editing and reuse.",
+        "Every generated or edited candidate creates a revision with parent revision IDs; approved editions are immutable.",
+        "Candidate-first: edit prompt → generate candidate → compare → approve/reject; rejection cannot destroy the previous approved revision.",
+        "Editable authoring envelope is authoritative; CSS/reader/PDF/JSON-LD exports are revision-tagged derivations.",
+        "Seven-plate historical issues remain readable/editable without forced conversion.",
+        "Continuum must compare source-to-target optical treatment and plate text independently.",
+        "Public edition can be superseded or unpublished without rewriting private history."
+      ],
+      "acceptanceCriteria": [
+        "Open old seven-plate issue; private read and export are unchanged.",
+        "Text-only plate revision does not re-run image generation.",
+        "Reload and second-device authenticated test preserve accepted version where cloud durability is claimed.",
+        "PDF, reader and embed reflect one identical approved revision hash.",
+        "A rejected candidate does not erase an accepted edition."
+      ],
+      "mimi:failureMode": "Irrecoverable work, inconsistent editions, orphaned derivative assets and public copy drift.",
+      "mimi:smallestSafeImplementation": "Choose one authoritative IssueAuthoringEnvelope, connect current Continuum history and persistence to it, verify private reload/export.",
+      "mimi:requiresCurrentBranchAudit": true,
+      "mimi:doNotAddTopLevelChamber": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:proposal/exposure-ledger",
+      "@type": "mimi:ProposedCapability",
+      "name": "Exposure Ledger — Public Aperture and Consent Receipts",
+      "description": "Every audience-visible artifact is an explicit creator-approved projection, with a traceable disclosure event.",
+      "priority": "P0",
+      "status": "PROPOSED_OR_PARTIAL_VERIFY_BEFORE_BUILD",
+      "mimi:kind": "INTERNAL_TRUST_SERVICE_WITH_PUBLISH_PREVIEW",
+      "implementedBy": [
+        "urn:mimi:sovereign-architecture:existing/identity",
+        "urn:mimi:sovereign-architecture:existing/press",
+        "urn:mimi:sovereign-architecture:existing/proscenium",
+        "urn:mimi:sovereign-architecture:existing/pocket"
+      ],
+      "mimi:whyImpliedByExistingDesign": "Public reader, embed, Cliques, shared taste and personal notes have fundamentally different audiences and must never resolve raw private working documents.",
+      "mimi:proposedPlacement": "Publish preflight, Identity Vault permission control and Proscenium publication details; reuse reported Public Aperture implementation if found on workspace branch.",
+      "mimi:consumesModelNames": [
+        "EditionRevision",
+        "ConsentReceipt",
+        "SourcePassport",
+        "ApprovalReceipt"
+      ],
+      "mimi:producesModelNames": [
+        "PublicApertureProjection",
+        "ExposureEvent",
+        "AudienceGrant",
+        "RedactionReport"
+      ],
+      "mimi:contract": [
+        "Enforce strict server-side public field allowlist at publication write and all public read paths, including embeds and OGP/JSON-LD.",
+        "Recipient-specific views must check authenticated authorization, not just a UI hidden flag.",
+        "Never expose raw prompts, private Pocket/Tailor, provider config, account PII, upload origins or unreleased citations.",
+        "Separate preview, public publication, private invite, friend circulation, export and download grants.",
+        "Record edition revision, audience, expiration, permissions, exported public fields, redaction counts and revocation state.",
+        "Do not imply a revoked externally downloaded copy can be recalled."
+      ],
+      "acceptanceCriteria": [
+        "Fixture containing private references yields zero sensitive tokens in API JSON, DOM, embed, metadata and semantic export.",
+        "A private or invite-only edition is not obtainable via guessing public slug.",
+        "Revocation blocks future controlled reads; previously distributed copies are explicitly out of control.",
+        "Public source attribution includes only explicitly disclosed sources.",
+        "No public field can be added without an allowlist/schema test."
+      ],
+      "mimi:failureMode": "Unintended private exposure and inaccurate sharing/ownership guarantees.",
+      "mimi:smallestSafeImplementation": "Reuse the reported Public Aperture projection where present; add ExposureEvent persistence and test one adversarial private-fixture embed.",
+      "mimi:requiresCurrentBranchAudit": true,
+      "mimi:doNotAddTopLevelChamber": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:proposal/build-brief-compiler",
+      "@type": "mimi:ProposedCapability",
+      "name": "Build Brief Compiler — Implementation Memory",
+      "description": "Turn the history of product decisions into an inspectable, versioned, repository-reconciled work program instead of duplicative speculative roadmaps.",
+      "priority": "P1",
+      "status": "PROPOSED_OR_PARTIAL_VERIFY_BEFORE_BUILD",
+      "mimi:kind": "INTERNAL_DEVELOPER_ORCHESTRATION",
+      "implementedBy": [
+        "urn:mimi:sovereign-architecture:existing/governance",
+        "urn:mimi:sovereign-architecture:existing/studio"
+      ],
+      "mimi:whyImpliedByExistingDesign": "Many Mimi architectural ideas were designed, renamed, partly implemented, or reported locally. Codex must know what exists and why before editing.",
+      "mimi:proposedPlacement": "Developer-only architecture document and small generator; not a public creative chamber.",
+      "mimi:consumesModelNames": [
+        "ProductSignalRecord",
+        "ArchitecturalDecision",
+        "RepositoryEvidence",
+        "BuildBriefDeltaItem"
+      ],
+      "mimi:producesModelNames": [
+        "BuildBrief",
+        "ImplementationTicket",
+        "VerificationMatrix",
+        "DriftReport"
+      ],
+      "mimi:contract": [
+        "Classify each statement as MAIN_SOURCE_OBSERVED, BRANCH_SOURCE_OBSERVED, WORKSPACE_REPORTED, PROPOSED, or PRODUCTION_VERIFIED.",
+        "Link each ticket to existing owner module and acceptance evidence.",
+        "Deduplicate overlapping service implementations by chosen canonical data model.",
+        "Use provenance from source diff and test output, not conversational completion claims.",
+        "Generate minimal task slices with stop conditions, changed-file scope, test and rollback details.",
+        "Keep private user content and profile-specific records out of Git history."
+      ],
+      "acceptanceCriteria": [
+        "One executable ticket can be traced from a reported problem to file diff and test.",
+        "An absent-on-main reported module remains an unverified gap rather than marked complete.",
+        "No automatically applied fixes or deployment without approval.",
+        "Prior decision aliases map to existing modules rather than fresh UI surfaces."
+      ],
+      "mimi:failureMode": "Architecture drift, contradictory specifications, giant unreviewable PRs and release confusion.",
+      "mimi:smallestSafeImplementation": "Add CURRENT_SYSTEM_TRUTH to living architecture doc and generate first three P0 tickets from this handoff.",
+      "mimi:requiresCurrentBranchAudit": true,
+      "mimi:doNotAddTopLevelChamber": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:proposal/identity-migration",
+      "@type": "mimi:ProposedCapability",
+      "name": "Blank Account / Ghost-to-Account Custody",
+      "description": "Beginning anonymously must not assign someone else’s taste, identity or paid authorization; signing in should not silently lose or publish local material.",
+      "priority": "P0",
+      "status": "PROPOSED_OR_PARTIAL_VERIFY_BEFORE_BUILD",
+      "mimi:kind": "CROSS_CHAMBER_SERVICE",
+      "implementedBy": [
+        "urn:mimi:sovereign-architecture:existing/identity",
+        "urn:mimi:sovereign-architecture:existing/pocket",
+        "urn:mimi:sovereign-architecture:existing/taste",
+        "urn:mimi:sovereign-architecture:existing/dolls"
+      ],
+      "mimi:whyImpliedByExistingDesign": "Main-branch intelligence service auto-seeds on empty local map; Ghost portraits and local drafts have separate account/migration states.",
+      "mimi:proposedPlacement": "Identity onboarding and local archive state notice; keep Monogram, Upload Photo, optional Doll Suite.",
+      "mimi:consumesModelNames": [
+        "GuestLocalArchive",
+        "UserIdentity",
+        "ConsentReceipt"
+      ],
+      "mimi:producesModelNames": [
+        "AccountMigrationPlan",
+        "OwnedObjectRecord",
+        "MigrationReceipt"
+      ],
+      "mimi:contract": [
+        "Remove automatic shared founder MIO insertion in real accounts.",
+        "Sample gallery content may appear only in explicit isolated demo namespace.",
+        "Guest archive migration requires a user-visible preview and explicit merge/keep-local choice.",
+        "Do not assume saved_local equals saved_cloud; perform owner-scoped migration with conflict-safe IDs.",
+        "Use original uploaded portrait as source; no founder likeness fallback.",
+        "Avoid uploading a portrait for mere local optical treatment."
+      ],
+      "acceptanceCriteria": [
+        "Empty real account has zero approved founder taste objects.",
+        "Guest creates an issue without reference selection or sign-in.",
+        "Guest can sign in without losing or silently sharing private draft.",
+        "Doll transformations honor source likeness and user selection."
+      ],
+      "mimi:failureMode": "Cross-account taste injection, false identity and data loss.",
+      "mimi:smallestSafeImplementation": "Inspect four-file checkpoint against branch and add blank-account + demo-isolation tests before any visual changes.",
+      "mimi:requiresCurrentBranchAudit": true,
+      "mimi:doNotAddTopLevelChamber": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:proposal/media-synthesis",
+      "@type": "mimi:ProposedCapability",
+      "name": "Media Synthesis Export — Portable Semantic Edition",
+      "description": "A readable and machine-portable synthesis of the creator-selected material, not an unauthorized global surveillance or messaging profile.",
+      "priority": "P1",
+      "status": "PROPOSED_OR_PARTIAL_VERIFY_BEFORE_BUILD",
+      "mimi:kind": "CONTEXTUAL_EXPORT_INSTRUMENT",
+      "implementedBy": [
+        "urn:mimi:sovereign-architecture:existing/press",
+        "urn:mimi:sovereign-architecture:existing/pocket",
+        "urn:mimi:sovereign-architecture:existing/scry",
+        "urn:mimi:sovereign-architecture:existing/taste"
+      ],
+      "mimi:whyImpliedByExistingDesign": "User has repeatedly asked for bounded JSON-LD representing thematic common denominators across mixed media, source evidence and optional creative/song handoff.",
+      "mimi:proposedPlacement": "Press/Export or Pocket selection → Review synthesis → JSON-LD; no additional top navigation.",
+      "mimi:consumesModelNames": [
+        "ExplicitlySelectedSourceIds",
+        "EvidenceEntry",
+        "ApprovalReceipt",
+        "ScopeAndPurpose"
+      ],
+      "mimi:producesModelNames": [
+        "MediaSynthesisExport",
+        "ThemeObservation",
+        "PortableContextPack"
+      ],
+      "mimi:contract": [
+        "Export only creator-supplied/authorized sources; no silent third-party private message scraping.",
+        "Group motifs with source provenance, evidence level, aggregation method and omissions.",
+        "Separate summaries from quotations and enforce source/creator permissions.",
+        "Keep personal identity attribution out by default; pseudonymization does not guarantee anonymity.",
+        "Version by source set, export time, schema and approved edition revision.",
+        "Provide optional concise <3000-character abstract for music prompts, without treating its content as verified biography."
+      ],
+      "acceptanceCriteria": [
+        "Selecting three media items yields a valid standalone JSON-LD package with traceable source list.",
+        "Excluded/private source never enters output.",
+        "Export cites ambiguity as uncertainty, not fact.",
+        "Changing source selection produces a new version with diff.",
+        "A user can inspect and edit synthesis before exporting."
+      ],
+      "mimi:failureMode": "Over-broad privacy inference and provenance-free computational summaries.",
+      "mimi:smallestSafeImplementation": "Implement read-only v1 export from a user-selected Pocket collection with schema validation and one redaction test.",
+      "mimi:requiresCurrentBranchAudit": true,
+      "mimi:doNotAddTopLevelChamber": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:proposal/scribe-capture",
+      "@type": "mimi:ProposedCapability",
+      "name": "Scribe Soundcheck — One Audio Session and Linguistic Consent",
+      "description": "Speech capture is a typed source, while linguistic profiling is an optional, explicitly scoped interpretation.",
+      "priority": "P1",
+      "status": "PROPOSED_OR_PARTIAL_VERIFY_BEFORE_BUILD",
+      "mimi:kind": "CONTEXTUAL_INSTRUMENT",
+      "implementedBy": [
+        "urn:mimi:sovereign-architecture:existing/scribe",
+        "urn:mimi:sovereign-architecture:existing/studio",
+        "urn:mimi:sovereign-architecture:existing/identity"
+      ],
+      "mimi:whyImpliedByExistingDesign": "App mic and phone OS dictation have independent sources; overlapping callbacks can duplicate transcripts or incorrectly represent recordings.",
+      "mimi:proposedPlacement": "Single media intake drawer / microphone instrument and optional Signature report.",
+      "mimi:consumesModelNames": [
+        "CaptureSession",
+        "RawAudioRef",
+        "OSDictationText",
+        "UserCorrection"
+      ],
+      "mimi:producesModelNames": [
+        "TranscriptVersion",
+        "AudioSourcePassport",
+        "OptionalLinguisticObservation"
+      ],
+      "mimi:contract": [
+        "Enforce one app-controlled recording session and release tracks on cancel/unmount/interruption.",
+        "Distinguish app capture from OS keyboard dictation; never claim to control the OS microphone globally.",
+        "Deduplicate callbacks using sessionId/eventId, preserve recording/transcript alignment.",
+        "No passive permanent idiolect capture; consent separately for transcript, analysis, long-term memory and shared publication.",
+        "Allow corrections; do not infer clinical diagnoses or personal attributes from writing style."
+      ],
+      "acceptanceCriteria": [
+        "No duplicate transcripts under rapid tap/cancel/keyboard dictation.",
+        "Interrupting recording stops active app tracks and preserves draft consent state.",
+        "Linguistic observation not persisted without opt-in.",
+        "Voice memo reference survives save/reload under explicitly supported storage."
+      ],
+      "mimi:failureMode": "Unexpected recording, duplicate input, inferred identity claims and unconsented personal profiles.",
+      "mimi:smallestSafeImplementation": "Write one hardware-versus-OS-dictation boundary test and de-duplication regression test before extending audio UI.",
+      "mimi:requiresCurrentBranchAudit": true,
+      "mimi:doNotAddTopLevelChamber": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:proposal/professional-evidence",
+      "@type": "mimi:ProposedCapability",
+      "name": "Professional Evidence Registry — Verified Work to Portfolio",
+      "description": "Product work can be transformed into portfolio evidence without confusing self-description with proven contribution.",
+      "priority": "P2",
+      "status": "PROPOSED_OR_PARTIAL_VERIFY_BEFORE_BUILD",
+      "mimi:kind": "OPTIONAL_DOSSIER_VIEW",
+      "implementedBy": [
+        "urn:mimi:sovereign-architecture:existing/taste",
+        "urn:mimi:sovereign-architecture:existing/press",
+        "urn:mimi:sovereign-architecture:existing/studio"
+      ],
+      "mimi:whyImpliedByExistingDesign": "Mimi produces implementation and design artifacts that could support a professional dossier if claims are sourced and creator-verified.",
+      "mimi:proposedPlacement": "Optional Aesthetic Dossier → Work Evidence → creator review → public case-study projection.",
+      "mimi:consumesModelNames": [
+        "ApprovedArtifact",
+        "BuildBrief",
+        "PRReference",
+        "CreatorAttestation"
+      ],
+      "mimi:producesModelNames": [
+        "WorkEvidenceRecord",
+        "PortfolioCaseStudyProjection"
+      ],
+      "mimi:contract": [
+        "Claim statuses: verified, creator_attested, inferred, unsupported, private.",
+        "Private repo access and sensitive content never leak into public portfolio projections.",
+        "Ask for approval before any public professional claim.",
+        "Link screenshots and outcomes to observable evidence, not fabricated business metrics."
+      ],
+      "acceptanceCriteria": [
+        "A verified source-linked case study can be generated without exposing secrets.",
+        "Unsupported impact metrics cannot be presented as measured outcomes."
+      ],
+      "mimi:failureMode": "Professional misrepresentation and private code exposure.",
+      "mimi:smallestSafeImplementation": "Create source-linked private evidence cards from one completed project only after P0 trust work.",
+      "mimi:requiresCurrentBranchAudit": true,
+      "mimi:doNotAddTopLevelChamber": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:proposal/commerce-proof",
+      "@type": "mimi:ProposedCapability",
+      "name": "Commercial Trust and Marketplace Provenance",
+      "description": "Mimi’s commerce is sustainable when provenance, creator rights, funding limits and visible offers agree.",
+      "priority": "P2",
+      "status": "PROPOSED_OR_PARTIAL_VERIFY_BEFORE_BUILD",
+      "mimi:kind": "INTERNAL_SERVICE_EXTENDING_EXISTING_EDIT",
+      "implementedBy": [
+        "urn:mimi:sovereign-architecture:existing/wardrobe",
+        "urn:mimi:sovereign-architecture:existing/governance",
+        "urn:mimi:sovereign-architecture:existing/press"
+      ],
+      "mimi:whyImpliedByExistingDesign": "There are historic grandfathered catalogs and new membership/Spotlight offers; product annotations can influence affiliate/sourcing decisions.",
+      "mimi:proposedPlacement": "Existing The Edit / Wardrobe / Thimble and existing Membership UI.",
+      "mimi:consumesModelNames": [
+        "ApprovedTouchpoint",
+        "CatalogVersion",
+        "Entitlement",
+        "UsageReconciliation"
+      ],
+      "mimi:producesModelNames": [
+        "CommercialDisclosure",
+        "OfferResolution",
+        "SponsoredPlacementReceipt"
+      ],
+      "mimi:contract": [
+        "Do not activate hypothetical $5 Entry price.",
+        "Make legacy versus new offer selection explicit in one server-side resolution path.",
+        "Treat creator-owned, eligible AI-assisted and purely AI-generated materials distinctly in rights/disclosures.",
+        "Enforce sponsored/referral provenance and prevent unsupported price/stock claims.",
+        "Reconcile real Stripe webhook states with distributed database under safe production gates."
+      ],
+      "acceptanceCriteria": [
+        "A grandfathered account never receives a new price by accidental catalog fallback.",
+        "An unconfigured offer cannot begin checkout.",
+        "Sponsored editorial content carries appropriate attribution and permissions."
+      ],
+      "mimi:failureMode": "Financial or rights mismatch and consumer trust erosion.",
+      "mimi:smallestSafeImplementation": "Audit billingCatalog.ts vs commercialCatalog.ts route-by-route and map every active Stripe price resolution.",
+      "mimi:requiresCurrentBranchAudit": true,
+      "mimi:doNotAddTopLevelChamber": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/SourcePassport",
+      "@type": "mimi:DataContract",
+      "name": "SourcePassport",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/pocket",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "sourceId",
+        "ownerId",
+        "sourceType",
+        "canonicalLocator",
+        "contentDigest",
+        "capturedAt",
+        "captureMethod",
+        "visibility",
+        "retentionPolicy",
+        "consentScope"
+      ],
+      "mimi:invariant": "Never infer identity from a filename or assume permission beyond the captured source.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/EvidenceEntry",
+      "@type": "mimi:DataContract",
+      "name": "EvidenceEntry",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/scry",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "evidenceId",
+        "sourceId",
+        "sourceVersion",
+        "claimOrObservation",
+        "epistemicStatus",
+        "extractionMethod",
+        "observedAt",
+        "citationLocator",
+        "correctionIds"
+      ],
+      "mimi:invariant": "Derived placeholders and stale observations remain distinguishable from directly observed references.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/LacunaRecord",
+      "@type": "mimi:DataContract",
+      "name": "LacunaRecord",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/scry",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "lacunaId",
+        "claimId",
+        "missingEvidenceType",
+        "reason",
+        "status",
+        "reviewedAt"
+      ],
+      "mimi:invariant": "Absence or uncertainty is represented as an absence, not a model-filled guess.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/InferenceProposal",
+      "@type": "mimi:DataContract",
+      "name": "InferenceProposal",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/taste",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "proposalId",
+        "evidenceIds",
+        "inferenceType",
+        "proposedStatement",
+        "author",
+        "confidenceBasis",
+        "approvalState",
+        "createdAt"
+      ],
+      "mimi:invariant": "A proposal cannot enter approved memory without consent and explicit approval.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/ConsentReceipt",
+      "@type": "mimi:DataContract",
+      "name": "ConsentReceipt",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/identity",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "consentId",
+        "actorId",
+        "subjectId",
+        "purpose",
+        "allowedActions",
+        "audience",
+        "sourceIds",
+        "issuedAt",
+        "expiresAt",
+        "revokedAt"
+      ],
+      "mimi:invariant": "Consent to interpret does not imply consent to remember, apply, export, share or publish.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/ContextGrant",
+      "@type": "mimi:DataContract",
+      "name": "ContextGrant",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/studio",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "grantId",
+        "issueId",
+        "sourceVersionId",
+        "intent",
+        "useMode",
+        "scope",
+        "approvedBy",
+        "issuedAt",
+        "expiresAt",
+        "exclusion"
+      ],
+      "mimi:invariant": "A source is not passed to an AI provider without a valid grant applicable to the current run.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/EditorialBatonPacket",
+      "@type": "mimi:DataContract",
+      "name": "EditorialBatonPacket",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/studio",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "packetId",
+        "issueId",
+        "revisionId",
+        "selectedSourceVersionIds",
+        "grants",
+        "excludedSourceIds",
+        "approvedStyleProofId",
+        "treatmentIds",
+        "targetPlates",
+        "createdAt"
+      ],
+      "mimi:invariant": "A generation input manifest must be a deterministic function of this versioned packet and active execution policy.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/UsedContextReceipt",
+      "@type": "mimi:DataContract",
+      "name": "UsedContextReceipt",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/studio",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "receiptId",
+        "runId",
+        "issueId",
+        "inputManifestDigest",
+        "actuallyDispatchedSourceIds",
+        "modelProviderId",
+        "createdAt",
+        "usageState"
+      ],
+      "mimi:invariant": "Receipts track actual dispatch, not merely prepared candidates, and do not store raw secrets.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/ProofVersion",
+      "@type": "mimi:DataContract",
+      "name": "ProofVersion",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/tailor",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "proofId",
+        "plateId",
+        "revisionNumber",
+        "sourceDraftId",
+        "approvalState",
+        "persistenceState",
+        "immutablePayloadDigest",
+        "approvedAt"
+      ],
+      "mimi:invariant": "Anchored means versioned/proposed, not approved; saved_local does not mean cloud synced.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/TreatmentNegative",
+      "@type": "mimi:DataContract",
+      "name": "TreatmentNegative",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/darkroom",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "negativeId",
+        "catalogueCode",
+        "sourceImageId",
+        "sourceAnalysis",
+        "editInstructions",
+        "treatmentVersion",
+        "ownerId"
+      ],
+      "mimi:invariant": "Recipe remains immutable when applied to new targets.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/TreatmentDerivativeRecord",
+      "@type": "mimi:DataContract",
+      "name": "TreatmentDerivativeRecord",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/darkroom",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "derivativeId",
+        "negativeId",
+        "negativeVersion",
+        "targetImageId",
+        "outputImageId",
+        "runId",
+        "createdAt"
+      ],
+      "mimi:invariant": "A derivative links source recipe and target, without overwriting either.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/IssueAuthoringEnvelope",
+      "@type": "mimi:DataContract",
+      "name": "IssueAuthoringEnvelope",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/studio",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "issueId",
+        "ownerId",
+        "projectId",
+        "draftRevisionId",
+        "plateOrder",
+        "editablePlatePayloads",
+        "contextPacketId",
+        "approvalState",
+        "storageState"
+      ],
+      "mimi:invariant": "This is the source of truth for every reader/export/publish projection.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/EditionRevision",
+      "@type": "mimi:DataContract",
+      "name": "EditionRevision",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/continuum",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "editionRevisionId",
+        "issueId",
+        "parentRevisionIds",
+        "plateRevisionIds",
+        "authoringEnvelopeDigest",
+        "status",
+        "approvedBy",
+        "createdAt"
+      ],
+      "mimi:invariant": "Edits fork; the last approved revision remains recoverable.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/PublicApertureProjection",
+      "@type": "mimi:DataContract",
+      "name": "PublicApertureProjection",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/press",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "projectionId",
+        "editionRevisionId",
+        "publicFields",
+        "disclosedSourceIds",
+        "visibility",
+        "allowedAudience",
+        "compiledAt",
+        "schemaVersion"
+      ],
+      "mimi:invariant": "Allowlist projection compiled at trusted boundary; no private creator work records.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/ExposureEvent",
+      "@type": "mimi:DataContract",
+      "name": "ExposureEvent",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/identity",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "exposureId",
+        "projectionId",
+        "action",
+        "authorizedActor",
+        "audience",
+        "releasedFieldsDigest",
+        "createdAt",
+        "revokedAt",
+        "externalCopyLimitations"
+      ],
+      "mimi:invariant": "Represents controllable distribution events, not absolute erasure of copies outside the platform.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/AuthorizedOperationRecord",
+      "@type": "mimi:DataContract",
+      "name": "AuthorizedOperationRecord",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/governance",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "operationId",
+        "actorId",
+        "actionType",
+        "scopeId",
+        "authorizationDigest",
+        "state",
+        "resultId",
+        "timestamp"
+      ],
+      "mimi:invariant": "Authorization is isolated among generate, publish and subscribe; one authorization does not grant another.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/MediaSynthesisExport",
+      "@type": "mimi:DataContract",
+      "name": "MediaSynthesisExport",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/press",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "exportId",
+        "sourceSetDigest",
+        "scope",
+        "sourceIds",
+        "themes",
+        "epistemicCaveats",
+        "approvedBy",
+        "createdAt",
+        "schemaVersion"
+      ],
+      "mimi:invariant": "Do not include third-party private messaging or hidden user-profile inference.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/BuildBriefDeltaItem",
+      "@type": "mimi:DataContract",
+      "name": "BuildBriefDeltaItem",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/governance",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "deltaId",
+        "decisionSource",
+        "claimClass",
+        "sourcePath",
+        "baseCommit",
+        "affectedContractId",
+        "recommendedAction",
+        "acceptanceTests",
+        "status"
+      ],
+      "mimi:invariant": "An implementation plan is not a completion record until a real diff and validation artifact link it.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:model/AccountMigrationReceipt",
+      "@type": "mimi:DataContract",
+      "name": "AccountMigrationReceipt",
+      "implementedBy": "urn:mimi:sovereign-architecture:existing/identity",
+      "mimi:implementationClass": "PROPOSED_CANONICAL_MODEL_VERIFY_EXISTING_TYPE_ALIASES",
+      "mimi:requiredFields": [
+        "migrationId",
+        "guestArchiveId",
+        "accountOwnerId",
+        "selectedObjectIds",
+        "collisionPolicy",
+        "status",
+        "verifiedAt"
+      ],
+      "mimi:invariant": "Do not automatically merge/demo-seed or publish local anonymous records.",
+      "mimi:versioningGuidance": "Use schemaVersion and immutable IDs; do not silently re-shape existing stored objects; write migration/read-compatibility tests.",
+      "mimi:securityGuidance": "Field-level redaction, owner-scoped access and purpose-scoped grants; never store API secrets in client or public records."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:journey/blank-guest",
+      "@type": "mimi:AcceptanceJourney",
+      "name": "Empty Account to Private Issue",
+      "priority": "P0",
+      "mimi:steps": [
+        "Guest arrives with empty storage",
+        "Enter original text without reference selection",
+        "Create/modify draft",
+        "Save locally",
+        "Open private reader",
+        "Optional explicit sign-in migration"
+      ],
+      "acceptanceCriteria": [
+        "No demo MIOs/portraits in request; local/synced status truthful; no account creation implied."
+      ],
+      "mimi:verificationLevels": [
+        "typecheck / isolated unit",
+        "integration / ownership boundary",
+        "browser journey including mobile when UI relevant",
+        "production gate only with explicit approval"
+      ],
+      "mimi:requiredNegativeCase": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:journey/scry-to-studio",
+      "@type": "mimi:AcceptanceJourney",
+      "name": "External Evidence to Approved Creative Context",
+      "priority": "P0",
+      "mimi:steps": [
+        "Input a URL in Scry",
+        "Label metadata fetched or derived",
+        "Creator selects a real observation",
+        "Create scoped ContextGrant",
+        "Bind to Studio",
+        "Compile and dispatch",
+        "Inspect Used Context receipt"
+      ],
+      "acceptanceCriteria": [
+        "An unverified URL title never masquerades as sourced; excluded input never crosses gateway."
+      ],
+      "mimi:verificationLevels": [
+        "typecheck / isolated unit",
+        "integration / ownership boundary",
+        "browser journey including mobile when UI relevant",
+        "production gate only with explicit approval"
+      ],
+      "mimi:requiredNegativeCase": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:journey/tailor-issue",
+      "@type": "mimi:AcceptanceJourney",
+      "name": "Tailor Proof to Private Edition",
+      "priority": "P0",
+      "mimi:steps": [
+        "Save draft Tailor directive",
+        "Anchor immutable proof version",
+        "Explicitly approve proof",
+        "Bind to Studio",
+        "Generate candidate",
+        "Compare and accept",
+        "Save and reload",
+        "Read privately"
+      ],
+      "acceptanceCriteria": [
+        "Only approved version steers generation; proof status and durability are truthful; original preserved."
+      ],
+      "mimi:verificationLevels": [
+        "typecheck / isolated unit",
+        "integration / ownership boundary",
+        "browser journey including mobile when UI relevant",
+        "production gate only with explicit approval"
+      ],
+      "mimi:requiredNegativeCase": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:journey/optical-reuse",
+      "@type": "mimi:AcceptanceJourney",
+      "name": "Treatment Negative to Second Image",
+      "priority": "P1",
+      "mimi:steps": [
+        "Source image optical reading",
+        "Create versioned treatment negative",
+        "Select a distinct target",
+        "Apply recipe",
+        "Keep source and negative unchanged",
+        "Compare derivative in Continuum"
+      ],
+      "acceptanceCriteria": [
+        "Derivative lineage includes two image IDs and treatment version; no source mutation or likeness substitution."
+      ],
+      "mimi:verificationLevels": [
+        "typecheck / isolated unit",
+        "integration / ownership boundary",
+        "browser journey including mobile when UI relevant",
+        "production gate only with explicit approval"
+      ],
+      "mimi:requiredNegativeCase": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:journey/publish-privacy",
+      "@type": "mimi:AcceptanceJourney",
+      "name": "Approved Private Edition to Public Embed",
+      "priority": "P0",
+      "mimi:steps": [
+        "Author and approve edition",
+        "Confirm publish checkpoint",
+        "Compile allowlist public projection",
+        "Open JSON API and embed",
+        "Inspect HTML/metadata/JSON-LD",
+        "Revoke publication"
+      ],
+      "acceptanceCriteria": [
+        "Deliberately inserted private fixture strings absent from all public payloads and social metadata."
+      ],
+      "mimi:verificationLevels": [
+        "typecheck / isolated unit",
+        "integration / ownership boundary",
+        "browser journey including mobile when UI relevant",
+        "production gate only with explicit approval"
+      ],
+      "mimi:requiredNegativeCase": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:journey/clique",
+      "@type": "mimi:AcceptanceJourney",
+      "name": "Recipient-Scoped Circulation",
+      "priority": "P1",
+      "mimi:steps": [
+        "Create private edition",
+        "Invite selected audience",
+        "Authenticate invited reader",
+        "Deny unrelated user",
+        "Change visibility or revoke",
+        "Confirm later requests blocked"
+      ],
+      "acceptanceCriteria": [
+        "Authenticated authorization enforced on server per recipient; no public slug bypass."
+      ],
+      "mimi:verificationLevels": [
+        "typecheck / isolated unit",
+        "integration / ownership boundary",
+        "browser journey including mobile when UI relevant",
+        "production gate only with explicit approval"
+      ],
+      "mimi:requiredNegativeCase": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:journey/sonic",
+      "@type": "mimi:AcceptanceJourney",
+      "name": "Scribe Audio to Consent-Scoped Signature",
+      "priority": "P1",
+      "mimi:steps": [
+        "Record and transcribe once",
+        "Interrupt via app/OS",
+        "Correct transcript",
+        "Optionally opt into linguistic analysis",
+        "Save private source",
+        "Verify no opt-in means no model record"
+      ],
+      "acceptanceCriteria": [
+        "One capture session, no duplicate callback, no covert profile inference."
+      ],
+      "mimi:verificationLevels": [
+        "typecheck / isolated unit",
+        "integration / ownership boundary",
+        "browser journey including mobile when UI relevant",
+        "production gate only with explicit approval"
+      ],
+      "mimi:requiredNegativeCase": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:journey/semantic-export",
+      "@type": "mimi:AcceptanceJourney",
+      "name": "Pocket Selected Media to Synthesis JSON-LD",
+      "priority": "P1",
+      "mimi:steps": [
+        "Select authorized Pocket sources",
+        "Review evidence and thematic inferences",
+        "Exclude one item",
+        "Generate semantic derivative",
+        "Inspect readable preview",
+        "Export versioned JSON-LD"
+      ],
+      "acceptanceCriteria": [
+        "Only selected sources, separate evidence/inference, privacy-aware field omission, valid JSON-LD."
+      ],
+      "mimi:verificationLevels": [
+        "typecheck / isolated unit",
+        "integration / ownership boundary",
+        "browser journey including mobile when UI relevant",
+        "production gate only with explicit approval"
+      ],
+      "mimi:requiredNegativeCase": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:journey/commercial",
+      "@type": "mimi:AcceptanceJourney",
+      "name": "Entitlement and Usage Accounting",
+      "priority": "P0",
+      "mimi:steps": [
+        "Authenticate verified user",
+        "Resolve correct product catalog",
+        "Authorize one generate or checkout action",
+        "Simulate concurrency, cancellation and webhook replay",
+        "Reconcile cost and entitlement",
+        "Force outage"
+      ],
+      "acceptanceCriteria": [
+        "No bypass via post-dispatch cancel, no stale webhook regression, fail-closed outages, no unapproved prices."
+      ],
+      "mimi:verificationLevels": [
+        "typecheck / isolated unit",
+        "integration / ownership boundary",
+        "browser journey including mobile when UI relevant",
+        "production gate only with explicit approval"
+      ],
+      "mimi:requiredNegativeCase": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:journey/codex",
+      "@type": "mimi:AcceptanceJourney",
+      "name": "Product Decision to Verified PR",
+      "priority": "P1",
+      "mimi:steps": [
+        "Read handoff and base commit",
+        "Inventory files/aliases",
+        "Choose one defect",
+        "Write failing regression",
+        "Apply smallest patch",
+        "Run full relevant tests",
+        "Write drift/verification report",
+        "Stop before merge/deploy"
+      ],
+      "acceptanceCriteria": [
+        "No claims of completion without diff/test evidence; no unapproved infra effects."
+      ],
+      "mimi:verificationLevels": [
+        "typecheck / isolated unit",
+        "integration / ownership boundary",
+        "browser journey including mobile when UI relevant",
+        "production gate only with explicit approval"
+      ],
+      "mimi:requiredNegativeCase": true
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:ticket/gate-00",
+      "@type": "mimi:ImplementationTicket",
+      "name": "Reconcile branch and baseline before changing architecture",
+      "priority": "P0",
+      "dependsOn": [],
+      "status": "PROPOSED_NEEDS_BASELINE_CHECK",
+      "mimi:scope": "NO_CODE_CHANGE",
+      "mimi:taskSteps": [
+        "Read current main SHA; locate exact Gemini workspace branch or ZIP.",
+        "Generate implemented/reported/proposed matrix.",
+        "Diff the four-file last checkpoint and inspect modified tests.",
+        "Record Node version, build commands, emulator availability and deployment status; do not infer."
+      ],
+      "acceptanceCriteria": [
+        "A report lists every absent/present module with verifiable commit/path and no mutation."
+      ],
+      "mimi:commitRules": [
+        "Prefer smallest independently testable diff.",
+        "Never migrate data/delete routes without explicit compatibility tests.",
+        "Do not merge, deploy or activate commerce as part of this handoff."
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:ticket/gate-01",
+      "@type": "mimi:ImplementationTicket",
+      "name": "Blank-account and source-metadata truth corrections",
+      "priority": "P0",
+      "dependsOn": [
+        "urn:mimi:sovereign-architecture:ticket/gate-00"
+      ],
+      "status": "PROPOSED_NEEDS_BASELINE_CHECK",
+      "mimi:scope": "SMALL_CODE_PATCH",
+      "mimi:taskSteps": [
+        "Test real empty account and explicit demo mode.",
+        "Remove cross-owner seed defaults or isolate them.",
+        "Add reference metadataStatus with derived_placeholder and correct fallbacks.",
+        "Preserve backward compatibility for existing archived references."
+      ],
+      "acceptanceCriteria": [
+        "Empty real account yields no founder approved records.",
+        "Unfetched URL metadata is labeled derived, and stock thumbnail is absent or marked illustrative."
+      ],
+      "mimi:commitRules": [
+        "Prefer smallest independently testable diff.",
+        "Never migrate data/delete routes without explicit compatibility tests.",
+        "Do not merge, deploy or activate commerce as part of this handoff."
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:ticket/gate-02",
+      "@type": "mimi:ImplementationTicket",
+      "name": "Normalize approval, context grant and Used Context receipt",
+      "priority": "P0",
+      "dependsOn": [
+        "urn:mimi:sovereign-architecture:ticket/gate-00",
+        "urn:mimi:sovereign-architecture:ticket/gate-01"
+      ],
+      "status": "PROPOSED_NEEDS_BASELINE_CHECK",
+      "mimi:scope": "SMALL_VERTICAL_SLICE",
+      "mimi:taskSteps": [
+        "Audit existing referenceCompiler and Studio submission compiler.",
+        "Define minimal EditorialBatonPacket shape mapped to existing types.",
+        "Capture selected/authorized/actual used source versions.",
+        "Add fail-closed exclusion and malicious cross-account fixture tests."
+      ],
+      "acceptanceCriteria": [
+        "No unapproved or unselected item passes to provider.",
+        "Used Context report matches dispatch payload not mere UI selection."
+      ],
+      "mimi:commitRules": [
+        "Prefer smallest independently testable diff.",
+        "Never migrate data/delete routes without explicit compatibility tests.",
+        "Do not merge, deploy or activate commerce as part of this handoff."
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:ticket/gate-03",
+      "@type": "mimi:ImplementationTicket",
+      "name": "Defend public projection and scoped publication",
+      "priority": "P0",
+      "dependsOn": [
+        "urn:mimi:sovereign-architecture:ticket/gate-00",
+        "urn:mimi:sovereign-architecture:ticket/gate-02"
+      ],
+      "status": "PROPOSED_NEEDS_BASELINE_CHECK",
+      "mimi:scope": "SECURITY_VERTICAL_SLICE",
+      "mimi:taskSteps": [
+        "Find reported Public Aperture implementation or document missing branch.",
+        "Test private fixture at write and read API plus embed/metadata.",
+        "Enforce server allowlist and store first ExposureEvent.",
+        "Preserve existing public slug routes and old issues."
+      ],
+      "acceptanceCriteria": [
+        "Zero private fixture exposure through any public output.",
+        "Authenticated authorization on private and recipient routes."
+      ],
+      "mimi:commitRules": [
+        "Prefer smallest independently testable diff.",
+        "Never migrate data/delete routes without explicit compatibility tests.",
+        "Do not merge, deploy or activate commerce as part of this handoff."
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:ticket/gate-04",
+      "@type": "mimi:ImplementationTicket",
+      "name": "Fix and verify commercial gates separately from product UI",
+      "priority": "P0",
+      "dependsOn": [
+        "urn:mimi:sovereign-architecture:ticket/gate-00"
+      ],
+      "status": "PROPOSED_NEEDS_BASELINE_CHECK",
+      "mimi:scope": "CONTROLLED_VALIDATION",
+      "mimi:taskSteps": [
+        "Map billingCatalog and commercialCatalog resolution.",
+        "Inspect distributed commerce branch and fire rules.",
+        "Run emulator tests in permitted environment and check live Vercel preview only with permission.",
+        "Keep $5 Entry inactive until 7-day cost and prerequisites verified."
+      ],
+      "acceptanceCriteria": [
+        "No price mismatch or duplicate webhook financial effects.",
+        "Required emulator/secret/production observation checks reported as PASS/UNVERIFIED, never assumed."
+      ],
+      "mimi:commitRules": [
+        "Prefer smallest independently testable diff.",
+        "Never migrate data/delete routes without explicit compatibility tests.",
+        "Do not merge, deploy or activate commerce as part of this handoff."
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:ticket/build-05",
+      "@type": "mimi:ImplementationTicket",
+      "name": "Authoritative edition and proof version consolidation",
+      "priority": "P1",
+      "dependsOn": [
+        "urn:mimi:sovereign-architecture:ticket/gate-02",
+        "urn:mimi:sovereign-architecture:ticket/gate-03"
+      ],
+      "status": "PROPOSED_NEEDS_BASELINE_CHECK",
+      "mimi:scope": "CONTROLLED_REFACTOR",
+      "mimi:taskSteps": [
+        "Choose IssueAuthoringEnvelope authority and migration strategy.",
+        "Wire Tailor proof grants to Studio, candidate revisions and Continuum.",
+        "Derive reader/PDF/public projection from one approved revision.",
+        "Preserve seven-plate legacy and private reading."
+      ],
+      "acceptanceCriteria": [
+        "Rejected candidate preserved; revision-safe private reload/export; active proof matches editor version."
+      ],
+      "mimi:commitRules": [
+        "Prefer smallest independently testable diff.",
+        "Never migrate data/delete routes without explicit compatibility tests.",
+        "Do not merge, deploy or activate commerce as part of this handoff."
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:ticket/build-06",
+      "@type": "mimi:ImplementationTicket",
+      "name": "Scribe soundcheck and privacy controls",
+      "priority": "P1",
+      "dependsOn": [
+        "urn:mimi:sovereign-architecture:ticket/gate-02"
+      ],
+      "status": "PROPOSED_NEEDS_BASELINE_CHECK",
+      "mimi:scope": "SMALL_VERTICAL_SLICE",
+      "mimi:taskSteps": [
+        "Audit AudioSessionController, OS dictation, transcript event IDs and cleanup.",
+        "Add session-level callback dedupe and explicit capture/analysis consent.",
+        "Link recording/transcript with SourcePassport."
+      ],
+      "acceptanceCriteria": [
+        "No duplicated transcript and no implicit stylometry persistence."
+      ],
+      "mimi:commitRules": [
+        "Prefer smallest independently testable diff.",
+        "Never migrate data/delete routes without explicit compatibility tests.",
+        "Do not merge, deploy or activate commerce as part of this handoff."
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:ticket/build-07",
+      "@type": "mimi:ImplementationTicket",
+      "name": "Media synthesis and semantic export",
+      "priority": "P1",
+      "dependsOn": [
+        "urn:mimi:sovereign-architecture:ticket/gate-02",
+        "urn:mimi:sovereign-architecture:ticket/build-05"
+      ],
+      "status": "PROPOSED_NEEDS_BASELINE_CHECK",
+      "mimi:scope": "OPTIONAL_ARTIFACT",
+      "mimi:taskSteps": [
+        "Define versioned portable JSON-LD projection of selected Pocket evidence.",
+        "Add evidence-status, redaction and source permission validation.",
+        "Offer readable thematic summary and optional concise text abstract."
+      ],
+      "acceptanceCriteria": [
+        "Valid JSON-LD without private unselected items; source set and approvals traceable."
+      ],
+      "mimi:commitRules": [
+        "Prefer smallest independently testable diff.",
+        "Never migrate data/delete routes without explicit compatibility tests.",
+        "Do not merge, deploy or activate commerce as part of this handoff."
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:ticket/build-08",
+      "@type": "mimi:ImplementationTicket",
+      "name": "Implementation memory compiler and living documentation",
+      "priority": "P1",
+      "dependsOn": [
+        "urn:mimi:sovereign-architecture:ticket/gate-00"
+      ],
+      "status": "PROPOSED_NEEDS_BASELINE_CHECK",
+      "mimi:scope": "DOCS_AND_TESTS",
+      "mimi:taskSteps": [
+        "Update docs/specs/00-living-system-architecture.md to current verified baseline.",
+        "Add append-only decision log and ownership/alias tables.",
+        "Produce BuildBriefDeltaItem records with verified commit and test links."
+      ],
+      "acceptanceCriteria": [
+        "Living doc reads as current system truth, not inaccurate completed claims."
+      ],
+      "mimi:commitRules": [
+        "Prefer smallest independently testable diff.",
+        "Never migrate data/delete routes without explicit compatibility tests.",
+        "Do not merge, deploy or activate commerce as part of this handoff."
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:ticket/build-09",
+      "@type": "mimi:ImplementationTicket",
+      "name": "Complete optional professional evidence and marketplace trust",
+      "priority": "P2",
+      "dependsOn": [
+        "urn:mimi:sovereign-architecture:ticket/build-05",
+        "urn:mimi:sovereign-architecture:ticket/build-08",
+        "urn:mimi:sovereign-architecture:ticket/gate-04"
+      ],
+      "status": "PROPOSED_NEEDS_BASELINE_CHECK",
+      "mimi:scope": "DEFERRED_EXTENSION",
+      "mimi:taskSteps": [
+        "Make portfolio claims provenance-backed and creator-approved.",
+        "Unify commercial product/rights distinctions in existing The Edit and Wardrobe.",
+        "Do not create independent public chamber until evidence warrants."
+      ],
+      "acceptanceCriteria": [
+        "Private material stays private and offers use correct catalog/disclosures."
+      ],
+      "mimi:commitRules": [
+        "Prefer smallest independently testable diff.",
+        "Never migrate data/delete routes without explicit compatibility tests.",
+        "Do not merge, deploy or activate commerce as part of this handoff."
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:risk/R-01",
+      "@type": "mimi:Risk",
+      "name": "Untrusted inferred source metadata presented as real",
+      "priority": "P0",
+      "mimi:sourceReference": "src/services/referenceResolver.ts",
+      "evidenceClass": "Source observed in checked main",
+      "mimi:mitigation": "Label metadataStatus and remove unsupported thumbnail fallback."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:risk/R-02",
+      "@type": "mimi:Risk",
+      "name": "Implicit founder MIOs contaminate a blank account",
+      "priority": "P0",
+      "mimi:sourceReference": "src/services/mimiIntelligenceService.ts",
+      "evidenceClass": "Source observed in checked main",
+      "mimi:mitigation": "Isolate samples and assert zero approved founder MIOs on real account."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:risk/R-03",
+      "@type": "mimi:Risk",
+      "name": "Reported public projection absent on main",
+      "priority": "P0",
+      "mimi:sourceReference": "src/utils/publicAperture.ts (not found in checked main tree)",
+      "evidenceClass": "Workspace reported; main tree absence observed",
+      "mimi:mitigation": "Locate branch; run adversarial embed and API redaction tests before public launch."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:risk/R-04",
+      "@type": "mimi:Risk",
+      "name": "Firestore emulator and deployed rules not validated",
+      "priority": "P0",
+      "mimi:sourceReference": "firestore.rules / tests/firestore-v2-rules.emulator.test.ts",
+      "evidenceClass": "Runtime / production unverified",
+      "mimi:mitigation": "Run in approved Java/emulator environment; review ownership rules for memeindex."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:risk/R-05",
+      "@type": "mimi:Risk",
+      "name": "Price/entitlement resolution spans two catalogs",
+      "priority": "P0",
+      "mimi:sourceReference": "src/services/billingCatalog.ts / src/data/commercialCatalog.ts",
+      "evidenceClass": "Files present in main; dual-routing risk reported",
+      "mimi:mitigation": "Resolve canonical catalog and explicit grandfathering boundary."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:risk/R-06",
+      "@type": "mimi:Risk",
+      "name": "Workspace and main drift, especially last four-file checkpoint",
+      "priority": "P0",
+      "mimi:sourceReference": "Gemini local workspace versus avawitty/mimiyou main",
+      "evidenceClass": "Workspace reported; diff not inspected",
+      "mimi:mitigation": "Audit branch SHA and reproduce local test evidence."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:risk/R-07",
+      "@type": "mimi:Risk",
+      "name": "Local archive mistaken for cloud durability",
+      "priority": "P1",
+      "mimi:sourceReference": "src/services/localArchive.ts / Firebase store",
+      "evidenceClass": "Architecture and browser-state concern",
+      "mimi:mitigation": "Use truthful status + two authenticated-device persistence tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:risk/R-08",
+      "@type": "mimi:Risk",
+      "name": "Audio/OS dictation duplicate callbacks",
+      "priority": "P1",
+      "mimi:sourceReference": "src/utils/audioSessionController.ts",
+      "evidenceClass": "Previously discussed boundary, not reverified here",
+      "mimi:mitigation": "Cross-source capture de-duplication and interruption tests."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:risk/R-09",
+      "@type": "mimi:Risk",
+      "name": "Unversioned cross-chamber source handoffs",
+      "priority": "P1",
+      "mimi:sourceReference": "src/utils/studioSubmissionCompiler.ts / source and archive services",
+      "evidenceClass": "Structural risk inferred",
+      "mimi:mitigation": "Add ContextGrant and UsedContextReceipt observability."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:risk/R-10",
+      "@type": "mimi:Risk",
+      "name": "Mixed public/private friend read paths",
+      "priority": "P1",
+      "mimi:sourceReference": "src/services/friendSystem.ts / publication routes",
+      "evidenceClass": "Security risk inferred",
+      "mimi:mitigation": "Run recipient authorization test matrix and revoked-access behavior."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:release/checklist",
+      "@type": "mimi:ReleasePolicy",
+      "name": "Independent deployment and commerce authorization gates",
+      "status": "NOT_AUTHORIZED_BY_HANDOFF",
+      "mimi:requiredGates": [
+        {
+          "gate": "GitHub",
+          "requirement": "reviewed commit, CI and explicit user approval to merge",
+          "state": "UNVERIFIED_FOR_LATER_WORKSPACE"
+        },
+        {
+          "gate": "Vercel Preview",
+          "requirement": "build and API runtime verification with exact environment/secret scope",
+          "state": "UNVERIFIED"
+        },
+        {
+          "gate": "Vercel Production",
+          "requirement": "production branch, domain auto-assignment and promotion explicitly confirmed",
+          "state": "NOT_AUTHORIZED"
+        },
+        {
+          "gate": "Firebase",
+          "requirement": "emulator test + ownership rules inspection for intended database projects/mimiyou/databases/memeindex before rule deployment",
+          "state": "NOT_AUTHORIZED"
+        },
+        {
+          "gate": "Stripe",
+          "requirement": "Webhook idempotency, catalog pricing, refund accounting and live-mode checkout separately confirmed",
+          "state": "NOT_AUTHORIZED"
+        },
+        {
+          "gate": "Entry $5",
+          "requirement": "No product activation until independent approvals and seven days of managed-AI cost observation",
+          "state": "NOT_ACTIVATED_BY_HANDOFF"
+        },
+        {
+          "gate": "Public Exports",
+          "requirement": "adversarial fixture verifies zero leakage across API, embed, metadata and semantic projection",
+          "state": "REQUIRES_TARGET_BRANCH_VALIDATION"
+        }
+      ],
+      "mimi:stopConditions": [
+        "Cross-account owner leak",
+        "Private fixture exposure in public response",
+        "Unauthorized model dispatch or cost bypass",
+        "Wrong Stripe product resolution",
+        "Unverified Firestore rules",
+        "Unbacked claims of production/persistence guarantees"
+      ]
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:sample/editorial-baton",
+      "@type": "mimi:IllustrativePayload",
+      "name": "Editorial Baton sample contract (synthetic values, NOT real user data)",
+      "mimi:samplePayload": {
+        "schemaVersion": "1.0-draft",
+        "packetId": "baton_example_001",
+        "issueId": "issue_example_001",
+        "revisionId": "draft_004",
+        "selectedSourceVersionIds": [
+          "pocket_image_example@v2",
+          "scry_article_example@v1"
+        ],
+        "grants": [
+          {
+            "sourceVersionId": "pocket_image_example@v2",
+            "intent": "visual_reference",
+            "targetPlates": [
+              "plate_02"
+            ],
+            "permission": "approved_for_this_issue",
+            "approvedBy": "creator"
+          },
+          {
+            "sourceVersionId": "scry_article_example@v1",
+            "intent": "grounding",
+            "targetPlates": [
+              "plate_01"
+            ],
+            "permission": "approved_for_this_issue",
+            "approvedBy": "creator"
+          }
+        ],
+        "excludedSourceIds": [
+          "unselected_personal_photo_example"
+        ],
+        "approvedStyleProofId": "tailor_p01@v1",
+        "treatmentIds": [
+          "TN-002@v1"
+        ],
+        "usedContextReceipt": {
+          "runId": "run_example",
+          "actuallyDispatchedSourceIds": [
+            "pocket_image_example@v2",
+            "scry_article_example@v1"
+          ],
+          "inputManifestDigest": "sha256:illustrative-not-a-real-digest"
+        }
+      },
+      "mimi:warning": "Schema illustration only. Codex must map fields to canonical stored types and avoid logging private source bodies."
+    },
+    {
+      "@id": "urn:mimi:sovereign-architecture:instruction/codex",
+      "@type": "mimi:ExecutionPolicy",
+      "name": "Codex operating instructions",
+      "mimi:directives": [
+        "Treat this file as proposed canon and an audit checklist, not as proof of deployed behavior.",
+        "Checkout the explicitly selected baseline; record SHA before every change.",
+        "Inspect existing files and file aliases before adding any new service, chamber or record type.",
+        "Generate status reconciliation matrix: present on main / present on branch / reported only / designed only.",
+        "Identify conflicting data models; propose a compatibility-preserving mapping before writing migrations.",
+        "Work on one narrowly scoped vertical slice at a time with a failing negative test first.",
+        "Prioritize security, blank account, public projection, used context and business-rule integrity over cosmetic chambers.",
+        "Keep a human-readable change log: files touched, tests run, tests not run, evidence class, risks and next safe action.",
+        "Never invoke production promotion, live billing, database rules deployment, account-data publishing or repository merging without independent explicit approval.",
+        "For photos and personal content, default private and minimum scope; samples must be clearly segregated.",
+        "Preserve existing route names, identifiers, schemas, compatibility, private reading, and public SEO metadata as appropriate.",
+        "End each ticket with PASS/FAIL/NOT-RUN fields and precise blockers; do not claim 100% verification from mock tests alone."
+      ],
+      "mimi:recommendedFirstThreeActions": [
+        "urn:mimi:sovereign-architecture:ticket/gate-00",
+        "urn:mimi:sovereign-architecture:ticket/gate-01",
+        "urn:mimi:sovereign-architecture:ticket/gate-02"
+      ],
+      "mimi:firstReviewOutput": "Produce a table of missing contracts, existing owners, code evidence, smallest patch, tests and release boundary. Do not implement every proposed feature in one PR."
+    }
+  ]
+}

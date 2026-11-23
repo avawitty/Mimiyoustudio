@@ -1,0 +1,1940 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Shelf } from './Shelf';
+import { Pocket } from './Pocket';
+import {
+  ZineMetadata,
+  Anchor,
+  AnchorType,
+  ApprovalState,
+  SpecimenRecord,
+  DollRecord,
+} from '../types';
+import { BioFragmentMergeModal } from './BioFragmentMergeModal';
+import {
+  getLocalAnchors,
+  saveLocalAnchor,
+  updateLocalAnchor,
+  updateLocalAnchorState,
+  deleteLocalAnchor,
+  getLocalSpecimens,
+  saveLocalSpecimen,
+  updateLocalSpecimen,
+  deleteLocalSpecimen,
+  getLocalDolls,
+  saveLocalDoll,
+} from '../services/localArchive';
+import { createEditorialSvgDataUri } from '../utils/zineLogic';
+import {
+  computeCryptographicLedger,
+  formatStarTag,
+} from '../utils/starTagLedger';
+import {
+  describeLikenessUsageSummary,
+  extractDollLikenessUsagePolicy,
+} from '../utils/likenessUsage';
+import { useUser } from '../contexts/UserContext';
+import { useTheme } from '../contexts/ThemeContext';
+import {
+  Anchor as AnchorIcon,
+  Check,
+  X,
+  Compass,
+  Plus,
+  Trash2,
+  Box,
+  Folder,
+  BookOpen,
+  User,
+  Shield,
+  Upload,
+  Copy,
+  Sparkles,
+  Lock,
+  Image as ImageIcon,
+  Edit3,
+  ArrowUpRight,
+} from 'lucide-react';
+
+interface ArchiveViewProps {
+  onSelectZine: (zine: ZineMetadata) => void;
+  onLaunchScry?: (seed: string) => void;
+}
+
+const ANCHOR_TYPES: AnchorType[] = [
+  'theme',
+  'person',
+  'cultural_reference',
+  'place',
+  'material',
+  'mood',
+  'visual_motif',
+  'private_tag',
+];
+
+export const ArchiveView: React.FC<ArchiveViewProps> = ({
+  onSelectZine,
+  onLaunchScry,
+}) => {
+  const { user } = useUser();
+  const { currentPalette } = useTheme();
+  const uid = user?.uid || 'ghost_user';
+  const [activeTab, setActiveTab] = useState<
+    'pocket' | 'issues' | 'anchors' | 'specimens' | 'dolls'
+  >('pocket');
+
+  const [copiedStarTag, setCopiedStarTag] = useState<string | null>(null);
+
+  // Section 7: Semantic Markers / Anchors State
+  const [anchors, setAnchors] = useState<Anchor[]>([]);
+  const [newAnchorTitle, setNewAnchorTitle] = useState('');
+  const [newAnchorStarTag, setNewAnchorStarTag] = useState('');
+  const [newAnchorDesc, setNewAnchorDesc] = useState('');
+  const [newAnchorType, setNewAnchorType] = useState<AnchorType>('cultural_reference');
+  const [newAnchorAssetDataUrl, setNewAnchorAssetDataUrl] = useState<string>('');
+  const [newAnchorAssetName, setNewAnchorAssetName] = useState<string>('');
+  const [newAnchorAssetMime, setNewAnchorAssetMime] = useState<string>('');
+  const newAnchorFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Inline *tag editing on existing Anchor cards
+  const [editingAnchorTagId, setEditingAnchorTagId] = useState<string | null>(null);
+  const [editingAnchorTagValue, setEditingAnchorTagValue] = useState<string>('');
+
+  // Section 11: Specimen Cabinet State
+  const [specimens, setSpecimens] = useState<SpecimenRecord[]>([]);
+  const [selectedSpecimen, setSelectedSpecimen] = useState<SpecimenRecord | null>(
+    null
+  );
+  const [newSpecName, setNewSpecName] = useState('');
+  const [newSpecStarTag, setNewSpecStarTag] = useState('');
+  const [newSpecCategory, setNewSpecCategory] = useState<
+    SpecimenRecord['category']
+  >('Typography');
+  const [newSpecDesc, setNewSpecDesc] = useState('');
+  const [newSpecAssetDataUrl, setNewSpecAssetDataUrl] = useState<string>('');
+  const [newSpecAssetName, setNewSpecAssetName] = useState<string>('');
+  const [newSpecAssetMime, setNewSpecAssetMime] = useState<string>('');
+  const newSpecFileInputRef = useRef<HTMLInputElement>(null);
+  const inspectorAssetInputRef = useRef<HTMLInputElement>(null);
+
+  // Inline *tag editing on selected Specimen
+  const [editingSpecTagId, setEditingSpecTagId] = useState<string | null>(null);
+  const [editingSpecTagValue, setEditingSpecTagValue] = useState<string>('');
+
+  // Doll Cabinet State (Spec 003.1 Character Registry)
+  const [dolls, setDolls] = useState<DollRecord[]>([]);
+  const [selectedDoll, setSelectedDoll] = useState<DollRecord | null>(null);
+  const [newDollName, setNewDollName] = useState('');
+  const [newDollStarTag, setNewDollStarTag] = useState('');
+  const [newDollTraits, setNewDollTraits] = useState('');
+  const [newDollDossier, setNewDollDossier] = useState('');
+  const [newDollPortraitUrl, setNewDollPortraitUrl] = useState('');
+  const [isBioMergeOpen, setIsBioMergeOpen] = useState(false);
+  const newDollFileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setAnchors(getLocalAnchors(uid));
+    const loadedSpecs = getLocalSpecimens(uid);
+    setSpecimens(loadedSpecs);
+
+    const loadedDolls = getLocalDolls(uid);
+    setDolls(loadedDolls);
+  }, [uid]);
+
+  const handleCopyStarTag = (tag: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const formatted = formatStarTag(tag);
+    try {
+      navigator.clipboard.writeText(formatted);
+    } catch {}
+    setCopiedStarTag(formatted);
+    setTimeout(() => setCopiedStarTag(null), 2000);
+  };
+
+  const handleSendStarTagToStudio = (tag: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const formatted = formatStarTag(tag);
+    try {
+      window.localStorage.setItem('mimi_pending_star_tag', formatted);
+    } catch {}
+    window.dispatchEvent(
+      new CustomEvent('mimi:bridge-to-studio', { detail: { starTag: formatted } })
+    );
+  };
+
+  const readFileAsDataUrl = (
+    file: File,
+    onLoaded: (dataUrl: string, name: string, mimeType: string) => void
+  ) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const res = ev.target?.result as string;
+      if (res) {
+        onLoaded(res, file.name, file.type || 'image/png');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const derivedNewAnchorTag = formatStarTag(
+    newAnchorStarTag || newAnchorTitle || 'semantic-marker'
+  );
+  const previewNewAnchorLedger = computeCryptographicLedger({
+    id: 'preview_anchor',
+    starTag: derivedNewAnchorTag,
+    title: newAnchorTitle || 'Pending Semantic Marker',
+    category: newAnchorType,
+    description: newAnchorDesc,
+    assetPayload: newAnchorAssetDataUrl,
+    isApproved: true,
+  });
+
+  const handleCreateAnchor = () => {
+    if (!newAnchorTitle.trim()) return;
+    const now = Date.now();
+    const starTag = formatStarTag(
+      newAnchorStarTag.trim() || newAnchorTitle.trim(),
+      `anchor_${now}`
+    );
+    const defaultSvg = createEditorialSvgDataUri(
+      newAnchorTitle.trim().slice(0, 22),
+      `${starTag.toUpperCase()} // ${newAnchorType.replace('_', ' ').toUpperCase()}`,
+      '#F7F4EE',
+      '#1C1917',
+      '#109E6C'
+    );
+    const created: Anchor = {
+      id: `anchor_${now}`,
+      ownerId: uid,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+      source: 'user_stated',
+      approvalState: 'approved',
+      visibility: 'private',
+      anchorType: newAnchorType,
+      label: newAnchorTitle.trim(),
+      starTag,
+      description:
+        newAnchorDesc.trim() || 'User-defined semantic marker for scene & zine curation.',
+      imageUrl: newAnchorAssetDataUrl || defaultSvg,
+      assetDataUrl: newAnchorAssetDataUrl || undefined,
+      assetName: newAnchorAssetName || undefined,
+      assetMimeType: newAnchorAssetMime || undefined,
+      linkedZineIds: [],
+      linkedAssetIds: [],
+      usageCount: 1,
+    };
+    const updated = saveLocalAnchor(uid, created);
+    setAnchors(updated);
+    setNewAnchorTitle('');
+    setNewAnchorStarTag('');
+    setNewAnchorDesc('');
+    setNewAnchorAssetDataUrl('');
+    setNewAnchorAssetName('');
+    setNewAnchorAssetMime('');
+  };
+
+  const handleAnchorAssetUpload = (anchorId: string, file: File) => {
+    readFileAsDataUrl(file, (dataUrl, name, mimeType) => {
+      const updated = updateLocalAnchor(uid, anchorId, {
+        assetDataUrl: dataUrl,
+        imageUrl: dataUrl,
+        assetName: name,
+        assetMimeType: mimeType,
+      });
+      setAnchors(updated);
+    });
+  };
+
+  const handleSaveAnchorStarTag = (anchorId: string) => {
+    if (!editingAnchorTagValue.trim()) {
+      setEditingAnchorTagId(null);
+      return;
+    }
+    const formatted = formatStarTag(editingAnchorTagValue.trim(), anchorId);
+    const updated = updateLocalAnchor(uid, anchorId, { starTag: formatted });
+    setAnchors(updated);
+    setEditingAnchorTagId(null);
+  };
+
+  const handleAnchorApproval = (anchorId: string, state: ApprovalState) => {
+    const updated = updateLocalAnchorState(uid, anchorId, state);
+    setAnchors(updated);
+  };
+
+  const handleDeleteAnchor = (anchorId: string) => {
+    const updated = deleteLocalAnchor(uid, anchorId);
+    setAnchors(updated);
+  };
+
+  const derivedNewSpecTag = formatStarTag(
+    newSpecStarTag || newSpecName || 'specimen-item'
+  );
+  const previewNewSpecLedger = computeCryptographicLedger({
+    id: 'preview_spec',
+    starTag: derivedNewSpecTag,
+    title: newSpecName || 'Pending Specimen Schema',
+    category: newSpecCategory,
+    description: newSpecDesc,
+    assetPayload: newSpecAssetDataUrl,
+    isApproved: true,
+  });
+
+  const handleSaveNewSpecimen = () => {
+    if (!newSpecName.trim()) return;
+    const now = Date.now();
+    const starTag = formatStarTag(
+      newSpecStarTag.trim() || newSpecName.trim(),
+      `spec_${now}`
+    );
+    const fallbackSvg = createEditorialSvgDataUri(
+      newSpecName.trim().slice(0, 22),
+      `${starTag.toUpperCase()} · ${newSpecCategory.toUpperCase()}`,
+      '#FBF9F5',
+      '#141413',
+      '#109E6C'
+    );
+    const created: SpecimenRecord = {
+      id: `spec_${now}`,
+      ownerId: uid,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+      source: 'user_stated',
+      approvalState: 'approved',
+      visibility: 'private',
+      code: `SPEC.0${specimens.length} // ${newSpecCategory.toUpperCase()}`,
+      title: newSpecName.trim(),
+      starTag,
+      category: newSpecCategory,
+      description:
+        newSpecDesc.trim() ||
+        'Custom sandboxed editorial specimen with cryptographic ledger provenance.',
+      previewSvgUrl: newSpecAssetDataUrl || fallbackSvg,
+      imageUrl: newSpecAssetDataUrl || fallbackSvg,
+      assetDataUrl: newSpecAssetDataUrl || undefined,
+      assetName: newSpecAssetName || undefined,
+      mimeType: newSpecAssetMime || undefined,
+      structuredSpec: {
+        starTagIdentifier: starTag,
+        gridColumns: '12-Column Swiss Monograph Grid',
+        typeScale: 'Cormorant Garamond 48pt / Plus Jakarta Sans 10pt',
+        paperStock: 'Warm Ivory #FBF9F5',
+        accentToken: 'Imperial Green #109E6C',
+        executionBoundary: newSpecAssetDataUrl
+          ? `Bound Visual Asset (${newSpecAssetName || 'Uploaded Image'})`
+          : 'Structured Preview Only (Sandboxed)',
+      },
+    };
+    const updated = saveLocalSpecimen(uid, created);
+    setSpecimens(updated);
+    setSelectedSpecimen(updated[0] || created);
+    setNewSpecName('');
+    setNewSpecStarTag('');
+    setNewSpecDesc('');
+    setNewSpecAssetDataUrl('');
+    setNewSpecAssetName('');
+    setNewSpecAssetMime('');
+  };
+
+  const handleSpecimenAssetUpload = (specimenId: string, file: File) => {
+    readFileAsDataUrl(file, (dataUrl, name, mimeType) => {
+      const target = specimens.find((s) => s.id === specimenId);
+      const updated = updateLocalSpecimen(uid, specimenId, {
+        assetDataUrl: dataUrl,
+        imageUrl: dataUrl,
+        previewSvgUrl: dataUrl,
+        assetName: name,
+        mimeType,
+        structuredSpec: {
+          ...(target?.structuredSpec || {}),
+          executionBoundary: `Bound Visual Asset (${name})`,
+        },
+      });
+      setSpecimens(updated);
+      const refreshed = updated.find((s) => s.id === specimenId) || null;
+      if (refreshed) setSelectedSpecimen(refreshed);
+    });
+  };
+
+  const handleSaveSpecimenStarTag = (specimenId: string) => {
+    if (!editingSpecTagValue.trim()) {
+      setEditingSpecTagId(null);
+      return;
+    }
+    const formatted = formatStarTag(editingSpecTagValue.trim(), specimenId);
+    const updated = updateLocalSpecimen(uid, specimenId, { starTag: formatted });
+    setSpecimens(updated);
+    const refreshed = updated.find((s) => s.id === specimenId) || null;
+    if (refreshed) setSelectedSpecimen(refreshed);
+    setEditingSpecTagId(null);
+  };
+
+  const handleDeleteSpecimenItem = (specimenId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const updated = deleteLocalSpecimen(uid, specimenId);
+    setSpecimens(updated);
+    if (selectedSpecimen?.id === specimenId) {
+      setSelectedSpecimen(updated[0] || null);
+    }
+  };
+
+  const handleSaveNewDoll = () => {
+    if (!newDollName.trim()) return;
+    const now = Date.now();
+    const traits = newDollTraits
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const starTag = formatStarTag(
+      newDollStarTag.trim() || newDollName.trim(),
+      `doll_${now}`
+    );
+
+    const created: DollRecord = {
+      id: `doll_${now}`,
+      ownerId: uid,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+      source: 'user_stated',
+      approvalState: 'approved',
+      visibility: 'private',
+      name: newDollName.trim(),
+      starTag,
+      aliases: [newDollName.trim(), starTag],
+      canonicalPortraitUrl: newDollPortraitUrl || undefined,
+      additionalReferences: newDollPortraitUrl ? [newDollPortraitUrl] : [],
+      appearanceTraits:
+        traits.length > 0
+          ? traits
+          : ['Distinctive editorial persona', 'Architectural stance'],
+      narrativeDossier:
+        newDollDossier.trim() ||
+        'A sovereign character dossier calibrated for zine world-building.',
+      personalityAndVoiceNotes: 'Calm, observant, precise.',
+      passport: {
+        specimenId: `spec_doll_${now}`,
+        canonicalTitle: `${newDollName.trim()} // Passport`,
+        description: 'Approved reference identity package for character compositions.',
+        assetType: 'doll',
+        rightsStatus: 'original_user_creation',
+        creatorAttribution: 'Curatorial Studio // User Created',
+        usagePermissions: {
+          allowAnalysis: true,
+          allowImageGeneration: true,
+          allowPublication: true,
+          allowLikenessUse: true,
+        },
+        createdAt: now,
+        approvedAttributes: [
+          'Portrait',
+          'Appearance traits',
+          'Narrative dossier',
+          'Permissions',
+        ],
+      },
+      ledger: computeCryptographicLedger({
+        id: `doll_${now}`,
+        starTag,
+        title: newDollName.trim(),
+        category: 'Character Doll',
+        description: newDollDossier.trim(),
+        assetPayload: newDollPortraitUrl,
+        timestampMs: now,
+        isApproved: true,
+      }),
+      identityConsistencyStrength: 90,
+      negativeConstraints: ['No cartoon caricature', 'No low quality rendering'],
+    };
+
+    const updated = saveLocalDoll(created, uid);
+    setDolls(updated);
+    setSelectedDoll(created);
+    setNewDollName('');
+    setNewDollStarTag('');
+    setNewDollTraits('');
+    setNewDollDossier('');
+    setNewDollPortraitUrl('');
+  };
+
+  const atelierSubTabs = [
+    { id: 'pocket', label: 'The Pocket (Folders & Intel)', icon: Folder },
+    { id: 'issues', label: 'Stands (Issue Shelf)', icon: BookOpen },
+    { id: 'dolls', label: 'Doll Cabinet (Characters)', icon: User },
+    { id: 'anchors', label: 'Semantic Markers (*Tags)', icon: AnchorIcon },
+    { id: 'specimens', label: 'Specimen Cabinet (*Boxes)', icon: Box },
+  ] as const;
+
+  const horizontalTagBar = (
+    <div
+      role="navigation"
+      aria-label="Atelier Sub-Chamber Tags"
+      className="overflow-x-auto whitespace-nowrap flex items-center gap-2.5 pb-3 pt-1 border-b border-nous-border/60 no-scrollbar"
+    >
+      {atelierSubTabs.map((tab) => {
+        const Icon = tab.icon;
+        const active = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            aria-current={active ? 'page' : undefined}
+            className={`px-4 py-2 rounded-full text-[10px] font-sans font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-all shrink-0 cursor-pointer ${
+              active
+                ? 'text-white shadow-xs'
+                : 'border border-nous-border/80 bg-white dark:bg-[#121110] text-nous-subtle hover:text-nous-text shadow-2xs'
+            }`}
+            style={active ? { backgroundColor: currentPalette.accent } : {}}
+          >
+            <Icon size={12} />
+            <span>{tab.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 md:px-12 py-6 sm:py-8 space-y-8 sm:space-y-10">
+      {/* Top 5-Chamber Icon-Only Bar */}
+      <div className="flex items-center justify-between gap-4 border-b border-nous-border pb-4">
+        <div
+          role="toolbar"
+          aria-label="Atelier Sub-Chambers"
+          data-testid="atelier-top-icon-bar"
+          className="flex items-center gap-2.5"
+        >
+          {atelierSubTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                aria-label={tab.label}
+                aria-pressed={active}
+                title={tab.label}
+                className={`w-11 h-11 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                  active
+                    ? 'text-white shadow-xs'
+                    : 'border border-nous-border/80 bg-white dark:bg-[#121110] text-nous-subtle hover:text-nous-text hover:border-nous-text shadow-2xs'
+                }`}
+                style={active ? { backgroundColor: currentPalette.accent } : {}}
+              >
+                <Icon size={16} />
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="hidden md:inline font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle">
+          *TAG IDENTIFIER · ASSET UPLOAD · CRYPTOGRAPHIC LEDGER
+        </span>
+      </div>
+
+      {copiedStarTag && (
+        <div
+          role="status"
+          className="px-4 py-2.5 rounded-2xl bg-[#E6F7F0] border border-[#109E6C] text-[#0D7A53] font-mono text-xs flex items-center justify-between"
+        >
+          <span>
+            Copied identifier <strong>{copiedStarTag}</strong> — type or paste{' '}
+            <strong>{copiedStarTag}</strong> in any Scene Input Studio or Darkroom prompt to bind its asset & cryptographic ledger.
+          </span>
+          <button
+            type="button"
+            onClick={() => handleSendStarTagToStudio(copiedStarTag)}
+            className="px-3 py-1 rounded-full bg-[#109E6C] text-white font-sans text-[10px] font-semibold uppercase tracking-wider"
+          >
+            Open in Scene Studio →
+          </button>
+        </div>
+      )}
+
+      {/* TAB 1: THE POCKET */}
+      {activeTab === 'pocket' && (
+        <Pocket
+          onSelectZine={onSelectZine}
+          activeTab={activeTab}
+          onChangeTab={setActiveTab}
+        />
+      )}
+
+      {/* TAB 2: STANDS (AUTHORED ISSUES) */}
+      {activeTab === 'issues' && (
+        <Shelf
+          variant="personal"
+          onSelectZine={onSelectZine}
+          subNavSlot={horizontalTagBar}
+        />
+      )}
+
+      {/* TAB DOLLS: DOLL CABINET & PASSPORT REGISTRY */}
+      {activeTab === 'dolls' && (
+        <div className="space-y-8 animate-in fade-in duration-150">
+          <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-nous-border pb-5">
+            <div className="space-y-1.5">
+              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold">
+                DOLL CABINET · LIKENESS USAGE PASSPORTS & *TAG REFERENCE PACKAGES
+              </span>
+              <h2 className="font-serif italic text-4xl text-nous-text">
+                Doll Cabinet
+              </h2>
+              <p className="font-serif italic text-base text-nous-subtle max-w-2xl">
+                Register authorized likeness specimens with explicit <code className="font-mono text-xs text-[#0D7A53]">*name-tag</code> identifiers and opt-in friend likeness permissions for Studio plates. Cabinet dolls stay separate from your account profile picture.
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="open-doll-suite-likeness-btn"
+              onClick={() => setIsBioMergeOpen(true)}
+              className="px-5 py-2.5 rounded-full text-white font-sans text-xs font-bold uppercase tracking-[0.18em] flex items-center gap-2 shadow-md shrink-0 cursor-pointer"
+              style={{ backgroundColor: currentPalette.accent }}
+            >
+              <Sparkles size={13} />
+              <span>Register Likeness Doll</span>
+            </button>
+          </header>
+
+          {horizontalTagBar}
+
+          <div className="grid lg:grid-cols-12 gap-8 items-start">
+            {/* Left Column: Doll List & Creation Form */}
+            <div className="lg:col-span-5 space-y-6">
+              <div className="space-y-3">
+                <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-nous-subtle font-bold">
+                  APPROVED CHARACTER DOLLS ({dolls.length})
+                </span>
+                {dolls.map((doll) => {
+                  const active = selectedDoll?.id === doll.id;
+                  const dollTag = formatStarTag(doll.starTag || doll.name, doll.id);
+                  return (
+                    <button
+                      key={doll.id}
+                      type="button"
+                      onClick={() => setSelectedDoll(doll)}
+                      className={`w-full p-4 rounded-2xl border text-left transition-all flex items-start gap-3 shadow-2xs ${
+                        active
+                          ? 'border-[#109E6C] bg-[#E6F7F0]/60 dark:bg-emerald-950/60'
+                          : 'border-nous-border bg-nous-surface hover:border-nous-text'
+                      }`}
+                    >
+                      {doll.canonicalPortraitUrl ? (
+                        <img
+                          src={doll.canonicalPortraitUrl}
+                          alt={doll.name}
+                          className="w-14 h-14 rounded-xl object-cover border border-nous-border shrink-0"
+                        />
+                      ) : (
+                        <div className="w-14 h-14 rounded-xl bg-nous-panel border border-nous-border flex items-center justify-center shrink-0">
+                          <User size={20} className="text-[#109E6C]" />
+                        </div>
+                      )}
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="font-serif italic text-xl text-nous-text font-semibold truncate">
+                            {doll.name}
+                          </h3>
+                          <span className="font-mono text-[9px] font-bold px-2 py-0.5 rounded bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C]/30 shrink-0">
+                            {dollTag}
+                          </span>
+                        </div>
+                        <p className="font-sans text-xs text-nous-subtle line-clamp-2">
+                          {doll.narrativeDossier}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Create New Character Doll Card */}
+              <div className="mimi-card p-5 space-y-3">
+                <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-nous-subtle font-bold">
+                  REGISTER NEW CHARACTER DOLL
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={newDollName}
+                    onChange={(e) => setNewDollName(e.target.value)}
+                    placeholder="Character name (e.g. The Mourning Doll)..."
+                    className="w-full rounded-xl bg-nous-base border border-nous-border px-3.5 py-2 font-serif italic text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  />
+                  <input
+                    type="text"
+                    value={newDollStarTag}
+                    onChange={(e) => setNewDollStarTag(e.target.value)}
+                    placeholder={
+                      newDollName
+                        ? formatStarTag(newDollName)
+                        : '*name-tag (e.g. *mourning-doll)'
+                    }
+                    className="w-full rounded-xl bg-nous-base border border-nous-border px-3.5 py-2 font-mono text-xs text-[#0D7A53] focus:outline-none focus:border-[#109E6C]"
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={newDollTraits}
+                  onChange={(e) => setNewDollTraits(e.target.value)}
+                  placeholder="Appearance traits (comma separated)..."
+                  className="w-full rounded-xl bg-nous-base border border-nous-border px-3.5 py-2 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
+                <textarea
+                  value={newDollDossier}
+                  onChange={(e) => setNewDollDossier(e.target.value)}
+                  rows={2}
+                  placeholder="Narrative dossier & persona description..."
+                  className="w-full rounded-xl bg-nous-base border border-nous-border p-3 font-serif italic text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
+
+                {/* Portrait Image Upload Area */}
+                <div className="p-3 rounded-xl border border-dashed border-nous-border bg-[#F4F0E8]/70 flex items-center justify-between gap-3">
+                  <input
+                    ref={newDollFileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        readFileAsDataUrl(file, (url) => setNewDollPortraitUrl(url));
+                      }
+                    }}
+                  />
+                  {newDollPortraitUrl ? (
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={newDollPortraitUrl}
+                        alt="Doll Portrait Preview"
+                        className="w-10 h-10 rounded-lg object-cover border border-[#109E6C]"
+                      />
+                      <span className="font-mono text-[10px] text-[#0D7A53] truncate">
+                        Portrait Asset Attached
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="font-mono text-[10px] text-nous-subtle">
+                      Upload reference portrait image
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => newDollFileInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-nous-border font-mono text-[9.5px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] flex items-center gap-1.5 shrink-0"
+                  >
+                    <Upload size={11} className="text-[#109E6C]" />
+                    <span>{newDollPortraitUrl ? 'Replace' : 'Upload Image'}</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSaveNewDoll}
+                  disabled={!newDollName.trim()}
+                  className="w-full py-2.5 rounded-full bg-nous-text text-nous-base font-sans text-[10px] font-bold uppercase tracking-[0.2em] hover:opacity-90 disabled:opacity-40 transition-opacity shadow-2xs flex items-center justify-center gap-1.5"
+                >
+                  <Plus size={12} />
+                  <span>Issue Character Passport</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Right Column: Selected Doll Passport Inspector */}
+            <div className="lg:col-span-7">
+              {selectedDoll ? (
+                <div className="mimi-card p-6 sm:p-10 space-y-6 shadow-sm">
+                  {/* Passport Header */}
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-nous-border pb-5">
+                    <div className="flex items-center gap-4">
+                      {selectedDoll.canonicalPortraitUrl ? (
+                        <img
+                          src={selectedDoll.canonicalPortraitUrl}
+                          alt={selectedDoll.name}
+                          className="w-20 h-20 rounded-2xl object-cover border border-nous-border shadow-xs shrink-0"
+                        />
+                      ) : (
+                        <div className="w-20 h-20 rounded-2xl bg-nous-panel border border-nous-border flex items-center justify-center shrink-0">
+                          <User size={28} className="text-[#109E6C]" />
+                        </div>
+                      )}
+
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold">
+                            DOLL PASSPORT · {selectedDoll.passport?.specimenId || 'CHARACTER 001'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyStarTag(
+                                formatStarTag(selectedDoll.starTag || selectedDoll.name)
+                              )
+                            }
+                            className="px-2.5 py-0.5 rounded-full bg-[#E6F7F0] border border-[#109E6C]/40 text-[#0D7A53] font-mono text-[10px] font-bold flex items-center gap-1 hover:bg-[#109E6C] hover:text-white transition-colors"
+                          >
+                            <span>{formatStarTag(selectedDoll.starTag || selectedDoll.name)}</span>
+                            <Copy size={10} />
+                          </button>
+                        </div>
+                        <h3 className="font-serif italic text-3xl text-nous-text">
+                          {selectedDoll.name}
+                        </h3>
+                        <p className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                          CONSISTENCY STRENGTH: {selectedDoll.identityConsistencyStrength}%
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSendStarTagToStudio(
+                            formatStarTag(selectedDoll.starTag || selectedDoll.name)
+                          )
+                        }
+                        className="px-3.5 py-1.5 rounded-xl bg-[#141413] text-white font-mono text-[10px] uppercase font-bold tracking-wider flex items-center gap-1.5"
+                      >
+                        <span>Use *Tag in Studio</span>
+                        <ArrowUpRight size={12} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Appearance Traits */}
+                  <div className="space-y-2">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-nous-subtle font-bold block">
+                      APPROVED VISUAL & APPEARANCE TRAITS
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedDoll.appearanceTraits.map((trait, idx) => (
+                        <span
+                          key={idx}
+                          className="px-3 py-1 rounded-full bg-nous-panel border border-nous-border font-sans text-xs text-nous-text shadow-2xs"
+                        >
+                          {trait}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Dual Character Visual Anchors: Base Doll + Code Doll */}
+                  {(selectedDoll.baseDollUrl || selectedDoll.characterMeta) && (
+                    <div className="space-y-3 pt-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold block">
+                          LIKENESS REFERENCE ANCHORS · PERMANENT CABINET PACKAGE
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#E6F7F0] text-[#0D7A53] font-mono text-[9px] font-bold">
+                          GHOST · TIER 01 ACCREDITED
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4">
+                        {/* Base Porcelain Reference */}
+                        <div className="p-3 rounded-2xl bg-nous-panel border border-nous-border space-y-2">
+                          <div className="flex items-center justify-between text-[9px] font-mono text-nous-subtle uppercase">
+                            <span>01 · BASE DOLL</span>
+                            <span className="text-[#0D7A53] font-bold">LOCKED ANCHOR</span>
+                          </div>
+                          <div className="aspect-[3/4] rounded-xl overflow-hidden border border-nous-border bg-[#F5F2EB]">
+                            <img
+                              src={selectedDoll.baseDollUrl || '/assets/aistudio/IMG_1857_42cc1508.jpeg'}
+                              alt="Base Doll Reference"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="text-[9.5px] font-mono text-nous-subtle">
+                            Finish: <strong className="text-nous-text uppercase">{selectedDoll.characterMeta?.style.finish || 'Porcelain'}</strong> · Bodice: <strong className="text-nous-text uppercase">{selectedDoll.characterMeta?.style.clothingTone || 'Ivory'}</strong>
+                          </div>
+                        </div>
+
+                        {/* Code Simulation Form */}
+                        <div className="p-3 rounded-2xl bg-nous-panel border border-nous-border space-y-2">
+                          <div className="flex items-center justify-between text-[9px] font-mono text-nous-subtle uppercase">
+                            <span>02 · CODE SIMULATION</span>
+                            <span className="text-[#109E6C] font-bold">CANONICAL FORM</span>
+                          </div>
+                          <div className="aspect-[3/4] rounded-xl overflow-hidden border border-nous-border bg-[#090C0B]">
+                            <img
+                              src={selectedDoll.canonicalPortraitUrl || '/assets/aistudio/IMG_5217_86e5678e.png'}
+                              alt="Code Simulation Doll"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="text-[9.5px] font-mono text-nous-subtle">
+                            Surface: <strong className="text-nous-text uppercase">Micro-Mosaic Tiles</strong> · Chamber: <strong className="text-nous-text uppercase">Infinity Stars</strong>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Likeness Usage & Friend Authorization (Separate from Account Profile Picture) */}
+                  {(() => {
+                    const activePolicy = extractDollLikenessUsagePolicy(selectedDoll);
+
+                    const handleToggleFriendAccess = (mode: 'private_only' | 'approved_friends') => {
+                      const updated: DollRecord = {
+                        ...selectedDoll,
+                        updatedAt: Date.now(),
+                        visibility: mode === 'approved_friends' ? 'clique' : 'private',
+                        characterMeta: selectedDoll.characterMeta
+                          ? {
+                              ...selectedDoll.characterMeta,
+                              likenessUsage: {
+                                ...activePolicy,
+                                allowProfileAvatar: false,
+                                friendAccessMode: mode,
+                              },
+                            }
+                          : undefined,
+                        passport: {
+                          ...selectedDoll.passport,
+                          usagePermissions: {
+                            ...selectedDoll.passport?.usagePermissions,
+                            allowLikenessUse: activePolicy.allowSelfGeneration,
+                            allowProfileAvatar: false,
+                            friendAccessMode: mode,
+                          },
+                        },
+                      };
+                      saveLocalDoll(updated, uid);
+                      setDolls(getLocalDolls(uid));
+                      setSelectedDoll(updated);
+                    };
+
+                    return (
+                      <div className="p-5 rounded-2xl bg-nous-panel border border-nous-border space-y-4 shadow-2xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold">
+                            LIKENESS USAGE & FRIEND AUTHORIZATION
+                          </span>
+                          <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                            {describeLikenessUsageSummary(activePolicy)}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <button
+                            type="button"
+                            data-testid="cabinet-friend-likeness-toggle"
+                            onClick={() =>
+                              handleToggleFriendAccess(
+                                activePolicy.friendAccessMode === 'approved_friends'
+                                  ? 'private_only'
+                                  : 'approved_friends'
+                              )
+                            }
+                            className={`px-3.5 py-2 rounded-xl border font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              activePolicy.friendAccessMode === 'approved_friends'
+                                ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] font-semibold'
+                                : 'border-nous-border bg-nous-surface text-nous-text hover:border-nous-text'
+                            }`}
+                          >
+                            <Lock size={12} />
+                            <span>
+                              {activePolicy.friendAccessMode === 'approved_friends'
+                                ? 'Friend Likeness: Approved Friends'
+                                : 'Friend Likeness: Private Only'}
+                            </span>
+                          </button>
+
+                          <span className="font-sans text-[11px] text-nous-subtle">
+                            Likeness specimen for Studio &amp; approved friends only — does not alter your profile picture.
+                          </span>
+                        </div>
+
+                        {selectedDoll.narrativeDossier && (
+                          <p className="font-serif italic text-sm text-nous-subtle leading-relaxed border-t border-nous-border/70 pt-3">
+                            {selectedDoll.narrativeDossier}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+              ) : (
+                <div className="p-8 sm:p-10 rounded-3xl bg-nous-panel/50 border border-dashed border-nous-border text-center space-y-3">
+                  <div className="w-12 h-12 rounded-full bg-nous-surface border border-nous-border flex items-center justify-center mx-auto text-nous-subtle">
+                    <User size={20} />
+                  </div>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle font-bold block">
+                    NO CHARACTER PASSPORT SELECTED
+                  </span>
+                  <p className="font-serif italic text-sm text-nous-subtle max-w-sm mx-auto">
+                    Select a character or muse from the cabinet on the left to inspect their passport and narrative dossier, or register a new identity.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: SEMANTIC MARKERS & ANCHORS (Matching Screenshot 1: IMG_5100_8baee77a.jpeg) */}
+      {activeTab === 'anchors' && (
+        <div className="space-y-8 animate-in fade-in duration-150">
+          <header className="space-y-2 border-b border-nous-border pb-5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53]">
+              CHAMBER 07 · SEMANTIC MARKERS, *NAME-TAG IDENTIFIERS & CRYPTOGRAPHIC LEDGER
+            </span>
+            <h2 className="font-serif italic text-4xl text-nous-text">
+              Semantic Anchors & Markers
+            </h2>
+            <p className="font-serif italic text-lg text-nous-subtle max-w-3xl">
+              Every semantic marker is indexed with a <code className="font-mono text-sm text-[#0D7A53]">*name-tag</code> identifier, reference image/asset upload box, and SHA-256 cryptographic ledger stamp. Reference any marker via <code className="font-mono text-sm text-[#0D7A53]">*tag</code> inside Scene Input Studios and Darkroom image generations.
+            </p>
+          </header>
+
+          {horizontalTagBar}
+
+          {/* Create Manual Semantic Anchor Box with *name-tag, Image/Asset Upload & Cryptographic Ledger */}
+          <div className="mimi-card p-6 sm:p-8 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="block font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle">
+                CREATE MANUAL SEMANTIC ANCHOR
+              </span>
+              <span className="font-mono text-[10px] text-[#0D7A53] font-semibold">
+                IDENTIFIER PREVIEW: {derivedNewAnchorTag} · {previewNewAnchorLedger.ledgerId}
+              </span>
+            </div>
+
+            <div className="grid sm:grid-cols-12 gap-4">
+              <div className="sm:col-span-5">
+                <label htmlFor="new-anchor-label-input" className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
+                  ANCHOR LABEL
+                </label>
+                <input
+                  id="new-anchor-label-input"
+                  type="text"
+                  value={newAnchorTitle}
+                  onChange={(e) => setNewAnchorTitle(e.target.value)}
+                  placeholder="Anchor label (e.g. Frosted Translucency)..."
+                  className="w-full rounded-xl bg-[#F4F0E8] border border-nous-border px-4 py-2.5 font-serif text-lg text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
+              </div>
+
+              <div className="sm:col-span-4">
+                <label htmlFor="new-anchor-startag-input" className="block font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] mb-1">
+                  *NAME-TAG IDENTIFIER (FOR SCENE STUDIO)
+                </label>
+                <input
+                  id="new-anchor-startag-input"
+                  type="text"
+                  value={newAnchorStarTag}
+                  onChange={(e) => setNewAnchorStarTag(e.target.value)}
+                  placeholder={
+                    newAnchorTitle
+                      ? formatStarTag(newAnchorTitle)
+                      : '*frosted-translucency'
+                  }
+                  className="w-full rounded-xl bg-[#F4F0E8] border border-nous-border px-4 py-2.5 font-mono text-xs text-[#0D7A53] font-semibold focus:outline-none focus:border-[#109E6C]"
+                />
+              </div>
+
+              <div className="sm:col-span-3">
+                <label htmlFor="new-anchor-type-select" className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
+                  MARKER CATEGORY
+                </label>
+                <select
+                  id="new-anchor-type-select"
+                  aria-label="Anchor Type"
+                  value={newAnchorType}
+                  onChange={(e) => setNewAnchorType(e.target.value as AnchorType)}
+                  className="w-full rounded-xl bg-[#F4F0E8] border border-nous-border px-3.5 py-2.5 font-mono text-xs uppercase text-nous-text focus:outline-none"
+                >
+                  {ANCHOR_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {t.replace('_', ' ').toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Image & Asset Upload Area inside Create Manual Semantic Anchor */}
+            <div className="p-4 rounded-2xl bg-[#F4F0E8]/80 border border-dashed border-nous-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <input
+                ref={newAnchorFileInputRef}
+                type="file"
+                accept="image/*,.svg"
+                aria-label="Upload Semantic Anchor Image or Asset"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    readFileAsDataUrl(file, (dataUrl, name, mime) => {
+                      setNewAnchorAssetDataUrl(dataUrl);
+                      setNewAnchorAssetName(name);
+                      setNewAnchorAssetMime(mime);
+                    });
+                  }
+                }}
+              />
+
+              <div className="flex items-center gap-3.5 min-w-0">
+                {newAnchorAssetDataUrl ? (
+                  <img
+                    src={newAnchorAssetDataUrl}
+                    alt={newAnchorAssetName || 'Uploaded Asset'}
+                    className="w-14 h-14 rounded-xl object-cover border border-[#109E6C] shrink-0 bg-white"
+                  />
+                ) : (
+                  <div className="w-14 h-14 rounded-xl bg-white border border-nous-border flex items-center justify-center shrink-0">
+                    <ImageIcon size={20} className="text-[#109E6C]" />
+                  </div>
+                )}
+
+                <div className="space-y-0.5 min-w-0">
+                  <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-text font-semibold">
+                    {newAnchorAssetDataUrl
+                      ? `BOUND ASSET: ${newAnchorAssetName}`
+                      : 'IMAGE & ASSET UPLOAD AREA (OPTIONAL)'}
+                  </span>
+                  <p className="font-serif italic text-xs text-nous-subtle">
+                    Upload a reference texture, material swatch, or visual plate. When you type{' '}
+                    <span className="font-mono text-[#0D7A53] not-italic">{derivedNewAnchorTag}</span>{' '}
+                    in Scene Studio, this asset is bound to image generation.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {newAnchorAssetDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewAnchorAssetDataUrl('');
+                      setNewAnchorAssetName('');
+                      setNewAnchorAssetMime('');
+                    }}
+                    className="px-3 py-2 rounded-full border border-nous-border bg-white text-nous-subtle hover:text-red-600 font-mono text-[9px] uppercase tracking-wider"
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => newAnchorFileInputRef.current?.click()}
+                  className="px-4 py-2 rounded-full bg-white border border-nous-border hover:border-[#109E6C] text-nous-text font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 transition-colors"
+                >
+                  <Upload size={12} className="text-[#109E6C]" />
+                  <span>{newAnchorAssetDataUrl ? 'Replace Asset' : 'Upload Image / Asset'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <input
+                type="text"
+                value={newAnchorDesc}
+                onChange={(e) => setNewAnchorDesc(e.target.value)}
+                placeholder="Editorial rationale or compositional rule..."
+                className="flex-1 rounded-xl bg-[#F4F0E8] border border-nous-border px-4 py-2.5 font-serif italic text-base text-nous-text focus:outline-none focus:border-[#109E6C]"
+              />
+              <button
+                type="button"
+                onClick={handleCreateAnchor}
+                disabled={!newAnchorTitle.trim()}
+                className="px-6 py-3 rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 disabled:opacity-40 shrink-0"
+              >
+                <Plus size={13} />
+                <span>Add Anchor</span>
+              </button>
+            </div>
+
+            {/* Cryptographic Ledger Stamp Preview */}
+            <div className="pt-2 border-t border-nous-border/70 flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono text-nous-subtle">
+              <div className="flex items-center gap-2">
+                <Lock size={11} className="text-[#109E6C]" />
+                <span>CRYPTOGRAPHIC LEDGER PREVIEW:</span>
+                <span className="text-nous-text font-semibold">{previewNewAnchorLedger.ledgerId}</span>
+                <span>·</span>
+                <span>SHA-256 {previewNewAnchorLedger.shortHash}</span>
+              </div>
+              <span className="text-[#0D7A53]">
+                ASSET SIG: {previewNewAnchorLedger.assetHash} · {previewNewAnchorLedger.status}
+              </span>
+            </div>
+          </div>
+
+          {/* Semantic Markers / Anchors Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {anchors.map((a) => {
+              const isApproved = a.approvalState === 'approved';
+              const starTag = formatStarTag(a.starTag || a.label, a.id);
+              const ledger =
+                a.ledger ||
+                computeCryptographicLedger({
+                  id: a.id,
+                  starTag,
+                  title: a.label,
+                  category: a.anchorType,
+                  description: a.description,
+                  assetPayload: a.assetDataUrl || a.imageUrl,
+                  timestampMs: a.updatedAt || a.createdAt,
+                  isApproved,
+                });
+              const hasCustomAsset = Boolean(a.assetDataUrl);
+
+              return (
+                <div
+                  key={a.id}
+                  className={`mimi-card p-6 flex flex-col justify-between space-y-4 transition-all ${
+                    isApproved ? 'border-[#109E6C]/50' : ''
+                  }`}
+                >
+                  <div className="space-y-3.5">
+                    {/* Top Row: Category + Provenance */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#F4F0E8] font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                        {a.anchorType.replace('_', ' ')}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full font-mono text-[9px] uppercase tracking-widest ${
+                          isApproved
+                            ? 'bg-[#E6F7F0] text-[#0D7A53]'
+                            : a.approvalState === 'rejected'
+                            ? 'bg-red-50 text-red-700'
+                            : 'bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        {a.source === 'user_stated'
+                          ? 'USER STATED'
+                          : a.approvalState === 'approved'
+                          ? 'AI · APPROVED'
+                          : a.approvalState === 'rejected'
+                          ? 'REJECTED'
+                          : 'AI · PROPOSED'}
+                      </span>
+                    </div>
+
+                    {/* *Name-Tag Identifier Bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F4F0E8] border border-nous-border">
+                      {editingAnchorTagId === a.id ? (
+                        <div className="flex items-center gap-1.5 w-full">
+                          <input
+                            type="text"
+                            value={editingAnchorTagValue}
+                            onChange={(e) => setEditingAnchorTagValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleSaveAnchorStarTag(a.id);
+                              if (e.key === 'Escape') setEditingAnchorTagId(null);
+                            }}
+                            autoFocus
+                            aria-label={`Edit *name-tag for ${a.label}`}
+                            className="flex-1 px-2.5 py-1 rounded-lg bg-white border border-[#109E6C] font-mono text-xs text-[#0D7A53] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveAnchorStarTag(a.id)}
+                            className="px-2.5 py-1 rounded-lg bg-[#109E6C] text-white font-mono text-[9px] uppercase font-bold"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-md bg-[#E6F7F0] border border-[#109E6C]/35 font-mono text-[11px] font-bold text-[#0D7A53]">
+                              {starTag}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingAnchorTagId(a.id);
+                                setEditingAnchorTagValue(starTag);
+                              }}
+                              title="Edit *name-tag identifier"
+                              aria-label={`Edit *name-tag for ${a.label}`}
+                              className="p-1 text-nous-subtle hover:text-nous-text"
+                            >
+                              <Edit3 size={11} />
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0 ml-auto">
+                            <button
+                              type="button"
+                              onClick={(e) => handleCopyStarTag(starTag, e)}
+                              title={`Copy ${starTag} for Scene Studio`}
+                              className="px-2 py-1 rounded-lg bg-white border border-nous-border hover:border-[#109E6C] font-mono text-[8.5px] uppercase tracking-wider text-nous-text flex items-center gap-1"
+                            >
+                              <Copy size={10} className="text-[#109E6C]" />
+                              <span>Copy</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleSendStarTagToStudio(starTag, e)}
+                              title={`Send ${starTag} to Scene Studio`}
+                              className="px-2 py-1 rounded-lg bg-[#141413] text-white font-mono text-[8.5px] uppercase tracking-wider flex items-center gap-0.5"
+                            >
+                              <span>Studio</span>
+                              <ArrowUpRight size={10} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Title & Description */}
+                    <div>
+                      <h3 className="font-serif italic text-2xl text-nous-text">
+                        {a.label}
+                      </h3>
+                      <p className="font-serif italic text-sm text-nous-subtle leading-relaxed mt-1">
+                        {a.description}
+                      </p>
+                    </div>
+
+                    {/* Image & Asset Upload Box inside each Semantic Marker Card */}
+                    <div className="rounded-xl overflow-hidden border border-nous-border bg-[#FBF9F5] relative group">
+                      {(a.assetDataUrl || a.imageUrl) && (
+                        <div className="h-32 w-full overflow-hidden bg-[#F4F0E8] relative">
+                          <img
+                            src={a.assetDataUrl || a.imageUrl}
+                            alt={a.label}
+                            className="w-full h-full object-cover"
+                          />
+                          {hasCustomAsset && (
+                            <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-[#109E6C] text-white font-mono text-[8px] uppercase tracking-wider">
+                              UPLOADED ASSET
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <div className="p-2.5 bg-[#F4F0E8] border-t border-nous-border flex items-center justify-between gap-2">
+                        <span className="font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle truncate">
+                          {a.assetName ? `ASSET: ${a.assetName}` : 'REFERENCE IMAGE / ASSET'}
+                        </span>
+                        <label className="cursor-pointer px-2.5 py-1 rounded-lg bg-white border border-nous-border hover:border-[#109E6C] font-mono text-[8.5px] font-semibold uppercase tracking-wider text-nous-text flex items-center gap-1 shrink-0 transition-colors">
+                          <Upload size={10} className="text-[#109E6C]" />
+                          <span>{hasCustomAsset ? 'Replace Asset' : 'Upload Asset'}</span>
+                          <input
+                            type="file"
+                            accept="image/*,.svg"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) handleAnchorAssetUpload(a.id, file);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Cryptographic Ledger Box inside each Semantic Marker Card */}
+                    <div className="p-3 rounded-xl bg-[#FAF8F5] border border-nous-border space-y-1 font-mono text-[8.5px]">
+                      <div className="flex items-center justify-between text-[#0D7A53] font-bold">
+                        <span className="flex items-center gap-1">
+                          <Lock size={9} />
+                          <span>CRYPTOGRAPHIC LEDGER · {ledger.ledgerId}</span>
+                        </span>
+                        <span>{ledger.status}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-nous-subtle">
+                        <span>SHA-256: {ledger.shortHash}</span>
+                        <span>SIG: {ledger.assetHash}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-nous-border flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleAnchorApproval(a.id, 'approved')}
+                        className={`px-3 py-1.5 rounded-full font-sans text-[9px] font-semibold uppercase tracking-wider flex items-center gap-1 transition-all ${
+                          isApproved
+                            ? 'bg-[#109E6C] text-white'
+                            : 'bg-[#F4F0E8] text-nous-text hover:bg-[#109E6C] hover:text-white'
+                        }`}
+                      >
+                        <Check size={11} />
+                        <span>Approve</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleAnchorApproval(a.id, 'rejected')}
+                        className="px-2.5 py-1.5 rounded-full bg-[#F4F0E8] text-nous-subtle hover:text-red-600 font-sans text-[9px] font-semibold uppercase tracking-wider flex items-center gap-1"
+                      >
+                        <X size={11} />
+                        <span>Reject</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {onLaunchScry && (
+                        <button
+                          type="button"
+                          onClick={() => onLaunchScry(a.label)}
+                          title="Launch Scry discovery from this Anchor"
+                          className="p-1.5 rounded-full border border-nous-border text-[#0D7A53] hover:bg-[#E6F7F0]"
+                        >
+                          <Compass size={13} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAnchor(a.id)}
+                        aria-label={`Delete anchor ${a.label}`}
+                        className="p-1.5 text-nous-subtle hover:text-red-600"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: SPECIMEN CABINET & SPECIMEN BOXES (Matching Screenshot 2: IMG_5101_a346c55a.jpeg) */}
+      {activeTab === 'specimens' && (
+        <div className="space-y-8 animate-in fade-in duration-150">
+          <header className="space-y-2 border-b border-nous-border pb-5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53]">
+              CHAMBER 11 · SPECIMEN CABINET, *NAME-TAG IDENTIFIERS, ASSET UPLOADS & CRYPTOGRAPHIC LEDGER
+            </span>
+            <h2 className="font-serif italic text-4xl text-nous-text">
+              Specimen Cabinet
+            </h2>
+            <p className="font-serif italic text-lg text-nous-subtle max-w-3xl">
+              Catalogue specimen boxes, typography schemas, chromatic protocols, and uploaded reference assets. Every specimen is stamped with a <code className="font-mono text-sm text-[#0D7A53]">*name-tag</code> identifier and cryptographic ledger so you can invoke it via <code className="font-mono text-sm text-[#0D7A53]">*</code> in Scene Input Studios.
+            </p>
+          </header>
+
+          {horizontalTagBar}
+
+          <div className="grid lg:grid-cols-12 gap-8 items-start">
+            {/* Left Column: Specimen Boxes List & New Structured Specimen Schema */}
+            <div className="lg:col-span-5 space-y-6">
+              <div className="space-y-3">
+                {specimens.map((sp) => {
+                  const active = selectedSpecimen?.id === sp.id;
+                  const starTag = formatStarTag(sp.starTag || sp.title, sp.id);
+                  const ledger =
+                    sp.ledger ||
+                    computeCryptographicLedger({
+                      id: sp.id,
+                      starTag,
+                      title: sp.title,
+                      category: sp.category,
+                      description: sp.description,
+                      assetPayload: sp.assetDataUrl || sp.imageUrl || sp.previewSvgUrl,
+                      timestampMs: sp.updatedAt || sp.createdAt,
+                      isApproved: true,
+                    });
+
+                  return (
+                    <div
+                      key={sp.id}
+                      onClick={() => setSelectedSpecimen(sp)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedSpecimen(sp);
+                        }
+                      }}
+                      className={`w-full p-4 rounded-2xl border text-left transition-all space-y-2 cursor-pointer ${
+                        active
+                          ? 'border-[#109E6C] bg-[#E6F7F0]/50 dark:bg-emerald-950/40 shadow-xs'
+                          : 'border-nous-border/80 bg-white dark:bg-[#121110] hover:border-nous-text shadow-2xs'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                        <span>{sp.code || 'SPECIMEN'}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded bg-[#E6F7F0] text-[#0D7A53] font-bold lowercase tracking-normal">
+                            {starTag}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => handleCopyStarTag(starTag, e)}
+                            title={`Copy ${starTag}`}
+                            className="p-1 rounded bg-white border border-nous-border hover:border-[#109E6C] text-nous-text"
+                          >
+                            <Copy size={10} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <h3 className="font-serif italic text-2xl text-nous-text leading-snug">
+                            {sp.title}
+                          </h3>
+                          <p className="font-sans text-xs text-nous-subtle line-clamp-2">
+                            {sp.description}
+                          </p>
+                        </div>
+                        {sp.assetDataUrl && (
+                          <img
+                            src={sp.assetDataUrl}
+                            alt={sp.title}
+                            className="w-12 h-12 rounded-xl object-cover border border-[#109E6C] shrink-0"
+                          />
+                        )}
+                      </div>
+
+                      <div className="pt-1.5 border-t border-nous-border/60 flex items-center justify-between font-mono text-[8.5px] text-nous-subtle">
+                        <span className="text-[#0D7A53] font-semibold">
+                          {ledger.ledgerId} · {ledger.shortHash}
+                        </span>
+                        <span>SIG: {ledger.assetHash}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* NEW STRUCTURED SPECIMEN SCHEMA with *name-tag, Image/Asset Upload & Cryptographic Ledger */}
+              <div className="mimi-card p-5 space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="block font-mono text-[9px] uppercase tracking-[0.22em] text-nous-subtle">
+                    NEW STRUCTURED SPECIMEN SCHEMA
+                  </span>
+                  <span className="font-mono text-[9px] text-[#0D7A53] font-bold">
+                    {derivedNewSpecTag}
+                  </span>
+                </div>
+
+                <input
+                  type="text"
+                  value={newSpecName}
+                  onChange={(e) => setNewSpecName(e.target.value)}
+                  placeholder="Specimen title..."
+                  className="w-full rounded-xl bg-[#F4F0E8] border border-nous-border px-3.5 py-2 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="new-spec-startag-input" className="block font-mono text-[8.5px] uppercase tracking-wider text-[#0D7A53] mb-1">
+                      *NAME-TAG IDENTIFIER
+                    </label>
+                    <input
+                      id="new-spec-startag-input"
+                      type="text"
+                      value={newSpecStarTag}
+                      onChange={(e) => setNewSpecStarTag(e.target.value)}
+                      placeholder={
+                        newSpecName ? formatStarTag(newSpecName) : '*specimen-tag'
+                      }
+                      className="w-full rounded-xl bg-[#F4F0E8] border border-nous-border px-3 py-2 font-mono text-xs text-[#0D7A53] font-semibold focus:outline-none focus:border-[#109E6C]"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="new-spec-category-select" className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                      SPECIMEN CATEGORY
+                    </label>
+                    <select
+                      id="new-spec-category-select"
+                      aria-label="Specimen Category"
+                      value={newSpecCategory}
+                      onChange={(e) =>
+                        setNewSpecCategory(
+                          e.target.value as SpecimenRecord['category']
+                        )
+                      }
+                      className="w-full rounded-xl bg-[#F4F0E8] border border-nous-border px-3 py-2 font-mono text-xs uppercase text-nous-text"
+                    >
+                      <option value="Typography">Typography</option>
+                      <option value="Grid System">Grid System</option>
+                      <option value="Chromatics">Chromatics</option>
+                      <option value="Material Plate">Material Plate</option>
+                      <option value="Asset Theme">Asset Theme</option>
+                      <option value="Interactive Prototype">Interactive Prototype</option>
+                    </select>
+                  </div>
+                </div>
+
+                <textarea
+                  value={newSpecDesc}
+                  onChange={(e) => setNewSpecDesc(e.target.value)}
+                  rows={2}
+                  placeholder="Specimen structural notes..."
+                  className="w-full rounded-xl bg-[#F4F0E8] border border-nous-border p-3 font-serif text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
+
+                {/* Image & Asset Upload Area inside New Structured Specimen Schema */}
+                <div className="p-3.5 rounded-xl bg-[#F4F0E8] border border-dashed border-nous-border space-y-2">
+                  <input
+                    ref={newSpecFileInputRef}
+                    type="file"
+                    accept="image/*,.svg"
+                    aria-label="Upload Specimen Reference Image or Asset"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        readFileAsDataUrl(file, (dataUrl, name, mime) => {
+                          setNewSpecAssetDataUrl(dataUrl);
+                          setNewSpecAssetName(name);
+                          setNewSpecAssetMime(mime);
+                        });
+                      }
+                    }}
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {newSpecAssetDataUrl ? (
+                        <img
+                          src={newSpecAssetDataUrl}
+                          alt={newSpecAssetName}
+                          className="w-11 h-11 rounded-lg object-cover border border-[#109E6C] bg-white shrink-0"
+                        />
+                      ) : (
+                        <div className="w-11 h-11 rounded-lg bg-white border border-nous-border flex items-center justify-center shrink-0">
+                          <Upload size={15} className="text-[#109E6C]" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-text font-semibold truncate">
+                          {newSpecAssetDataUrl
+                            ? newSpecAssetName
+                            : 'IMAGE & ASSET UPLOAD AREA'}
+                        </span>
+                        <span className="block font-serif italic text-xs text-nous-subtle">
+                          Attach photo, texture, or SVG plate for {derivedNewSpecTag}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => newSpecFileInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-nous-border hover:border-[#109E6C] font-mono text-[9px] font-semibold uppercase tracking-wider text-nous-text shrink-0"
+                    >
+                      {newSpecAssetDataUrl ? 'Replace' : 'Upload Asset'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Cryptographic Ledger Stamp Preview */}
+                <div className="px-3 py-2 rounded-xl bg-[#FAF8F5] border border-nous-border flex items-center justify-between font-mono text-[8.5px] text-nous-subtle">
+                  <span>
+                    LEDGER: <strong className="text-[#0D7A53]">{previewNewSpecLedger.ledgerId}</strong> · {previewNewSpecLedger.shortHash}
+                  </span>
+                  <span>SIG: {previewNewSpecLedger.assetHash}</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSaveNewSpecimen}
+                  disabled={!newSpecName.trim()}
+                  className="w-full py-2.5 rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] disabled:opacity-40"
+                >
+                  Save to Specimen Cabinet
+                </button>
+              </div>
+            </div>
+
+            {/* Right Column: Selected Specimen Box Inspector */}
+            <div className="lg:col-span-7">
+              {selectedSpecimen ? (() => {
+                const starTag = formatStarTag(
+                  selectedSpecimen.starTag || selectedSpecimen.title,
+                  selectedSpecimen.id
+                );
+                const ledger =
+                  selectedSpecimen.ledger ||
+                  computeCryptographicLedger({
+                    id: selectedSpecimen.id,
+                    starTag,
+                    title: selectedSpecimen.title,
+                    category: selectedSpecimen.category,
+                    description: selectedSpecimen.description,
+                    assetPayload:
+                      selectedSpecimen.assetDataUrl ||
+                      selectedSpecimen.imageUrl ||
+                      selectedSpecimen.previewSvgUrl,
+                    timestampMs:
+                      selectedSpecimen.updatedAt || selectedSpecimen.createdAt,
+                    isApproved: true,
+                  });
+                const displayMediaUrl =
+                  selectedSpecimen.assetDataUrl ||
+                  selectedSpecimen.imageUrl ||
+                  selectedSpecimen.previewSvgUrl;
+                const isBrandMarkSvg =
+                  selectedSpecimen.id === 'spec_00_mimi_wordmark' ||
+                  (displayMediaUrl && displayMediaUrl.endsWith('.svg'));
+
+                return (
+                  <div className="mimi-card p-6 sm:p-10 space-y-6">
+                    {/* Top Header */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-nous-border pb-4">
+                      <div className="space-y-1">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] block">
+                          {selectedSpecimen.code} // {selectedSpecimen.title}
+                        </span>
+                        <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle block">
+                          {selectedSpecimen.structuredSpec?.executionBoundary}
+                        </span>
+                      </div>
+
+                      {selectedSpecimen.id.startsWith('spec_0') === false && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteSpecimenItem(selectedSpecimen.id, e)}
+                          className="p-1.5 rounded-lg border border-nous-border text-nous-subtle hover:text-red-600"
+                          title="Delete custom specimen"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Prominent *Name-Tag Identifier & Studio Action Bar */}
+                    <div className="p-3.5 rounded-2xl bg-[#F4F0E8] border border-nous-border flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                          *NAME-TAG IDENTIFIER:
+                        </span>
+                        {editingSpecTagId === selectedSpecimen.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={editingSpecTagValue}
+                              onChange={(e) => setEditingSpecTagValue(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter')
+                                  handleSaveSpecimenStarTag(selectedSpecimen.id);
+                                if (e.key === 'Escape') setEditingSpecTagId(null);
+                              }}
+                              autoFocus
+                              className="px-2.5 py-1 rounded-lg bg-white border border-[#109E6C] font-mono text-xs text-[#0D7A53]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSaveSpecimenStarTag(selectedSpecimen.id)
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-[#109E6C] text-white font-mono text-[9px] uppercase font-bold"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-3 py-1 rounded-full bg-[#E6F7F0] border border-[#109E6C]/40 font-mono text-xs font-bold text-[#0D7A53]">
+                              {starTag}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingSpecTagId(selectedSpecimen.id);
+                                setEditingSpecTagValue(starTag);
+                              }}
+                              title="Edit *name-tag identifier"
+                              className="p-1 text-nous-subtle hover:text-nous-text"
+                            >
+                              <Edit3 size={12} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => handleCopyStarTag(starTag, e)}
+                          className="px-3 py-1.5 rounded-full bg-white border border-nous-border hover:border-[#109E6C] font-mono text-[9.5px] font-semibold uppercase tracking-wider text-nous-text flex items-center gap-1.5"
+                        >
+                          <Copy size={11} className="text-[#109E6C]" />
+                          <span>Copy {starTag}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleSendStarTagToStudio(starTag, e)}
+                          className="px-3.5 py-1.5 rounded-full bg-[#141413] text-white font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1"
+                        >
+                          <span>Use in Scene Studio</span>
+                          <ArrowUpRight size={11} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Visual Plate Frame */}
+                    <div className="aspect-[4/3] rounded-2xl overflow-hidden border border-nous-border bg-[#FBF9F5] flex items-center justify-center relative">
+                      <img
+                        src={displayMediaUrl}
+                        alt={selectedSpecimen.title}
+                        className={
+                          isBrandMarkSvg
+                            ? 'w-full h-full object-contain p-10 sm:p-14'
+                            : 'w-full h-full object-cover'
+                        }
+                      />
+                      {selectedSpecimen.assetDataUrl && (
+                        <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#109E6C] text-white font-mono text-[9px] uppercase tracking-wider shadow-xs">
+                          BOUND ASSET · {selectedSpecimen.assetName || 'UPLOADED'}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Image & Asset Upload / Replace Area inside Specimen Inspector */}
+                    <div className="p-4 rounded-2xl bg-[#F4F0E8] border border-dashed border-nous-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                      <input
+                        ref={inspectorAssetInputRef}
+                        type="file"
+                        accept="image/*,.svg"
+                        aria-label={`Upload image or asset for ${selectedSpecimen.title}`}
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            handleSpecimenAssetUpload(selectedSpecimen.id, file);
+                          }
+                        }}
+                      />
+                      <div className="space-y-0.5">
+                        <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-text font-semibold">
+                          SPECIMEN BOX IMAGE & ASSET UPLOAD AREA
+                        </span>
+                        <p className="font-serif italic text-xs text-nous-subtle">
+                          Attach or replace the reference image/asset for{' '}
+                          <span className="font-mono text-[#0D7A53] not-italic">{starTag}</span>. Referenced automatically in future scene & plate image generations.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => inspectorAssetInputRef.current?.click()}
+                        className="px-4 py-2 rounded-full bg-white border border-nous-border hover:border-[#109E6C] font-mono text-[9.5px] font-semibold uppercase tracking-wider text-nous-text flex items-center gap-1.5 shrink-0"
+                      >
+                        <Upload size={12} className="text-[#109E6C]" />
+                        <span>
+                          {selectedSpecimen.assetDataUrl
+                            ? 'Replace Specimen Asset'
+                            : 'Upload Image / Asset'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Cryptographic Ledger Block */}
+                    <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-nous-border space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/70 pb-2">
+                        <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#0D7A53]">
+                          <Lock size={12} className="text-[#109E6C]" />
+                          <span>CRYPTOGRAPHIC LEDGER // {ledger.ledgerId}</span>
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F0] text-[#0D7A53] font-mono text-[8.5px] font-bold uppercase tracking-wider">
+                          {ledger.status} · {ledger.algorithm}
+                        </span>
+                      </div>
+                      <div className="grid sm:grid-cols-3 gap-3 font-mono text-[9.5px]">
+                        <div>
+                          <span className="text-nous-subtle block text-[8.5px]">
+                            SHA-256 CONTENT DIGEST
+                          </span>
+                          <span className="text-nous-text font-semibold break-all">
+                            {ledger.shortHash}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-nous-subtle block text-[8.5px]">
+                            ASSET SIGNATURE
+                          </span>
+                          <span className="text-[#0D7A53] font-semibold">
+                            {ledger.assetHash}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-nous-subtle block text-[8.5px]">
+                            TIMESTAMP (ISO)
+                          </span>
+                          <span className="text-nous-text">
+                            {ledger.timestampIso.slice(0, 19).replace('T', ' ')}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 4-Card Specimen Structural Metadata Grid */}
+                    <div className="grid sm:grid-cols-2 gap-4 pt-1 text-xs">
+                      <div className="p-4 rounded-2xl bg-[#F4F0E8] border border-nous-border space-y-1">
+                        <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                          GRID ARCHITECTURE
+                        </span>
+                        <p className="font-serif italic text-base text-nous-text">
+                          {selectedSpecimen.structuredSpec.gridColumns}
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-[#F4F0E8] border border-nous-border space-y-1">
+                        <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                          TYPE SCALE
+                        </span>
+                        <p className="font-serif italic text-base text-nous-text">
+                          {selectedSpecimen.structuredSpec.typeScale}
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-[#F4F0E8] border border-nous-border space-y-1">
+                        <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                          PAPER STOCK
+                        </span>
+                        <p className="font-serif italic text-base text-nous-text">
+                          {selectedSpecimen.structuredSpec.paperStock}
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-[#F4F0E8] border border-nous-border space-y-1">
+                        <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                          ACCENT TOKEN
+                        </span>
+                        <p className="font-serif italic text-base text-[#0D7A53]">
+                          {selectedSpecimen.structuredSpec.accentToken}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })() : (
+                <div className="p-10 rounded-3xl bg-nous-panel/50 border border-dashed border-nous-border text-center space-y-3">
+                  <div className="w-12 h-12 rounded-full bg-nous-surface border border-nous-border flex items-center justify-center mx-auto text-nous-subtle font-mono text-sm font-bold">
+                    SPEC
+                  </div>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle font-bold block">
+                    NO SPECIMEN SELECTED
+                  </span>
+                  <p className="font-serif italic text-sm text-nous-subtle max-w-md mx-auto">
+                    Select a specimen box from your cabinet on the left to inspect its cryptographic provenance, tactile paper stock, and ledger details, or curate a new specimen.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isBioMergeOpen && (
+        <BioFragmentMergeModal
+          onClose={() => {
+            setIsBioMergeOpen(false);
+            const reloaded = getLocalDolls(uid);
+            setDolls(reloaded);
+            if (reloaded.length > 0) {
+              setSelectedDoll(reloaded[0]);
+            }
+          }}
+          onNavigateToCabinet={() => {
+            setActiveTab('dolls');
+          }}
+        />
+      )}
+    </div>
+  );
+};

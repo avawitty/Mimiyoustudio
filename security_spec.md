@@ -1,0 +1,73 @@
+# Phase 0A-3E Final Security Hardening Specification (`security_spec.md`)
+
+> **Status**: Final Hardening & Emulator Verification (`DRAFT_firestore.rules`).
+> Production `firestore.rules` remains untouched at its deployed V1 baseline, and V2 production writes remain disabled pending human review.
+
+---
+
+## 1. Additive V2 Collection Definitions & Document-Size Budgets (`mimiyou` / `memeindex`)
+
+| Firestore Path | Entity | Access Policy | Max Budget | Hardened Structural Invariants |
+| :--- | :--- | :--- | :--- | :--- |
+| `/admins/{adminUid}` | `AdminRoleRecord` | `get`: Self or active Admin (`email_verified == true`); `list`: `false`; `create/update`: Verified `super_admin` on subordinate roles (`admin`/`curator_admin`, `adminUid != uid`) only; `delete`: `false` | `<= 4 KiB` | Zero hardcoded emails; `status == 'revoked' \|\| active == false` acts as a synchronous kill-switch overriding stale 1h JWT custom claims |
+| `/zines_v2/{zineId}` | `ZineV2Record` | `get`: Owner or active Admin; `list`: Owner; `create`: Owner (`ownerId == uid`); `update`: Owner or Admin moderation (`lifecycleState`/`visibility` only); `delete`: Owner or Admin | `<= 64 KiB` | Typed `editorialSummary` & `celestial` maps; `celestial.mode == 'authorized_sanitized'` requires `celestialAuthorized == true` and `/private_calibrations/primary` opt-in |
+| `/zines_v2/{zineId}/private_calibrations/{calibrationId}` | `PrivateCelestialCalibrationV2Record` | **Strictly Owner-Only** `get/create/update/delete` (`list: false`, **Admin denied `get`**) | `<= 16 KiB` | `explicitOptIn == true`, explicit `includedInPublication` consent boolean, ISO birth date, optional time/place/coordinates |
+| `/zines_v2/{zineId}/plates/{plateId}` | `ZinePlateV2Record` | Owner-Only via Master Gate (`get(/zines_v2/{zineId}).ownerId == uid`) | `<= 48 KiB` | Typed `structuredPayload` & `celestial` maps; RE2 anti-PII guards on all prose; blocks unauthorized Celestial interpretation on `surfaceKind == 'celestial'` |
+| `/zines_v2/{zineId}/revisions/{revisionId}` | `ZineRevisionV2Record` | Owner-Only via Master Gate; **append-only** (`update: false`) | `<= 160 KiB` | Typed `manifest` map with structural `celestial` validation and RE2 anti-PII guards |
+| `/publications_v2/{publicationId}` | `PublicationV2Record` | **Never anonymously readable.** `get`: Owner (all visibilities) or Admin (`public`/`unlisted` only; **Admin denied `private`**); `list`: Owner | `<= 256 KiB` | No `celestialSanitized` boolean flag; stores `shareTokenHash` (SHA-256 hex) + `shareTokenVersion`; atomic with `/slug_index_v2`, `/public_projections_v2`, and `/share_tokens_v2` |
+| `/public_projections_v2/{publicationId}` | `PublicProjectionV2Record` | `get`: Anonymous permitted **ONLY** when `status == 'published' && visibility == 'public'` AND parent `/publications_v2` is `published` + `public` AND Celestial consent is unrevoked; `list`: `status == 'published' && visibility == 'public'` | `<= 256 KiB` | Strict allowlist projection excluding `shareTokenHash` and private metadata; structural `readerProjection.celestial` validation |
+| `/slug_index_v2/{slug}` | `SlugIndexV2Record` | `get`: Anonymous permitted **ONLY** when `status == 'active' && visibility == 'public'` and target `/public_projections_v2` is `published` + `public`; Owner/Admin otherwise; `list`: Owner | `<= 2 KiB` | Atomic reservation on publish; atomic release/deletion of old slug on rename (`stale slug` immediately fails closed) |
+| `/share_tokens_v2/{tokenHash}` | `ShareTokenIndexV2Record` | **Never anonymously readable or listable.** `get/list`: Owner only; `create/update/delete`: Owner atomic with `/publications_v2` (+ Admin revoke) | `<= 2 KiB` | Document ID is 64-char SHA-256 hex of 256-bit `shr_<43-char-base64url>` capability token; supports atomic rotation & immediate invalidation |
+| `/media_assets_v2/{assetId}` | `MediaAssetV2Record` | `get`: `public` or Owner/Admin; `list`: Owner; Write: Owner (+ Admin delete) | `<= 8 KiB` (`<= 25 MiB` object) | `storageBucket == 'mimiyou.firebasestorage.app'`, `storagePath` bound to `(users\|public)/{uid}/...` |
+
+---
+
+## 2. Trusted Administrator Lifecycle (Initial Bootstrap, Revocation, & Recovery)
+
+1. **Zero Hardcoded Emails**: Neither `DRAFT_firestore.rules` nor server adapter code embeds any email address.
+2. **Initial Bootstrap (Out-of-Band GCP IAM Only)**:
+   - Because `/admins` forbids self-creation and forbids client promotion to `super_admin`, the initial `super_admin` record MUST be provisioned out-of-band by a Google Cloud project administrator holding `roles/datastore.user` + `roles/firebaseauth.admin` in project `mimiyou`:
+     1. Confirm target Firebase Auth user exists in `mimiyou` with `emailVerified === true`.
+     2. Write `/admins/{bootstrapUid}` in named database `memeindex` (`role: 'super_admin'`, `status: 'active'`, `active: true`, `grantedBy: 'system_iam_bootstrap'`, `grantSource: 'iam_bootstrap'`).
+     3. Optionally assign Firebase Auth custom claims `{ "admin": true, "role": "super_admin" }` via Identity Toolkit IAM API.
+3. **Subordinate Grant & Synchronous Revocation Kill-Switch**:
+   - An active, email-verified `super_admin` can grant or revoke subordinate `admin` / `curator_admin` records (`adminUid != request.auth.uid`; `delete: false` preserves immutable audit history).
+   - Setting `status: 'revoked', active: false, revokedAt: request.time` on `/admins/{uid}` immediately flips `isExplicitlyRevokedAdminDoc(uid)` to `true`, blocking `isAdmin()` **synchronously** even while the revoked user still holds an un-expired 1-hour JWT with `admin: true`.
+4. **Break-Glass Recovery**:
+   - If a `super_admin` credential is lost or compromised, a `mimiyou` GCP project owner executes the IAM break-glass procedure: sets `/admins/{compromisedUid}` to `status: 'revoked', active: false`, clears Identity Toolkit custom claims (`admin: false, role: null`), revokes Firebase refresh tokens (`revokeRefreshTokens`), and provisions a replacement verified `super_admin` UID with `grantSource: 'iam_break_glass'`.
+
+---
+
+## 3. Explicit 4-Tier Publication Access Policy
+
+* **`public`**: Anonymous retrieval is permitted **solely** through `/slug_index_v2/{slug}` (when `status == 'active' && visibility == 'public'`) and `/public_projections_v2/{publicationId}` (when `status == 'published' && visibility == 'public'`, verified at read time against `/publications_v2/{publicationId}`). Direct anonymous `get` on `/publications_v2` is denied.
+* **`unlisted`**: Never exposed through anonymous direct Firestore reads (`get` and `list` on `/publications_v2`, `/public_projections_v2`, `/slug_index_v2`, and `/share_tokens_v2` all deny unauthenticated callers). Retrieval requires presenting a valid 256-bit `shr_<base64url>` capability token to the server projection gate, which SHA-256 hashes the token, performs constant-time `timingSafeEqual` verification against `/share_tokens_v2/{tokenHash}` and `/publications_v2/{publicationId}` (`shareTokenVersion` match), and returns only the structurally sanitized projection.
+* **`private`**: Strictly owner-only (`existing().ownerId == request.auth.uid`). Anonymous callers, other signed-in users, and even administrators are denied `get` on `private` publications.
+* **`revoked` / `deleted`**: Immediately inaccessible across every public and unlisted route; cached server projections are evicted on revocation.
+
+---
+
+## 4. Structural Celestial Privacy Enforcement
+
+* **No Boolean Sanitization Trust**: `celestialSanitized` is eliminated. Every V2 manifest, plate, revision, publication, and public projection must include a typed `celestial` map matching either:
+  1. `{ mode: 'omitted' }` (1-key map; zero symbolic/astronomical fields allowed), OR
+  2. `{ mode: 'authorized_sanitized', sunSign, moonSign, risingSign, dominantElement, dominantModality, lunarPhaseLabel, rulingPlanet, archetypalHouse, temperamentSummary, canonicalSymbolism, calculatedDataSummary, elementalPaletteHexes, materialAffinity, symbolicDisclaimer }` (strict 15-key allowlist).
+* **Relational Consent Gate**: `mode == 'authorized_sanitized'` is rejected unless parent `/zines_v2/{zineId}.celestialAuthorized == true` AND `/zines_v2/{zineId}/private_calibrations/primary` exists with `explicitOptIn == true` (plus `includedInPublication == true` for publications and public projections).
+* **RE2 Anti-Smuggling Guards**: Every prose and summary string across V2 manifests, plates, revisions, publications, and projections rejects ISO birth dates (`YYYY-MM-DD`), coordinate pairs (`"latitude": ...`, `"longitude": ...`), and serialized calibration keys (`birthDate`, `birthTime`, `birthLocation`, `utcOffset`, `inputSnapshot`, etc.).
+* **Read-Time & Cache Revocation**: `/public_projections_v2/{publicationId}` `allow get` re-checks parent Celestial consent at read time, so revoking Celestial authorization in `/zines_v2` or `/private_calibrations/primary` immediately blocks anonymous reads even against a previously persisted public projection.
+
+---
+
+## 5. Deployed V1 vs. Proposed V2 Compatibility Matrix Summary
+
+| V1 Collection | Deployed `firestore.rules` | Proposed `DRAFT_firestore.rules` | Compatibility Verdict |
+| :--- | :--- | :--- | :--- |
+| `/test/connection` | Signed-in `get` | Signed-in `get` | Exact match |
+| `/users/{userId}` | Owner CRUD (`list: false`) | Owner CRUD + Admin `get/delete` (`list: false`) | 100% V1 compatible |
+| `/zines/{zineId}` & `/echoes/{echoId}` | Public/Owner `get/list`; verified Owner CRUD; witness `echoes` | Identical V1 schema & update actions + Admin moderation `get/delete` | 100% V1 compatible |
+| `/pocket/{itemId}` | Owner CRUD (`6` item types) | Owner CRUD (`9` item types matching `src/services/firebase.ts`) | Backward-compatible bug fix |
+| `/dossiers`, `/taste_versions`, `/specimens` | Owner CRUD | Identical Owner CRUD | Exact match |
+| `/editions`, `/foundational_overrides` | Public/Owner `get/list`; verified Owner/Curator writes | Identical V1 schema + Admin moderation | 100% V1 compatible |
+| `/apiKeys/{keyId}` | Owner `get/list/create/update` | Hardened key bounds + Owner `delete`; preserves V1 `generateApiKey` & `{ isValid: false }` revoke | 100% V1 compatible |
+| `/subscriptions/{userId}` | Owner `get/create/update` (missing `list`) | Adds Owner `list` (used by `UserProfileView`) + strict key allowlist supporting Stripe `merge: true` | Backward-compatible bug fix |
+| `/usageLogs/{logId}` | Missing in deployed V1 rules | Adds Owner `get/list/create` (`update/delete: false`) matching `UsageInsightsDashboard` | Backward-compatible bug fix |

@@ -1,0 +1,6 @@
+{
+  "name": "Mimi Zine",
+  "description": "Pretentiously minimalist AI editor that reframes raw thought into cinematic constructs.",
+  "requestFramePermissions": ["microphone", "geolocation", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mimiIntelligenceService as service } from '../src/services/mimiIntelligenceService';
+
+test('recovered owner scopes start empty; explicit demo remains noncanonical and excluded from retrieval', async () => {
+  service.setActiveOwner('synthetic_blank_a_773');
+  assert.deepEqual(service.getAllMios(), []);
+  const demo = service.getDemoPreviewObjects();
+  assert.ok(demo.length > 0);
+  assert.ok(demo.every(m => m.isDemoSample && m.ownerId === 'demo_sample' && !m.consent.allowReuse && !m.consent.allowMemory));
+  assert.deepEqual(service.getAllMios(), []);
+  assert.deepEqual(await service.retrieve('', 'taste'), []);
+  await service.ingest({ text: 'Creator A authored material' });
+  service.setActiveOwner('synthetic_blank_b_773');
+  assert.deepEqual(service.getAllMios(), []);
+  assert.deepEqual(await service.retrieve('', 'working'), []);
+  service.setActiveOwner('synthetic_blank_a_773');
+  assert.equal(service.getAllMios().length, 1);
+});

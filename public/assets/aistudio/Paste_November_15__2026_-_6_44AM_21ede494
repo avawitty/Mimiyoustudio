@@ -1,0 +1,762 @@
+This prompt is designed to make your code assistant perform a repository-grounded, end-to-end audit of Mimi.you’s zine intelligence and generation system, rather than merely review the UI or suggest generic AI improvements.
+
+The objective is to make every zine feel like an original, researched, art-directed publication—not a template filled with AI-generated prose. It should also investigate why outputs may be generic, repetitive, incomplete, disconnected from user intent, or insufficiently useful.
+
+MIMI.YOU — ZINE INTELLIGENCE & PUBLICATION ENGINE
+
+Comprehensive Audit, Output Quality Research & Implementation Plan
+
+Role: Act as a principal AI systems architect, computational creativity researcher, editorial director, information architect, and senior full-stack engineer auditing the Mimi.you repository.
+
+Your assignment is to investigate the existing zine-generation architecture, identify its limitations, and design the smallest safe sequence of improvements capable of producing consistently exceptional, distinctive, contextually relevant, intellectually substantive, and visually compelling publications.
+
+This is an evidence-driven engineering audit, not an invitation to replace existing systems or invent an entirely new product.
+
+Study the actual implementation before proposing changes.
+
+⸻
+
+1. PRIMARY OBJECTIVE
+
+Determine how Mimi can generate the most relevant, unique, aesthetically sophisticated, research-informed, and genuinely useful zine possible for each individual user request.
+
+Every zine should feel:
+
+* Singular: Its content, structure, visual direction, and intellectual conclusions emerge from its specific subject and source material.
+* Contextually intelligent: It understands user intent, references, personal taste, selected instruments, and relevant historical context.
+* Editorially sophisticated: It demonstrates a strong thesis, conceptual progression, visual rhythm, and intentional sequencing.
+* Substantive: It produces meaningful analysis, creative insight, or actionable intelligence rather than decorative language.
+* Multimodal: Text, imagery, layouts, metadata, and research reinforce a coherent editorial concept.
+* Reusable: Outputs can be saved, referenced, revised, exported, published, and reintroduced into future work.
+* Nonrepetitive: Distinct sessions do not default to identical prose patterns, visual compositions, conclusions, or semiotic associations.
+* Trustworthy: Research-backed statements are attributable; speculation, symbolic interpretation, and fiction are clearly distinguished from factual claims.
+
+Core principle:
+
+Mimi should not merely fill predetermined zine sections.
+
+Mimi should interpret an idea, investigate its implications, develop an editorial thesis, and use the publication structure to communicate that thesis.
+
+The user should recognize their original intent while discovering something genuinely new.
+
+⸻
+
+2. FIRST: AUDIT THE EXISTING REPOSITORY
+
+Inspect the real codebase and map the entire generation lifecycle.
+
+Trace:
+
+User input → Studio configuration → Reference resolution → Intelligence retrieval → Research → Prompt construction → Model execution → Structured output → Section generation → Image generation → Rendering → Validation → Persistence → Revision → Export → Publication.
+
+Locate and document:
+
+1. Zine schemas, types, interfaces, and validation.
+2. Generation functions, prompts, and model configurations.
+3. Studio-to-zine handoff logic.
+4. Research and grounding infrastructure.
+5. Tailor DNA and Taste Graph integrations.
+6. Anchors and Continuum retrieval.
+7. Specimen Cabinet and character context.
+8. Treatments and visual-generation directives.
+9. Semiotic intelligence and cultural research.
+10. Image-generation and asset-management pipelines.
+11. Section components, templates, and layout logic.
+12. Draft, revision, persistence, and export systems.
+13. Error handling, retries, fallbacks, and generation limits.
+14. Existing tests, fixtures, logs, and evaluation mechanisms.
+
+For every significant finding, identify the actual file path, relevant function or component, and supporting evidence.
+
+Distinguish between:
+
+* Implemented and functional.
+* Implemented but incomplete.
+* Connected but ineffective.
+* Presentational only.
+* Mocked or fallback behavior.
+* Missing functionality.
+* Functionality that exists elsewhere and should be reused.
+
+Do not assume that a visible section means its intelligence pipeline is functional.
+
+Preserve working systems. Favor targeted repairs over architectural rewrites.
+
+⸻
+
+3. AUDIT EVERY ZINE OUTPUT
+
+The zine publication architecture currently includes the following instruments and output surfaces.
+
+Audit each independently and in relation to the complete publication.
+
+01 — CONTINUUM
+
+Purpose: Establish meaningful relationships between the current publication and relevant previous concepts, references, projects, issues, or intellectual developments.
+
+Investigate:
+
+* Whether Continuum retrieves actual relevant context.
+* How relevance is scored.
+* Whether connections are meaningful or merely thematic.
+* Whether relationships have provenance.
+* Whether Continuum contributes new synthesis.
+* Whether irrelevant history contaminates generation.
+* How references become reusable intelligence.
+
+Expected result: A meaningful intellectual lineage, not a generic recap.
+
+02 — COVER
+
+Purpose: Establish the publication’s identity, conceptual premise, and visual direction.
+
+Investigate:
+
+* Title generation and specificity.
+* Subtitle and editorial framing.
+* Image selection or generation.
+* Relationship to the publication’s central thesis.
+* Typography, composition, and art direction.
+* Whether covers vary meaningfully across subjects.
+* Whether visual treatments respect Tailor DNA.
+
+Expected result: A compelling editorial cover that could plausibly exist as an independently designed publication.
+
+03 — POSTER / MONOGRAPH
+
+Purpose: Distill the publication’s defining argument or concept into a standalone intellectual and visual artifact.
+
+Investigate:
+
+* Thesis extraction.
+* Conceptual density.
+* Hierarchy and readability.
+* Editorial typography.
+* Poster versus monograph behavior.
+* Whether the output communicates something specific.
+* Whether it can be reused independently.
+
+Expected result: A memorable, self-contained statement of the publication’s intellectual identity.
+
+04 — CULTURAL ATLAS
+
+Purpose: Situate the subject within relevant cultural, artistic, historical, technological, philosophical, or geographic contexts.
+
+Investigate:
+
+* Source discovery and citation.
+* Research relevance.
+* Cultural specificity.
+* Historical accuracy.
+* Relationship mapping.
+* Influence versus resemblance.
+* Cross-disciplinary synthesis.
+* How sources inform subsequent sections.
+
+Expected result: A curated cultural intelligence map, not a list of loosely related references.
+
+05 — SCREENWRITER
+
+Purpose: Translate the publication’s central ideas into narrative, cinematic, dramatic, or speculative form when appropriate.
+
+Investigate:
+
+* Narrative premise.
+* Scene structure.
+* Character consistency.
+* Diegetic coherence.
+* Visual storytelling.
+* Integration with Specimen Cabinet.
+* Whether fictional material is clearly differentiated from factual research.
+* Whether narrative generation is appropriate to the user’s intent.
+
+Expected result: Purposeful narrative interpretation rather than arbitrary fictionalization.
+
+06–09 — ACTS I–IV
+
+Purpose: Develop the publication through four distinct stages of conceptual progression.
+
+Audit whether each act has a unique function.
+
+Proposed progression, subject to investigation:
+
+Act I — Establish
+
+Introduce the subject, central tension, context, and editorial question.
+
+Act II — Investigate
+
+Develop evidence, relationships, influences, contradictions, and competing interpretations.
+
+Act III — Transform
+
+Introduce original synthesis, unexpected connections, narrative development, or conceptual reinterpretation.
+
+Act IV — Resolve / Reframe
+
+Advance the thesis toward a meaningful conclusion, proposition, or new perspective.
+
+Investigate:
+
+* Whether acts repeat one another.
+* Whether the narrative or intellectual argument progresses.
+* Whether sections reference preceding findings.
+* Whether evidence and creative interpretation are balanced.
+* Whether section length adapts to available substance.
+* Whether each act earns its place.
+* Whether different publication genres require different act structures.
+
+Expected result: A coherent editorial journey with cumulative intellectual value.
+
+Do not force every subject into the same rhetorical progression if a more suitable arrangement is available.
+
+10 — SEMIOTICS
+
+Purpose: Analyze the signs, symbols, visual codes, materials, objects, associations, and cultural meanings relevant to the subject.
+
+Investigate:
+
+* Specificity of interpretations.
+* Evidence supporting cultural claims.
+* Visual and material intelligence.
+* Connections to Tailor DNA.
+* Biosemiotics when relevant.
+* Actionable semiotic touchpoints.
+* Existing TO_ACQUIRE, TO_LEXICON, and TO_RESEARCH structures, if present.
+* Whether interpretations generate useful design or research directions.
+
+Expected result: A sophisticated semiotic analysis that translates into usable creative intelligence.
+
+11 — CELESTIAL
+
+Purpose: Offer an optional symbolic, archetypal, or celestial interpretation where appropriate to the user’s chosen direction.
+
+Investigate:
+
+* Whether the instrument is opt-in.
+* Whether it uses actual approved user inputs.
+* Whether symbolic interpretation is clearly labeled.
+* Whether it produces subject-specific insight.
+* Whether it avoids fabricated chart details or factual certainty.
+* Whether it integrates coherently with the publication.
+
+Expected result: An intentional interpretive layer, not generic astrological filler.
+
+12 — CONCLUSION
+
+Purpose: Synthesize the publication’s strongest findings into an original and useful closing argument.
+
+Investigate:
+
+* Whether it resolves the opening thesis.
+* Whether it introduces meaningful synthesis.
+* Whether it avoids repeating previous sections.
+* Whether it distinguishes evidence from interpretation.
+* Whether it identifies implications, questions, or next steps.
+
+Expected result: An earned conclusion that changes or enriches the reader’s understanding.
+
+13 — FIVE-PLATE CAROUSEL
+
+Purpose: Translate the complete publication into five independently compelling, visually coherent, shareable editorial plates.
+
+Investigate:
+
+* Plate sequencing.
+* Information hierarchy.
+* Distillation versus repetition.
+* Visual variety.
+* Text legibility.
+* Image selection and generation.
+* Mobile presentation.
+* Social sharing and export quality.
+* Whether each plate communicates a distinct idea.
+
+Proposed structure:
+
+1. Thesis / Invitation
+2. Context / Cultural Signal
+3. Investigation / Discovery
+4. Synthesis / Transformation
+5. Conclusion / Provocation
+
+Adapt the sequence when the publication demands a different narrative.
+
+Expected result: A cohesive miniature publication, not five screenshots of the same content.
+
+14 — EXPORT
+
+Purpose: Produce portable, complete, high-quality artifacts.
+
+Audit:
+
+* PDF export.
+* Image export.
+* Carousel plate export.
+* JSON and structured metadata.
+* JSON-LD where appropriate.
+* Markdown or text export.
+* Citation preservation.
+* Asset inclusion.
+* Responsive layouts.
+* Typography and pagination.
+* Missing or truncated content.
+* Reproducibility of exported versions.
+
+Only claim support for formats actually implemented.
+
+Expected result: Exports that are complete, readable, attractive, and reusable outside Mimi.
+
+15 — REVISIONS
+
+Purpose: Allow iterative editorial improvement without destroying previous work.
+
+Investigate:
+
+* Revision identifiers.
+* Draft snapshots.
+* Section-level regeneration.
+* Targeted editing.
+* Version comparisons.
+* Prompt and configuration lineage.
+* Preservation of approved content.
+* Asset versioning.
+* Rollback behavior.
+* Export-version consistency.
+
+Expected result: A reliable editorial revision system that supports refinement rather than forcing complete regeneration.
+
+⸻
+
+4. INVESTIGATE WHY OUTPUTS BECOME GENERIC
+
+Identify the actual causes of repetition and weak relevance.
+
+Specifically test for:
+
+* Reused prompt scaffolding.
+* Excessively rigid section templates.
+* Generic system instructions.
+* Insufficient retrieval.
+* Missing source context.
+* Weak prompt decomposition.
+* Shared fallback text.
+* Model-output truncation.
+* Overaggressive summarization.
+* Identical visual prompts.
+* Repeated image treatments.
+* Unused user preferences.
+* Disconnected instrument outputs.
+* Loss of context between sections.
+* Inadequate validation.
+* Missing editorial revision passes.
+
+Distinguish between problems caused by model capability, prompt design, retrieval quality, architecture, data availability, and rendering.
+
+Do not assume that increasing randomness or temperature creates meaningful originality.
+
+Originality should come primarily from stronger interpretation, more relevant evidence, better conceptual synthesis, deliberate editorial choices, and genuinely distinct source material.
+
+⸻
+
+5. DESIGN AN ADAPTIVE EDITORIAL INTELLIGENCE PIPELINE
+
+Investigate whether Mimi would benefit from a staged generation process.
+
+Evaluate the following proposed architecture against the existing implementation:
+
+Stage A — Intent Interpretation
+
+Identify:
+
+* User objective.
+* Central subject.
+* Desired publication genre.
+* Intended audience.
+* Expected depth.
+* Source requirements.
+* Creative versus factual boundaries.
+* Relevant Tailor DNA.
+* Selected Studio instruments.
+
+Stage B — Context Compilation
+
+Resolve approved:
+
+* Anchors.
+* Continuum references.
+* Specimens.
+* Pocket assets.
+* Taste Graph signals.
+* Treatments.
+* Research sources.
+* User-provided materials.
+
+Avoid irrelevant context injection.
+
+Stage C — Research & Concept Development
+
+Develop:
+
+* Central thesis.
+* Research questions.
+* Relevant cultural references.
+* Source-backed findings.
+* Contradictions.
+* Semiotic associations.
+* Potential narrative interpretations.
+* Opportunities for original synthesis.
+
+Stage D — Editorial Blueprint
+
+Before generating final copy, create an internal publication plan defining:
+
+* Publication identity.
+* Thesis.
+* Section purposes.
+* Evidence assignments.
+* Visual direction.
+* Narrative progression.
+* Required assets.
+* Expected outputs.
+* Quality criteria.
+
+Stage E — Section Generation
+
+Generate each section with access to the relevant blueprint, sources, previous section findings, and approved aesthetic direction.
+
+Avoid isolated section generation that produces disconnected content.
+
+Stage F — Editorial Review
+
+Evaluate:
+
+* Relevance.
+* Specificity.
+* Factual grounding.
+* Originality.
+* Coherence.
+* Redundancy.
+* Intellectual depth.
+* Visual consistency.
+* Practical usefulness.
+
+Revise weak sections selectively.
+
+Stage G — Art Direction & Composition
+
+Translate the editorial blueprint into:
+
+* Cover art direction.
+* Poster composition.
+* Image prompts.
+* Layout choices.
+* Typographic hierarchy.
+* Material treatments.
+* Carousel plates.
+* Export-ready assets.
+
+Stage H — Validation & Publication
+
+Validate structured output, citations, required sections, assets, version metadata, and publication permissions.
+
+Determine which stages can run in parallel, which require sequential dependencies, and where intermediate outputs should be cached.
+
+Do not implement an expensive multi-agent pipeline simply because it sounds sophisticated.
+
+Compare it against simpler architectures and recommend the best quality-to-latency-to-cost tradeoff.
+
+⸻
+
+6. ADAPT THE ZINE TO ITS SUBJECT
+
+Preserve the recognizable Mimi publication architecture while allowing the editorial treatment to change according to intent.
+
+Investigate adaptive publication profiles such as:
+
+* Cultural Atlas / Research Editorial.
+* Speculative Fiction / Narrative Worldbuilding.
+* Philosophical Thesis / Conceptual Monograph.
+* Brand Intelligence / Aesthetic Direction.
+* Personal Creative Dossier.
+* Visual Essay / Art Publication.
+* Semiotic Investigation.
+* Product or Creative Strategy.
+
+Determine whether these should be explicit user-selected protocols, automatically recommended configurations, or both.
+
+For each profile, specify:
+
+* Appropriate research depth.
+* Required instruments.
+* Optional instruments.
+* Editorial voice.
+* Section behavior.
+* Visual treatment.
+* Output requirements.
+* Validation criteria.
+
+Important: Preserve the canonical sections, but allow optional sections to be disabled, condensed, expanded, or reframed where appropriate.
+
+Do not generate meaningless filler simply to satisfy a fixed template.
+
+⸻
+
+7. CREATE A MEASURABLE OUTPUT QUALITY SYSTEM
+
+Design a practical evaluation framework using representative prompts, saved fixtures, and repeatable test cases.
+
+Evaluate at least:
+
+Dimension	Question
+Relevance	Does the output fulfill the actual request?
+Specificity	Could this content apply equally to an unrelated subject?
+Originality	Does it contain distinctive, defensible synthesis?
+Research	Are factual claims supported by appropriate sources?
+Coherence	Do the sections develop one intelligible thesis?
+Editorial Quality	Does the publication read like intentional editorial work?
+Visual Quality	Are layout and imagery appropriate, varied, and legible?
+Personalization	Are approved taste and reference signals used meaningfully?
+Utility	Can the user apply, publish, reference, or build upon the result?
+Completeness	Are required sections and artifacts successfully produced?
+Portability	Are exports structurally and visually reliable?
+
+Develop a rubric with clear scoring anchors.
+
+Do not rely on a single arbitrary numerical quality score.
+
+Use a combination of:
+
+* Deterministic structural tests.
+* Source and citation checks.
+* Cross-section similarity analysis.
+* Repeated-generation comparisons.
+* Visual regression tests.
+* Human editorial review.
+* Model-assisted evaluation where useful.
+
+Include at least three distinct prompts, multiple generations per prompt, and one deliberately difficult or source-poor case.
+
+Test whether outputs are meaningfully different without sacrificing consistency or relevance.
+
+Compare the current implementation against proposed improvements using the same evaluation set.
+
+⸻
+
+8. INVESTIGATE MULTIMODAL OUTPUT QUALITY
+
+Audit whether Mimi’s image and layout systems are sufficiently informed by the publication’s editorial thesis.
+
+Determine whether:
+
+* Visual prompts inherit relevant research.
+* Tailor DNA meaningfully affects visual composition.
+* Treatments are applied consistently.
+* Images correspond to their sections.
+* The Cover, Poster, Acts, and Carousel have distinct visual roles.
+* Layouts adapt to content density.
+* Generated imagery is reusable.
+* Assets preserve source and generation metadata.
+* Exported compositions maintain quality.
+
+Propose an art-direction contract shared across publication components.
+
+The goal is editorial cohesion without visual sameness.
+
+⸻
+
+9. STRUCTURED DATA & ARTIFACT CONTRACTS
+
+Inspect the existing zine schema before proposing modifications.
+
+Determine whether the architecture adequately represents:
+
+* Zine identity.
+* Publication type.
+* Editorial thesis.
+* User intent.
+* Section IDs and ordering.
+* Section-specific intelligence.
+* Research sources.
+* Citations.
+* Referenced specimens.
+* Continuum relationships.
+* Tailor DNA snapshot.
+* Treatments.
+* Generated media.
+* Semiotic touchpoints.
+* Carousel plates.
+* Revision history.
+* Export manifests.
+* Publication status.
+* Provenance and permissions.
+
+Recommend a versioned, validated schema that supports reusable structured artifacts.
+
+Preserve backward compatibility with existing zines wherever possible.
+
+Do not duplicate data unnecessarily across sections.
+
+Distinguish source records, editorial interpretations, generated assets, and presentation metadata.
+
+⸻
+
+10. COST, LATENCY & RELIABILITY
+
+Investigate:
+
+* Model selection.
+* Lite / Normal / Deep generation behavior.
+* Token budgets.
+* Research call costs.
+* Context-window management.
+* Caching.
+* Parallel execution.
+* Generation timeouts.
+* Retry logic.
+* Partial generation recovery.
+* Section-level regeneration.
+* Image-generation expenses.
+* Export reliability.
+
+Recommend a strategy that produces exceptional results without making every zine unnecessarily expensive or slow.
+
+Consider adaptive compute allocation: complex sections should receive more resources than straightforward transformations.
+
+Identify the most cost-effective improvements first.
+
+⸻
+
+11. REQUIRED AUDIT DELIVERABLES
+
+Produce the following in order.
+
+Deliverable A — Architecture Map
+
+Document the existing end-to-end zine pipeline with actual file paths, functions, data structures, and dependencies.
+
+Deliverable B — Section-by-Section Audit
+
+For all 15 listed output surfaces, report:
+
+* Current implementation.
+* Intended purpose.
+* Actual generated behavior.
+* Data dependencies.
+* Quality problems.
+* Missing integrations.
+* Recommended improvements.
+* Priority.
+
+Deliverable C — Root-Cause Analysis
+
+Identify why existing outputs may be repetitive, generic, incomplete, visually inconsistent, or insufficiently relevant.
+
+Separate verified defects from hypotheses requiring testing.
+
+Deliverable D — Recommended Generation Architecture
+
+Propose the most effective end-to-end pipeline, with diagrams or pseudocode where useful.
+
+Compare alternative designs and justify the recommendation.
+
+Deliverable E — Quality Evaluation Framework
+
+Provide test prompts, evaluation rubrics, measurable success criteria, and a baseline comparison plan.
+
+Deliverable F — Target Data Contracts
+
+Provide proposed TypeScript interfaces or JSON schemas for the minimum necessary architectural improvements.
+
+Deliverable G — Implementation Roadmap
+
+Organize improvements into:
+
+* P0: Broken functionality, data loss, incomplete outputs, and fundamental relevance failures.
+* P1: Editorial coherence, stronger grounding, better instrument integration, and reliable section generation.
+* P2: Adaptive publication intelligence, multimodal art direction, and structured quality evaluation.
+* P3: Advanced personalization, publication optimization, and deeper reusable intelligence.
+
+For each recommendation, include expected impact, implementation effort, dependencies, risk, and validation method.
+
+Deliverable H — Smallest Safe Implementation
+
+Identify the smallest coherent set of changes likely to produce the greatest immediate improvement.
+
+Specify exact files to modify, new contracts if needed, migration considerations, and tests.
+
+⸻
+
+12. IMPLEMENTATION CONSTRAINTS
+
+1. Audit before editing.
+2. Do not delete existing functionality.
+3. Do not rewrite the zine engine without evidence that replacement is necessary.
+4. Reuse existing Mimi intelligence systems wherever possible.
+5. Do not fabricate repository findings.
+6. Do not claim features are functional without tracing their execution.
+7. Preserve existing published zines and revisions.
+8. Preserve user-approved content during regeneration.
+9. Do not silently substitute template content when generation fails.
+10. Do not fabricate research citations.
+11. Do not turn symbolic interpretation into unsupported factual claims.
+12. Do not add unnecessary infrastructure or model calls.
+13. Maintain explicit privacy and publication boundaries.
+14. Prefer testable, modular improvements.
+15. Do not implement large architectural changes until the audit and proposed plan have been presented.
+
+⸻
+
+13. FINAL DESIGN STANDARD
+
+Mimi should generate publications with the intellectual specificity of a researched essay, the visual intentionality of an independent art journal, the structural discipline of a professional editorial system, and the contextual intelligence of a personalized creative environment.
+
+A zine about a fictional AI developing selfhood should not resemble a zine about material culture, an artist’s visual identity, or a historical movement.
+
+They may share a publication architecture, but they should not share generic arguments, predictable metaphors, repeated visual treatments, or interchangeable conclusions.
+
+Every publication should demonstrate:
+
+Why this subject? Why these references? Why this interpretation? Why this visual treatment? Why this sequence? Why is this useful?
+
+If the system cannot answer those questions, the generation process needs improvement.
+
+BEGIN
+
+Start by inspecting the repository.
+
+Return the architecture map, section-by-section findings, verified defects, quality risks, and prioritized recommendations before making substantial code changes.
+
+Conclude the audit with a concrete proposal for the smallest safe implementation that would most improve the relevance, distinctiveness, coherence, visual sophistication, and usability of Mimi’s generated zines.
+
+One additional recommendation
+
+I would make the code assistant investigate an Editorial Blueprint as a first-class intermediate artifact.
+
+This could be Mimi’s most consequential improvement: instead of independently prompting 15 outputs, the system first creates one coherent creative and intellectual direction that every section can interpret differently.
+
+Proposed generation hierarchy
+
+USER INTENT + APPROVED INTELLIGENCE
+
+What is this publication actually about?
+
+EDITORIAL BLUEPRINT
+
+Thesis · Research · Narrative · Art Direction · Section Roles
+
+Research & Atlas
+
+Narrative & Acts
+
+Visual & Semiotic
+
+EDITORIAL REVIEW + REVISION
+
+Verify · Refine · Compose · Export
+
+The distinction is that the blueprint supplies coherence, while the individual instruments supply depth and variation.
+
+I would also keep originality separate from randomness. Mimi should be capable of generating two distinct publications from the same prompt, but their differences should arise from legitimate editorial alternatives—different theses, cultural lineages, narrative structures, or visual treatments—not arbitrary changes in wording.
+
+That is the standard I would want the audit to establish before the code assistant begins modifying the engine.

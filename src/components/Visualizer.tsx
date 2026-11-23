@@ -1,0 +1,716 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  generateZineImage,
+  editZineImage,
+  generateEditorialVideo,
+  generateAndTreatZineImage,
+  editImageWithTreatmentSpec,
+} from '../services/geminiService';
+import {
+  Loader2,
+  Bookmark,
+  Check,
+  Wand2,
+  Film,
+  Sparkles,
+  Download,
+  RotateCcw,
+  Layers,
+  Share2,
+} from 'lucide-react';
+import {
+  AspectRatio,
+  ImageSize,
+  ProcessedAssetProvenance,
+  ToneTag,
+  TreatmentExecutionMode,
+  TreatmentRecipe,
+  TreatmentStudioScope,
+} from '../types';
+import { addToPocket } from '../services/firebase';
+import {
+  getLocalTreatmentRecipes,
+  saveLocalAssetProvenance,
+} from '../services/localArchive';
+import { useUser } from '../contexts/UserContext';
+import { ASPECT_RATIOS, IMAGE_SIZES } from '../utils/zineLogic';
+import { VisualTreatmentPresentation } from '../utils/studioSubmissionCompiler';
+import { resolveEffectiveTreatment } from '../utils/treatmentCompiler';
+import { CANONICAL_TREATMENT_SETS } from '../utils/editorialIntelligence';
+import {
+  createPngExportAsset,
+  distributePngAssets,
+  exportImageSourceAsPngBlob,
+  sanitizePngFilename,
+} from '../utils/pngExportEngine';
+
+interface VisualizerProps {
+  prompt: string;
+  initialImageUrl?: string;
+  className?: string;
+  defaultAspectRatio?: AspectRatio;
+  zineId?: string;
+  zineTitle?: string;
+  zineTone?: ToneTag;
+  plateNumber?: number;
+  plateHeadline?: string;
+  plateLayout?: string;
+  saveAsType?: 'image' | 'saved_plate';
+  treatmentPresentation?: VisualTreatmentPresentation | null;
+  treatment?: TreatmentRecipe | null;
+  accountDefaultTreatment?: TreatmentRecipe | null;
+  plateTreatmentOverride?: TreatmentRecipe | null;
+  initialImageTreatmentOverride?: TreatmentRecipe | null;
+  treatmentIntensity?: number;
+  treatmentExecutionMode?: TreatmentExecutionMode;
+  treatmentScope?: TreatmentStudioScope;
+  treatmentSelectedPlates?: number[];
+  onProvenanceRecorded?: (
+    record: ProcessedAssetProvenance,
+    newImageUrl: string,
+    imageOverride?: TreatmentRecipe | null
+  ) => void;
+}
+
+export const Visualizer: React.FC<VisualizerProps> = ({
+  prompt,
+  initialImageUrl,
+  className = '',
+  defaultAspectRatio = '1:1',
+  zineId,
+  zineTitle,
+  zineTone,
+  plateNumber,
+  plateHeadline,
+  plateLayout,
+  saveAsType,
+  treatmentPresentation,
+  treatment,
+  accountDefaultTreatment,
+  plateTreatmentOverride,
+  initialImageTreatmentOverride,
+  treatmentIntensity = 80,
+  treatmentExecutionMode,
+  treatmentScope,
+  treatmentSelectedPlates,
+  onProvenanceRecorded,
+}) => {
+  const { user } = useUser();
+  const uid = user?.uid || 'ghost_user';
+  const [imageSrc, setImageSrc] = useState<string | null>(initialImageUrl || null);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isVideoLoading, setIsVideoLoading] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [treatmentPassError, setTreatmentPassError] = useState<string | null>(null);
+  const [bakedWithNanoBanana, setBakedWithNanoBanana] = useState(false);
+
+  const [imageOverride, setImageOverride] = useState<TreatmentRecipe | null>(
+    initialImageTreatmentOverride || null
+  );
+  const [forceUntreated, setForceUntreated] = useState(false);
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [editPrompt, setEditPrompt] = useState('');
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>(defaultAspectRatio);
+  const [size, setSize] = useState<ImageSize>('1K');
+  const [videoAspectRatio, setVideoAspectRatio] = useState<'16:9' | '9:16'>('16:9');
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
+
+  React.useEffect(() => {
+    setImageSrc(initialImageUrl || null);
+    setVideoUrl(null);
+    setIsSaved(false);
+  }, [initialImageUrl]);
+
+  React.useEffect(() => {
+    setImageOverride(initialImageTreatmentOverride || null);
+  }, [initialImageTreatmentOverride]);
+
+  React.useEffect(() => {
+    setAspectRatio(defaultAspectRatio);
+  }, [defaultAspectRatio]);
+
+  const availableTreatments = useMemo(() => {
+    const saved = getLocalTreatmentRecipes(uid).filter((r) => r.status !== 'archived');
+    const custom = saved.filter(
+      (r) => !CANONICAL_TREATMENT_SETS.some((c) => c.id === r.id)
+    );
+    return [...custom, ...CANONICAL_TREATMENT_SETS];
+  }, [uid]);
+
+  const effectiveResolution = useMemo(() => {
+    if (forceUntreated) {
+      return {
+        treatment: null,
+        source: 'none' as const,
+        appliesToTarget: false,
+        executionMode: treatmentExecutionMode || 'generate_then_treat',
+        compiledSpec: null,
+      };
+    }
+    return resolveEffectiveTreatment({
+      imageOverride,
+      plateOverride: plateTreatmentOverride,
+      zineTreatment: treatment,
+      accountDefault: accountDefaultTreatment,
+      targetPlateNumber: plateNumber,
+      isNewGeneration: true,
+      scope: treatmentScope,
+      selectedPlateNumbers: treatmentSelectedPlates,
+      executionMode: treatmentExecutionMode,
+    });
+  }, [
+    forceUntreated,
+    imageOverride,
+    plateTreatmentOverride,
+    treatment,
+    accountDefaultTreatment,
+    plateNumber,
+    treatmentScope,
+    treatmentSelectedPlates,
+    treatmentExecutionMode,
+  ]);
+
+  const recordProvenance = (params: {
+    outputUrl: string;
+    sourceUrl?: string;
+    usedTreatment: TreatmentRecipe;
+    model?: string;
+    latencyMs?: number;
+    status: ProcessedAssetProvenance['status'];
+    error?: string;
+  }) => {
+    const now = Date.now();
+    const rec: ProcessedAssetProvenance = {
+      id: `prov_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      originalAssetRef: params.sourceUrl || params.outputUrl,
+      outputAssetRef: params.outputUrl,
+      treatmentId: params.usedTreatment.id,
+      treatmentTitle: params.usedTreatment.name,
+      treatmentVersion: params.usedTreatment.version || 1,
+      resolvedSpec:
+        params.usedTreatment.machineEditSpec?.compiledPrompt ||
+        params.usedTreatment.modelTransformPrompt ||
+        params.usedTreatment.description,
+      model: params.model || 'gemini-nano-banana-2.1',
+      executionMode: effectiveResolution.executionMode,
+      status: params.status,
+      approvalState: params.status === 'completed' ? 'approved' : 'pending',
+      error: params.error,
+      latencyMs: params.latencyMs,
+      createdAt: now,
+      updatedAt: now,
+    };
+    saveLocalAssetProvenance(uid, rec);
+    onProvenanceRecorded?.(rec, params.outputUrl, imageOverride);
+  };
+
+  const handleDevelop = async () => {
+    setIsLoading(true);
+    setStatusMsg(null);
+    setTreatmentPassError(null);
+    try {
+      const studioPro = size === '2K' || size === '4K';
+      if (effectiveResolution.appliesToTarget && effectiveResolution.treatment) {
+        const res = await generateAndTreatZineImage({
+          prompt,
+          aspectRatio,
+          size,
+          studioQuality: studioPro,
+          treatment: effectiveResolution.treatment,
+          intensity: treatmentIntensity,
+          executionMode: effectiveResolution.executionMode,
+        });
+        setImageSrc(res.imageUrl);
+        setVideoUrl(null);
+        setIsSaved(false);
+        setBakedWithNanoBanana(res.treatedApplied);
+        if (res.treatmentError) {
+          setTreatmentPassError(res.treatmentError);
+          setStatusMsg(
+            `Base plate generated, but "${effectiveResolution.treatment.name}" treatment pass failed: ${res.treatmentError}`
+          );
+          recordProvenance({
+            outputUrl: res.baseImageUrl,
+            sourceUrl: res.baseImageUrl,
+            usedTreatment: effectiveResolution.treatment,
+            model: res.model,
+            latencyMs: res.latencyMs,
+            status: 'failed',
+            error: res.treatmentError,
+          });
+        } else {
+          setStatusMsg(
+            `Developed plate with "${effectiveResolution.treatment.name}" (v${
+              effectiveResolution.treatment.version || 1
+            }) via ${res.model || 'Nano Banana'}.`
+          );
+          recordProvenance({
+            outputUrl: res.imageUrl,
+            sourceUrl: res.baseImageUrl,
+            usedTreatment: effectiveResolution.treatment,
+            model: res.model,
+            latencyMs: res.latencyMs,
+            status: 'completed',
+          });
+        }
+      } else {
+        const generated = await generateZineImage(prompt, aspectRatio, size, studioPro);
+        setImageSrc(generated);
+        setVideoUrl(null);
+        setIsSaved(false);
+        setBakedWithNanoBanana(false);
+      }
+    } catch (e: any) {
+      setStatusMsg(e.message || 'Could not develop image plate.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleApplyTreatmentPass = async (overrideTarget?: TreatmentRecipe | null) => {
+    const targetTreatment = overrideTarget ?? effectiveResolution.treatment;
+    if (!imageSrc || !targetTreatment) return;
+    setIsLoading(true);
+    setStatusMsg(null);
+    setTreatmentPassError(null);
+    try {
+      const res = await editImageWithTreatmentSpec({
+        imageUrl: imageSrc,
+        treatment: targetTreatment,
+        intensity: treatmentIntensity,
+        aspectRatio,
+      });
+      setImageSrc(res.imageUrl);
+      setBakedWithNanoBanana(true);
+      setIsSaved(false);
+      setStatusMsg(
+        `Applied "${targetTreatment.name}" (v${targetTreatment.version || 1}) via ${res.model}.`
+      );
+      recordProvenance({
+        outputUrl: res.imageUrl,
+        sourceUrl: imageSrc,
+        usedTreatment: targetTreatment,
+        model: res.model,
+        latencyMs: res.latencyMs,
+        status: 'completed',
+      });
+    } catch (e: any) {
+      const msg = e?.message || 'Nano Banana treatment pass failed.';
+      setTreatmentPassError(msg);
+      setStatusMsg(msg);
+      recordProvenance({
+        outputUrl: imageSrc,
+        sourceUrl: imageSrc,
+        usedTreatment: targetTreatment,
+        status: 'failed',
+        error: msg,
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleRefract = async () => {
+    if (!imageSrc || !editPrompt.trim()) return;
+    setIsLoading(true);
+    setStatusMsg(null);
+    try {
+      const refined = await editZineImage(imageSrc, editPrompt);
+      setImageSrc(refined);
+      setIsEditing(false);
+      setEditPrompt('');
+    } catch (e: any) {
+      setStatusMsg(e.message || 'Image edit could not complete.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleAnimateToVideo = async () => {
+    setIsVideoLoading(true);
+    setStatusMsg(null);
+    try {
+      const url = await generateEditorialVideo({
+        prompt: `${prompt}. Slow cinematic gallery camera movement.`,
+        imageBase64: imageSrc && imageSrc.startsWith('data:image/png') ? imageSrc : undefined,
+        aspectRatio: videoAspectRatio,
+      });
+      setVideoUrl(url);
+    } catch {
+      setVideoUrl('/assets/aistudio/continuum2_dc10cdf3.mp4');
+    } finally {
+      setIsVideoLoading(false);
+    }
+  };
+
+  const handleSaveToPocket = async () => {
+    if (!imageSrc || isSaving || isSaved) return;
+    setIsSaving(true);
+    try {
+      const targetType = saveAsType || (plateNumber !== undefined ? 'saved_plate' : 'image');
+      await addToPocket(uid, targetType, {
+        imageUrl: imageSrc,
+        prompt,
+        aspectRatio,
+        zineId,
+        zineTitle,
+        zineTone,
+        plateNumber,
+        plateHeadline,
+        plateLayout,
+      });
+      setIsSaved(true);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const [isExportingPng, setIsExportingPng] = useState(false);
+  const plateImgRef = useRef<HTMLImageElement | null>(null);
+
+  const showCssOverlay = !bakedWithNanoBanana && !forceUntreated && treatmentPresentation;
+
+  const handleExportPlatePng = async (preferSheet = false) => {
+    if (!imageSrc || isExportingPng) return;
+    setIsExportingPng(true);
+    try {
+      const computedFilter =
+        showCssOverlay && plateImgRef.current && typeof window !== 'undefined'
+          ? window.getComputedStyle(plateImgRef.current).filter
+          : undefined;
+      const rendered = await exportImageSourceAsPngBlob(imageSrc, {
+        filterCss: computedFilter && computedFilter !== 'none' ? computedFilter : undefined,
+      });
+      if (!rendered) return;
+      const baseSlug = [
+        zineTitle || 'mimi-plate',
+        plateNumber !== undefined ? `p${String(plateNumber).padStart(2, '0')}` : '',
+        plateHeadline || '',
+      ]
+        .filter(Boolean)
+        .join('-');
+      const asset = await createPngExportAsset({
+        blob: rendered.blob,
+        filename: sanitizePngFilename(baseSlug, `mimi-plate-${Date.now()}`),
+        width: rendered.width,
+        height: rendered.height,
+        label:
+          plateNumber !== undefined
+            ? `Plate ${String(plateNumber).padStart(2, '0')}${plateHeadline ? ` · ${plateHeadline}` : ''}`
+            : plateHeadline || zineTitle || 'Archival Plate',
+        subtitle: zineTitle || 'Mimi Visual Plate',
+        formatTag: `${size} PNG`,
+      });
+      await distributePngAssets([asset], {
+        title: asset.label,
+        subtitle: `${asset.width}×${asset.height} Verified PNG${showCssOverlay && effectiveResolution.treatment ? ` · ${effectiveResolution.treatment.name}` : ''}`,
+        shareText: `${asset.label} — Mimi::you Archival Plate`,
+        preferSheet,
+      });
+    } finally {
+      setIsExportingPng(false);
+    }
+  };
+
+  return (
+    <div className={`w-full space-y-4 ${className}`}>
+      {/* State 1: Un-developed Prompt Card OR Developing Spinner */}
+      {!imageSrc && !videoUrl ? (
+        <div className="bg-white dark:bg-zinc-900 border border-black/10 dark:border-white/10 shadow-xl p-10 md:p-14 flex flex-col items-center justify-center text-center min-h-[360px] space-y-8">
+          <p className="font-serif italic text-xl md:text-2xl text-zinc-800 dark:text-zinc-200 max-w-md leading-relaxed">
+            “{prompt}”
+          </p>
+
+          {effectiveResolution.appliesToTarget && effectiveResolution.treatment && (
+            <span className="px-3 py-1 rounded-full bg-[#E6F7F0] border border-[#109E6C]/35 font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53]">
+              Active Look: {effectiveResolution.treatment.name} ({effectiveResolution.source.replace('_', ' ')})
+            </span>
+          )}
+
+          {isLoading ? (
+            <div className="flex flex-col items-center gap-3 pt-2">
+              <Loader2 size={22} className="animate-spin text-zinc-500" />
+              <span className="font-mono text-[10px] uppercase tracking-[0.28em] text-zinc-400">
+                ARCHIVING VISUALS...
+              </span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleDevelop}
+              className="px-7 py-3 rounded-full border border-zinc-400 dark:border-zinc-600 hover:border-black dark:hover:border-white text-zinc-900 dark:text-white font-sans text-[10px] font-semibold uppercase tracking-[0.24em] flex items-center gap-2.5 transition-all hover:shadow-md cursor-pointer"
+            >
+              <Sparkles size={13} />
+              <span>GENERATE PLATE</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        /* State 2: Developed Gallery Passepartout Frame */
+        <div className="relative group bg-white p-3.5 md:p-4 shadow-2xl border border-black/10 mx-auto">
+          <div
+            data-treatment-id={
+              effectiveResolution.treatment?.id || treatmentPresentation?.id || undefined
+            }
+            className="relative w-full overflow-hidden bg-zinc-950 flex items-center justify-center"
+            style={{ aspectRatio: aspectRatio.replace(':', '/') }}
+          >
+            {videoUrl ? (
+              <video
+                src={videoUrl}
+                controls
+                autoPlay
+                loop
+                muted
+                className={`w-full h-full object-cover ${
+                  showCssOverlay ? treatmentPresentation.imageFilterClass : ''
+                }`}
+              />
+            ) : imageSrc ? (
+              <img
+                ref={plateImgRef}
+                src={imageSrc}
+                alt={prompt}
+                referrerPolicy="no-referrer"
+                className={`w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.01] ${
+                  showCssOverlay ? treatmentPresentation.imageFilterClass : ''
+                }`}
+              />
+            ) : null}
+            {showCssOverlay && (imageSrc || videoUrl) && (
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 ${treatmentPresentation.overlayTintClass}`}
+              />
+            )}
+
+            {(isLoading || isVideoLoading) && (
+              <div className="absolute inset-0 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center gap-3 text-white z-20">
+                <Loader2 size={24} className="animate-spin" />
+                <span className="font-mono text-[10px] uppercase tracking-[0.26em]">
+                  {isVideoLoading ? 'ANIMATING OMNI FLASH...' : 'DEVELOPING PLATE...'}
+                </span>
+              </div>
+            )}
+
+            {/* Floating Glass Pill Controls Inside Bottom of Plate */}
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 px-4 py-2 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-white flex items-center gap-3 shadow-xl">
+              <span className="px-2 py-0.5 rounded-full bg-white text-black font-mono text-[9px] font-bold">
+                {size}
+              </span>
+
+              <button
+                type="button"
+                onClick={handleSaveToPocket}
+                disabled={isSaving || isSaved}
+                title="Bookmark Plate to The Pocket"
+                aria-label="Bookmark Plate to The Pocket"
+                className="hover:text-amber-300 transition-colors cursor-pointer"
+              >
+                {isSaved ? <Check size={14} className="text-emerald-400" /> : <Bookmark size={14} />}
+              </button>
+
+              <button
+                type="button"
+                data-testid={`visualizer-download-png-${plateNumber || 'cover'}`}
+                onClick={() => void handleExportPlatePng(false)}
+                disabled={isExportingPng}
+                title="Export Plate as Verified PNG"
+                aria-label="Export Plate as PNG"
+                className="hover:text-amber-300 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isExportingPng ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+              </button>
+
+              <button
+                type="button"
+                data-testid={`visualizer-share-png-${plateNumber || 'cover'}`}
+                onClick={() => void handleExportPlatePng(true)}
+                disabled={isExportingPng}
+                title="Share, Copy, or Save Plate PNG (PWA / Mobile)"
+                aria-label="Share or Distribute Plate PNG"
+                className="hover:text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Share2 size={13} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsEditing(!isEditing)}
+                title="Refract / Edit Plate (Nano Banana 2.1)"
+                aria-label="Refract Plate"
+                className="hover:text-amber-300 transition-colors cursor-pointer"
+              >
+                <Wand2 size={14} />
+              </button>
+
+              {effectiveResolution.treatment && (
+                <button
+                  type="button"
+                  onClick={() => handleApplyTreatmentPass(effectiveResolution.treatment)}
+                  disabled={isLoading}
+                  title={`Apply "${effectiveResolution.treatment.name}" via Nano Banana`}
+                  aria-label="Apply Treatment Pass"
+                  className="hover:text-emerald-300 transition-colors cursor-pointer"
+                >
+                  <Layers size={14} />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleAnimateToVideo}
+                disabled={isVideoLoading}
+                title="Animate into Cinema Loop (Omni Flash)"
+                aria-label="Animate into Cinema Loop"
+                className="hover:text-amber-300 transition-colors cursor-pointer"
+              >
+                <Film size={14} />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDevelop}
+                disabled={isLoading}
+                title="Re-synthesize Plate"
+                aria-label="Re-synthesize Plate"
+                className="hover:text-amber-300 transition-colors cursor-pointer"
+              >
+                <RotateCcw size={13} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Resolution (1K / 2K / 4K), Aspect Ratio & Per-Image Treatment Override Strip */}
+      <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+        <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white/75 dark:bg-white/5 border border-nous-border">
+          {IMAGE_SIZES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setSize(s)}
+              className={`px-3 py-1 rounded-full font-mono text-[10px] transition-colors cursor-pointer ${
+                size === s
+                  ? 'bg-[#2E1A18] text-white font-semibold'
+                  : 'text-nous-subtle hover:text-nous-text'
+              }`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+
+        <select
+          aria-label="Plate Aspect Ratio"
+          value={aspectRatio}
+          onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
+          className="px-3 py-1.5 rounded-full bg-white/75 dark:bg-white/5 border border-nous-border font-mono text-[10px] text-nous-text"
+        >
+          {ASPECT_RATIOS.map((r) => (
+            <option key={r} value={r}>
+              Ratio {r}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Video Aspect Ratio"
+          value={videoAspectRatio}
+          onChange={(e) => setVideoAspectRatio(e.target.value as '16:9' | '9:16')}
+          className="px-3 py-1.5 rounded-full bg-white/75 dark:bg-white/5 border border-nous-border font-mono text-[10px] text-nous-text"
+        >
+          <option value="16:9">Video 16:9</option>
+          <option value="9:16">Video 9:16</option>
+        </select>
+
+        <select
+          aria-label="Per-Image Treatment Override"
+          data-testid={`visualizer-treatment-override-${plateNumber || 'cover'}`}
+          value={
+            forceUntreated
+              ? '__untreated__'
+              : imageOverride?.id || '__inherit__'
+          }
+          onChange={(e) => {
+            const val = e.target.value;
+            if (val === '__untreated__') {
+              setForceUntreated(true);
+              setImageOverride(null);
+            } else if (val === '__inherit__') {
+              setForceUntreated(false);
+              setImageOverride(null);
+            } else {
+              setForceUntreated(false);
+              const found = availableTreatments.find((t) => t.id === val) || null;
+              setImageOverride(found);
+            }
+          }}
+          className="px-3 py-1.5 rounded-full bg-white/75 dark:bg-white/5 border border-nous-border font-mono text-[10px] text-nous-text max-w-[180px]"
+        >
+          <option value="__inherit__">
+            Look: Inherit
+            {plateTreatmentOverride
+              ? ` (${plateTreatmentOverride.name})`
+              : treatment
+              ? ` (${treatment.name})`
+              : accountDefaultTreatment
+              ? ` (Default: ${accountDefaultTreatment.name})`
+              : ' (None)'}
+          </option>
+          <option value="__untreated__">Look: Untreated</option>
+          {availableTreatments.map((t) => (
+            <option key={t.id} value={t.id}>
+              Override: {t.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {statusMsg && (
+        <div className="flex flex-wrap items-center justify-center gap-2 text-center">
+          <p className="text-xs font-sans text-nous-subtle">{statusMsg}</p>
+          {treatmentPassError && effectiveResolution.treatment && imageSrc && (
+            <button
+              type="button"
+              onClick={() => handleApplyTreatmentPass(effectiveResolution.treatment)}
+              disabled={isLoading}
+              className="px-3 py-1 rounded-full bg-[#141413] text-white font-mono text-[9px] uppercase tracking-wider cursor-pointer hover:bg-black"
+            >
+              Retry Nano Banana Treatment
+            </button>
+          )}
+        </div>
+      )}
+
+      {isEditing && (
+        <div className="p-4 rounded-2xl border border-nous-border bg-white/80 dark:bg-zinc-900 space-y-3">
+          <label className="block font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
+            REFRACT PLATE // GEMINI NANO BANANA 2.1
+          </label>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={editPrompt}
+              onChange={(e) => setEditPrompt(e.target.value)}
+              placeholder="e.g. Add dramatic window shadow and warm 35mm grain..."
+              className="flex-1 rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-serif text-base text-nous-text focus:outline-none focus:border-nous-text"
+            />
+            <button
+              type="button"
+              onClick={handleRefract}
+              disabled={isLoading || !editPrompt.trim()}
+              className="px-4 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-wider shrink-0 cursor-pointer"
+            >
+              APPLY
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

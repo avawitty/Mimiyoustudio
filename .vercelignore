@@ -1,0 +1,11 @@
+.aistudio
+.playwright-cli
+.git
+node_modules
+dist
+coverage
+.env*
+tests
+scripts/*
+!scripts/build-server.mjs
+**/*.test.ts

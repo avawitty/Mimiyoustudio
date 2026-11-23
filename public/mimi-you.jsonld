@@ -1,0 +1,76 @@
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://www.mimi.you/#website",
+      "url": "https://www.mimi.you/",
+      "name": "mimi::you",
+      "alternateName": "Mimi.you",
+      "description": "An AI-assisted editorial studio for transforming references, ideas, and aesthetic signals into zines, visual direction, and creative identity artifacts.",
+      "inLanguage": "en",
+      "about": [
+        {
+          "@id": "https://www.mimi.you/#application"
+        },
+        {
+          "@id": "https://www.mimi.you/#aesthetic-intelligence"
+        }
+      ],
+      "publisher": {
+        "@id": "https://www.mimi.you/#organization"
+      }
+    },
+    {
+      "@type": "WebApplication",
+      "@id": "https://www.mimi.you/#application",
+      "name": "mimi::you",
+      "alternateName": "Mimi.you",
+      "url": "https://www.mimi.you/",
+      "applicationCategory": "DesignApplication",
+      "operatingSystem": "Web",
+      "description": "An AI-assisted creative studio and zine publishing engine for editorial composition, taste exploration, and visual storytelling.",
+      "publisher": {
+        "@id": "https://www.mimi.you/#organization"
+      }
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://www.mimi.you/#organization",
+      "name": "Mimi Studio",
+      "url": "https://www.mimi.you/"
+    },
+    {
+      "@type": "Periodical",
+      "@id": "https://www.mimi.you/#periodical",
+      "name": "mimi::you Proscenium",
+      "url": "https://www.mimi.you/",
+      "description": "Public editorial monographs, visual zines, and curatorial issues published through mimi::you Proscenium.",
+      "inLanguage": "en",
+      "isPartOf": {
+        "@id": "https://www.mimi.you/#website"
+      },
+      "publisher": {
+        "@id": "https://www.mimi.you/#organization"
+      }
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://www.mimi.you/#webpage",
+      "url": "https://www.mimi.you/",
+      "name": "mimi::you — Taste is infrastructure.",
+      "isPartOf": {
+        "@id": "https://www.mimi.you/#website"
+      },
+      "about": {
+        "@id": "https://www.mimi.you/#aesthetic-intelligence"
+      }
+    },
+    {
+      "@type": "Thing",
+      "@id": "https://www.mimi.you/#aesthetic-intelligence",
+      "name": "Aesthetic Intelligence",
+      "description": "The capacity to perceive, interpret, and evaluate aesthetic choices and understand how they shape experience and culture."
+    }
+  ]
+}

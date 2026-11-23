@@ -1,0 +1,1529 @@
+import { saveCompleteIssue, fetchCompleteIssues, saveCompletePocketItem, fetchCompletePocket, workspaceRecords } from './workspaceRecords';
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  linkWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+} from 'firebase/auth';
+import {
+  initializeFirestore,
+  getFirestore,
+  setLogLevel,
+  doc,
+  getDoc,
+  getDocFromServer,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  collection,
+  getDocs,
+  query,
+  where,
+  orderBy,
+  limit,
+  serverTimestamp,
+  runTransaction,
+  startAfter,
+} from 'firebase/firestore';
+import {
+  getStorage,
+  ref as storageRef,
+  uploadBytes,
+  uploadString,
+  getDownloadURL,
+} from 'firebase/storage';
+import defaultFirebaseConfig from '../../firebase-applet-config.json';
+import { resolveFirebaseConfig } from './firebaseConfig';
+import { assertRevision, serializeProfile, deserializeProfile } from './userStatePersistence';
+import { prepareZineSave, type ZineSaveOptions } from '../utils/zinePersistence';
+import {
+  attachIntelligenceProvenanceToPages,
+  projectCulturalAtlasFromIntelligence,
+  sanitizeZineProvenanceAndCitations,
+} from '../utils/zineResearchIntelligence';
+import {
+  AestheticDossierRecord,
+  Echo,
+  FoundationalOverrideRecord,
+  PocketItem,
+  TasteProfileVersion,
+  ToneTag,
+  UserProfile,
+  ZineContent,
+  ZineLifecycleState,
+  ZineMetadata,
+} from '../types';
+import {
+  buildZineSlug,
+  deletePocketItemLocally,
+  getFoundationalOverrides,
+  getLocalEchoes,
+  getLocalPocket,
+  getLocalZines,
+  getProsceniumPublicZines,
+  saveEchoLocally,
+  saveFoundationalOverride,
+  savePocketItemLocally,
+  saveProfileLocally,
+  saveZineLocally,
+} from './localArchive';
+import {
+  generateNeutralSubjectHandle,
+  MAX_ECHO_LENGTH,
+  MAX_HANDLE_LENGTH,
+  MAX_TITLE_LENGTH,
+  sanitizeId,
+  truncateText,
+} from '../utils/zineLogic';
+import {
+  generateSovereignApiKeyRecord,
+  SovereignApiKeyRecord,
+  SovereignKeyScope,
+} from '../utils/sovereignApiVault';
+import {
+  assertValidUsername,
+  coerceSafeFallbackUsername,
+  normalizeUsername,
+  validateUsername,
+} from '../utils/usernameValidation';
+import { isFounderCuratorEmail } from '../utils/founderAndTierDiscernment';
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+// Silence non-fatal Firestore network timeout warnings in dev/preview
+setLogLevel('error');
+
+const firebaseConfig = resolveFirebaseConfig(defaultFirebaseConfig, import.meta.env);
+const app = initializeApp(firebaseConfig);
+
+const dbSettings = {
+  experimentalAutoDetectLongPolling: true,
+};
+
+const databaseId =
+  firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'
+    ? firebaseConfig.firestoreDatabaseId
+    : undefined;
+
+export const db = databaseId
+  ? initializeFirestore(app, dbSettings, databaseId)
+  : initializeFirestore(app, dbSettings);
+
+export const auth = getAuth(app);
+export const storage = getStorage(
+  app,
+  firebaseConfig.storageBucket?.startsWith('gs://')
+    ? firebaseConfig.storageBucket
+    : `gs://${firebaseConfig.storageBucket || 'mimiyou.firebasestorage.app'}`
+);
+
+async function testConnection() {
+  if (typeof window === 'undefined') return;
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
+
+export const isCloudUser = (uid?: string | null): boolean => {
+  return Boolean(
+    uid &&
+      !uid.startsWith('ghost_') &&
+      auth.currentUser &&
+      auth.currentUser.uid === uid &&
+      auth.currentUser.emailVerified
+  );
+};
+
+export const signInWithGoogle = async () => {
+  const provider = new GoogleAuthProvider();
+  return signInWithPopup(auth, provider);
+};
+
+export const linkGoogleAccount = async () => {
+  if (!auth.currentUser) {
+    return signInWithGoogle();
+  }
+  const provider = new GoogleAuthProvider();
+  return linkWithPopup(auth.currentUser, provider);
+};
+
+export interface CloudUserState {
+  revision: number;
+  payload: string;
+}
+
+export async function getCloudUserState(uid: string, kind: 'account' | 'tailor'): Promise<CloudUserState | null> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid || uid.startsWith('ghost_')) return null;
+  const snap = await getDoc(doc(db, 'users', uid, 'private_state', kind));
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  let payload = data.payload;
+  if (data.payloadURL) {
+    const response = await fetch(data.payloadURL);
+    if (!response.ok) throw new Error('Could not load the saved profile. Your local draft has been retained.');
+    payload = await response.text();
+  }
+  return { revision: data.revision, payload };
+}
+
+export interface UsernameAvailabilityResult {
+  valid: boolean;
+  available: boolean;
+  normalized: string;
+  cloudChecked: boolean;
+  reason?: string;
+}
+
+/**
+ * Validates username format against the canonical Mimi schema and checks
+ * `/usernames/{normalizedHandle}` in Firestore when a verified cloud user is signed in.
+ */
+export async function checkUsernameAvailability(
+  rawHandle: string,
+  currentUid?: string | null
+): Promise<UsernameAvailabilityResult> {
+  const allowFounderReserved = isFounderCuratorEmail(
+    auth.currentUser?.email,
+    auth.currentUser?.emailVerified
+  );
+  const validation = validateUsername(rawHandle, { allowFounderReserved });
+  if (!validation.valid) {
+    return {
+      valid: false,
+      available: false,
+      normalized: validation.normalized,
+      cloudChecked: false,
+      reason: validation.error,
+    };
+  }
+
+  const effectiveUid = currentUid || auth.currentUser?.uid || null;
+  if (!auth.currentUser || auth.currentUser.isAnonymous || (effectiveUid && effectiveUid.startsWith('ghost_'))) {
+    return {
+      valid: true,
+      available: true,
+      normalized: validation.normalized,
+      cloudChecked: false,
+    };
+  }
+
+  const path = `usernames/${validation.normalized}`;
+  try {
+    const snap = await getDoc(doc(db, 'usernames', validation.normalized));
+    if (!snap.exists()) {
+      return {
+        valid: true,
+        available: true,
+        normalized: validation.normalized,
+        cloudChecked: true,
+      };
+    }
+    const claimedByUid = snap.data()?.uid;
+    const isOwnedBySelf = Boolean(effectiveUid && claimedByUid === sanitizeId(effectiveUid));
+    return {
+      valid: true,
+      available: isOwnedBySelf,
+      normalized: validation.normalized,
+      cloudChecked: true,
+      reason: isOwnedBySelf
+        ? undefined
+        : `The curator handle "@${validation.normalized}" is already claimed.`,
+    };
+  } catch (error) {
+    console.warn(`[Firebase] checkUsernameAvailability(${path}) deferred:`, error);
+    return {
+      valid: true,
+      available: true,
+      normalized: validation.normalized,
+      cloudChecked: false,
+    };
+  }
+}
+
+/** Compare-and-swap prevents old tabs/devices from silently overwriting newer saves. */
+export async function saveCloudUserState(
+  uid: string, kind: 'account' | 'tailor', payload: string, expectedRevision: number,
+  legacyPayload?: Record<string, unknown>
+): Promise<number | null> {
+  if (!isCloudUser(uid)) return null;
+  const byteLength = new TextEncoder().encode(payload).length;
+  if (byteLength >= 25 * 1024 * 1024) throw new Error('This draft exceeds the cloud asset limit. It remains saved on this device.');
+  let payloadURL = '';
+  if (byteLength > 700_000) {
+    payloadURL = await uploadMediaToStorage(uid, 'exports', new Blob([payload], { type: 'application/json' }), `tailor_${crypto.randomUUID()}.json`);
+  }
+  const cleanUid = sanitizeId(uid);
+  const ref = doc(db, 'users', cleanUid, 'private_state', kind);
+  const allowFounderReserved = isFounderCuratorEmail(
+    auth.currentUser?.email,
+    auth.currentUser?.emailVerified
+  );
+
+  const requestedHandle =
+    kind === 'account' && typeof legacyPayload?.handle === 'string'
+      ? assertValidUsername(legacyPayload.handle, { allowFounderReserved })
+      : null;
+
+  return runTransaction(db, async (tx) => {
+    // 1. Perform ALL transaction reads before any writes
+    const current = await tx.get(ref);
+    const legacyRef = doc(db, 'users', cleanUid);
+    const legacy = legacyPayload ? await tx.get(legacyRef) : null;
+
+    const newHandleRef = requestedHandle ? doc(db, 'usernames', requestedHandle) : null;
+    const newHandleSnap = newHandleRef ? await tx.get(newHandleRef) : null;
+
+    const previousRawHandle =
+      legacy?.exists() && typeof legacy.data()?.handle === 'string'
+        ? normalizeUsername(legacy.data().handle)
+        : null;
+    const previousValid =
+      previousRawHandle &&
+      previousRawHandle !== requestedHandle &&
+      validateUsername(previousRawHandle, { allowFounderReserved: true }).valid
+        ? previousRawHandle
+        : null;
+    const prevHandleRef = previousValid ? doc(db, 'usernames', previousValid) : null;
+    const prevHandleSnap = prevHandleRef ? await tx.get(prevHandleRef) : null;
+
+    // 2. Validate CAS revision & atomic username ownership
+    assertRevision(expectedRevision, current.exists() ? current.data().revision : 0);
+
+    if (requestedHandle && newHandleSnap?.exists()) {
+      const existingOwner = newHandleSnap.data()?.uid;
+      if (existingOwner && existingOwner !== cleanUid) {
+        throw new Error(
+          `The curator handle "@${requestedHandle}" is already claimed by another account.`
+        );
+      }
+    }
+
+    const revision = expectedRevision + 1;
+
+    // 3. Perform atomic writes
+    if (requestedHandle && newHandleRef && !newHandleSnap?.exists()) {
+      tx.set(newHandleRef, {
+        handle: requestedHandle,
+        uid: cleanUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    if (prevHandleRef && prevHandleSnap?.exists() && prevHandleSnap.data()?.uid === cleanUid) {
+      tx.delete(prevHandleRef);
+    }
+
+    tx.set(ref, {
+      ownerId: cleanUid,
+      schemaVersion: 1,
+      revision,
+      payload: payloadURL ? '' : payload,
+      payloadURL,
+      updatedAt: serverTimestamp(),
+    });
+    if (legacyPayload) {
+      tx.set(legacyRef, {
+        ...legacyPayload,
+        ...(requestedHandle ? { handle: requestedHandle } : {}),
+        createdAt: legacy?.exists() ? legacy.data().createdAt : serverTimestamp(),
+      });
+    }
+    return revision;
+  });
+}
+
+export const getUserProfile = async (uid: string): Promise<UserProfile | null> => {
+  if (!uid || uid.startsWith('ghost_') || !auth.currentUser) return null;
+  const state = await getCloudUserState(uid, 'account');
+  if (state) return { ...deserializeProfile(state.payload, uid), cloudRevision: state.revision };
+  const snap = await getDoc(doc(db, 'users', sanitizeId(uid)));
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  return {
+    uid,
+    handle: data.handle || generateNeutralSubjectHandle(uid),
+    photoURL: data.photoURL || undefined,
+    processingMode: data.processingMode || 'movie',
+    currentSeason: data.currentSeason || 'blooming',
+    coreNeed: data.coreNeed || 'truth',
+    createdAt: data.createdAt?.toMillis?.() || Date.now(),
+    tasteProfile: {
+      inspirations: data.inspirations || '', keywords: data.keywords || '',
+      primary_palette: [data.paletteName || 'Porcelain'],
+      dominant_archetypes: [data.performanceMode || 'white-swan'],
+    },
+    cloudRevision: 0,
+  };
+};
+
+export const saveUserProfile = async (profile: UserProfile): Promise<number | null> => {
+  const allowFounderReserved = isFounderCuratorEmail(
+    auth.currentUser?.email,
+    auth.currentUser?.emailVerified
+  );
+  const rawHandle = profile.handle?.trim()
+    ? profile.handle
+    : coerceSafeFallbackUsername(generateNeutralSubjectHandle(profile.uid), profile.uid);
+  const validatedHandle = assertValidUsername(rawHandle, { allowFounderReserved });
+
+  if (!isCloudUser(profile.uid)) return null;
+  const cleanUid = sanitizeId(profile.uid);
+  let resolvedPhotoUrl = profile.photoURL || '';
+  if (resolvedPhotoUrl.startsWith('data:image/')) {
+    try {
+      resolvedPhotoUrl = await uploadMediaToStorage(
+        cleanUid,
+        'portraits',
+        resolvedPhotoUrl,
+        `profile_${crypto.randomUUID()}.webp`
+      );
+    } catch {
+      // Keep compact data URI intact in users/{uid}/private_state/account so portrait still persists in Firestore
+    }
+  }
+
+  const normalizedProfile: UserProfile = {
+    ...profile,
+    handle: validatedHandle,
+    ...(resolvedPhotoUrl ? { photoURL: resolvedPhotoUrl } : { photoURL: '' }),
+  };
+  const legacyPayload = {
+    uid: cleanUid,
+    handle: validatedHandle,
+    photoURL: resolvedPhotoUrl.startsWith('data:')
+      ? ''
+      : truncateText(resolvedPhotoUrl, 2000),
+    processingMode: ['movie', 'list', 'fever-dream'].includes(normalizedProfile.processingMode)
+      ? normalizedProfile.processingMode
+      : 'movie',
+    currentSeason: ['rotting', 'blooming', 'frozen', 'burning'].includes(normalizedProfile.currentSeason)
+      ? normalizedProfile.currentSeason
+      : 'blooming',
+    coreNeed: ['truth', 'comfort', 'chaos', 'silence'].includes(normalizedProfile.coreNeed)
+      ? normalizedProfile.coreNeed
+      : 'truth',
+    performanceMode: ['white-swan', 'black-swan', 'the-corps'].includes(
+      normalizedProfile.tasteProfile?.dominant_archetypes?.[0] || ''
+    )
+      ? normalizedProfile.tasteProfile!.dominant_archetypes![0]
+      : 'white-swan',
+    inspirations: truncateText(normalizedProfile.tasteProfile?.inspirations || '', 500),
+    keywords: truncateText(normalizedProfile.tasteProfile?.keywords || '', 500),
+    paletteName:
+      truncateText(normalizedProfile.tasteProfile?.primary_palette?.[0] || 'Porcelain', 40) ||
+      'Porcelain',
+    updatedAt: serverTimestamp(),
+  };
+
+  return saveCloudUserState(
+    normalizedProfile.uid,
+    'account',
+    serializeProfile(normalizedProfile),
+    normalizedProfile.cloudRevision || 0,
+    legacyPayload
+  );
+};
+
+export function serializeV1CloudPagesSummary(rawZine: ZineContent): string {
+  const zine = sanitizeZineProvenanceAndCitations(rawZine);
+  const intel = zine.researchIntelligence;
+
+  const buildEnvelope = (bodyLimit: number, descLimit: number) => {
+    const compactPages = (zine.pages || []).map((p) => ({
+      pageNumber: p.pageNumber,
+      layoutType: p.layoutType,
+      headline: truncateText(p.headline || '', 180),
+      subhead: truncateText(p.subhead || '', 180),
+      bodyCopy: truncateText(p.bodyCopy || '', bodyLimit),
+      imagePrompt: truncateText(p.imagePrompt || '', Math.min(280, bodyLimit)),
+      informationStackIds: p.informationStackIds,
+      epistemicSummary: p.epistemicSummary
+        ? truncateText(p.epistemicSummary, Math.min(220, descLimit + 60))
+        : undefined,
+      // Reconstructed deterministically from researchIntelligence stacks + sources in hydrateCloudZine
+      groundingCitations: intel
+        ? undefined
+        : p.groundingCitations?.map((gc) => ({
+            ...gc,
+            sourceTitle: truncateText(gc.sourceTitle || '', 120),
+            citationText: truncateText(gc.citationText || '', Math.min(140, descLimit)),
+          })),
+      groundingSources: intel ? undefined : p.groundingSources,
+      customLayout: p.customLayout
+        ? {
+            elements: p.customLayout.elements.filter((el) => !el.content.startsWith('data:')),
+          }
+        : undefined,
+    }));
+
+    const compactBlueprint = zine.editorialBlueprint || intel?.blueprint;
+    const boundedBlueprint = compactBlueprint
+      ? {
+          editorialRegister: truncateText(compactBlueprint.editorialRegister || '', descLimit),
+          actCount: compactBlueprint.actCount,
+          activeInstruments: Object.fromEntries(
+            Object.entries(compactBlueprint.activeInstruments || {}).map(([key, spec]) => [
+              key,
+              {
+                status: spec.status,
+                rationale: truncateText(spec.rationale || '', Math.min(90, descLimit)),
+              },
+            ])
+          ),
+          instrumentBriefs: compactBlueprint.instrumentBriefs
+            ? {
+                culturalAtlasFocus: truncateText(
+                  compactBlueprint.instrumentBriefs.culturalAtlasFocus || '',
+                  descLimit
+                ),
+                semioticsFocus: truncateText(
+                  compactBlueprint.instrumentBriefs.semioticsFocus || '',
+                  descLimit
+                ),
+                actsArc: (compactBlueprint.instrumentBriefs.actsArc || []).map((a) =>
+                  truncateText(a || '', descLimit)
+                ),
+                screenwriterTension: truncateText(
+                  compactBlueprint.instrumentBriefs.screenwriterTension || '',
+                  descLimit
+                ),
+                conclusionMandate: truncateText(
+                  compactBlueprint.instrumentBriefs.conclusionMandate || '',
+                  descLimit
+                ),
+                carouselDistillationNote: truncateText(
+                  compactBlueprint.instrumentBriefs.carouselDistillationNote || '',
+                  descLimit
+                ),
+              }
+            : compactBlueprint.instrumentBriefs,
+        }
+      : undefined;
+
+    const compactIntel = intel
+      ? {
+          ...intel,
+          inquiryInterpretation: intel.inquiryInterpretation
+            ? {
+                cleanInquiry: truncateText(
+                  intel.inquiryInterpretation.cleanInquiry || '',
+                  descLimit
+                ),
+                primarySubject: truncateText(
+                  intel.inquiryInterpretation.primarySubject || '',
+                  Math.min(120, descLimit)
+                ),
+                editorialIntent: truncateText(
+                  intel.inquiryInterpretation.editorialIntent || '',
+                  descLimit
+                ),
+                suppliedMaterialSummary: truncateText(
+                  intel.inquiryInterpretation.suppliedMaterialSummary || '',
+                  Math.min(120, descLimit)
+                ),
+                requestedOutputType: intel.inquiryInterpretation.requestedOutputType,
+              }
+            : intel.inquiryInterpretation,
+          researchPlan: intel.researchPlan
+            ? {
+                objective: truncateText(intel.researchPlan.objective || '', descLimit),
+                retrievalQueries: (intel.researchPlan.retrievalQueries || []).map((q) =>
+                  truncateText(q || '', Math.min(120, descLimit))
+                ),
+              }
+            : intel.researchPlan,
+          sources: (intel.sources || []).map((s) => ({
+            ...s,
+            title: truncateText(s.title || '', 140),
+            excerptOrNote: s.excerptOrNote
+              ? truncateText(s.excerptOrNote, descLimit)
+              : undefined,
+          })),
+          editorialSynthesis: truncateText(intel.editorialSynthesis || '', descLimit),
+          temporalDynamics: intel.temporalDynamics
+            ? {
+                ...intel.temporalDynamics,
+                modelName: truncateText(intel.temporalDynamics.modelName || '', 100),
+                horizonSubtitle: intel.temporalDynamics.horizonSubtitle
+                  ? truncateText(intel.temporalDynamics.horizonSubtitle, 120)
+                  : undefined,
+                legacyClock: {
+                  cadence: truncateText(intel.temporalDynamics.legacyClock?.cadence || '', 90),
+                  trendDuration: truncateText(
+                    intel.temporalDynamics.legacyClock?.trendDuration || '',
+                    90
+                  ),
+                  gatekeepers: truncateText(
+                    intel.temporalDynamics.legacyClock?.gatekeepers || '',
+                    Math.min(110, descLimit)
+                  ),
+                  conversion: truncateText(
+                    intel.temporalDynamics.legacyClock?.conversion || '',
+                    Math.min(110, descLimit)
+                  ),
+                },
+                streamClock: {
+                  cadence: truncateText(intel.temporalDynamics.streamClock?.cadence || '', 90),
+                  trendDuration: truncateText(
+                    intel.temporalDynamics.streamClock?.trendDuration || '',
+                    90
+                  ),
+                  gatekeepers: truncateText(
+                    intel.temporalDynamics.streamClock?.gatekeepers || '',
+                    Math.min(110, descLimit)
+                  ),
+                  conversion: truncateText(
+                    intel.temporalDynamics.streamClock?.conversion || '',
+                    Math.min(110, descLimit)
+                  ),
+                },
+                keyShifts: (intel.temporalDynamics.keyShifts || []).map((ks) =>
+                  truncateText(ks || '', descLimit)
+                ),
+              }
+            : intel.temporalDynamics,
+          contradictionsAndOpenQuestions: (intel.contradictionsAndOpenQuestions || []).map((q) =>
+            truncateText(q || '', descLimit)
+          ),
+          clusters: intel.clusters.map((c) => ({
+            ...c,
+            definition: truncateText(c.definition || '', descLimit),
+            beautyCodes: truncateText(c.beautyCodes || '', descLimit),
+            psychologicalDrivers: truncateText(c.psychologicalDrivers || '', descLimit),
+            visualCodes: (c.visualCodes || []).map((vc) =>
+              truncateText(vc || '', Math.min(80, descLimit))
+            ),
+            brandAnchors: (c.brandAnchors || []).map((ba) =>
+              truncateText(ba || '', Math.min(80, descLimit))
+            ),
+            evidenceLimitations: c.evidenceLimitations
+              ? truncateText(c.evidenceLimitations, descLimit)
+              : undefined,
+            citations: [],
+          })),
+          informationStacks: intel.informationStacks.map((st) => ({
+            ...st,
+            sources: [],
+            claims: st.claims.map((cl) => ({
+              ...cl,
+              statement: truncateText(cl.statement || '', descLimit),
+              provenanceNote: cl.provenanceNote
+                ? truncateText(cl.provenanceNote, Math.min(130, descLimit))
+                : undefined,
+            })),
+            evidenceLimitations: truncateText(st.evidenceLimitations || '', descLimit),
+            instrumentApplications: st.instrumentApplications
+              ? {
+                  culturalAtlas: truncateText(
+                    st.instrumentApplications.culturalAtlas || '',
+                    Math.min(120, descLimit)
+                  ),
+                  semiotics: truncateText(
+                    st.instrumentApplications.semiotics || '',
+                    Math.min(120, descLimit)
+                  ),
+                  editorialActs: truncateText(
+                    st.instrumentApplications.editorialActs || '',
+                    Math.min(120, descLimit)
+                  ),
+                  screenwriter: truncateText(
+                    st.instrumentApplications.screenwriter || '',
+                    Math.min(120, descLimit)
+                  ),
+                  conclusion: truncateText(
+                    st.instrumentApplications.conclusion || '',
+                    Math.min(120, descLimit)
+                  ),
+                }
+              : st.instrumentApplications,
+          })),
+          relationships: intel.relationships.map((r) => ({
+            ...r,
+            tensionSummary: truncateText(r.tensionSummary || '', descLimit),
+            interpretiveOpportunity: truncateText(r.interpretiveOpportunity || '', descLimit),
+          })),
+          blueprint: boundedBlueprint || intel.blueprint,
+        }
+      : undefined;
+
+    return JSON.stringify({
+      __mimiV1Envelope: 2,
+      pages: compactPages,
+      editorialBlueprint: compactIntel ? undefined : boundedBlueprint,
+      researchIntelligence: compactIntel,
+    });
+  };
+
+  let pagesSummary = buildEnvelope(700, 300);
+  if (pagesSummary.length > 19500) {
+    pagesSummary = buildEnvelope(420, 180);
+  }
+  if (pagesSummary.length > 19500) {
+    pagesSummary = buildEnvelope(220, 100);
+  }
+  if (pagesSummary.length > 19500) {
+    pagesSummary = buildEnvelope(120, 55);
+  }
+  if (pagesSummary.length > 19500) {
+    throw new Error('This issue is saved locally; the cloud page summary is too large.');
+  }
+  return pagesSummary;
+}
+
+export const saveZineToProfile = async (
+  uid: string,
+  handle: string,
+  avatar: string | undefined,
+  zine: ZineContent,
+  tone: ToneTag,
+  coverUrl?: string,
+  deep?: boolean,
+  options?: ZineSaveOptions
+): Promise<string> => {
+  const existing = options?.existing || (options?.existingId
+    ? getLocalZines(uid).find(issue => issue.id === options.existingId)
+    : undefined);
+  const meta = prepareZineSave(uid, handle, avatar, zine, tone, coverUrl, deep, { ...options, existing });
+  const targetId = meta.id;
+
+  await saveCompleteIssue(meta);
+
+  if (!isCloudUser(uid)) return targetId;
+
+  const path = `zines/${targetId}`;
+  try {
+    const pagesSummary = serializeV1CloudPagesSummary(zine);
+
+    const docRef = doc(db, 'zines', targetId);
+    if (options?.existingId || existing) {
+      await updateDoc(docRef, { title: meta.title, pagesSummary, updatedAt: serverTimestamp() });
+      return targetId;
+    }
+    await setDoc(docRef, {
+      id: targetId,
+      userId: sanitizeId(uid),
+      userHandle:
+        truncateText(handle || generateNeutralSubjectHandle(uid), MAX_HANDLE_LENGTH) ||
+        'subject_11e2',
+      userAvatar: truncateText(avatar && !avatar.startsWith('data:') ? avatar : '', 2000),
+      title: truncateText(zine.title || 'Untitled Issue', MAX_TITLE_LENGTH) || 'Untitled Issue',
+      tone,
+      oracularMirror: truncateText(zine.oracular_mirror || 'Silence is structural.', 600),
+      expandedReflection: truncateText(zine.expanded_reflection || 'Archival reflection.', 2500),
+      archetypeIdentity: truncateText(zine.archetype_identity || 'The Subject', 120),
+      colorTheory: truncateText(
+        zine.analysis?.colorTheory || 'Neutral monochrome balance.',
+        600
+      ),
+      centralMetaphor: truncateText(
+        zine.analysis?.centralMetaphor || 'A quiet corridor.',
+        400
+      ),
+      voiceoverScript: truncateText(
+        zine.voiceoverScript || zine.oracular_mirror || 'Transmission.',
+        2000
+      ),
+      ambientDirection: truncateText(zine.ambientDirection || 'Room tone.', 600),
+      pagesSummary,
+      likes: 0,
+      isPublic: false,
+      isDeepThinking: Boolean(deep),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return targetId;
+  } catch (error) {
+    console.warn('[Firebase] saveZineToProfile cloud sync skipped; saved locally:', error);
+    return targetId;
+  }
+};
+
+export function hydrateCloudZine(data: any): ZineMetadata {
+  let pages: any[] = [];
+  let editorialBlueprint: ZineContent['editorialBlueprint'] = undefined;
+  let researchIntelligence: ZineContent['researchIntelligence'] = undefined;
+  try {
+    const parsed = JSON.parse(data.pagesSummary || '[]');
+    if (Array.isArray(parsed)) {
+      pages = parsed;
+    } else if (parsed && typeof parsed === 'object' && parsed.__mimiV1Envelope === 2) {
+      pages = Array.isArray(parsed.pages) ? parsed.pages : [];
+      editorialBlueprint = parsed.editorialBlueprint;
+      researchIntelligence = parsed.researchIntelligence;
+    }
+  } catch {
+    pages = [];
+  }
+
+  const resolvedTone: ToneTag = data.tone || 'Academic';
+  const rawContent: ZineContent = {
+    title: data.title,
+    archetype_identity: data.archetypeIdentity || 'The Subject',
+    tombstone: {
+      title: data.title,
+      temporal_range: '2026 Archive',
+      materials: 'Archival digital edition',
+      source: `@${data.userHandle || 'subject'}`,
+      accession_note: `ACC. ${String(data.id).slice(-6).toUpperCase()}`,
+    },
+    oracular_mirror: data.oracularMirror,
+    expanded_reflection: data.expandedReflection,
+    analysis: {
+      visualPalette: ['#FBF9F5', '#EBE6DF', '#78716C', '#109E6C', '#141413'],
+      colorTheory: data.colorTheory,
+      emotionalPalette: ['Composure', 'Clarity'],
+      recurringThemes: ['Restraint', 'Form'],
+      centralMetaphor: data.centralMetaphor,
+      vibeIndex: [String(resolvedTone).toLowerCase()],
+    },
+    pages: researchIntelligence
+      ? attachIntelligenceProvenanceToPages(pages, researchIntelligence)
+      : pages,
+    editorialBlueprint: editorialBlueprint || researchIntelligence?.blueprint,
+    researchIntelligence,
+    culturalAtlas: researchIntelligence
+      ? projectCulturalAtlasFromIntelligence(researchIntelligence, data.title)
+      : undefined,
+    voiceoverScript: data.voiceoverScript,
+    ambientDirection: data.ambientDirection,
+  };
+
+  return {
+    id: data.id,
+    userId: data.userId,
+    userHandle: data.userHandle || generateNeutralSubjectHandle(data.userId),
+    userAvatar: data.userAvatar || undefined,
+    title: data.title,
+    tone: resolvedTone,
+    coverImageUrl: null,
+    timestamp: data.createdAt?.toMillis?.() || Date.now(),
+    likes: data.likes || 0,
+    isDeepThinking: Boolean(data.isDeepThinking),
+    isPublic: Boolean(data.isPublic),
+    lifecycleState: 'composing',
+    revisionId: `rev_${String(data.id).slice(-6)}`,
+    revisionNumber: 1,
+    content: sanitizeZineProvenanceAndCitations(rawContent),
+  };
+}
+
+async function fetchLegacyCollection(name: string, uid: string) {
+  const documents: any[] = [];
+  let cursor: any = null;
+  do {
+    const page = await getDocs(query(collection(db, name), where('userId', '==', sanitizeId(uid)), orderBy('createdAt', 'desc'), ...(cursor ? [startAfter(cursor)] : []), limit(100)));
+    documents.push(...page.docs);
+    cursor = page.size === 100 ? page.docs.at(-1) : null;
+  } while (cursor);
+  return documents;
+}
+
+export const fetchUserZines = async (uid: string): Promise<ZineMetadata[]> => {
+  const local = getLocalZines(uid);
+  if (!isCloudUser(uid)) return fetchCompleteIssues(uid, local);
+  try {
+    const documents = await fetchLegacyCollection('zines', uid);
+    const cloud = documents.map(d => hydrateCloudZine(d.data()));
+    const cloudMap = new Map<string, ZineMetadata>();
+    cloud.forEach((z) => cloudMap.set(z.id, z));
+
+    const merged = new Map<string, ZineMetadata>();
+    // Preserve full local zine content/media first; merge cloud engagement/visibility metadata
+    local.forEach((localZine) => {
+      const cloudMatch = cloudMap.get(localZine.id);
+      if (cloudMatch) {
+        merged.set(localZine.id, {
+          ...localZine,
+          likes: Math.max(localZine.likes || 0, cloudMatch.likes || 0),
+          isPublic: Boolean(localZine.isPublic || cloudMatch.isPublic),
+        });
+      } else {
+        merged.set(localZine.id, localZine);
+      }
+    });
+    cloud.forEach((cloudZine) => {
+      if (!merged.has(cloudZine.id)) {
+        merged.set(cloudZine.id, cloudZine);
+      }
+    });
+    return fetchCompleteIssues(uid, Array.from(merged.values()));
+  } catch (error) {
+    console.warn('[Firebase] fetchUserZines skipped cloud query; local archive active:', error);
+    return fetchCompleteIssues(uid, local);
+  }
+};
+
+export const fetchCommunityZines = async (count = 24): Promise<ZineMetadata[]> => {
+  const baseline = getProsceniumPublicZines(auth.currentUser?.uid);
+  try {
+    const q = query(
+      collection(db, 'zines'),
+      where('isPublic', '==', true),
+      orderBy('createdAt', 'desc'),
+      limit(count)
+    );
+    const snap = await getDocs(q);
+    const cloud = snap.docs.map((d) => hydrateCloudZine(d.data()));
+    const merged = new Map<string, ZineMetadata>();
+    baseline.forEach((z) => merged.set(z.id, z));
+    cloud.forEach((z) => {
+      if (!merged.has(z.id)) merged.set(z.id, z);
+    });
+    return Array.from(merged.values());
+  } catch (error) {
+    console.warn('[Firebase] fetchCommunityZines skipped cloud query; baseline Proscenium archive active:', error);
+    return baseline;
+  }
+};
+
+export const fetchPublicZineBySlugOrIdFromCloud = async (
+  slugOrToken: string
+): Promise<ZineMetadata | null> => {
+  const clean = String(slugOrToken || '')
+    .replace(/^\/?(z|s)\//, '')
+    .replace(/^#zine\//, '')
+    .trim();
+  if (!clean) return null;
+
+  try {
+    const directSnap = await getDoc(doc(db, 'zines', sanitizeId(clean)));
+    if (directSnap.exists()) {
+      const data = directSnap.data();
+      if (data?.isPublic === true) {
+        return hydrateCloudZine(data);
+      }
+    }
+
+    const q = query(
+      collection(db, 'zines'),
+      where('isPublic', '==', true),
+      limit(30)
+    );
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      const data = d.data();
+      const hydrated = hydrateCloudZine(data);
+      const derivedSlug = buildZineSlug(hydrated.title, hydrated.id, hydrated.slug);
+      if (
+        hydrated.id === clean ||
+        derivedSlug.toLowerCase() === clean.toLowerCase()
+      ) {
+        return hydrated;
+      }
+    }
+    return null;
+  } catch (error) {
+    console.warn('[Firebase] fetchPublicZineBySlugOrIdFromCloud skipped:', error);
+    return null;
+  }
+};
+
+export const saveFoundationalOverrideToCloud = async (
+  override: FoundationalOverrideRecord
+): Promise<void> => {
+  const isAuthorizedFounder = Boolean(
+    auth.currentUser &&
+      !auth.currentUser.isAnonymous &&
+      isFounderCuratorEmail(auth.currentUser.email, auth.currentUser.emailVerified)
+  );
+  if (!isAuthorizedFounder) {
+    throw new Error('Only the verified founder curator can edit Foundational Folio metadata.');
+  }
+
+  saveFoundationalOverride(override.editionId, override);
+  const activeUid = override.curatorUid || auth.currentUser?.uid;
+  if (!isCloudUser(activeUid)) return;
+
+  const cleanId = sanitizeId(override.editionId);
+  const path = `foundational_overrides/${cleanId}`;
+  try {
+    await setDoc(
+      doc(db, 'foundational_overrides', cleanId),
+      {
+        editionId: cleanId,
+        curatorUid: sanitizeId(activeUid!),
+        title: truncateText(override.title || '', MAX_TITLE_LENGTH),
+        subtitle: truncateText(override.subtitle || '', 240),
+        abstract: truncateText(override.abstract || '', 1200),
+        conceptualThesis: truncateText(override.conceptualThesis || '', 1200),
+        authorCredit: truncateText(override.authorCredit || '', 120),
+        oracularMirror: truncateText(override.oracular_mirror || '', 600),
+        expandedReflection: truncateText(override.expanded_reflection || '', 2500),
+        coverImageUrl: truncateText(override.coverImageUrl || '', 2000),
+        featured: override.featured ?? true,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+};
+
+export const fetchFoundationalOverridesFromCloud = async (): Promise<
+  Record<string, FoundationalOverrideRecord>
+> => {
+  const local = getFoundationalOverrides();
+  try {
+    const snap = await getDocs(query(collection(db, 'foundational_overrides'), limit(12)));
+    snap.docs.forEach((d) => {
+      const data = d.data();
+      if (data?.editionId) {
+        saveFoundationalOverride(data.editionId, {
+          editionId: data.editionId,
+          curatorUid: data.curatorUid,
+          title: data.title || undefined,
+          subtitle: data.subtitle || undefined,
+          abstract: data.abstract || undefined,
+          conceptualThesis: data.conceptualThesis || undefined,
+          authorCredit: data.authorCredit || undefined,
+          oracular_mirror: data.oracularMirror || undefined,
+          expanded_reflection: data.expandedReflection || undefined,
+          coverImageUrl: data.coverImageUrl || undefined,
+          featured: typeof data.featured === 'boolean' ? data.featured : undefined,
+          updatedAt: data.updatedAt?.toMillis?.() || Date.now(),
+        });
+      }
+    });
+    return getFoundationalOverrides();
+  } catch {
+    return local;
+  }
+};
+
+export const addEcho = async (zineId: string, echo: Omit<Echo, 'id'>): Promise<void> => {
+  const echoId = sanitizeId(`echo_${Date.now()}`);
+  const fullEcho: Echo = { ...echo, id: echoId };
+  saveEchoLocally(zineId, fullEcho);
+
+  if (!isCloudUser(echo.userId) || zineId.startsWith('zine_seed_') || zineId.startsWith('local_')) {
+    return;
+  }
+
+  const cleanZineId = sanitizeId(zineId);
+  try {
+    await setDoc(doc(db, 'zines', cleanZineId, 'echoes', echoId), {
+      id: echoId,
+      zineId: cleanZineId,
+      userId: sanitizeId(echo.userId),
+      userHandle: truncateText(echo.userHandle || 'Witness', MAX_HANDLE_LENGTH) || 'Witness',
+      userAvatar: truncateText(
+        echo.userAvatar && !echo.userAvatar.startsWith('data:') ? echo.userAvatar : '',
+        2000
+      ),
+      text: truncateText(echo.text || '', MAX_ECHO_LENGTH) || 'Resonance noted.',
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn('[Firebase] addEcho cloud sync skipped; saved locally:', error);
+  }
+};
+
+export const fetchEchoes = async (zineId: string): Promise<Echo[]> => {
+  const local = getLocalEchoes(zineId);
+  if (!auth.currentUser || zineId.startsWith('zine_seed_') || zineId.startsWith('local_')) {
+    return local;
+  }
+  const cleanZineId = sanitizeId(zineId);
+  try {
+    const q = query(
+      collection(db, 'zines', cleanZineId, 'echoes'),
+      where('zineId', '==', cleanZineId),
+      orderBy('createdAt', 'asc')
+    );
+    const snap = await getDocs(q);
+    const cloud: Echo[] = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: data.id,
+        userId: data.userId,
+        userHandle: data.userHandle,
+        userAvatar: data.userAvatar || undefined,
+        type: 'text',
+        text: data.text,
+        timestamp: data.createdAt?.toMillis?.() || Date.now(),
+      };
+    });
+    const merged = new Map<string, Echo>();
+    cloud.forEach((e) => merged.set(e.id, e));
+    local.forEach((e) => {
+      if (!merged.has(e.id)) merged.set(e.id, e);
+    });
+    return Array.from(merged.values());
+  } catch (error) {
+    console.warn('[Firebase] fetchEchoes cloud sync skipped; local echoes active:', error);
+    return local;
+  }
+};
+
+export const addToPocket = async (
+  uid: string,
+  type: PocketItem['type'],
+  content: PocketItem['content'],
+  options?: {
+    folderId?: string;
+    anchorIds?: string[];
+    source?: PocketItem['source'];
+    approvalState?: PocketItem['approvalState'];
+    archived?: boolean;
+    pinned?: boolean;
+  }
+): Promise<string> => {
+  const defaultFolderByType: Record<PocketItem['type'], string> = {
+    image: 'folder_plates',
+    saved_plate: 'folder_plates',
+    zine_card: 'folder_exhibitions',
+    mirror_reading: 'folder_omens',
+    omen: 'folder_omens',
+    refraction_report: 'folder_exhibitions',
+    script: 'folder_exhibitions',
+    echo: 'folder_exhibitions',
+    palette: 'folder_plates',
+  };
+
+  const itemId = sanitizeId(`pkt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const item: PocketItem = {
+    id: itemId,
+    userId: uid,
+    folderId: options?.folderId !== undefined ? options.folderId : defaultFolderByType[type] || 'folder_exhibitions',
+    anchorIds: options?.anchorIds || [],
+    source: options?.source || 'user_stated',
+    approvalState: options?.approvalState || 'approved',
+    archived: Boolean(options?.archived),
+    pinned: Boolean(options?.pinned),
+    type,
+    savedAt: Date.now(),
+    content,
+  };
+  await saveCompletePocketItem(uid, item);
+
+  if (!isCloudUser(uid)) return itemId;
+
+  try {
+    await setDoc(doc(db, 'pocket', itemId), {
+      id: itemId,
+      userId: sanitizeId(uid),
+      type,
+      title:
+        truncateText(
+          content.savedReport?.diagnosisTitle ||
+            content.mirrorReading?.todaysMotif?.title ||
+            content.plateHeadline ||
+            content.zineTitle ||
+            content.prompt ||
+            content.omenText ||
+            'Archival Fragment',
+          300
+        ) || 'Archival Fragment',
+      body: truncateText(
+        content.savedReport?.summaryQuote ||
+          content.mirrorReading?.reflectiveInterpretation ||
+          content.omenText ||
+          content.prompt ||
+          content.scriptBody ||
+          '',
+        2000
+      ),
+      meta: truncateText(
+        JSON.stringify({
+          aspectRatio: content.aspectRatio,
+          zineId: content.zineId,
+          zineTitle: content.zineTitle,
+          zineTone: content.zineTone,
+          plateNumber: content.plateNumber,
+          plateHeadline: content.plateHeadline,
+          plateLayout: content.plateLayout,
+          colors: content.colors,
+          folderId: item.folderId,
+          anchorIds: item.anchorIds,
+          archived: item.archived,
+          pinned: item.pinned,
+        }),
+        2000
+      ),
+      createdAt: serverTimestamp(),
+    });
+    return itemId;
+  } catch (error) {
+    console.warn('[Firebase] addToPocket cloud sync skipped; saved locally:', error);
+    return itemId;
+  }
+};
+
+export const fetchPocketItems = async (uid: string): Promise<PocketItem[]> => {
+  const local = getLocalPocket(uid);
+  if (!isCloudUser(uid)) return fetchCompletePocket(uid, local);
+  try {
+    const documents = await fetchLegacyCollection('pocket', uid);
+    const cloud: PocketItem[] = documents.map((d) => {
+      const data = d.data();
+      let parsedMeta: any = {};
+      try {
+        parsedMeta = JSON.parse(data.meta || '{}');
+      } catch {}
+      return {
+        id: data.id,
+        userId: data.userId,
+        folderId: parsedMeta.folderId || 'folder_exhibitions',
+        anchorIds: parsedMeta.anchorIds || [],
+        archived: Boolean(parsedMeta.archived),
+        pinned: Boolean(parsedMeta.pinned),
+        source: 'user_stated',
+        approvalState: 'approved',
+        type: data.type,
+        savedAt: data.createdAt?.toMillis?.() || Date.now(),
+        content: {
+          zineTitle: parsedMeta.zineTitle || data.title,
+          prompt: data.title,
+          omenText: data.body || data.title,
+          ...parsedMeta,
+        },
+      };
+    });
+    const merged = new Map<string, PocketItem>();
+    local.forEach((i) => merged.set(i.id, i));
+    cloud.forEach((i) => {
+      if (!merged.has(i.id)) merged.set(i.id, i);
+    });
+    return fetchCompletePocket(uid, Array.from(merged.values()));
+  } catch (error) {
+    console.warn('[Firebase] fetchPocketItems cloud sync skipped; local pocket active:', error);
+    return fetchCompletePocket(uid, local);
+  }
+};
+
+export const deleteFromPocket = async (uid: string, itemId: string): Promise<void> => {
+  await fetchCompletePocket(uid);
+  await workspaceRecords.remove(uid, 'pocket', itemId);
+  deletePocketItemLocally(itemId, uid);
+  if (!isCloudUser(uid) || itemId.startsWith('pkt_seed_')) return;
+  const cleanId = sanitizeId(itemId);
+  try {
+    await deleteDoc(doc(db, 'pocket', cleanId));
+  } catch (error) {
+    console.warn('[Firebase] deleteFromPocket cloud sync skipped; removed locally:', error);
+  }
+};
+
+/**
+ * Uploads a binary media asset (File, Blob, or Data URI) to Firebase Storage.
+ * Target: gs://mimiyou.firebasestorage.app/users/{userId}/{folder}/{filename}
+ */
+async function decodeImageForPortrait(
+  file: File
+): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, sx: number, sy: number, sw: number, sh: number, dw: number, dh: number) => void; cleanup: () => void }> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        width: bitmap.width,
+        height: bitmap.height,
+        draw: (ctx, sx, sy, sw, sh, dw, dh) => ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, dw, dh),
+        cleanup: () => bitmap.close(),
+      };
+    } catch {
+      // Fall back to HTMLImageElement for mobile formats where createImageBitmap rejects
+    }
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not read the selected image file.'));
+      el.src = objectUrl;
+    });
+    return {
+      width: img.naturalWidth || img.width,
+      height: img.naturalHeight || img.height,
+      draw: (ctx, sx, sy, sw, sh, dw, dh) => ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh),
+      cleanup: () => URL.revokeObjectURL(objectUrl),
+    };
+  } catch (error) {
+    URL.revokeObjectURL(objectUrl);
+    throw error;
+  }
+}
+
+async function renderSquarePortraitBlob(
+  decoded: { width: number; height: number; draw: (ctx: CanvasRenderingContext2D, sx: number, sy: number, sw: number, sh: number, dw: number, dh: number) => void },
+  maxEdge: number,
+  quality: number
+): Promise<{ blob: Blob; ext: 'webp' | 'jpg' }> {
+  const side = Math.min(decoded.width, decoded.height);
+  const sx = Math.max(0, Math.floor((decoded.width - side) / 2));
+  const sy = Math.max(0, Math.floor((decoded.height - side) / 2));
+  const target = Math.max(1, Math.min(maxEdge, side));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = target;
+  canvas.height = target;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Image processing is unavailable. Please retry in another browser.');
+  decoded.draw(context, sx, sy, side, side, target, target);
+
+  const webpBlob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), 'image/webp', quality)
+  );
+  if (webpBlob && webpBlob.type === 'image/webp') {
+    return { blob: webpBlob, ext: 'webp' };
+  }
+  const jpegBlob = await new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Could not prepare portrait.'))),
+      'image/jpeg',
+      quality
+    )
+  );
+  return { blob: jpegBlob, ext: 'jpg' };
+}
+
+/**
+ * Uploads a cropped square profile portrait to Firebase Storage when signed in,
+ * with an automatic compact WebP/JPEG fallback that persists inside Firestore
+ * `users/{uid}/private_state/account` (and locally in IndexedDB/localStorage in Ghost mode).
+ */
+export async function uploadProfilePortrait(uid: string, file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Choose an image for your portrait.');
+  if (file.size > 25 * 1024 * 1024) throw new Error('Choose an image smaller than 25 MB.');
+
+  const decoded = await decodeImageForPortrait(file);
+  try {
+    if (isCloudUser(uid)) {
+      const { blob, ext } = await renderSquarePortraitBlob(decoded, 512, 0.86);
+      try {
+        return await uploadMediaToStorage(
+          uid,
+          'portraits',
+          blob,
+          `profile_${crypto.randomUUID()}.${ext}`
+        );
+      } catch (storageError) {
+        console.warn(
+          '[Firebase] Storage portrait upload unavailable; falling back to compact Firestore portrait:',
+          storageError
+        );
+      }
+    }
+
+    // Compact 320px portrait (~12-40 KB) persists reliably in Firestore private_state/account & IndexedDB/localStorage
+    const { blob: compactBlob } = await renderSquarePortraitBlob(decoded, 320, 0.8);
+    return blobToDataURL(compactBlob);
+  } finally {
+    decoded.cleanup();
+  }
+}
+
+export const blobToDataURL = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result));
+  reader.onerror = () => reject(reader.error || new Error('Could not read the selected file.'));
+  reader.readAsDataURL(blob);
+});
+
+export const uploadMediaToStorage = async (
+  uid: string,
+  folder: 'specimens' | 'covers' | 'portraits' | 'echoes' | 'exports',
+  dataOrBlob: Blob | File | string,
+  filename?: string
+): Promise<string> => {
+  if (!auth.currentUser || !uid || uid.startsWith('ghost_')) {
+    // Return direct string / fallback if guest or offline
+    if (typeof dataOrBlob === 'string') return dataOrBlob;
+    return blobToDataURL(dataOrBlob);
+  }
+
+  const cleanUid = sanitizeId(uid);
+  const name = filename || `${folder}_${Date.now()}`;
+  const path = `users/${cleanUid}/${folder}/${name}`;
+  const fileRef = storageRef(storage, path);
+
+  try {
+    if (typeof dataOrBlob === 'string') {
+      if (dataOrBlob.startsWith('data:')) {
+        await uploadString(fileRef, dataOrBlob, 'data_url');
+      } else {
+        return dataOrBlob;
+      }
+    } else {
+      await uploadBytes(fileRef, dataOrBlob);
+    }
+    return await getDownloadURL(fileRef);
+  } catch (error) {
+    console.warn('[Firebase Storage] Upload failed; existing asset retained:', error);
+    throw error;
+  }
+};
+
+/**
+ * Uploads audio recording for an echo to Firebase Storage.
+ */
+export const uploadAudioEcho = async (
+  uid: string,
+  zineId: string,
+  audioBlob: Blob
+): Promise<string> => {
+  return uploadMediaToStorage(uid, 'echoes', audioBlob, `echo_${zineId}_${Date.now()}.webm`);
+};
+
+/**
+ * Uploads a living portrait for Aesthetic Dossier.
+ */
+export const uploadDossierPortrait = async (
+  uid: string,
+  portraitDataUri: string
+): Promise<string> => {
+  return uploadMediaToStorage(uid, 'portraits', portraitDataUri, `portrait_${Date.now()}.png`);
+};
+
+/**
+ * Syncs an Aesthetic Dossier to Firestore.
+ */
+export const saveDossierToCloud = async (
+  dossier: AestheticDossierRecord
+): Promise<void> => {
+  if (!isCloudUser(dossier.ownerId)) return;
+  const cleanId = sanitizeId(dossier.id);
+
+  try {
+    const docRef = doc(db, 'dossiers', cleanId);
+    const payload = {
+      id: cleanId,
+      ownerId: sanitizeId(dossier.ownerId),
+      version: dossier.version || 1,
+      versionLabel: truncateText(dossier.versionLabel || 'Genesis', 80),
+      statement: truncateText(dossier.statement || 'Sovereign taste thesis.', 2000),
+      dimensionsJson: truncateText(JSON.stringify(dossier.dimensions || {}), 20000),
+      dialecticsJson: truncateText(JSON.stringify(dossier.dialectics || []), 10000),
+      boundariesJson: truncateText(JSON.stringify(dossier.boundaries || []), 10000),
+      provenanceLinksJson: truncateText(JSON.stringify(dossier.provenanceLinks || []), 10000),
+      portraitUrl: truncateText(dossier.portraitUrl || '', 2000),
+      updatedAt: serverTimestamp(),
+    };
+
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      await updateDoc(docRef, payload);
+    } else {
+      await setDoc(docRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    console.warn('[Firebase] saveDossierToCloud cloud sync skipped; saved locally:', error);
+  }
+};
+
+export async function signInWithEmail(email: string, pass: string) {
+  return signInWithEmailAndPassword(auth, email, pass);
+}
+
+export async function signUpWithEmail(email: string, pass: string) {
+  return createUserWithEmailAndPassword(auth, email, pass);
+}
+
+export async function generateApiKey(
+  userId: string,
+  options?: { label?: string; scopes?: SovereignKeyScope[]; rateLimitPerMinute?: number }
+): Promise<{
+  rawKey: string;
+  keyPrefix: string;
+  record: SovereignApiKeyRecord;
+  allKeys: SovereignApiKeyRecord[];
+}> {
+  const generated = await generateSovereignApiKeyRecord({
+    userId: userId || 'ghost_user',
+    label: options?.label,
+    scopes: options?.scopes,
+    rateLimitPerMinute: options?.rateLimitPerMinute,
+  });
+
+  if (isCloudUser(userId)) {
+    try {
+      const keyDocRef = doc(db, 'apiKeys', generated.record.id);
+      await setDoc(keyDocRef, {
+        userId: sanitizeId(userId),
+        keyHash: generated.keyHash,
+        keyPrefix: generated.keyPrefix,
+        isValid: true,
+        usageCount: 0,
+        rateLimitPerMinute: generated.record.rateLimitPerMinute,
+        expiresAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.warn('[Firebase] generateApiKey cloud sync skipped; saved locally:', error);
+    }
+  }
+
+  return {
+    rawKey: generated.rawKey,
+    keyPrefix: generated.keyPrefix,
+    record: generated.record,
+    allKeys: generated.allKeys,
+  };
+}
+
+
+

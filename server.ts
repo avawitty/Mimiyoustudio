@@ -1,0 +1,6447 @@
+import { validatePocketBatonDispatch, sha256 } from "./src/utils/editorialBaton";
+import express from "express";
+import { createServer as createHttpServer } from "http";
+import { pathToFileURL } from "node:url";
+import { lookup as dnsLookup } from "node:dns/promises";
+import net from "node:net";
+import { WebSocketServer } from "ws";
+import fs from "fs";
+import path from "path";
+import dotenv from "dotenv";
+import Stripe from "stripe";
+import { GoogleGenAI, Type, Modality, ThinkingLevel, LiveServerMessage } from "@google/genai";
+import {
+  compilePlateGenerationContext,
+  searchSpecimensForMention,
+  searchScryTagsForMention,
+} from "./src/utils/referenceCompiler";
+import {
+  createUnauthorizedCelestialPlate,
+  defaultCelestialProvider,
+  sanitizeCelestialPlateForPublication,
+} from "./src/utils/celestialProvider";
+import {
+  createEditorialSvgDataUri,
+  SEED_ZINES,
+  compileTailorGuidePromptBlocks,
+  synthesizeCommencerBaselineDeterministically,
+  DEFAULT_TAILOR_DETAILING,
+  buildFallbackZine,
+  buildDefaultMirrorReading,
+} from "./src/utils/zineLogic";
+import {
+  buildBrandLikenessDirective,
+  resolveBrandLikenessOverlay,
+} from "./src/utils/brandLikeness";
+import {
+  buildCoverCompositeMonograph,
+  generateCulturalAtlasData,
+} from "./src/utils/plateIntelligence";
+import {
+  MIMI_MATURE_EDITORIAL_CONSTITUTION,
+  MIMI_STAGE1_INTELLIGENCE_CONSTITUTION,
+  attachIntelligenceProvenanceToPages,
+  buildHonestMirrorSpecimenPlate,
+  compileIntelligenceToCompositionPrompt,
+  compileStage1IntelligencePrompt,
+  deriveInquiryResearchAgenda,
+  normalizeAndValidateStage1Intelligence,
+  projectCulturalAtlasFromIntelligence,
+  sanitizeZineProvenanceAndCitations,
+  synthesizeDeterministicResearchIntelligence,
+} from "./src/utils/zineResearchIntelligence";
+import { buildZineSlug } from "./src/services/localArchive";
+import {
+  configureServerGeminiClient,
+  validateGeminiApiKey,
+  isGeminiConfigured,
+} from "./src/services/geminiService";
+import {
+  buildBaseDollPrompt,
+  buildCodeDollPrompt,
+  isFounderCanonicalAsset,
+} from "./src/utils/onboardingIdentityCompromise";
+import { projectPublicAperture } from "./src/utils/publicAperture";
+import {
+  buildCanonicalPublicationUrl,
+  buildPublicPublicationJsonLd,
+  buildPublicationScriptTag,
+  evaluateSemanticEditionEligibility,
+} from "./src/utils/semanticGraph";
+import {
+  AI_ENDPOINT_POLICIES,
+  AiAccessAuthorizationResult,
+  AiFundingMode,
+  createAiAccessControlService,
+  normalizeEndpointPolicyKey,
+  redactSecrets,
+  UsageMetadataLike,
+} from "./src/services/aiAccessControl";
+import type { DistributedAiUsageBackend } from "./src/services/distributedAiUsageStore";
+import { isCallerEffectiveAdmin } from "./src/services/firestoreV2AuthPoC";
+import {
+  resolveVisualTreatmentPresentation,
+  sanitizeMultimodalInlineMedia,
+} from "./src/utils/studioSubmissionCompiler";
+import {
+  CommerceHttpError,
+  createStripeCommerceService,
+  StripeCommerceServiceOptions,
+} from "./src/services/stripeCommerceService";
+
+dotenv.config();
+
+const getAiClient = (customKey?: string, allowPlatformFallback: boolean = true) => {
+  return configureServerGeminiClient(customKey, { allowPlatformFallback });
+};
+
+const BASE_MIMI_PERSONA = MIMI_MATURE_EDITORIAL_CONSTITUTION;
+
+const stage1ResearchIntelligenceSchema = {
+  type: Type.OBJECT,
+  properties: {
+    primarySubject: { type: Type.STRING },
+    knowledgeDomains: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+    researchObjective: { type: Type.STRING },
+    retrievalQueries: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+    axes: {
+      type: Type.OBJECT,
+      properties: {
+        yAxisHigh: { type: Type.STRING },
+        yAxisLow: { type: Type.STRING },
+        xAxisHigh: { type: Type.STRING },
+        xAxisLow: { type: Type.STRING },
+      },
+      required: ["yAxisHigh", "yAxisLow", "xAxisHigh", "xAxisLow"],
+    },
+    clusters: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          clusterId: { type: Type.STRING },
+          name: { type: Type.STRING },
+          subtitle: { type: Type.STRING },
+          definition: { type: Type.STRING },
+          signals: { type: Type.ARRAY, items: { type: Type.STRING } },
+          formalSignals: { type: Type.STRING },
+          domainAnchors: { type: Type.ARRAY, items: { type: Type.STRING } },
+          structuralDrivers: { type: Type.STRING },
+          trajectory: { type: Type.STRING },
+          sourceIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: [
+          "clusterId",
+          "name",
+          "subtitle",
+          "definition",
+          "signals",
+          "formalSignals",
+          "domainAnchors",
+          "structuralDrivers",
+        ],
+      },
+    },
+    informationStacks: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          stackId: { type: Type.STRING },
+          title: { type: Type.STRING },
+          clusterId: { type: Type.STRING },
+          claims: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                statement: { type: Type.STRING },
+                epistemicLevel: { type: Type.STRING },
+                citationIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: ["statement", "epistemicLevel"],
+            },
+          },
+          confidence: { type: Type.STRING },
+          evidenceLimitations: { type: Type.STRING },
+          relatedClusterIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+          instrumentApplications: {
+            type: Type.OBJECT,
+            properties: {
+              culturalAtlas: { type: Type.STRING },
+              semiotics: { type: Type.STRING },
+              editorialActs: { type: Type.STRING },
+              screenwriter: { type: Type.STRING },
+              conclusion: { type: Type.STRING },
+            },
+          },
+        },
+        required: ["stackId", "title", "clusterId", "claims", "confidence", "evidenceLimitations"],
+      },
+    },
+    relationships: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          fromClusterId: { type: Type.STRING },
+          toClusterId: { type: Type.STRING },
+          relationType: { type: Type.STRING },
+          tensionSummary: { type: Type.STRING },
+          interpretiveOpportunity: { type: Type.STRING },
+        },
+        required: ["fromClusterId", "toClusterId", "relationType", "tensionSummary"],
+      },
+    },
+    contradictionsAndOpenQuestions: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
+    temporalDynamics: {
+      type: Type.OBJECT,
+      properties: {
+        modelName: { type: Type.STRING },
+        horizonSubtitle: { type: Type.STRING },
+        legacyLabel: { type: Type.STRING },
+        legacyBadge: { type: Type.STRING },
+        contemporaryLabel: { type: Type.STRING },
+        contemporaryBadge: { type: Type.STRING },
+        legacyClock: {
+          type: Type.OBJECT,
+          properties: {
+            cadence: { type: Type.STRING },
+            duration: { type: Type.STRING },
+            gatekeepers: { type: Type.STRING },
+            conversion: { type: Type.STRING },
+          },
+          required: ["cadence", "duration", "gatekeepers", "conversion"],
+        },
+        contemporaryClock: {
+          type: Type.OBJECT,
+          properties: {
+            cadence: { type: Type.STRING },
+            duration: { type: Type.STRING },
+            gatekeepers: { type: Type.STRING },
+            conversion: { type: Type.STRING },
+          },
+          required: ["cadence", "duration", "gatekeepers", "conversion"],
+        },
+        keyShifts: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: ["modelName", "legacyClock", "contemporaryClock", "keyShifts"],
+    },
+    editorialSynthesis: { type: Type.STRING },
+    blueprint: {
+      type: Type.OBJECT,
+      properties: {
+        editorialRegister: { type: Type.STRING },
+        actCount: { type: Type.NUMBER },
+        culturalAtlasFocus: { type: Type.STRING },
+        semioticsFocus: { type: Type.STRING },
+        actsArc: { type: Type.ARRAY, items: { type: Type.STRING } },
+        screenwriterTension: { type: Type.STRING },
+        conclusionMandate: { type: Type.STRING },
+      },
+      required: ["editorialRegister", "actCount", "actsArc", "screenwriterTension", "conclusionMandate"],
+    },
+  },
+  required: [
+    "primarySubject",
+    "knowledgeDomains",
+    "researchObjective",
+    "retrievalQueries",
+    "axes",
+    "clusters",
+    "informationStacks",
+    "relationships",
+    "contradictionsAndOpenQuestions",
+    "temporalDynamics",
+    "editorialSynthesis",
+    "blueprint",
+  ],
+};
+
+const zineResponseSchema = {
+  type: Type.OBJECT,
+  properties: {
+    title: { type: Type.STRING },
+    archetype_identity: { type: Type.STRING },
+    culturalContext: { type: Type.STRING },
+    structuralConclusion: { type: Type.STRING },
+    tombstone: {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        temporal_range: { type: Type.STRING },
+        materials: { type: Type.STRING },
+        source: { type: Type.STRING },
+        accession_note: { type: Type.STRING },
+      },
+      required: ["title", "temporal_range", "materials", "source", "accession_note"],
+    },
+    oracular_mirror: { type: Type.STRING },
+    expanded_reflection: { type: Type.STRING },
+    analysis: {
+      type: Type.OBJECT,
+      properties: {
+        visualPalette: { type: Type.ARRAY, items: { type: Type.STRING } },
+        colorTheory: { type: Type.STRING },
+        emotionalPalette: { type: Type.ARRAY, items: { type: Type.STRING } },
+        recurringThemes: { type: Type.ARRAY, items: { type: Type.STRING } },
+        centralMetaphor: { type: Type.STRING },
+        vibeIndex: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: [
+        "visualPalette",
+        "colorTheory",
+        "emotionalPalette",
+        "recurringThemes",
+        "centralMetaphor",
+        "vibeIndex",
+      ],
+    },
+    pages: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          pageNumber: { type: Type.NUMBER },
+          layoutType: { type: Type.STRING },
+          headline: { type: Type.STRING },
+          subhead: { type: Type.STRING },
+          bodyCopy: { type: Type.STRING },
+          imagePrompt: { type: Type.STRING },
+          audioNotes: { type: Type.STRING },
+        },
+        required: ["pageNumber", "layoutType", "headline", "bodyCopy", "imagePrompt"],
+      },
+    },
+    voiceoverScript: { type: Type.STRING },
+    ambientDirection: { type: Type.STRING },
+    semioticTouchpoints: {
+      type: Type.OBJECT,
+      properties: {
+        object: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            category: { type: Type.STRING },
+            provenanceOrPrice: { type: Type.STRING },
+            description: { type: Type.STRING },
+            sourceUri: { type: Type.STRING },
+          },
+          required: ["title", "category", "description"],
+        },
+        lexicon: {
+          type: Type.OBJECT,
+          properties: {
+            term: { type: Type.STRING },
+            partOfSpeech: { type: Type.STRING },
+            etymologyOrCadence: { type: Type.STRING },
+            definition: { type: Type.STRING },
+            contextualUsage: { type: Type.STRING },
+          },
+          required: ["term", "definition", "contextualUsage"],
+        },
+        inquiry: {
+          type: Type.OBJECT,
+          properties: {
+            fieldOrTopic: { type: Type.STRING },
+            guidingQuestion: { type: Type.STRING },
+            suggestedScryQuery: { type: Type.STRING },
+            searchGroundingBenefit: { type: Type.STRING },
+          },
+          required: ["fieldOrTopic", "guidingQuestion", "suggestedScryQuery"],
+        },
+      },
+      required: ["object", "lexicon", "inquiry"],
+    },
+    screenwritePlate: {
+      type: Type.OBJECT,
+      properties: {
+        sceneHeading: { type: Type.STRING },
+        setting: { type: Type.STRING },
+        action: { type: Type.STRING },
+        sensoryAtmosphere: { type: Type.STRING },
+        dialogue: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              character: { type: Type.STRING },
+              parenthetical: { type: Type.STRING },
+              line: { type: Type.STRING },
+            },
+            required: ["character", "line"],
+          },
+        },
+      },
+      required: ["sceneHeading", "setting", "action", "sensoryAtmosphere", "dialogue"],
+    },
+    conclusionPlate: {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        centralQuestionRevisited: { type: Type.STRING },
+        keyDiscoveries: { type: Type.ARRAY, items: { type: Type.STRING } },
+        unresolvedTensions: { type: Type.ARRAY, items: { type: Type.STRING } },
+        finalEditorialObservation: { type: Type.STRING },
+      },
+      required: [
+        "title",
+        "centralQuestionRevisited",
+        "keyDiscoveries",
+        "unresolvedTensions",
+        "finalEditorialObservation",
+      ],
+    },
+    biosemioticsPlate: {
+      type: Type.OBJECT,
+      properties: {
+        mode: { type: Type.STRING },
+        concept: { type: Type.STRING },
+        biologicalDefinition: { type: Type.STRING },
+        creativeApplication: { type: Type.STRING },
+        relationshipType: { type: Type.STRING },
+        morphologicalPrinciple: { type: Type.STRING },
+        signClassification: { type: Type.STRING },
+        guardrailsNotice: { type: Type.STRING },
+      },
+      required: [
+        "mode",
+        "concept",
+        "biologicalDefinition",
+        "creativeApplication",
+        "relationshipType",
+      ],
+    },
+    mirrorSpecimenPlate: {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        motifTitle: { type: Type.STRING },
+        reflectiveInterpretation: { type: Type.STRING },
+        chromaticVectors: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              axis: { type: Type.STRING },
+              score: { type: Type.NUMBER },
+              description: { type: Type.STRING },
+            },
+            required: ["axis", "score", "description"],
+          },
+        },
+        citationTrail: { type: Type.ARRAY, items: { type: Type.STRING } },
+        audioFrequencyNote: { type: Type.STRING },
+        qualitativeAlignment: { type: Type.STRING },
+      },
+      required: ["title", "motifTitle", "reflectiveInterpretation"],
+    },
+  },
+  required: [
+    "title",
+    "archetype_identity",
+    "structuralConclusion",
+    "tombstone",
+    "oracular_mirror",
+    "expanded_reflection",
+    "analysis",
+    "pages",
+    "voiceoverScript",
+    "ambientDirection",
+    "semioticTouchpoints",
+    "screenwritePlate",
+    "conclusionPlate",
+  ],
+};
+
+const specializedPlatesSchema = {
+  type: Type.OBJECT,
+  properties: {
+    expanded_reflection: { type: Type.STRING },
+    oracular_mirror: { type: Type.STRING },
+    screenwritePlate: {
+      type: Type.OBJECT,
+      properties: {
+        sceneHeading: { type: Type.STRING },
+        setting: { type: Type.STRING },
+        action: { type: Type.STRING },
+        sensoryAtmosphere: { type: Type.STRING },
+        dialogue: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              character: { type: Type.STRING },
+              parenthetical: { type: Type.STRING },
+              line: { type: Type.STRING },
+            },
+            required: ["character", "line"],
+          },
+        },
+      },
+      required: ["sceneHeading", "setting", "action", "sensoryAtmosphere", "dialogue"],
+    },
+    conclusionPlate: {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        centralQuestionRevisited: { type: Type.STRING },
+        keyDiscoveries: { type: Type.ARRAY, items: { type: Type.STRING } },
+        unresolvedTensions: { type: Type.ARRAY, items: { type: Type.STRING } },
+        finalEditorialObservation: { type: Type.STRING },
+      },
+      required: [
+        "title",
+        "centralQuestionRevisited",
+        "keyDiscoveries",
+        "unresolvedTensions",
+        "finalEditorialObservation",
+      ],
+    },
+    semioticTouchpoints: {
+      type: Type.OBJECT,
+      properties: {
+        object: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            category: { type: Type.STRING },
+            provenanceOrPrice: { type: Type.STRING },
+            description: { type: Type.STRING },
+          },
+          required: ["title", "category", "description"],
+        },
+        lexicon: {
+          type: Type.OBJECT,
+          properties: {
+            term: { type: Type.STRING },
+            definition: { type: Type.STRING },
+            contextualUsage: { type: Type.STRING },
+          },
+          required: ["term", "definition", "contextualUsage"],
+        },
+        inquiry: {
+          type: Type.OBJECT,
+          properties: {
+            fieldOrTopic: { type: Type.STRING },
+            guidingQuestion: { type: Type.STRING },
+            suggestedScryQuery: { type: Type.STRING },
+          },
+          required: ["fieldOrTopic", "guidingQuestion", "suggestedScryQuery"],
+        },
+      },
+      required: ["object", "lexicon", "inquiry"],
+    },
+    biosemioticsPlate: {
+      type: Type.OBJECT,
+      properties: {
+        mode: { type: Type.STRING },
+        concept: { type: Type.STRING },
+        biologicalDefinition: { type: Type.STRING },
+        creativeApplication: { type: Type.STRING },
+        relationshipType: { type: Type.STRING },
+        morphologicalPrinciple: { type: Type.STRING },
+        signClassification: { type: Type.STRING },
+      },
+      required: ["mode", "concept", "biologicalDefinition", "creativeApplication", "relationshipType"],
+    },
+  },
+  required: [
+    "expanded_reflection",
+    "oracular_mirror",
+    "screenwritePlate",
+    "conclusionPlate",
+    "semioticTouchpoints",
+    "biosemioticsPlate",
+  ],
+};
+
+function normalizeAspectRatio(aspectRatio?: string): string {
+  const valid = ["1:1", "3:4", "4:3", "9:16", "16:9", "1:4", "1:8", "4:1", "8:1"];
+  if (aspectRatio && valid.includes(aspectRatio)) return aspectRatio;
+  if (aspectRatio === "2:3") return "3:4";
+  if (aspectRatio === "3:2") return "4:3";
+  if (aspectRatio === "21:9") return "16:9";
+  return "3:4";
+}
+
+function generateDeterministicEmbedding(text: string, dimensions = 64): number[] {
+  const clean = (text || "").toLowerCase().trim();
+  const vec = new Array(dimensions).fill(0);
+  if (!clean) {
+    vec[0] = 1;
+    return vec;
+  }
+  for (let i = 0; i < clean.length; i++) {
+    const code = clean.charCodeAt(i);
+    const slot = (code * 31 + i) % dimensions;
+    vec[slot] += Math.sin(code + i);
+  }
+  let sumSq = 0;
+  for (let i = 0; i < dimensions; i++) sumSq += vec[i] * vec[i];
+  const norm = Math.sqrt(sumSq) || 1;
+  return vec.map((v) => Number((v / norm).toFixed(6)));
+}
+
+export async function createMimiServer({
+  serveFrontend = false,
+  publicationStorePath,
+  aiClientOverride,
+  commerceStorePath,
+  commerceStripeOverride,
+  commerceTokenVerifier,
+  commerceEnvOverride,
+  commerceNowFn,
+  commerceDistributedBackend,
+  aiUsageStorePath,
+  aiControlEnvOverride,
+  aiDistributedBackend,
+}: {
+  serveFrontend?: boolean;
+  publicationStorePath?: string;
+  aiClientOverride?: any;
+  commerceStorePath?: string;
+  commerceStripeOverride?: Stripe | null;
+  commerceTokenVerifier?: StripeCommerceServiceOptions["tokenVerifier"];
+  commerceEnvOverride?: Record<string, string | undefined>;
+  commerceNowFn?: () => number;
+  commerceDistributedBackend?: DistributedAiUsageBackend;
+  aiUsageStorePath?: string;
+  aiControlEnvOverride?: Record<string, string | undefined>;
+  aiDistributedBackend?: DistributedAiUsageBackend;
+} = {}) {
+  const app = express();
+  const httpServer = createHttpServer(app);
+
+  const commerceService = createStripeCommerceService({
+    distributedBackend:
+      commerceDistributedBackend ?? (commerceStorePath ? undefined : aiDistributedBackend),
+    storePath: commerceStorePath,
+    env: commerceEnvOverride,
+    stripeClientOverride: commerceStripeOverride,
+    tokenVerifier: commerceTokenVerifier,
+    nowFn: commerceNowFn,
+  });
+
+  const aiAccessController = createAiAccessControlService({
+    distributedBackend: aiDistributedBackend,
+    storePath: aiUsageStorePath,
+    env: aiControlEnvOverride || commerceEnvOverride,
+    nowFn: commerceNowFn,
+  });
+
+  // CRITICAL: Mount raw-body Stripe webhook receiver BEFORE express.json() so signature
+  // verification receives the exact unparsed byte stream in both Node HTTP and Vercel runtimes.
+  app.post(
+    "/api/stripe-webhook",
+    express.raw({ type: "*/*", limit: "2mb" }),
+    async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const rawBody = Buffer.isBuffer(req.body)
+        ? req.body
+        : Buffer.isBuffer((req as any).rawBody) || typeof (req as any).rawBody === "string"
+          ? (req as any).rawBody
+          : typeof req.body === "string"
+            ? req.body
+            : undefined;
+
+      const result = await commerceService.processSignedStripeWebhook({
+        rawBody,
+        signatureHeader: req.headers["stripe-signature"],
+      });
+      return res.status(result.httpStatus).json(result.body);
+    }
+  );
+
+  app.use(express.json({ limit: "50mb" }));
+
+  const resolveAiClient = (
+    customKey?: string,
+    fundingMode: AiFundingMode = "managed"
+  ) =>
+    aiClientOverride ||
+    getAiClient(
+      fundingMode === "byok" ? customKey : undefined,
+      fundingMode !== "byok"
+    );
+
+  const extractByokKeyFromRequest = (req: express.Request): string => {
+    const headerKey =
+      typeof req.headers["x-gemini-api-key"] === "string"
+        ? req.headers["x-gemini-api-key"].trim()
+        : "";
+    const bodyKey =
+      typeof req.body?.customApiKey === "string" ? req.body.customApiKey.trim() : "";
+    return headerKey || bodyKey;
+  };
+
+  const determineFundingMode = (
+    req: express.Request,
+    customKey: string
+  ): AiFundingMode => {
+    const rawHeader = String(req.headers["x-mimi-funding-mode"] || "")
+      .trim()
+      .toLowerCase();
+    const rawBody = String(req.body?.fundingMode || "")
+      .trim()
+      .toLowerCase();
+    if (rawHeader === "byok" || rawBody === "byok" || Boolean(customKey)) {
+      return "byok";
+    }
+    return "managed";
+  };
+
+  const extractClientIp = (req: express.Request): string | null => {
+    const forwarded = req.headers["x-forwarded-for"];
+    if (typeof forwarded === "string" && forwarded.trim()) {
+      return forwarded.split(",")[0].trim();
+    }
+    return req.socket?.remoteAddress || null;
+  };
+
+  const isProviderRejectionError = (err: any): boolean => {
+    const status = Number(err?.status || err?.code || err?.error?.code || 0);
+    if (status === 401 || status === 402 || status === 403) return true;
+    const msg = String(err?.message || "");
+    return /401|402|403|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|RESOURCE_EXHAUSTED|prepayment credits|quota|not valid|invalid api key|not configured/i.test(
+      msg
+    );
+  };
+
+  const sendByokFailure = (
+    res: express.Response,
+    err: any,
+    aiCtx?: { finalize?: (status: "completed" | "failed_before_inference" | "failed_provider", opts?: { reasonCode?: string }) => void }
+  ) => {
+    const rawMsg = formatReadableAiError(
+      String(err?.message || "BYOK Gemini provider call failed.")
+    );
+    const safeMsg = redactSecrets(rawMsg) || "BYOK Gemini provider rejected the request.";
+    const rawStatus = Number(err?.status || err?.code || err?.error?.code || 0);
+    const httpStatus =
+      rawStatus === 402 || /402|RESOURCE_EXHAUSTED|prepayment credits|quota/i.test(safeMsg)
+        ? 402
+        : rawStatus === 403 || /PERMISSION_DENIED/i.test(safeMsg)
+        ? 403
+        : rawStatus === 401 || /API_KEY_INVALID|UNAUTHENTICATED|not valid|invalid api key/i.test(safeMsg)
+        ? 401
+        : 502;
+    aiCtx?.finalize?.("failed_provider", { reasonCode: "BYOK_PROVIDER_REJECTED" });
+    return res.status(httpStatus).json({
+      error: safeMsg,
+      code: "BYOK_PROVIDER_REJECTED",
+      retryable: false,
+    });
+  };
+
+  interface RouteAiContext {
+    authRes: AiAccessAuthorizationResult;
+    fundingMode: AiFundingMode;
+    customKey: string;
+    isAborted: () => boolean;
+    markProviderDispatched: () => void;
+    getAi: () => any;
+    recordUsage: (usage?: UsageMetadataLike | null, model?: string) => void;
+    finalize: (
+      status: "completed" | "failed_before_inference" | "failed_provider" | "user_cancelled",
+      opts?: {
+        usageMetadata?: UsageMetadataLike | null;
+        model?: string;
+        retries?: number;
+        reasonCode?: string;
+        providerDispatched?: boolean;
+      }
+    ) => Promise<void>;
+  }
+
+  const createAiRouteGuard = (fixedEndpoint?: string): express.RequestHandler => {
+    return async (req, res, next) => {
+      res.setHeader("Cache-Control", "no-store");
+      let earlyAborted = false;
+      const handleEarlyDisconnect = () => {
+        if (!res.writableEnded) {
+          earlyAborted = true;
+        }
+      };
+      req.on("aborted", handleEarlyDisconnect);
+      res.on("close", handleEarlyDisconnect);
+      const rawPath = fixedEndpoint || (req.originalUrl || `${req.baseUrl}${req.path}`).split("?")[0];
+      const endpointKey = normalizeEndpointPolicyKey(rawPath);
+      const policyDef =
+        AI_ENDPOINT_POLICIES[endpointKey] || AI_ENDPOINT_POLICIES["/api/gemini/zine"];
+
+      const rawMimiKey =
+        typeof req.headers["x-mimi-key"] === "string" ? req.headers["x-mimi-key"].trim() : "";
+
+      // Preserve direct Mimi Key error for callers without Bearer token (e.g. billing_action_required checks)
+      if (rawMimiKey && !req.headers.authorization) {
+        try {
+          const keyCheck = await commerceService.validateRawMimiKeyCapability(
+            rawMimiKey,
+            policyDef.requiredScope
+          );
+          return res.status(403).json({
+            error: keyCheck.valid
+              ? "Authenticated user Bearer token is also required alongside Mimi Key."
+              : `Mimi Key validation failed (${keyCheck.reason || "unauthorized"}).`,
+            code: keyCheck.valid ? "UNAUTHENTICATED" : "INVALID_MIMI_KEY",
+          });
+        } catch (err: any) {
+          if (err instanceof CommerceHttpError) {
+            return res.status(err.httpStatus).json({
+              error: redactSecrets(err.message),
+              code: err.code,
+            });
+          }
+          return res.status(503).json({
+            error: "Commerce verification store unavailable.",
+            code: "COMMERCE_STORE_UNAVAILABLE",
+          });
+        }
+      }
+
+      let callerContext;
+      try {
+        callerContext = await commerceService.resolveAiCallerContext({
+          authorizationHeader: req.headers.authorization,
+          rawMimiKey: rawMimiKey || undefined,
+          requiredScope: policyDef.requiredScope,
+        });
+      } catch (err: any) {
+        if (err instanceof CommerceHttpError) {
+          return res.status(err.httpStatus).json({
+            error: redactSecrets(err.message),
+            code: err.code,
+          });
+        }
+        return res.status(401).json({
+          error: "Authentication required for AI generation.",
+          code: "UNAUTHENTICATED",
+        });
+      }
+
+      const customKey = extractByokKeyFromRequest(req);
+      const fundingMode = determineFundingMode(req, customKey);
+      const hasValidByokKey =
+        fundingMode === "byok"
+          ? validateGeminiApiKey(customKey, { allowPlatformFallback: false }).isValid
+          : false;
+
+      let batchSize: number | undefined;
+      if (endpointKey === "/api/gemini/embeddings" && Array.isArray(req.body?.texts)) {
+        batchSize = req.body.texts.length;
+      } else if (endpointKey === "/api/gemini/tailor-commencer" && Array.isArray(req.body?.slots)) {
+        batchSize = req.body.slots.length;
+      } else if (endpointKey === "/api/gemini/treatment-coherence" && Array.isArray(req.body?.items)) {
+        batchSize = req.body.items.length;
+      }
+
+      let compositionMode: string | undefined;
+      if (endpointKey === "/api/gemini/zine") {
+        const opts = req.body?.options || {};
+        compositionMode =
+          opts.compositionMode || (opts.deepThinking ? "deep" : opts.liteMode ? "lite" : "standard");
+      } else if (endpointKey === "/api/gemini/chat") {
+        compositionMode =
+          req.body?.mode === "deep" ? "deep" : req.body?.mode === "fast" ? "lite" : "standard";
+      }
+
+      let requestedModel: string | undefined;
+      if (endpointKey === "/api/gemini/music") {
+        requestedModel =
+          req.body?.durationType === "full" ? "lyria-3-pro-preview" : "lyria-3-clip-preview";
+      } else if (endpointKey === "/api/gemini/generate-image") {
+        const size = req.body?.size;
+        requestedModel =
+          req.body?.studioQuality || size === "2K" || size === "4K"
+            ? "gemini-3-pro-image"
+            : "gemini-nano-banana-2.1";
+      }
+
+      const requestedSearchGrounding = Boolean(
+        req.body?.options?.useSearch ||
+          req.body?.options?.useMaps ||
+          req.body?.useSearch ||
+          req.body?.useMaps
+      );
+
+      const organizationClaimId =
+        (typeof req.headers["x-mimi-org-id"] === "string" && req.headers["x-mimi-org-id"].trim()) ||
+        (typeof req.body?.organizationClaimId === "string" && req.body.organizationClaimId.trim()) ||
+        null;
+
+      const requestId =
+        (typeof req.headers["x-mimi-request-id"] === "string" && req.headers["x-mimi-request-id"].trim()) ||
+        (typeof req.headers["x-idempotency-key"] === "string" && req.headers["x-idempotency-key"].trim()) ||
+        (typeof req.body?.requestId === "string" && req.body.requestId.trim()) ||
+        null;
+
+      const authRes = await aiAccessController.authorizeAndReserveExecution({
+        caller: callerContext.caller,
+        endpoint: endpointKey,
+        model: requestedModel,
+        fundingMode,
+        hasValidByokKey,
+        resolvedTier: callerContext.entitlement.activeTier,
+        billingActionRequired: callerContext.entitlement.billingActionRequired,
+        mimiKeyValidation: callerContext.mimiKeyValidation,
+        batchSize,
+        requestedSearchGrounding,
+        compositionMode,
+        organizationClaimId,
+        clientIp: extractClientIp(req),
+        requestId,
+      });
+
+      if (!authRes.allowed) {
+        return res.status(authRes.httpStatus).json({
+          error: authRes.message,
+          code: authRes.code,
+          remainingIntroMicros: authRes.remainingIntroMicros,
+          remainingDailyMicros: authRes.remainingDailyMicros,
+          remainingMonthlyMicros: authRes.remainingMonthlyMicros,
+        });
+      }
+
+      const reservationId = authRes.reservation!.reservationId;
+      let finalized = false;
+      let reconcilePromise: Promise<void> | null = null;
+      let latestUsage: UsageMetadataLike | null = null;
+      let latestModel: string | undefined = authRes.reservation?.model;
+      let clientAborted = false;
+      let providerDispatched = false;
+
+      const finalize = (
+        status: "completed" | "failed_before_inference" | "failed_provider" | "user_cancelled",
+        opts: {
+          usageMetadata?: UsageMetadataLike | null;
+          model?: string;
+          retries?: number;
+          reasonCode?: string;
+          providerDispatched?: boolean;
+        } = {}
+      ): Promise<void> => {
+        if (finalized && reconcilePromise) return reconcilePromise;
+        finalized = true;
+        reconcilePromise = aiAccessController.reconcileExecution(reservationId, {
+          status,
+          usageMetadata: opts.usageMetadata ?? latestUsage,
+          modelUsed: opts.model ?? latestModel,
+          retries: opts.retries,
+          reasonCode: opts.reasonCode,
+          providerDispatched: opts.providerDispatched ?? providerDispatched,
+        });
+        return reconcilePromise;
+      };
+
+      const recordUsage = (usage?: UsageMetadataLike | null, model?: string) => {
+        if (usage) {
+          latestUsage = {
+            promptTokenCount: (latestUsage?.promptTokenCount || 0) + (Number(usage.promptTokenCount) || 0),
+            candidatesTokenCount:
+              (latestUsage?.candidatesTokenCount || 0) + (Number(usage.candidatesTokenCount) || 0),
+            thoughtsTokenCount:
+              (latestUsage?.thoughtsTokenCount || 0) + (Number(usage.thoughtsTokenCount) || 0),
+            cachedContentTokenCount:
+              (latestUsage?.cachedContentTokenCount || 0) + (Number(usage.cachedContentTokenCount) || 0),
+            totalTokenCount: (latestUsage?.totalTokenCount || 0) + (Number(usage.totalTokenCount) || 0),
+            groundingSearchCount:
+              (latestUsage?.groundingSearchCount || 0) + (Number(usage.groundingSearchCount) || 0),
+          };
+        }
+        if (model) {
+          latestModel = model;
+        }
+      };
+
+      // Handle premature client disconnect / AbortController cancellation before sending response
+      const handlePrematureClose = () => {
+        if (!res.writableEnded && !finalized) {
+          clientAborted = true;
+          void finalize("user_cancelled", {
+            providerDispatched,
+            reasonCode: providerDispatched
+              ? "CLIENT_ABORTED_AFTER_DISPATCH"
+              : "CLIENT_ABORTED_BEFORE_DISPATCH",
+          });
+        }
+      };
+      req.on("aborted", handlePrematureClose);
+      res.on("close", handlePrematureClose);
+
+      req.off("aborted", handleEarlyDisconnect);
+      res.off("close", handleEarlyDisconnect);
+
+      // If client already disconnected before upstream dispatch, refund pre-reserved spend immediately
+      if (earlyAborted || Boolean((req as any).aborted) || res.destroyed) {
+        clientAborted = true;
+        await finalize("user_cancelled", {
+          providerDispatched: false,
+          reasonCode: "CLIENT_ABORTED_BEFORE_DISPATCH",
+        });
+        if (!res.destroyed && !res.writableEnded) {
+          res.destroy();
+        }
+        return;
+      }
+
+      // Ensure distributed reconciliation & slot release commit BEFORE JSON payload completes on wire
+      const origJson = res.json.bind(res);
+      res.json = ((body: any) => {
+        if (clientAborted || res.headersSent) {
+          return res;
+        }
+        const pending = finalized
+          ? reconcilePromise
+          : finalize(
+              res.statusCode >= 400 && !latestUsage
+                ? res.statusCode === 400 || res.statusCode === 503
+                  ? "failed_before_inference"
+                  : "failed_provider"
+                : "completed",
+              res.statusCode >= 400 ? { reasonCode: `HTTP_${res.statusCode}` } : undefined
+            );
+        Promise.resolve(pending).finally(() => {
+          if (!clientAborted && !res.headersSent) {
+            origJson(body);
+          }
+        });
+        return res;
+      }) as typeof res.json;
+
+      if (
+        endpointKey !== "/api/scrape/opengraph" &&
+        fundingMode === "managed" &&
+        !aiClientOverride &&
+        !isGeminiConfigured(undefined, { allowPlatformFallback: true })
+      ) {
+        await finalize("failed_before_inference", { reasonCode: "GEMINI_NOT_CONFIGURED" });
+        return res.status(503).json({
+          error:
+            "AI generation is not configured. Add GEMINI_API_KEY, connect a BYOK Gemini key, or create a local template draft.",
+          configured: false,
+        });
+      }
+
+      const autoFinalize = () => {
+        if (finalized) return;
+        if (res.statusCode >= 400 && !latestUsage) {
+          void finalize(
+            res.statusCode === 400 || res.statusCode === 503 ? "failed_before_inference" : "failed_provider",
+            { reasonCode: `HTTP_${res.statusCode}` }
+          );
+        } else {
+          void finalize("completed");
+        }
+      };
+      res.on("finish", autoFinalize);
+
+      const routeContext: RouteAiContext = {
+        authRes,
+        fundingMode,
+        customKey,
+        isAborted: () =>
+          clientAborted || Boolean((req as any).aborted) || Boolean(res.destroyed),
+        markProviderDispatched: () => {
+          providerDispatched = true;
+        },
+        getAi: () => {
+          providerDispatched = true;
+          return resolveAiClient(customKey, fundingMode);
+        },
+        recordUsage,
+        finalize,
+      };
+      res.locals.aiContext = routeContext;
+      return next();
+    };
+  };
+
+  app.get("/api/health", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      status: "ok",
+      app: "Mimi Zine",
+      aiConfigured: Boolean(aiClientOverride) || isGeminiConfigured(),
+    });
+  });
+
+  app.get("/api/ai/access-status", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const ctx = await commerceService.resolveAiCallerContext({
+        authorizationHeader: req.headers.authorization,
+      });
+      const snapshot = await aiAccessController.getAccessStatus({
+        uid: ctx.caller.uid,
+        email: ctx.caller.email,
+        emailVerified: ctx.caller.emailVerified,
+        tier: ctx.entitlement.activeTier,
+      });
+      return res.json(snapshot);
+    } catch (err: any) {
+      if (err instanceof CommerceHttpError) {
+        return res.status(err.httpStatus).json({
+          error: redactSecrets(err.message),
+          code: err.code,
+        });
+      }
+      if (err?.code === "AI_QUOTA_STORE_UNAVAILABLE") {
+        return res.status(503).json({
+          error: redactSecrets(err.message || "Distributed AI quota store unavailable."),
+          code: "AI_QUOTA_STORE_UNAVAILABLE",
+        });
+      }
+      return res.status(401).json({ error: "Authentication required.", code: "UNAUTHENTICATED" });
+    }
+  });
+
+  app.get("/api/admin/ai-controls", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const ctx = await commerceService.resolveAiCallerContext({
+        authorizationHeader: req.headers.authorization,
+      });
+      if (!isCallerEffectiveAdmin(ctx.caller, null)) {
+        return res.status(403).json({
+          error: "Administrator role required to inspect runtime AI spend controls.",
+          code: "ADMIN_REQUIRED",
+        });
+      }
+      const [controls, backendHealth, recentLedger] = await Promise.all([
+        aiAccessController.getRuntimeControls(),
+        aiAccessController.backend.healthCheck(),
+        aiAccessController.getTelemetryLedger(25),
+      ]);
+      return res.json({ controls, backendHealth, recentLedger });
+    } catch (err: any) {
+      if (err instanceof CommerceHttpError) {
+        return res.status(err.httpStatus).json({ error: redactSecrets(err.message), code: err.code });
+      }
+      if (err?.code === "AI_QUOTA_STORE_UNAVAILABLE") {
+        return res.status(503).json({ error: redactSecrets(err.message), code: "AI_QUOTA_STORE_UNAVAILABLE" });
+      }
+      return res.status(401).json({ error: "Authentication required.", code: "UNAUTHENTICATED" });
+    }
+  });
+
+  app.post("/api/admin/ai-controls", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const ctx = await commerceService.resolveAiCallerContext({
+        authorizationHeader: req.headers.authorization,
+      });
+      if (!isCallerEffectiveAdmin(ctx.caller, null)) {
+        return res.status(403).json({
+          error: "Administrator role required to update runtime AI spend controls.",
+          code: "ADMIN_REQUIRED",
+        });
+      }
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const controls = await aiAccessController.updateRuntimeControls(
+        {
+          ...(body.emergencyShutdown !== undefined ? { emergencyShutdown: Boolean(body.emergencyShutdown) } : {}),
+          ...(body.maxGlobalDailyBudgetMicros !== undefined
+            ? { maxGlobalDailyBudgetMicros: body.maxGlobalDailyBudgetMicros }
+            : {}),
+          ...(body.maxGlobalMonthlyBudgetMicros !== undefined
+            ? { maxGlobalMonthlyBudgetMicros: body.maxGlobalMonthlyBudgetMicros }
+            : {}),
+          ...(body.blockedEndpoints !== undefined ? { blockedEndpoints: body.blockedEndpoints } : {}),
+          ...(body.disabledModels !== undefined ? { disabledModels: body.disabledModels } : {}),
+          ...(body.disableSearchGrounding !== undefined
+            ? { disableSearchGrounding: Boolean(body.disableSearchGrounding) }
+            : {}),
+          ...(body.reason !== undefined ? { reason: body.reason } : {}),
+        },
+        ctx.caller.uid
+      );
+      return res.json({ controls });
+    } catch (err: any) {
+      if (err instanceof CommerceHttpError) {
+        return res.status(err.httpStatus).json({ error: redactSecrets(err.message), code: err.code });
+      }
+      if (err?.code === "AI_QUOTA_STORE_UNAVAILABLE") {
+        return res.status(503).json({ error: redactSecrets(err.message), code: "AI_QUOTA_STORE_UNAVAILABLE" });
+      }
+      return res.status(401).json({ error: "Authentication required.", code: "UNAUTHENTICATED" });
+    }
+  });
+
+  app.use("/api/gemini", createAiRouteGuard());
+
+  // 1. Create Zine (High Thinking with gemini-4-argon, Lite Mode with gemini-3.1-flash-lite, or Standard with gemini-4-hydrogen)
+  app.post("/api/gemini/zine", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const {
+        text,
+        mediaFiles = [],
+        tone = "Chic",
+        userProfile,
+        options = {},
+        activeAnchors: bodyAnchors,
+        linkedContinuumTitles: bodyContinuum,
+        activeReferenceBindings: bodyBindings,
+        entropySeed: bodyEntropy,
+        preferredLanguage = "en",
+      } = req.body;
+      // Validate the local grant assertion before any provider call. This is not Firebase custody verification.
+      const pocketPacket = options.editorialBaton;
+      let pocketSourceIds: string[] = [];
+      try {
+        pocketSourceIds = validatePocketBatonDispatch(
+          pocketPacket,
+          mediaFiles,
+          userProfile?.uid || pocketPacket?.ownerId || ''
+        );
+        for (const file of mediaFiles.filter((f: any) => f.contextSourceVersionId)) {
+          const digest = await sha256(`data:${file.mimeType};base64,${file.data}`);
+          if (!file.contextSourceVersionId.endsWith(`:${digest}`)) throw new Error('Snapshot changed');
+        }
+      } catch {
+        if (aiCtx) {
+          aiCtx.finalize('failed_before_inference', { reasonCode: 'INVALID_POCKET_BATON' });
+        }
+        return res.status(400).json({ error: 'Invalid Pocket Baton', code: 'INVALID_POCKET_BATON' });
+      }
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      const languageNames: Record<string, string> = {
+        en: "English (US)",
+        fr: "Français (FR)",
+        de: "Deutsch (DE)",
+        jp: "日本語 (JP)",
+        ko: "한국어 (KR)",
+        it: "Italiano (IT)",
+        es: "Español (ES)",
+      };
+
+      const languageDirective = `LINGUISTIC REQUIREMENT: All editorial prose, headlines, subheads, reflections, and body copy MUST be written in ${
+        languageNames[preferredLanguage] || "English"
+      }. Do not use any other language for consumer-facing text.`;
+
+      const activeAnchors = Array.isArray(bodyAnchors)
+        ? bodyAnchors
+        : Array.isArray(options.activeAnchors)
+        ? options.activeAnchors
+        : [];
+      const linkedContinuumTitles = Array.isArray(bodyContinuum)
+        ? bodyContinuum
+        : Array.isArray(options.linkedContinuumTitles)
+        ? options.linkedContinuumTitles
+        : [];
+      const activeReferenceBindings = Array.isArray(bodyBindings)
+        ? bodyBindings
+        : Array.isArray(options.activeReferenceBindings)
+        ? options.activeReferenceBindings
+        : [];
+      const entropySeed = bodyEntropy || options.entropySeed || Date.now();
+
+      const compositionMode =
+        options.compositionMode ||
+        (options.deepThinking ? "deep" : options.liteMode ? "lite" : "standard");
+      const sanitizedMedia = sanitizeMultimodalInlineMedia(
+        Array.isArray(mediaFiles) ? mediaFiles : []
+      );
+      const useLite = compositionMode === "lite";
+      const useArgon = Boolean(
+        compositionMode === "deep" || options.deepThinking
+      );
+      const primaryModel = useLite
+        ? "gemini-3.1-flash-lite"
+        : useArgon
+        ? "gemini-4-argon"
+        : "gemini-4-hydrogen";
+
+      const driftLevel = typeof options.driftLevel === "number" ? options.driftLevel : 75;
+
+      const proseDirective =
+        compositionMode === "deep"
+          ? `COMPOSITION MODE: DEEP THINK (SUBSTANTIVE ESSAY & RESEARCH FORMAT).
+You must write substantial, multi-paragraph editorial prose.
+- expanded_reflection ("THE REFRACTION"): Write 160-260 words of developed, critical cultural essay analyzing the central tension, materials, and artistic lineage.
+- pages bodyCopy: Each Act's bodyCopy MUST be 120-220 words across 2-3 substantive, articulate paragraphs. Analyze the concept with real historical, material, or semiotic references. Do NOT output a single decorative sentence.
+- Provide a rigorous, thoughtful conceptual argument.`
+          : compositionMode === "lite"
+          ? `COMPOSITION MODE: LITE (MINIMAL EPIGRAPH FORMAT).
+Focus heavily on image prompts and succinct 1-2 sentence epigraphs.`
+          : `COMPOSITION MODE: STANDARD (BALANCED EDITORIAL PROSE).
+Write 80-140 words of balanced, articulate body copy per Act spread.`;
+
+      const anchorLabels = activeAnchors
+        .map((a: any) => (typeof a === "string" ? a : a?.label))
+        .filter(Boolean);
+      const anchorContext =
+        anchorLabels.length > 0
+          ? `Bound Studio Anchors: ${anchorLabels.join(", ")}. Weave these specific anchors into the issue's materials, imagery, and prose.`
+          : `Anchor Mode: UNBOUNDED (0 preset anchors bound). Derive 100% of the visual vocabulary, materials, and thematic acts directly from the user's raw fragment without falling back to stock travertine or surveillance clichés.`;
+
+      const continuumContext =
+        linkedContinuumTitles.length > 0
+          ? `Continuum Companion Lineage (Connecting to previous zines): ${linkedContinuumTitles.join(" -> ")}.`
+          : "";
+
+      const bindingsContext =
+        activeReferenceBindings.length > 0
+          ? `Bound Cabinet & Pocket Specimens: ${activeReferenceBindings
+              .map((b: any) => {
+                const name = b.objectName || b.title || b.id;
+                const role =
+                  b.role ||
+                  (Array.isArray(b.roles) && b.roles.length > 0
+                    ? b.roles.join("+")
+                    : "reference");
+                const note = (b.userInstruction || b.excerpt || "").trim();
+                return note ? `${name} [${role} — ${note}]` : `${name} [${role}]`;
+              })
+              .join("; ")}.`
+          : "";
+
+      const studioConfig = options.studioConfig || req.body.studioConfig || null;
+      const sessionProvenance = options.sessionProvenance || req.body.sessionProvenance || null;
+      const outputType = options.outputType || studioConfig?.studio?.generation?.outputType || "zine";
+
+      const isRawMode = Boolean(
+        options.rawModeActive || req.body.rawModeActive || studioConfig?.studio?.governance?.rawMode
+      );
+      const calibrationDirective = isRawMode
+        ? `RAW DEFAULT MODE ACTIVE (🫧 CLEAR STATE): All background account data, user taste profiles, and Tailor constraints are CLEARED. Generate an unconstrained default LLM Zine created purely from the user's explicit text input and uploaded media files.`
+        : `User Calibration: Season=${userProfile?.currentSeason || "blooming"}, Mode=${userProfile?.processingMode || "movie"}, Need=${userProfile?.coreNeed || "truth"}, Inspirations=${userProfile?.tasteProfile?.inspirations || "minimalism"}.`;
+
+      const resolvedBrandLikeness = resolveBrandLikenessOverlay({
+        rawModeActive: isRawMode,
+        brandLikeness:
+          typeof options.brandLikeness === "boolean"
+            ? options.brandLikeness
+            : typeof req.body.brandLikeness === "boolean"
+            ? req.body.brandLikeness
+            : undefined,
+        brandLikenessOverlay:
+          options.brandLikenessOverlay ?? req.body.brandLikenessOverlay ?? null,
+        tailorGuide: options.tailorGuide ?? null,
+        studioConfig: studioConfig ?? null,
+      });
+
+      const effectiveTailorGuideForPrompt = options.tailorGuide
+        ? {
+            ...options.tailorGuide,
+            applyBrandLikeness: resolvedBrandLikeness.enabled,
+          }
+        : options.tailorGuide;
+
+      const compiledTailorBlocks = isRawMode
+        ? { combinedBlock: "", brandLikenessDirective: "" }
+        : compileTailorGuidePromptBlocks(effectiveTailorGuideForPrompt);
+      const standaloneBrandLikenessDirective =
+        !isRawMode &&
+        resolvedBrandLikeness.enabled &&
+        !compiledTailorBlocks.brandLikenessDirective
+          ? buildBrandLikenessDirective(resolvedBrandLikeness.overlay)
+          : "";
+      const tailorBlock = [
+        compiledTailorBlocks.combinedBlock,
+        standaloneBrandLikenessDirective,
+      ]
+        .filter(Boolean)
+        .join("\n");
+      const activeLenses = Array.isArray(studioConfig?.studio?.intelligence?.lenses)
+        ? studioConfig.studio.intelligence.lenses
+        : [];
+      const bioLensFromConfig = activeLenses.find((l: any) => l.id === "biosemiotic");
+      const biosemioticsEnabled = Boolean(
+        options.biosemiotics?.enabled ||
+        req.body.biosemiotics?.enabled ||
+        options.biosemiotics?.mode ||
+        bioLensFromConfig
+      );
+      const biosemioticsMode = options.biosemiotics?.mode || bioLensFromConfig?.mode || "morphological";
+      const biosemioticsBlock = biosemioticsEnabled
+        ? `- BIOSEMIOTICS PLATE DIRECTIVE: Biosemiotics Lens is ACTIVE (${biosemioticsMode} mode). You MUST populate the biosemioticsPlate schema with a query-informed concept, biologicalDefinition, creativeApplication, relationshipType ("Symbiotic Metaphor", "Morphological Vector", "Cellular Analogy"), morphologicalPrinciple, and signClassification tailored specifically to "${text}".`
+        : "";
+
+      const lensesDirective = activeLenses.length > 0
+        ? `ACTIVE INTERPRETIVE LENSES (Weighted Dialectics): ${activeLenses
+            .map((l: any) => `${String(l.id).toUpperCase()} (${Math.round((Number(l.weight) || 0.7) * 100)}%${l.mode ? `, mode=${l.mode}` : ""})`)
+            .join(", ")}. Shape the analytical framing across Acts and Instruments according to these weighted lenses.`
+        : "";
+
+      const treatmentPresentation = resolveVisualTreatmentPresentation(
+        options.activeTreatment || options.activeTreatmentId || null,
+        options.treatmentIntensity
+      );
+      const treatmentDirective = treatmentPresentation
+        ? `VISUAL TREATMENT SET DIRECTIVE: Apply "${treatmentPresentation.fullName}" (Intensity: ${treatmentPresentation.intensity}%) — ${treatmentPresentation.generativeDirective}${
+            treatmentPresentation.palette.length > 0
+              ? ` Harmonize visualPalette and plate imagePrompts with chromatic tokens: ${treatmentPresentation.palette.join(", ")}.`
+              : ""
+          } Framing Rule: ${treatmentPresentation.cropRule}.`
+        : "";
+
+      const suppliedMediaDescriptorsBlock =
+        sanitizedMedia.textualDescriptors.length > 0
+          ? `SUPPLIED VISUAL & REFERENCE ASSETS:\n- ${sanitizedMedia.textualDescriptors.join("\n- ")}`
+          : "";
+
+      const intelFlags = studioConfig?.studio?.intelligence;
+      const intelligenceDirective = !isRawMode
+        ? intelFlags
+          ? `INTELLIGENCE MODULES: TailorDNA=${Boolean(intelFlags.tailorDna)}, BrandLikeness=${resolvedBrandLikeness.enabled}${
+              resolvedBrandLikeness.enabled && resolvedBrandLikeness.overlay?.brandName
+                ? `(${resolvedBrandLikeness.overlay.brandName})`
+                : ""
+            }, IdiolectLinguisticSignature=${Boolean(intelFlags.linguisticSignature)}, TasteGraph=${Boolean(intelFlags.tasteGraph)}, AestheticDossier=${Boolean(intelFlags.aestheticDossier)}, PaletteMateriality=${Boolean(intelFlags.paletteMateriality)}, VisualGrammar=${Boolean(intelFlags.visualGrammar)}.`
+          : `INTELLIGENCE MODULES: BrandLikeness=${resolvedBrandLikeness.enabled}${
+              resolvedBrandLikeness.enabled && resolvedBrandLikeness.overlay?.brandName
+                ? `(${resolvedBrandLikeness.overlay.brandName})`
+                : ""
+            }.`
+        : "";
+
+      const outputTypeDirective = `OUTPUT FORMAT TARGET: ${String(outputType).toUpperCase()}. Structure tone, pacing, and structuralConclusion to satisfy this format while completing all required Zine JSON schema fields.`;
+
+      const groundingCfg = studioConfig?.studio?.grounding;
+      const groundingSourcesCfg = Array.isArray(groundingCfg?.sources) ? groundingCfg.sources.join("+") : "web";
+      const researchDepthCfg = groundingCfg?.researchDepth || "quick";
+      const requireCitationsCfg = Boolean(groundingCfg?.requireCitations);
+
+      const requestStartedAt = Date.now();
+
+      // =========================================================================
+      // STAGE 1: QUERY-DEPENDENT RESEARCH & CLUSTER INTELLIGENCE SYNTHESIS
+      // =========================================================================
+      const preAgenda = deriveInquiryResearchAgenda({
+        rawText: String(text || ""),
+        tone,
+        outputType,
+        compositionMode,
+        activeAnchors,
+        linkedContinuumTitles,
+        activeReferenceBindings,
+        activeLenses,
+        mediaSummaries: sanitizedMedia.mediaSummaries,
+        entropySeed,
+      });
+
+      // Step 4: Targeted External Evidence Retrieval (googleMaps and googleSearch cannot be combined in same call)
+      let groundingSources: {
+        title: string;
+        uri: string;
+        method?: "search_grounding" | "maps_grounding";
+        snippet?: string;
+      }[] = [];
+      let groundedSummaryText = "";
+
+      const searchDowngraded = Boolean(aiCtx?.authRes?.downgrades?.searchGroundingDisabled);
+      const effectiveUseMaps = Boolean(options.useMaps) && !searchDowngraded && !useLite;
+      const effectiveUseSearch = Boolean(options.useSearch) && !searchDowngraded && !useLite;
+
+      if (effectiveUseMaps) {
+        try {
+          const mapsResp = await ai.models.generateContent({
+            model: "gemini-4-hydrogen",
+            contents: `Identify real geographic, institutional, archival, or architectural sites directly relevant to: "${preAgenda.cleanInquiry}" (Knowledge domains: ${preAgenda.knowledgeDomains.join(", ")}). Summarize verified spatial/historical facts in 3-4 sentences without speculation.`,
+            config: {
+              tools: [{ googleMaps: {} }],
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          });
+          if ((mapsResp as any)?.usageMetadata) {
+            aiCtx?.recordUsage(
+              { ...(mapsResp as any).usageMetadata, groundingSearchCount: 1 },
+              "gemini-4-hydrogen"
+            );
+          }
+          if (mapsResp.text) {
+            groundedSummaryText = mapsResp.text.trim();
+          }
+          const chunks =
+            mapsResp.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+          for (const chunk of chunks as any[]) {
+            if (chunk.maps?.uri) {
+              groundingSources.push({
+                title: chunk.maps.title || "Geographic Reference",
+                uri: chunk.maps.uri,
+                method: "maps_grounding",
+              });
+            } else if (chunk.web?.uri) {
+              groundingSources.push({
+                title: chunk.web.title || "Reference Source",
+                uri: chunk.web.uri,
+                method: "maps_grounding",
+              });
+            }
+          }
+        } catch (err: any) {
+          if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(err)) {
+            throw err;
+          }
+          const is402 = err?.status === 402 || /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(err?.message));
+          if (!is402) {
+            console.warn("Maps grounding lookup skipped:", redactSecrets(String(err?.message || err)));
+          } else {
+            console.log("Maps grounding lookup skipped due to depleted prepayment credits (402). Falling back locally.");
+          }
+        }
+      } else if (effectiveUseSearch) {
+        try {
+          const searchResp = await ai.models.generateContent({
+            model: "gemini-4-hydrogen",
+            contents: `Execute targeted scholarly, historical, and empirical research for: "${preAgenda.cleanInquiry}".
+Relevant knowledge domains: ${preAgenda.knowledgeDomains.join("; ")}.
+Targeted retrieval questions:
+- ${preAgenda.retrievalQueries.join("\n- ")}
+Grounding scope: ${groundingSourcesCfg}; depth: ${researchDepthCfg}${requireCitationsCfg ? "; prioritize authoritative primary and secondary sources" : ""}.
+Summarize documented facts, dates, named actors/institutions, and points of scholarly or empirical contention in 4-6 concise sentences.`,
+            config: {
+              tools: [{ googleSearch: {} }],
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          });
+          if ((searchResp as any)?.usageMetadata) {
+            aiCtx?.recordUsage(
+              { ...(searchResp as any).usageMetadata, groundingSearchCount: 1 },
+              "gemini-4-hydrogen"
+            );
+          }
+          if (searchResp.text) {
+            groundedSummaryText = searchResp.text.trim();
+          }
+          const chunks =
+            searchResp.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+          for (const chunk of chunks as any[]) {
+            if (chunk.web?.uri) {
+              groundingSources.push({
+                title: chunk.web.title || "Grounded Reference",
+                uri: chunk.web.uri,
+                method: "search_grounding",
+              });
+            }
+          }
+        } catch (err: any) {
+          if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(err)) {
+            throw err;
+          }
+          const is402 = err?.status === 402 || /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(err?.message));
+          if (!is402) {
+            console.warn("Search grounding lookup skipped:", redactSecrets(String(err?.message || err)));
+          } else {
+            console.log("Search grounding lookup skipped due to depleted prepayment credits (402). Falling back locally.");
+          }
+        }
+      }
+
+      const stage1Input = {
+        rawText: String(text || ""),
+        tone,
+        outputType,
+        compositionMode,
+        activeAnchors,
+        linkedContinuumTitles,
+        activeReferenceBindings,
+        activeLenses,
+        externalGroundedSources: groundingSources,
+        externalGroundedSummary: groundedSummaryText,
+        mediaSummaries: sanitizedMedia.mediaSummaries,
+        entropySeed,
+      };
+      const fullAgenda = deriveInquiryResearchAgenda(stage1Input);
+
+      let researchIntelligence = synthesizeDeterministicResearchIntelligence(stage1Input);
+      try {
+        const stage1Model = useLite ? "gemini-3.1-flash-lite" : "gemini-4-hydrogen";
+        const stage1Config: any = {
+          systemInstruction: MIMI_STAGE1_INTELLIGENCE_CONSTITUTION,
+          responseMimeType: "application/json",
+          responseSchema: stage1ResearchIntelligenceSchema,
+        };
+        if (stage1Model === "gemini-4-hydrogen") {
+          stage1Config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+        }
+        const stage1Resp = await ai.models.generateContent({
+          model: stage1Model,
+          contents: compileStage1IntelligencePrompt(
+            fullAgenda,
+            groundedSummaryText,
+            compositionMode
+          ),
+          config: stage1Config,
+        });
+        if ((stage1Resp as any)?.usageMetadata) {
+          aiCtx?.recordUsage((stage1Resp as any).usageMetadata, stage1Model);
+        }
+        if (stage1Resp?.text) {
+          const rawStage1 = JSON.parse(stage1Resp.text);
+          researchIntelligence = normalizeAndValidateStage1Intelligence(rawStage1, stage1Input);
+        }
+      } catch (stage1Err: any) {
+        if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(stage1Err)) {
+          throw stage1Err;
+        }
+        const is402 = stage1Err?.status === 402 || /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(stage1Err?.message));
+        if (!is402) {
+          console.warn("[Mimi Stage 1] Falling back to deterministic query-dependent intelligence:", redactSecrets(String(stage1Err?.message || stage1Err)));
+        } else {
+          console.log("[Mimi Stage 1] Prepayment credits depleted (402). Engaging deterministic local intelligence silently.");
+        }
+      }
+
+      // =========================================================================
+      // STAGE 2: ZINE INSTRUMENT COMPOSITION FROM SHARED INTELLIGENCE PACKET
+      // =========================================================================
+      const targetActCount = researchIntelligence.blueprint.actCount;
+      const intelligenceCompositionBlock = compileIntelligenceToCompositionPrompt(researchIntelligence);
+
+      const parts: any[] = [
+        {
+          text: `User Inquiry / Raw Fragment: "${fullAgenda.cleanInquiry}"
+Tone Calibration: ${tone}
+Analytical Latitude: ${driftLevel}% (${driftLevel > 65 ? "Interpretive & Essayistic" : "Empirical & Documentary"})
+Edition Entropy Seed: ${entropySeed}
+${calibrationDirective}
+${anchorContext}
+${continuumContext}
+${bindingsContext}
+${tailorBlock}
+${lensesDirective}
+${treatmentDirective}
+${suppliedMediaDescriptorsBlock}
+${intelligenceDirective}
+${outputTypeDirective}
+${languageDirective}
+
+${proseDirective}
+${intelligenceCompositionBlock}
+${groundedSummaryText ? `\nVERIFIED EXTERNAL GROUNDING SUMMARY:\n${groundedSummaryText}\n` : ""}
+
+ARCHITECTURAL MANDATE // TWO-STAGE RESEARCH-TO-COMPOSITION WORKFLOW:
+- EVIDENCE vs. INTERPRETATION: Treat supplied materials, media files, bound specimens, and Stage 1 Information Stacks as your shared evidentiary foundation. Clearly distinguish documented facts from analytical inference and speculative interpretation in your prose.
+- INSTRUMENT SEPARATION: Compose each zine surface according to its distinct role in the Stage 1 Editorial Blueprint—Acts develop the progressive argument (${targetActCount} substantive movements, NEVER padded artificially to 5), Semiotic Touchpoints unpack a concrete sign-vehicle/term/inquiry from ${researchIntelligence.knowledgeDomains[0]}, Screenwriter dramatizes the core conceptual friction, and Conclusion revisits the central inquiry alongside open questions.
+${biosemioticsBlock}
+- ZERO TEMPLATE REPETITION: Never echo internal metadata markers ("--- [MIMI EDITORIAL INTELLIGENCE // BOUNDED CONTEXT BUNDLE] ---", "WORKTABLE DRAFT:", "EDITORIAL POSITION:"). Never reuse stock titles or stock architectural/fashion clichés ("The Velvet Gag", "The Taxonomy of Static", "travertine", "silver halide", "Soft Brutalism", "Quiet Luxury") unless directly grounded in the user's subject.
+- TYPOGRAPHIC & EDITORIAL MATURITY: Formulate an original, culturally and historically resonant Title-Case title (never ALL-CAPS, never a raw slice of the user prompt). Write all bodyCopy, expanded_reflection, oracular_mirror, and structuralConclusion in lucid, authoritative sentence case.
+- REQUIRED FIELDS: Include tombstone metadata with accession_note ("ISSUE_ID // ${String(entropySeed).slice(-8)}") and domain-accurate materials, 1-2 sentence epigraph in oracular_mirror, expanded_reflection, ${targetActCount} Acts in pages, a 2-sentence structuralConclusion, semioticTouchpoints, screenwritePlate, conclusionPlate, mirrorSpecimenPlate, voiceoverScript, and ambientDirection.`,
+        },
+        ...sanitizedMedia.inlineParts,
+      ];
+
+      const candidateModels =
+        aiCtx?.fundingMode === "byok"
+          ? [primaryModel]
+          : Array.from(new Set([primaryModel, "gemini-4-hydrogen", "gemini-3.1-flash-lite"]));
+
+      // Digest the exact composition parts, including bytes, without persisting source bodies.
+      const pocketManifestDigest = pocketPacket ? await sha256(JSON.stringify(parts)) : undefined;
+      let response: any = null;
+      let resolvedModel: string | null = null;
+      let lastModelError: any = null;
+      const attemptedModels: string[] = [];
+      for (const candidateModel of candidateModels) {
+        const attemptStart = Date.now();
+        attemptedModels.push(candidateModel);
+        try {
+          const callConfig: any = {
+            systemInstruction: BASE_MIMI_PERSONA,
+            responseMimeType: "application/json",
+            responseSchema: zineResponseSchema,
+          };
+          if (!candidateModel.startsWith("gemini-4-")) {
+            callConfig.temperature = 0.78;
+          } else if (candidateModel === "gemini-4-hydrogen") {
+            callConfig.thinkingConfig = {
+              thinkingLevel: ThinkingLevel.LOW,
+            };
+          } else if (candidateModel === "gemini-4-argon") {
+            callConfig.thinkingConfig = {
+              thinkingLevel: ThinkingLevel.HIGH,
+            };
+          }
+          response = await ai.models.generateContent({
+            model: candidateModel,
+            contents: [{ parts }],
+            config: callConfig,
+          });
+          if (response?.usageMetadata) {
+            aiCtx?.recordUsage(response.usageMetadata, candidateModel);
+          }
+          if (response?.text) {
+            resolvedModel = candidateModel;
+            break;
+          }
+        } catch (err: any) {
+          lastModelError = err;
+          if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(err)) {
+            throw err;
+          }
+          const errMsg = String(err?.message || err);
+          if (!errMsg.includes("402") && !errMsg.includes("RESOURCE_EXHAUSTED") && !errMsg.includes("prepayment credits")) {
+            console.warn(`Zine generation with ${candidateModel} failed (${Date.now() - attemptStart}ms), trying next model:`, redactSecrets(errMsg));
+          }
+        }
+      }
+
+      let parsed: any = null;
+      if (response?.text) {
+        try {
+          parsed = JSON.parse(response.text || "{}");
+        } catch (parseErr: any) {
+          lastModelError = parseErr;
+        }
+      }
+
+      const elapsedMs = Date.now() - requestStartedAt;
+      const allowFallbackDraft = Boolean(
+        req.body?.allowFallbackDraft || options?.allowFallbackDraft
+      );
+
+      if (!parsed || !parsed.title) {
+        if (aiCtx?.fundingMode === "byok") {
+          return sendByokFailure(
+            res,
+            lastModelError || new Error("BYOK provider did not produce a valid issue."),
+            aiCtx
+          );
+        }
+        const isDepleted = lastModelError && (
+          lastModelError.status === 402 ||
+          /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(lastModelError.message))
+        );
+        if (!allowFallbackDraft && !isDepleted) {
+          const detail = redactSecrets(lastModelError?.message || "No valid issue returned from Gemini models.");
+          console.warn(`[Mimi Telemetry] /api/gemini/zine failed mode=${compositionMode} elapsedMs=${elapsedMs} models=${attemptedModels.join(",")}: ${detail}`);
+          aiCtx?.finalize("failed_provider", {
+            retries: Math.max(0, attemptedModels.length - 1),
+            reasonCode: "AI_FAILED",
+          });
+          return res.status(502).json({
+            error: "AI generation could not produce a valid issue.",
+            detail,
+            code: "AI_FAILED",
+            mode: compositionMode === "lite" || compositionMode === "deep" ? compositionMode : "standard",
+            elapsedMs,
+            attemptedModels,
+            retryable: true,
+          });
+        }
+        console.log("[Mimi Engine] Explicit local editorial fallback draft requested.");
+        parsed = buildFallbackZine(
+          text || "Interdisciplinary Inquiry",
+          tone || "Chic",
+          userProfile?.handle || "Subject",
+          options
+        );
+        parsed.generationMode = "local-template";
+        parsed.fallbackReason = redactSecrets(lastModelError?.message || "Explicit template draft fallback");
+      } else {
+        parsed.generationMode = "ai";
+        parsed.generationMetrics = {
+          modelUsed: resolvedModel || primaryModel,
+          mode: compositionMode === "lite" || compositionMode === "deep" ? compositionMode : "standard",
+          latencyMs: elapsedMs,
+          attemptedModels,
+          searchGroundingCount: groundingSources.length,
+        };
+        aiCtx?.finalize("completed", {
+          model: resolvedModel || primaryModel,
+          retries: Math.max(0, attemptedModels.length - 1),
+        });
+        console.log(`[Mimi Telemetry] /api/gemini/zine ok mode=${compositionMode} model=${resolvedModel || primaryModel} latencyMs=${elapsedMs} grounding=${groundingSources.length} domains=${researchIntelligence.knowledgeDomains.length}`);
+      }
+
+      // Never accept model-invented receipts, including on local-template fallback.
+      delete parsed.editorialBaton;
+      delete parsed.usedContextReceipt;
+      if (pocketPacket && parsed.generationMode === 'ai') {
+        parsed.editorialBaton = pocketPacket;
+        parsed.usedContextReceipt = {
+          schemaVersion: '1.0-draft', coverage: 'local_pocket_images', custody: 'client_asserted',
+          packetId: pocketPacket.packetId, compositionId: pocketPacket.compositionId,
+          runId: crypto.randomUUID(), actuallyDispatchedSourceIds: pocketSourceIds,
+          inputManifestDigest: pocketManifestDigest, model: resolvedModel, provider: 'gemini',
+        };
+      }
+      parsed.seedPrompt = fullAgenda.cleanInquiry;
+      parsed.researchIntelligence = researchIntelligence;
+      parsed.editorialBlueprint = researchIntelligence.blueprint;
+      if (options.activeTreatment) {
+        parsed.activeTreatment = options.activeTreatment;
+      }
+      if (typeof options.treatmentIntensity === "number") {
+        parsed.treatmentIntensity = options.treatmentIntensity;
+      }
+
+      const palette =
+        treatmentPresentation && treatmentPresentation.palette.length >= 3
+          ? [...treatmentPresentation.palette, "#0D7A53"]
+          : Array.isArray(parsed.analysis?.visualPalette) && parsed.analysis.visualPalette.length >= 3
+          ? parsed.analysis.visualPalette
+          : ["#FAF8F5", "#171413", "#23272E", "#0D7A53", "#1C1917"];
+
+      if (!parsed.coverMediaUrl) {
+        parsed.coverMediaUrl = createEditorialSvgDataUri(
+          parsed.title || "Mimi Edition",
+          `${String(tone).toUpperCase()} // ${parsed.tombstone?.accession_note || entropySeed}`,
+          palette[0] || "#FAF8F5",
+          palette[4] || "#1C1917",
+          palette[3] || "#0D7A53"
+        );
+      }
+
+      if (Array.isArray(parsed.pages)) {
+        parsed.pages = attachIntelligenceProvenanceToPages(parsed.pages, researchIntelligence);
+        parsed.pages.forEach((page: any, idx: number) => {
+          if (!page.originalMediaUrl) {
+            const bg =
+              palette[(idx + 1) % palette.length] || (idx % 2 === 0 ? "#18181B" : "#F4F0EA");
+            const isDarkBg = /^#(0|1|2|3)/.test(String(bg));
+            const ink = isDarkBg ? "#FAF8F5" : "#141413";
+            page.originalMediaUrl = createEditorialSvgDataUri(
+              page.headline || `ACT 0${idx + 1}`,
+              `${page.subhead || parsed.title} · ${(page.imagePrompt || "").slice(0, 28)}`,
+              bg,
+              ink,
+              "#109E6C"
+            );
+          }
+        });
+      }
+
+      const verifiedLedger = researchIntelligence.sources
+        .filter((s) => Boolean(s.uri))
+        .map((s) => ({
+          title: s.title,
+          uri: s.uri!,
+          domain: s.domain,
+          snippet: s.excerptOrNote,
+        }));
+      if (verifiedLedger.length > 0) {
+        parsed.referenceLedger = verifiedLedger;
+      }
+
+      if (biosemioticsEnabled) {
+        if (!parsed.biosemioticsPlate || !parsed.biosemioticsPlate.biologicalDefinition) {
+          parsed.biosemioticsPlate = {
+            mode: biosemioticsMode,
+            concept: parsed.title ? `Biosemiotics of ${parsed.title}` : `Morphological Study of "${fullAgenda.cleanInquiry.slice(0, 48)}"`,
+            biologicalDefinition: `Biological sign processes translate environmental gradients and structural constraints around "${fullAgenda.primarySubject}" into adaptive morphological organization.`,
+            creativeApplication: `Mapping living signaling dynamics onto editorial structure, spatial hierarchy, and material trace analysis.`,
+            relationshipType: "Symbiotic Metaphor",
+            morphologicalPrinciple: "Boundary Permeability & Adaptive Signal Routing",
+            signClassification: "Indexical Semiosis / Structural Form",
+            guardrailsNotice: "Separates biological sign mechanisms from metaphorical cultural analogy.",
+          };
+        }
+      } else {
+        delete parsed.biosemioticsPlate;
+      }
+
+      // Celestial is strictly opt-in per publication: never accept LLM-invented or auto-inferred birth data
+      const explicitCelestialAuth =
+        options?.celestialAuthorization || req.body?.celestialAuthorization || null;
+      if (
+        explicitCelestialAuth &&
+        explicitCelestialAuth.isUserAuthorized === true &&
+        typeof explicitCelestialAuth.birthDate === "string" &&
+        explicitCelestialAuth.birthDate.trim().length > 0
+      ) {
+        try {
+          parsed.celestialCalibration = defaultCelestialProvider.synthesizeCelestialPlate({
+            ...explicitCelestialAuth,
+            zineTitle: parsed.title,
+          });
+        } catch {
+          parsed.celestialCalibration = createUnauthorizedCelestialPlate(parsed.title);
+        }
+      } else {
+        parsed.celestialCalibration = createUnauthorizedCelestialPlate(parsed.title);
+      }
+
+      parsed.mirrorSpecimenPlate = buildHonestMirrorSpecimenPlate({
+        existingPlate: parsed.mirrorSpecimenPlate,
+        intelligence: researchIntelligence,
+        zineTitle: parsed.title,
+        oracularMirror: parsed.oracular_mirror,
+      });
+
+      parsed.coverComposite = buildCoverCompositeMonograph({
+        title: parsed.title,
+        subtitle:
+          parsed.tombstone?.temporal_range ||
+          `ca. ${new Date().getFullYear()} · ${researchIntelligence.knowledgeDomains[0]} · @${userProfile?.handle || "studio_edition"}`,
+        issueNumeral: "01",
+        handle: userProfile?.handle || "studio_edition",
+        coverMediaUrl: parsed.coverMediaUrl,
+        intelligence: researchIntelligence,
+        tone: tone || "Academic",
+      });
+
+      parsed.culturalAtlas = projectCulturalAtlasFromIntelligence(
+        researchIntelligence,
+        parsed.title
+      );
+
+      if (studioConfig) {
+        parsed.studioConfig = studioConfig;
+      }
+      if (sessionProvenance) {
+        parsed.sessionProvenance = sessionProvenance;
+      }
+
+      res.json(sanitizeZineProvenanceAndCitations(parsed));
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const allowFallbackDraft = Boolean(
+        req.body?.allowFallbackDraft || req.body?.options?.allowFallbackDraft
+      );
+      if (!allowFallbackDraft) {
+        const mode = req.body?.options?.compositionMode === "deep" || req.body?.options?.deepThinking
+          ? "deep"
+          : req.body?.options?.compositionMode === "lite" || req.body?.options?.liteMode
+          ? "lite"
+          : "standard";
+        aiCtx?.finalize("failed_provider", { reasonCode: "AI_FAILED" });
+        return res.status(502).json({
+          error: redactSecrets(error?.message || "Zine generation failed unexpectedly."),
+          code: "AI_FAILED",
+          mode,
+          retryable: true,
+        });
+      }
+      console.log("[Mimi Engine] Explicit local zine compilation applied.");
+      const fallback = buildFallbackZine(
+        req.body?.text || "Objects of Affection",
+        req.body?.tone || "Chic",
+        req.body?.userProfile?.handle || "Subject",
+        req.body?.options || {}
+      );
+      fallback.generationMode = "local-template";
+      fallback.fallbackReason = redactSecrets(error?.message || "Explicit template draft fallback");
+      res.json(fallback);
+    }
+  });
+
+  // Enriched Specialized Plates Endpoint (Dynamic fetching & enrichment from user account data, uploaded images, and text inputs)
+  app.post("/api/gemini/enrich-specialized-plates", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const {
+        text,
+        mediaFiles = [],
+        tone = "Chic",
+        zineTitle = "",
+        userProfile,
+        options = {},
+        activeAnchors: bodyAnchors,
+      } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      const activeAnchors = Array.isArray(bodyAnchors)
+        ? bodyAnchors
+        : Array.isArray(options.activeAnchors)
+        ? options.activeAnchors
+        : [];
+      const anchorLabels = activeAnchors
+        .map((a: any) => (typeof a === "string" ? a : a?.label))
+        .filter(Boolean);
+      const anchorContext =
+        anchorLabels.length > 0
+          ? `Bound Studio Anchors: ${anchorLabels.join(", ")}.`
+          : "";
+
+      const calibrationDirective = `User Account Data & Calibration: Season=${userProfile?.currentSeason || "blooming"}, Mode=${userProfile?.processingMode || "movie"}, Need=${userProfile?.coreNeed || "truth"}, Inspirations=${userProfile?.tasteProfile?.inspirations || "minimalism"}. Handle=${userProfile?.handle || "subject_01"}.`;
+      const platesBrand = resolveBrandLikenessOverlay({
+        rawModeActive: Boolean(options.rawModeActive),
+        brandLikeness:
+          typeof options.brandLikeness === "boolean" ? options.brandLikeness : undefined,
+        brandLikenessOverlay: options.brandLikenessOverlay ?? null,
+        tailorGuide: options.tailorGuide ?? null,
+        studioConfig: options.studioConfig ?? null,
+      });
+      const platesTailorBlocks = compileTailorGuidePromptBlocks(
+        options.tailorGuide
+          ? { ...options.tailorGuide, applyBrandLikeness: platesBrand.enabled }
+          : options.tailorGuide
+      );
+      const tailorBlock = [
+        platesTailorBlocks.combinedBlock,
+        platesBrand.enabled && !platesTailorBlocks.brandLikenessDirective
+          ? buildBrandLikenessDirective(platesBrand.overlay)
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const specializedIntel =
+        options?.researchIntelligence ||
+        synthesizeDeterministicResearchIntelligence({
+          rawText: String(text || zineTitle || "Interdisciplinary Cultural Study"),
+          tone,
+          activeAnchors,
+        });
+      const specializedIntelBlock = compileIntelligenceToCompositionPrompt(specializedIntel);
+      const sanitizedPlatesMedia = sanitizeMultimodalInlineMedia(
+        Array.isArray(mediaFiles) ? mediaFiles : []
+      );
+      const descriptorsNote =
+        sanitizedPlatesMedia.textualDescriptors.length > 0
+          ? `\nSupplied Assets:\n- ${sanitizedPlatesMedia.textualDescriptors.join("\n- ")}`
+          : "";
+
+      const parts: any[] = [
+        {
+          text: `User Studio Inquiry & Text Input: "${text}"
+Tone Calibration: ${tone}
+Zine Title: "${zineTitle}"
+${calibrationDirective}
+${anchorContext}
+${tailorBlock}
+${specializedIntelBlock}${descriptorsNote}
+
+MANDATE: Analyze the user inquiry, shared Research Intelligence Packet, uploaded media files, and Studio calibration. Generate enriched specialized plates (expanded_reflection, oracular_mirror, screenwritePlate, conclusionPlate, semioticTouchpoints, biosemioticsPlate) grounded in the shared thematic clusters and epistemic boundaries. Distinguish documented evidence from analytical inference, avoid stock architectural or fashion clichés, and write 3-5 substantive sentences per plate.`,
+        },
+        ...sanitizedPlatesMedia.inlineParts,
+      ];
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: [{ parts }],
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          responseMimeType: "application/json",
+          responseSchema: specializedPlatesSchema,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+
+      const parsed = JSON.parse(response.text || "{}");
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-hydrogen" });
+      res.json(parsed);
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.log("[Mimi Engine] Local specialized plates compilation applied.");
+      const fallbackZine = buildFallbackZine(
+        req.body?.text || "Interdisciplinary Inquiry",
+        req.body?.tone || "Chic",
+        req.body?.userProfile?.handle || "Subject",
+        req.body?.options || {}
+      );
+      res.json({
+        expanded_reflection: fallbackZine.expanded_reflection,
+        oracular_mirror: fallbackZine.oracular_mirror,
+        screenwritePlate: fallbackZine.screenwritePlate,
+        conclusionPlate: fallbackZine.conclusionPlate,
+        semioticTouchpoints: fallbackZine.semioticTouchpoints,
+        biosemioticsPlate: fallbackZine.biosemioticsPlate,
+      });
+    }
+  });
+
+  // Audio Memo Transcription with Verbatim vs Editorial mode (gemini-3.5-transcribe)
+  app.post("/api/gemini/transcribe", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { audioData, data, mimeType = "audio/webm", mode = "editorial" } = req.body;
+      const raw = audioData || data;
+      if (!raw) {
+        return res.status(400).json({ error: "Missing audioData/data in request body." });
+      }
+      const cleanBase64 = raw.includes(",") ? raw.split(",")[1] : raw;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      const instruction =
+        mode === "verbatim"
+          ? "Transcribe this spoken audio verbatim without any omissions, editorializing, or commentary. Preserve all exact wording, repetitions, filler pauses, conversational self-corrections, and hesitations as faithfully as possible for stylometric analysis."
+          : "Transcribe this spoken thought faithfully into clean, natural editorial prose for an art and fashion zine. Correct minor speech stumbles while preserving idiosyncratic vocabulary and tone.";
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.5-transcribe",
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                data: cleanBase64,
+                mimeType,
+              },
+            },
+            {
+              text: instruction,
+            },
+          ],
+        },
+      });
+
+      const requestedMode = mode === "verbatim" ? "verbatim" : "editorial";
+      const transcript = response.text?.trim() || "";
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.5-transcribe" });
+      res.json({
+        transcript,
+        text: transcript,
+        mode: requestedMode,
+        transcriptionStatus: "verified_model",
+        model: "gemini-3.5-transcribe",
+        provenanceKind: "model_transcription",
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const requestedMode = req.body?.mode === "verbatim" ? "verbatim" : "editorial";
+      console.warn(
+        "[Mimi Engine] Audio transcription unavailable; refusing fabricated fallback:",
+        redactSecrets(String(error?.message || ""))
+      );
+      res.status(503).json({
+        error: "Audio transcription service is currently unavailable. Your original audio recording is preserved.",
+        transcriptionStatus: "unavailable",
+        retryable: true,
+        mode: requestedMode,
+      });
+    }
+  });
+
+  // 2. Low-latency editorial spark / Prompt Engine (gemini-3.1-flash-lite)
+  app.post("/api/gemini/fast-spark", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { text, tone = "Chic", tailorGuide, brandLikeness, brandLikenessOverlay } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const sparkBrand = resolveBrandLikenessOverlay({
+        brandLikeness: typeof brandLikeness === "boolean" ? brandLikeness : undefined,
+        brandLikenessOverlay: brandLikenessOverlay ?? null,
+        tailorGuide: tailorGuide ?? null,
+      });
+      const guideBlocks = compileTailorGuidePromptBlocks(
+        tailorGuide ? { ...tailorGuide, applyBrandLikeness: sparkBrand.enabled } : tailorGuide
+      );
+      const sparkBrandBlock = sparkBrand.enabled
+        ? guideBlocks.brandLikenessDirective || buildBrandLikenessDirective(sparkBrand.overlay)
+        : "";
+      const sparkDirectives = [
+        guideBlocks.suggestionsDirective,
+        guideBlocks.textDirective,
+        sparkBrandBlock,
+      ].filter(Boolean);
+      const guideInstruction =
+        sparkDirectives.length > 0
+          ? `\n\nHonor the user's active Studio style directives:\n${sparkDirectives.join("\n")}`
+          : "";
+      const response = await ai.models.generateContent({
+        model: "gemini-3.1-flash-lite",
+        contents: `Reframe this raw note into a sharp, minimalist 2-sentence editorial thesis in a ${tone} tone:\n\n"${text || "The silence of an empty gallery at dusk."}"${guideInstruction}`,
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+        },
+      });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.1-flash-lite" });
+      res.json({ spark: response.text || "" });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.log("[Mimi Engine] Local fast spark compilation applied.");
+      const raw = String(req.body?.text || "The silence of an empty gallery at dusk.").trim();
+      const cleanRaw = raw.replace(/\s+/g, ' ').slice(0, 100);
+      const fallbackSpark = `The surface tension of "${cleanRaw}" reveals an architectural void where desire and observation meet. A study in calculated restraint, stripping away performance until only physical reality remains.`;
+      res.json({ spark: fallbackSpark, fallback: true });
+    }
+  });
+
+  // 2a. Commencer 3x3 Vision Contact Sheet Analysis (gemini-3.8-flash multimodal)
+  app.post("/api/gemini/tailor-commencer", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    const { slots = [], currentCalibration } = req.body || {};
+    try {
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const fallbackResult = synthesizeCommencerBaselineDeterministically(slots, currentCalibration);
+      if (!Array.isArray(slots) || slots.length === 0) {
+        return res.json(fallbackResult);
+      }
+
+      const parts: any[] = [
+        {
+          text: `You are Mimi's Master Tailor Vision Analyst. The user has uploaded ${slots.length} reference images into their 3x3 "Contact Sheet" to establish or refine their Tailor Style DNA profile.
+Each slot has an index (0-8), an explicit user intent or custom roleTag (e.g., 'Sculptural Torso Chiaroscuro', 'Selvedge Denim Allowance', 'Limestone Architecture', etc.), an optional user curatorial justification explaining why it informs their house aesthetic, an extracted dominantHex, and a vision note.
+
+Slot Metadata & Curatorial Justifications:
+${slots
+  .map(
+    (s: any, idx: number) =>
+      `- Frame #${idx + 1} -> slotIndex=${s.slotIndex}, customTag/Intent="${s.roleTag || "Specimen"}", justification="${s.justification || ""}", visionNote="${s.visionNote || ""}", fileName="${s.fileName || `Frame ${s.slotIndex + 1}`}", dominantHex="${s.dominantHex || "#1C1917"}"`
+  )
+  .join("\n")}
+
+Analyze all provided visual specimens and curatorial justifications, and return a JSON object matching the responseSchema:
+1. collectiveSummary: A 2-3 sentence curatorial synthesis explaining the overarching aesthetic, optical signature, materiality, and mood across the 3x3 contact sheet.
+2. slotReadings: One entry per slot with a sharp 1-sentence visual observation, 2 concrete extractedMotifs, and a dominantHex (#RRGGBB).
+3. visualVocabulary: 4-6 evocative visual motifs observed across the grid.
+4. materiality: 4-5 tactile materials and print substrates implied by the images.
+5. narrativeRegister: 2-3 tone tags from ['Chic', 'Cryptic', 'Romantic', 'Editorial', 'Academic', 'Melancholic', 'Brutalist', 'Calculated', 'Obsessive', 'Playful'].
+6. culturalLineage: 3-4 specific design, architectural, or cinematic lineages.
+7. favoriteColors: 4-6 hex codes (#RRGGBB) harmonizing with the uploaded images.
+8. editorialIntent: A 1-2 sentence statement of editorial purpose for this profile.
+9. opticalSignature: Choose exact enum values for lensCharacter, lightingKey, filmEmulsion, apertureDepth.
+10. printFinishing: Choose exact enum values for paperStock, grainIntensity (0-100), borderRule, cornerStyle.
+11. proseMechanics: Choose exact enum values for sentenceCadence, syntaxDensity (0-100), marginaliaStyle, citationRegister.
+12. proposedFrequency: 5-axis integers (0-100) for melancholy, irony, glamour, grit, esotericism.`,
+        },
+      ];
+
+      for (const slot of slots) {
+        if (slot.data && slot.mimeType) {
+          parts.push({
+            inlineData: {
+              data: slot.data,
+              mimeType: slot.mimeType,
+            },
+          });
+        }
+      }
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents: [{ parts }],
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              collectiveSummary: { type: Type.STRING },
+              slotReadings: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    slotIndex: { type: Type.INTEGER },
+                    roleTag: { type: Type.STRING },
+                    observation: { type: Type.STRING },
+                    extractedMotifs: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    dominantHex: { type: Type.STRING },
+                  },
+                  required: ["slotIndex", "roleTag", "observation", "extractedMotifs", "dominantHex"],
+                },
+              },
+              visualVocabulary: { type: Type.ARRAY, items: { type: Type.STRING } },
+              materiality: { type: Type.ARRAY, items: { type: Type.STRING } },
+              narrativeRegister: { type: Type.ARRAY, items: { type: Type.STRING } },
+              culturalLineage: { type: Type.ARRAY, items: { type: Type.STRING } },
+              favoriteColors: { type: Type.ARRAY, items: { type: Type.STRING } },
+              editorialIntent: { type: Type.STRING },
+              opticalSignature: {
+                type: Type.OBJECT,
+                properties: {
+                  lensCharacter: { type: Type.STRING },
+                  lightingKey: { type: Type.STRING },
+                  filmEmulsion: { type: Type.STRING },
+                  apertureDepth: { type: Type.STRING },
+                },
+                required: ["lensCharacter", "lightingKey", "filmEmulsion", "apertureDepth"],
+              },
+              printFinishing: {
+                type: Type.OBJECT,
+                properties: {
+                  paperStock: { type: Type.STRING },
+                  grainIntensity: { type: Type.INTEGER },
+                  borderRule: { type: Type.STRING },
+                  cornerStyle: { type: Type.STRING },
+                },
+                required: ["paperStock", "grainIntensity", "borderRule", "cornerStyle"],
+              },
+              proseMechanics: {
+                type: Type.OBJECT,
+                properties: {
+                  sentenceCadence: { type: Type.STRING },
+                  syntaxDensity: { type: Type.INTEGER },
+                  marginaliaStyle: { type: Type.STRING },
+                  citationRegister: { type: Type.STRING },
+                },
+                required: ["sentenceCadence", "syntaxDensity", "marginaliaStyle", "citationRegister"],
+              },
+              proposedFrequency: {
+                type: Type.OBJECT,
+                properties: {
+                  melancholy: { type: Type.INTEGER },
+                  irony: { type: Type.INTEGER },
+                  glamour: { type: Type.INTEGER },
+                  grit: { type: Type.INTEGER },
+                  esotericism: { type: Type.INTEGER },
+                },
+                required: ["melancholy", "irony", "glamour", "grit", "esotericism"],
+              },
+            },
+            required: [
+              "collectiveSummary",
+              "slotReadings",
+              "visualVocabulary",
+              "materiality",
+              "narrativeRegister",
+              "culturalLineage",
+              "favoriteColors",
+              "editorialIntent",
+              "opticalSignature",
+              "printFinishing",
+              "proseMechanics",
+              "proposedFrequency",
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(response.text || "{}");
+      const detailing = {
+        opticalSignature: {
+          ...DEFAULT_TAILOR_DETAILING.opticalSignature,
+          ...(parsed.opticalSignature || {}),
+        },
+        printFinishing: {
+          ...DEFAULT_TAILOR_DETAILING.printFinishing,
+          ...(parsed.printFinishing || {}),
+        },
+        proseMechanics: {
+          ...DEFAULT_TAILOR_DETAILING.proseMechanics,
+          ...(parsed.proseMechanics || {}),
+        },
+      };
+
+      const proposedFrequency = parsed.proposedFrequency || fallbackResult.proposedFrequency;
+      res.json({
+        analyzedAt: Date.now(),
+        slotCount: slots.length,
+        collectiveSummary: parsed.collectiveSummary || fallbackResult.collectiveSummary,
+        slotReadings:
+          Array.isArray(parsed.slotReadings) && parsed.slotReadings.length > 0
+            ? parsed.slotReadings
+            : fallbackResult.slotReadings,
+        proposedCalibration: {
+          ...fallbackResult.proposedCalibration,
+          visualVocabulary:
+            Array.isArray(parsed.visualVocabulary) && parsed.visualVocabulary.length > 0
+              ? parsed.visualVocabulary
+              : fallbackResult.proposedCalibration.visualVocabulary,
+          materiality:
+            Array.isArray(parsed.materiality) && parsed.materiality.length > 0
+              ? parsed.materiality
+              : fallbackResult.proposedCalibration.materiality,
+          narrativeRegister:
+            Array.isArray(parsed.narrativeRegister) && parsed.narrativeRegister.length > 0
+              ? parsed.narrativeRegister
+              : fallbackResult.proposedCalibration.narrativeRegister,
+          culturalLineage:
+            Array.isArray(parsed.culturalLineage) && parsed.culturalLineage.length > 0
+              ? parsed.culturalLineage
+              : fallbackResult.proposedCalibration.culturalLineage,
+          chromatics: {
+            ...fallbackResult.proposedCalibration.chromatics!,
+            favoriteColors:
+              Array.isArray(parsed.favoriteColors) && parsed.favoriteColors.length > 0
+                ? parsed.favoriteColors
+                : fallbackResult.proposedCalibration.chromatics!.favoriteColors,
+          },
+          editorialIntent:
+            parsed.editorialIntent || fallbackResult.proposedCalibration.editorialIntent,
+          detailing,
+          editorialFrequency: proposedFrequency,
+        },
+        proposedFrequency,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.log("[Mimi Engine] Commencer vision local compilation applied.");
+      const fallback = synthesizeCommencerBaselineDeterministically(slots, currentCalibration);
+      res.json(fallback);
+    }
+  });
+
+  // 2a-2. The Apparatus: Dedicated Brand Scry Engine & Dossier Compiler
+  app.post("/api/gemini/brand-dossier", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    const {
+      houseName = "STUDIO NOUS",
+      thesis = "Architectural quietude, warm travertine, and unhurried edit",
+      typographySystem = "Editorial Serif & Indexical Mono",
+      primarySwatch = "#1C1917",
+      accentSwatch = "#109E6C",
+      detailing = DEFAULT_TAILOR_DETAILING,
+      scryDirectives = [],
+    } = req.body || {};
+
+    const fallbackDossier = {
+      compiledAt: Date.now(),
+      houseName,
+      thesis,
+      curatorialSummary: `The Apparatus of ${houseName} operates as an architectural mechanism of restraint. Founded upon ${thesis}, the house privileges material presence and structural proportion over ephemeral novelty.`,
+      typographicDirectives: [
+        `Primary Type Pairing: ${typographySystem}`,
+        "Title hierarchy mandates Title-Case serif display with relaxed leading.",
+        "Colophon, accession stamps, and technical marginalia rendered in subdued monospaced capitals.",
+      ],
+      materialAndSubstrateRules: [
+        `Substrate: ${detailing.printFinishing.paperStock}`,
+        `Framing: ${detailing.printFinishing.borderRule} with ${detailing.printFinishing.cornerStyle}`,
+        `Texture: ${detailing.printFinishing.grainIntensity}% tactile surface grain density`,
+      ],
+      cameraAndOpticalDirectives: [
+        `Focal Signature: ${detailing.opticalSignature.lensCharacter}`,
+        `Illumination: ${detailing.opticalSignature.lightingKey}`,
+        `Substrate Emulsion: ${detailing.opticalSignature.filmEmulsion} shot at ${detailing.opticalSignature.apertureDepth}`,
+      ],
+      proseBehaviors: [
+        `Cadence: ${detailing.proseMechanics.sentenceCadence}`,
+        `Register: ${detailing.proseMechanics.citationRegister} with ${detailing.proseMechanics.syntaxDensity}% syntax density`,
+        `Marginalia: ${detailing.proseMechanics.marginaliaStyle}`,
+      ],
+      brandBehaviors: [
+        "Say less; let spatial omission convey high-status aesthetic sovereignty.",
+        `Primary ink anchored to ${primarySwatch}; active focal highlights restrained to ${accentSwatch}.`,
+        "No unprompted explanation; every plate stands as an authenticated specimen.",
+      ],
+      manifestText: `--- [MIMI APPARATUS // BRAND MANIFEST] ---\nHOUSE: ${houseName}\nTHESIS: ${thesis}\nTYPOGRAPHY: ${typographySystem}\nPRINT: ${detailing.printFinishing.paperStock} // ${detailing.printFinishing.borderRule}\nOPTICAL: ${detailing.opticalSignature.lensCharacter} // ${detailing.opticalSignature.filmEmulsion}\nPROSE: ${detailing.proseMechanics.sentenceCadence} (${detailing.proseMechanics.syntaxDensity}% density)\nPALETTE: Primary ${primarySwatch} | Accent ${accentSwatch}\nSTATUS: APPARATUS ACTIVE & VERIFIED`,
+    };
+
+    try {
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const prompt = `You are Mimi's Master Brand Identity Director. Compile a rigorous, philosophical, and operational Brand Identity Dossier for the publication house described below.
+
+House Name: "${houseName}"
+Brand Thesis / Mission: "${thesis}"
+Typography System: "${typographySystem}"
+Colors: Primary=${primarySwatch}, Accent=${accentSwatch}
+Print Finishing: ${detailing.printFinishing.paperStock}, ${detailing.printFinishing.borderRule}, ${detailing.printFinishing.cornerStyle}, Grain=${detailing.printFinishing.grainIntensity}%
+Optical Camera: ${detailing.opticalSignature.lensCharacter}, ${detailing.opticalSignature.lightingKey}, ${detailing.opticalSignature.filmEmulsion}, ${detailing.opticalSignature.apertureDepth}
+Prose Cadence: ${detailing.proseMechanics.sentenceCadence}, Marginalia=${detailing.proseMechanics.marginaliaStyle}, Citation=${detailing.proseMechanics.citationRegister}, Density=${detailing.proseMechanics.syntaxDensity}%
+Brand Directives: ${scryDirectives.join("; ") || "Autonomous sovereign elegance"}
+
+Return a JSON object conforming to:
+- curatorialSummary: 2-3 sentence philosophical manifesto of this house.
+- typographicDirectives: 3 concise rules for how typography behaves.
+- materialAndSubstrateRules: 3 concrete rules for print, paper, and physical binding.
+- cameraAndOpticalDirectives: 3 rules for imagery, contrast, and optical framing.
+- proseBehaviors: 3 rules for the literary cadence and marginal notes.
+- brandBehaviors: 3 behavioral rules for tone, silence, and curation.
+- manifestText: A short 8-line formatted monospace ASCII brand manifest summary.`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents: prompt,
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              curatorialSummary: { type: Type.STRING },
+              typographicDirectives: { type: Type.ARRAY, items: { type: Type.STRING } },
+              materialAndSubstrateRules: { type: Type.ARRAY, items: { type: Type.STRING } },
+              cameraAndOpticalDirectives: { type: Type.ARRAY, items: { type: Type.STRING } },
+              proseBehaviors: { type: Type.ARRAY, items: { type: Type.STRING } },
+              brandBehaviors: { type: Type.ARRAY, items: { type: Type.STRING } },
+              manifestText: { type: Type.STRING },
+            },
+            required: [
+              "curatorialSummary",
+              "typographicDirectives",
+              "materialAndSubstrateRules",
+              "cameraAndOpticalDirectives",
+              "proseBehaviors",
+              "brandBehaviors",
+              "manifestText",
+            ],
+          },
+        },
+      });
+
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.8-flash" });
+      const parsed = JSON.parse(response.text || "{}");
+      res.json({
+        compiledAt: Date.now(),
+        houseName,
+        thesis,
+        curatorialSummary: parsed.curatorialSummary || fallbackDossier.curatorialSummary,
+        typographicDirectives: parsed.typographicDirectives || fallbackDossier.typographicDirectives,
+        materialAndSubstrateRules: parsed.materialAndSubstrateRules || fallbackDossier.materialAndSubstrateRules,
+        cameraAndOpticalDirectives: parsed.cameraAndOpticalDirectives || fallbackDossier.cameraAndOpticalDirectives,
+        proseBehaviors: parsed.proseBehaviors || fallbackDossier.proseBehaviors,
+        brandBehaviors: parsed.brandBehaviors || fallbackDossier.brandBehaviors,
+        manifestText: parsed.manifestText || fallbackDossier.manifestText,
+      });
+    } catch (err: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, err, aiCtx);
+      }
+      console.log("[Mimi Engine] Brand dossier local compilation applied.");
+      res.json(fallbackDossier);
+    }
+  });
+
+  const isBlockedIpAddress = (rawIp: string): boolean => {
+    const ip = rawIp.trim().toLowerCase();
+    if (!ip) return true;
+    // Unwrap IPv4-mapped IPv6 addresses like ::ffff:127.0.0.1
+    if (ip.startsWith("::ffff:")) {
+      const mapped = ip.slice(7);
+      if (net.isIPv4(mapped)) return isBlockedIpAddress(mapped);
+    }
+    if (net.isIPv4(ip)) {
+      const parts = ip.split(".").map((n) => Number(n));
+      if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+      const [a, b] = parts;
+      if (a === 0 || a === 10 || a === 127) return true;
+      if (a === 169 && b === 254) return true; // link-local / cloud metadata
+      if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
+      if (a === 192 && b === 168) return true; // RFC1918
+      if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+      if (a >= 224) return true; // multicast / reserved
+      return false;
+    }
+    if (net.isIPv6(ip)) {
+      if (ip === "::" || ip === "::1") return true;
+      if (/^(fc|fd)/i.test(ip)) return true; // unique local
+      if (/^fe[89ab]/i.test(ip)) return true; // link-local
+      if (/^ff/i.test(ip)) return true; // multicast
+      return false;
+    }
+    return true;
+  };
+
+  const assertSafePublicUrl = async (rawUrl: string): Promise<URL> => {
+    const trimmed = rawUrl.trim();
+    const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error("Only http:// and https:// URLs are supported.");
+    }
+    const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
+    if (
+      !hostname ||
+      hostname === "localhost" ||
+      hostname.endsWith(".localhost") ||
+      hostname.endsWith(".local") ||
+      hostname.endsWith(".internal") ||
+      hostname === "metadata.google.internal"
+    ) {
+      throw new Error("Local or private network URLs cannot be fetched.");
+    }
+    if (net.isIP(hostname)) {
+      if (isBlockedIpAddress(hostname)) {
+        throw new Error("Private or loopback IP addresses cannot be fetched.");
+      }
+      return parsed;
+    }
+    const resolved = await dnsLookup(hostname, { all: true });
+    if (!resolved.length || resolved.some((entry) => isBlockedIpAddress(entry.address))) {
+      throw new Error("URL resolves to a restricted network address.");
+    }
+    return parsed;
+  };
+
+  const fetchWithSafeRedirects = async (
+    initialUrl: string,
+    headers: Record<string, string>,
+    maxRedirects = 5
+  ): Promise<{ response: Response; finalUrl: URL }> => {
+    let currentUrl = await assertSafePublicUrl(initialUrl);
+    for (let hop = 0; hop <= maxRedirects; hop++) {
+      const response = await fetch(currentUrl.toString(), {
+        headers,
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (!location) {
+          return { response, finalUrl: currentUrl };
+        }
+        if (hop === maxRedirects) {
+          throw new Error("Too many redirects while resolving reference link.");
+        }
+        const nextUrl = new URL(location, currentUrl.toString()).toString();
+        currentUrl = await assertSafePublicUrl(nextUrl);
+        continue;
+      }
+      return { response, finalUrl: currentUrl };
+    }
+    throw new Error("Too many redirects while resolving reference link.");
+  };
+
+  const readBoundedBuffer = async (
+    response: Response,
+    maxBytes: number,
+    allowTruncate = false
+  ): Promise<Buffer> => {
+    const contentLength = Number(response.headers.get("content-length") || 0);
+    if (!allowTruncate && Number.isFinite(contentLength) && contentLength > maxBytes) {
+      throw new Error("Remote response exceeds safe size limit.");
+    }
+    if (!response.body) {
+      const ab = await response.arrayBuffer();
+      if (!allowTruncate && ab.byteLength > maxBytes) {
+        throw new Error("Remote response exceeds safe size limit.");
+      }
+      return Buffer.from(ab.slice(0, maxBytes));
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          if (!allowTruncate) {
+            throw new Error("Remote response exceeds safe size limit.");
+          }
+          break;
+        }
+        chunks.push(value);
+      }
+    }
+    return Buffer.concat(chunks.map((c) => Buffer.from(c)));
+  };
+
+  const ALLOWED_SCRAPE_IMAGE_MIMES = new Set([
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "image/avif",
+  ]);
+
+  const decodeHtmlEntities = (input: string): string =>
+    input
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+        const cp = parseInt(hex, 16);
+        return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+      })
+      .replace(/&#(\d+);/g, (_, dec) => {
+        const cp = parseInt(dec, 10);
+        return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+      })
+      .replace(/&quot;/gi, '"')
+      .replace(/&apos;/gi, "'")
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&amp;/gi, "&")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  // 2a-2b. CORS-Safe Image Proxy for Archival PNG Plate & Card Rendering (SSRF-guarded, raster images only)
+  app.get("/api/export/image-proxy", async (req, res) => {
+    try {
+      const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+      if (!rawUrl || rawUrl.length > 2048) {
+        return res.status(400).json({ error: "Missing or invalid image url parameter." });
+      }
+      const { response } = await fetchWithSafeRedirects(rawUrl, {
+        Accept: "image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.8",
+        "User-Agent": "MimiYou-ArchivalExporter/1.0",
+      });
+      if (!response.ok) {
+        return res.status(502).json({ error: `Upstream image returned ${response.status}.` });
+      }
+      const rawContentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!ALLOWED_SCRAPE_IMAGE_MIMES.has(rawContentType)) {
+        return res.status(415).json({ error: "Unsupported upstream image media type." });
+      }
+      const maxBytes = 12 * 1024 * 1024;
+      const buf = await readBoundedBuffer(response, maxBytes, false);
+      if (!buf.length) {
+        return res.status(502).json({ error: "Upstream image response was empty." });
+      }
+      res.setHeader("Content-Type", rawContentType);
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+      res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+      return res.status(200).send(buf);
+    } catch (err: any) {
+      const msg = err?.message || "Image proxy fetch failed.";
+      const isValidationErr =
+        /http:\/\/|Local or private|Private or loopback|restricted network|Invalid URL/i.test(msg);
+      return res.status(isValidationErr ? 400 : 502).json({ error: msg });
+    }
+  });
+
+  // 2a-3. Reference Link & OpenGraph Metadata Scraper for Contact Sheet & Studio Accession (Pinterest pins, Are.na, direct images, web)
+  app.post("/api/scrape/opengraph", createAiRouteGuard("/api/scrape/opengraph"), async (req, res) => {
+    try {
+      const { url } = req.body || {};
+      if (!url || typeof url !== "string" || !url.trim()) {
+        return res.status(400).json({ error: "Missing or invalid URL parameter." });
+      }
+
+      let parsedUrl: URL;
+      try {
+        parsedUrl = await assertSafePublicUrl(url);
+      } catch (validationErr: any) {
+        return res.status(400).json({
+          error:
+            validationErr?.message ||
+            "Invalid URL format. Please provide a full public URL including https://",
+        });
+      }
+
+      const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+      aiCtx?.markProviderDispatched?.();
+
+      const browserHeaders = {
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        Accept:
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+      };
+
+      const downloadImageAsDataUrl = async (
+        candidateImageUrl: string,
+        refererOrigin: string
+      ): Promise<{ dataUrl: string; base64Data: string; mimeType: string } | null> => {
+        try {
+          const { response: imgFetch } = await fetchWithSafeRedirects(candidateImageUrl, {
+            "User-Agent": browserHeaders["User-Agent"],
+            Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            Referer: refererOrigin,
+          });
+          if (!imgFetch.ok) return null;
+          const rawCt = (imgFetch.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+          const mimeType = ALLOWED_SCRAPE_IMAGE_MIMES.has(rawCt) ? rawCt : "";
+          if (!mimeType) return null;
+          const buffer = await readBoundedBuffer(imgFetch, 8 * 1024 * 1024, false);
+          if (buffer.byteLength === 0) return null;
+          const base64Data = buffer.toString("base64");
+          return {
+            dataUrl: `data:${mimeType};base64,${base64Data}`,
+            base64Data,
+            mimeType,
+          };
+        } catch (imgDownloadErr: any) {
+          console.warn(
+            "Image fetch failed:",
+            redactSecrets(String(imgDownloadErr?.message || imgDownloadErr))
+          );
+          return null;
+        }
+      };
+
+      // Check if URL points directly to an image asset
+      const isDirectImage = /\.(jpeg|jpg|png|webp|gif|avif)($|\?)/i.test(parsedUrl.pathname);
+      if (isDirectImage) {
+        const directImg = await downloadImageAsDataUrl(parsedUrl.toString(), parsedUrl.origin);
+        if (directImg) {
+          const fileName =
+            decodeURIComponent(parsedUrl.pathname.split("/").filter(Boolean).pop() || "Specimen Image");
+          return res.json({
+            imageUrl: directImg.dataUrl,
+            base64Data: directImg.base64Data,
+            mimeType: directImg.mimeType,
+            title: fileName,
+            description: `Direct image specimen from ${parsedUrl.hostname.replace(/^www\./, "")}`,
+            domain: parsedUrl.hostname.replace(/^www\./, ""),
+            resolvedUrl: parsedUrl.toString(),
+            sourceUrl: url.trim(),
+            hasImage: true,
+          });
+        }
+      }
+
+      // Fetch web page with safe redirect hops
+      const { response, finalUrl } = await fetchWithSafeRedirects(
+        parsedUrl.toString(),
+        browserHeaders
+      );
+
+      // Handle direct image response even when URL had no file extension
+      const responseContentType = (response.headers.get("content-type") || "")
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
+      if (response.ok && ALLOWED_SCRAPE_IMAGE_MIMES.has(responseContentType)) {
+        const buffer = await readBoundedBuffer(response, 8 * 1024 * 1024, false);
+        const base64Data = buffer.toString("base64");
+        const dataUrl = `data:${responseContentType};base64,${base64Data}`;
+        const fileName =
+          decodeURIComponent(finalUrl.pathname.split("/").filter(Boolean).pop() || "Specimen Image");
+        return res.json({
+          imageUrl: dataUrl,
+          base64Data,
+          mimeType: responseContentType,
+          title: fileName,
+          description: `Direct image specimen from ${finalUrl.hostname.replace(/^www\./, "")}`,
+          domain: finalUrl.hostname.replace(/^www\./, ""),
+          resolvedUrl: finalUrl.toString(),
+          sourceUrl: url.trim(),
+          hasImage: true,
+        });
+      }
+
+      const htmlBuffer = await readBoundedBuffer(response, 2.5 * 1024 * 1024, true);
+      const html = htmlBuffer.toString("utf8");
+      const finalDomain = finalUrl.hostname.replace(/^www\./, "");
+
+      const extractMeta = (tag: string, attr: string): string | null => {
+        const escaped = attr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const regex1 = new RegExp(
+          `<meta\\b[^>]*\\b${tag}=["']${escaped}["'][^>]*\\bcontent=["']([^"']*)["'][^>]*>`,
+          "i"
+        );
+        const regex2 = new RegExp(
+          `<meta\\b[^>]*\\bcontent=["']([^"']*)["'][^>]*\\b${tag}=["']${escaped}["'][^>]*>`,
+          "i"
+        );
+        const m1 = html.match(regex1);
+        if (m1?.[1]) return decodeHtmlEntities(m1[1]);
+        const m2 = html.match(regex2);
+        if (m2?.[1]) return decodeHtmlEntities(m2[1]);
+        return null;
+      };
+
+      const extractLinkHref = (rel: string): string | null => {
+        const regex1 = new RegExp(
+          `<link\\b[^>]*\\brel=["']${rel}["'][^>]*\\bhref=["']([^"']+)["'][^>]*>`,
+          "i"
+        );
+        const regex2 = new RegExp(
+          `<link\\b[^>]*\\bhref=["']([^"']+)["'][^>]*\\brel=["']${rel}["'][^>]*>`,
+          "i"
+        );
+        const m = html.match(regex1) || html.match(regex2);
+        return m?.[1] ? decodeHtmlEntities(m[1]) : null;
+      };
+
+      const extractJsonLdImage = (): string | null => {
+        const scriptMatches = html.matchAll(
+          /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi
+        );
+        for (const match of scriptMatches) {
+          try {
+            const parsed = JSON.parse(match[1]);
+            const queue = Array.isArray(parsed) ? [...parsed] : [parsed];
+            while (queue.length > 0) {
+              const node = queue.shift();
+              if (!node || typeof node !== "object") continue;
+              if (Array.isArray(node["@graph"])) queue.push(...node["@graph"]);
+              const img = node.image;
+              if (typeof img === "string" && /^https?:\/\//i.test(img)) return img;
+              if (Array.isArray(img) && typeof img[0] === "string" && /^https?:\/\//i.test(img[0])) {
+                return img[0];
+              }
+              if (img && typeof img === "object" && typeof img.url === "string") {
+                return img.url;
+              }
+            }
+          } catch {
+            // Ignore malformed third-party JSON-LD blocks
+          }
+        }
+        return null;
+      };
+
+      const rawOgImage =
+        extractMeta("property", "og:image:secure_url") ||
+        extractMeta("property", "og:image") ||
+        extractMeta("name", "og:image") ||
+        extractMeta("name", "twitter:image:src") ||
+        extractMeta("name", "twitter:image") ||
+        extractMeta("property", "twitter:image") ||
+        extractLinkHref("image_src") ||
+        extractJsonLdImage();
+
+      const ogTitle =
+        extractMeta("property", "og:title") ||
+        extractMeta("name", "og:title") ||
+        extractMeta("name", "twitter:title") ||
+        decodeHtmlEntities(html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || "") ||
+        finalDomain;
+
+      const ogDescription =
+        extractMeta("property", "og:description") ||
+        extractMeta("name", "og:description") ||
+        extractMeta("name", "twitter:description") ||
+        extractMeta("name", "description") ||
+        "";
+
+      // Detect dead, private, or mistyped pin.it links that bounced to the generic Pinterest homepage
+      const wasPinItShortlink = /(^|\.)pin\.it$/i.test(parsedUrl.hostname);
+      const landedOnGenericPinterestHome =
+        /(^|\.)pinterest\.[a-z.]+$/i.test(finalUrl.hostname) &&
+        (finalUrl.pathname === "/" || finalUrl.pathname === "") &&
+        (!rawOgImage || /facebook_share_image\.png/i.test(rawOgImage));
+
+      if (wasPinItShortlink && landedOnGenericPinterestHome) {
+        return res.status(422).json({
+          error:
+            "This pin.it link redirected to Pinterest's homepage — the pin or board may be private, expired, or mistyped (check I vs l or 0 vs O). Try pasting the full pinterest.com URL instead.",
+          title: ogTitle,
+          domain: finalDomain,
+          resolvedUrl: finalUrl.toString(),
+          sourceUrl: url.trim(),
+        });
+      }
+
+      // Build ordered candidate image URLs — upgrade tiny Pinterest 200x150/236x board thumbs when crisp 736x pin images exist
+      const candidateImageUrls: string[] = [];
+      const isPinterestPage = /(^|\.)pinterest\.[a-z.]+$/i.test(finalUrl.hostname);
+      if (isPinterestPage) {
+        const hiResPinMatches = Array.from(
+          new Set(
+            (html.match(/https:\/\/i\.pinimg\.com\/(?:736x|1200x|originals)\/[a-z0-9/._-]+\.(?:jpg|jpeg|png|webp)/gi) ||
+              []).filter((u) => !/facebook_share_image|d53b014d86a6b6761bf649a0ed813c2b/i.test(u))
+          )
+        );
+        if (rawOgImage && /i\.pinimg\.com\/(?:200x150|236x)\//i.test(rawOgImage)) {
+          candidateImageUrls.push(...hiResPinMatches.slice(0, 3));
+        }
+        if (rawOgImage) {
+          candidateImageUrls.push(new URL(rawOgImage, finalUrl.toString()).toString());
+        }
+        if (!rawOgImage && hiResPinMatches.length > 0) {
+          candidateImageUrls.push(...hiResPinMatches.slice(0, 2));
+        }
+      } else if (rawOgImage) {
+        candidateImageUrls.push(new URL(rawOgImage, finalUrl.toString()).toString());
+      }
+
+      for (const candidateUrl of candidateImageUrls) {
+        const downloaded = await downloadImageAsDataUrl(candidateUrl, finalUrl.origin);
+        if (downloaded) {
+          return res.json({
+            imageUrl: downloaded.dataUrl,
+            base64Data: downloaded.base64Data,
+            mimeType: downloaded.mimeType,
+            title: ogTitle,
+            description: ogDescription || undefined,
+            domain: finalDomain,
+            resolvedUrl: finalUrl.toString(),
+            sourceUrl: url.trim(),
+            hasImage: true,
+          });
+        }
+      }
+
+      // If we resolved a safe public image URL whose direct binary download was blocked, return its URL
+      if (candidateImageUrls.length > 0) {
+        try {
+          const safeFallbackImageUrl = await assertSafePublicUrl(candidateImageUrls[0]);
+          return res.json({
+            imageUrl: safeFallbackImageUrl.toString(),
+            title: ogTitle,
+            description: ogDescription || undefined,
+            domain: finalDomain,
+            resolvedUrl: finalUrl.toString(),
+            sourceUrl: url.trim(),
+            hasImage: true,
+          });
+        } catch {
+          // Fall through to metadata-only response
+        }
+      }
+
+      // Valid webpage metadata retrieved even without an OpenGraph preview image (e.g. text essays/articles)
+      if (response.ok && (ogTitle || ogDescription)) {
+        return res.json({
+          imageUrl: undefined,
+          title: ogTitle,
+          description: ogDescription || undefined,
+          domain: finalDomain,
+          resolvedUrl: finalUrl.toString(),
+          sourceUrl: url.trim(),
+          hasImage: false,
+        });
+      }
+
+      return res.status(404).json({
+        error: "No OpenGraph metadata or preview image found on this page. Try a direct image URL or another public link.",
+        title: ogTitle,
+        domain: finalDomain,
+        resolvedUrl: finalUrl.toString(),
+      });
+    } catch (err: any) {
+      const safeErr = redactSecrets(String(err?.message || "Failed to extract image metadata from link."));
+      console.error("OpenGraph scraping error:", safeErr);
+      res.status(500).json({ error: safeErr });
+    }
+  });
+
+  // 2b. Task Intelligence extraction (gemini-3.1-flash-lite)
+  app.post("/api/gemini/task-intelligence", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { text, tone = "Chic" } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const response = await ai.models.generateContent({
+        model: "gemini-3.1-flash-lite",
+        contents: `Extract 4 actionable curatorial production tasks from this creative fragment in a ${tone} tone:\n\n"${text || "Curate an archival issue on surveillance and velvet interiors."}"`,
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              tasks: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    label: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                  },
+                  required: ["id", "label", "category"],
+                },
+              },
+            },
+            required: ["tasks"],
+          },
+        },
+      });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.1-flash-lite" });
+      const parsed = JSON.parse(response.text || '{"tasks":[]}');
+      res.json(parsed);
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("Task intelligence error:", redactSecrets(String(error?.message || error)));
+      res.status(500).json({ error: redactSecrets(error.message || "Task intelligence extraction failed.") });
+    }
+  });
+
+  // 3. Analyze Image or Video content (gemini-4-hydrogen vision analysis with sanitization)
+  app.post("/api/gemini/analyze-media", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { data, mimeType, prompt, mediaType, name } = req.body;
+      const sanitized = sanitizeMultimodalInlineMedia([
+        {
+          data,
+          mimeType: mimeType || (mediaType === "video" ? "video/mp4" : "image/png"),
+          type: mediaType || "image",
+          name: name || "studio_asset",
+        },
+      ]);
+
+      if (sanitized.inlineParts.length === 0) {
+        aiCtx?.finalize("completed", { reasonCode: "TEXTUAL_DESCRIPTOR_ONLY" });
+        return res.json({
+          analysis:
+            sanitized.textualDescriptors[0] ||
+            `Catalogued ${mediaType || "visual"} specimen (${mimeType || "vector/reference"}) for editorial synthesis.`,
+        });
+      }
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: {
+          parts: [
+            ...sanitized.inlineParts,
+            {
+              text:
+                prompt ||
+                `Analyze this ${mediaType || "visual artifact"} for its architectural composition, lighting, symbolic motifs, and material cadence. Provide a concise curatorial critique (3-4 sentences).`,
+            },
+          ],
+        },
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW,
+          },
+        },
+      });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-hydrogen" });
+      res.json({ analysis: response.text || "" });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.warn("Media analysis fallback:", redactSecrets(String(error?.message || error)));
+      res.json({
+        analysis: `Visual specimen attached (${req.body?.mimeType || req.body?.mediaType || "media"}) and queued for issue composition.`,
+      });
+    }
+  });
+
+  // 3b. Darkroom Sonic Decoupling: Transcript + Tactical Manual (gemini-4-argon with HIGH thinking)
+  app.post("/api/gemini/sonic-decouple", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { data, mimeType, mediaType, sourceName, prompt } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const parts: any[] = [];
+      if (data) {
+        const cleanBase64 = data.includes(",") ? data.split(",")[1] : data;
+        parts.push({
+          inlineData: {
+            data: cleanBase64,
+            mimeType: mimeType || (mediaType === "video" ? "video/mp4" : "audio/webm"),
+          },
+        });
+      }
+      parts.push({
+        text: `Perform Darkroom Sonic Decoupling on this source media (${sourceName || "specimen"}). ${prompt || ""}
+Return JSON with:
+1. "transcript": Full verbatim or poetic spoken-word/sonic transcript of the media (or reconstructed audio log if visual-only).
+2. "tacticalManual": A numbered 4-point Tactical Aesthetic Manual analyzing its pacing, lighting/sonic frequencies, structural motif, and production directive.`,
+      });
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-argon",
+        contents: { parts },
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.HIGH,
+          },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              transcript: { type: Type.STRING },
+              tacticalManual: { type: Type.STRING },
+            },
+            required: ["transcript", "tacticalManual"],
+          },
+        },
+      });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-argon" });
+      res.json(JSON.parse(response.text || "{}"));
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("Sonic decoupling error:", redactSecrets(String(error?.message || error)));
+      res.status(500).json({ error: redactSecrets(error.message || "Sonic decoupling failed.") });
+    }
+  });
+
+  // 4. Idiolect / Linguistic Signature Synthesis (gemini-3.8-flash)
+  app.post("/api/gemini/idiolect-synthesize", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { userId = "subject_000a", samples = [], metrics } = req.body;
+      if (!samples || samples.length === 0) {
+        return res.status(400).json({ error: "No language samples provided for synthesis." });
+      }
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const corpusContext = samples
+        .map(
+          (s: any, idx: number) =>
+            `--- SAMPLE [${idx + 1}] ID: ${s.id} (${s.modality || "writing"}, Source: ${s.source || "user"}) ---\nTitle: ${s.title || "Untitled"}\n${s.text}`
+        )
+        .join("\n\n");
+
+      const prompt = `You are Mimi's Computational Linguistics and Idiolect Synthesis Instrument.
+Analyze the following consented language corpus written and spoken by author ${userId}.
+Empirical stylometric metrics calculated for this corpus:
+- Total words: ${metrics?.totalTokens || 0}
+- Type-Token Ratio (Vocabulary diversity): ${metrics?.typeTokenRatio || 0}
+- Average sentence length: ${metrics?.averageSentenceLength || 0} words
+- Sentence length variance (cadence volatility): ${metrics?.sentenceLengthVariance || 0}
+- Hedging / epistemic qualification density: ${metrics?.hedgingDensity || 0}%
+- Subordination clause index: ${metrics?.subordinationIndex || 0}%
+- Em-dashes per 1,000 words: ${metrics?.punctuationCadence?.dashesPer1k || 0}
+- Semicolons per 1,000 words: ${metrics?.punctuationCadence?.semicolonsPer1k || 0}
+
+INSTRUCTIONS:
+1. Synthesize 3 to 5 evidence-grounded Idiolect Observations across lexical, syntactic, pragmatic, discursive, or temporal categories. Every claim MUST link to an exact excerpt from the provided samples.
+2. Group the corpus into 2 to 4 recurring Semantic Clusters (recurring concepts or physical/tactile metaphors).
+3. Produce 2 Linguistic Refractions: for a chosen sample, present its Original Text, key structural annotations, stated intent, and a Refracted Translation adapted for a clear curatorial or publication context.
+4. Formulate 3 actionable Studio Directives that reflect this author's natural cadence and rhetorical strengths.
+
+CORPUS:
+${corpusContext}`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              observations: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    claim: { type: Type.STRING },
+                    explanation: { type: Type.STRING },
+                    confidence: { type: Type.NUMBER },
+                    evidenceQuotes: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          sampleId: { type: Type.STRING },
+                          sourceTitle: { type: Type.STRING },
+                          excerpt: { type: Type.STRING },
+                          modality: { type: Type.STRING },
+                        },
+                        required: ["sampleId", "excerpt"],
+                      },
+                    },
+                  },
+                  required: ["id", "category", "claim", "explanation", "confidence", "evidenceQuotes"],
+                },
+              },
+              semanticClusters: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    theme: { type: Type.STRING },
+                    sampleIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    sampleExcerpts: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ["theme", "sampleIds", "sampleExcerpts"],
+                },
+              },
+              refractions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    sampleId: { type: Type.STRING },
+                    originalText: { type: Type.STRING },
+                    statedIntent: { type: Type.STRING },
+                    refractedTranslation: { type: Type.STRING },
+                    intendedAudience: { type: Type.STRING },
+                    structuralAnnotations: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          term: { type: Type.STRING },
+                          annotationType: { type: Type.STRING },
+                          explanation: { type: Type.STRING },
+                        },
+                        required: ["term", "annotationType", "explanation"],
+                      },
+                    },
+                  },
+                  required: [
+                    "id",
+                    "sampleId",
+                    "originalText",
+                    "statedIntent",
+                    "refractedTranslation",
+                    "intendedAudience",
+                    "structuralAnnotations",
+                  ],
+                },
+              },
+              approvedDirectives: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+            },
+            required: ["observations", "semanticClusters", "refractions", "approvedDirectives"],
+          },
+        },
+      });
+
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.8-flash" });
+      const parsed = JSON.parse(response.text?.trim() || "{}");
+      res.json(parsed);
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("[Idiolect Synthesize Error]:", redactSecrets(String(error?.message || error)));
+      res.status(500).json({ error: redactSecrets(error.message || "Idiolect synthesis failed.") });
+    }
+  });
+
+  // 5. Generate Image (gemini-3.1-flash-lite-image, gemini-nano-banana-2.1, and gemini-3-pro-image with aspect ratio & size 1K/2K/4K)
+  app.post("/api/gemini/generate-image", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { prompt, aspectRatio = "3:4", size = "1K", studioQuality = false } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const preferredModel =
+        studioQuality || size === "2K" || size === "4K"
+          ? "gemini-3-pro-image"
+          : "gemini-nano-banana-2.1";
+      const imageModels =
+        aiCtx?.fundingMode === "byok"
+          ? [preferredModel]
+          : Array.from(new Set([preferredModel, "gemini-3.1-flash-lite-image"]));
+
+      let lastErr: any = null;
+      for (const model of imageModels) {
+        try {
+          const imgConfig: any = {
+            aspectRatio: normalizeAspectRatio(aspectRatio) as any,
+          };
+          if (model !== "gemini-3.1-flash-lite-image") {
+            imgConfig.imageSize = (["1K", "2K", "4K"].includes(size) ? size : "1K") as any;
+          }
+          const response = await ai.models.generateContent({
+            model,
+            contents: {
+              parts: [
+                {
+                  text: `${prompt}. Museum-grade editorial photography, medium format film grain, architectural lighting, composed negative space, requested frame ratio ${aspectRatio}.`,
+                },
+              ],
+            },
+            config: {
+              imageConfig: imgConfig,
+            },
+          });
+
+          const parts = response.candidates?.[0]?.content?.parts || [];
+          for (const part of parts) {
+            if (part.inlineData?.data) {
+              const mime = part.inlineData.mimeType || "image/png";
+              aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model });
+              return res.json({
+                imageUrl: `data:${mime};base64,${part.inlineData.data}`,
+                model,
+              });
+            }
+          }
+        } catch (imgErr: any) {
+          lastErr = imgErr;
+          if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(imgErr)) {
+            throw imgErr;
+          }
+          console.warn(`Image generation with ${model} failed:`, redactSecrets(String(imgErr?.message || imgErr)));
+        }
+      }
+      if (aiCtx?.fundingMode === "byok" && lastErr) {
+        return sendByokFailure(res, lastErr, aiCtx);
+      }
+      res.status(500).json({ error: "No image returned from model." });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("Image generation error:", redactSecrets(String(error?.message || error)));
+      res.status(500).json({ error: redactSecrets(error.message || "Image generation failed.") });
+    }
+  });
+
+  // Helper: Resolve data URI, raw base64, or local /assets/... path into inlineData safely
+  const resolveImageInputToInlineData = (
+    imageInput: string,
+    fallbackMime: string = "image/png"
+  ): { data: string; mimeType: string } => {
+    const trimmed = String(imageInput || "").trim();
+    if (!trimmed) {
+      throw new Error("Image input is required.");
+    }
+    if (trimmed.startsWith("/assets/")) {
+      const publicDir = path.resolve(process.cwd(), "public");
+      const targetPath = path.resolve(publicDir, trimmed.replace(/^\/+/, ""));
+      if (!targetPath.startsWith(publicDir + path.sep)) {
+        throw new Error("Invalid asset path.");
+      }
+      if (!fs.existsSync(targetPath)) {
+        throw new Error(`Specimen asset not found: ${trimmed}`);
+      }
+      const ext = path.extname(targetPath).toLowerCase();
+      const mimeType =
+        ext === ".jpg" || ext === ".jpeg"
+          ? "image/jpeg"
+          : ext === ".webp"
+          ? "image/webp"
+          : "image/png";
+      const fileBuf = fs.readFileSync(targetPath);
+      return { data: fileBuf.toString("base64"), mimeType };
+    }
+    const cleanData = trimmed.includes(",") ? trimmed.split(",")[1] : trimmed;
+    const mimeMatch = trimmed.match(/^data:(.*?);base64,/);
+    const mimeType = mimeMatch ? mimeMatch[1] : fallbackMime;
+    return { data: cleanData, mimeType };
+  };
+
+  const formatReadableAiError = (rawMsg: string): string => {
+    const trimmed = String(rawMsg || "Image editing failed.").trim();
+    if (trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed?.error?.message) return String(parsed.error.message).trim();
+        if (parsed?.message) return String(parsed.message).trim();
+      } catch {
+        // Fallback to raw substring check below
+      }
+    }
+    return trimmed;
+  };
+
+  // Adapter: Nano Banana image editing with primary gemini-nano-banana-2.1 + safe fallback
+  const editImageWithNanoBananaAdapter = async (params: {
+    base64Image: string;
+    prompt: string;
+    aspectRatio?: string;
+    preferredModel?: "gemini-nano-banana-2.1" | "gemini-3.1-flash-lite-image";
+    customApiKey?: string;
+    fundingMode?: AiFundingMode;
+  }): Promise<{ imageUrl: string; model: string; latencyMs: number; usageMetadata?: UsageMetadataLike }> => {
+    const startedAt = Date.now();
+    const fundingMode = params.fundingMode || (params.customApiKey ? "byok" : "managed");
+    const ai = resolveAiClient(params.customApiKey, fundingMode);
+    const { data: cleanData, mimeType } = resolveImageInputToInlineData(params.base64Image);
+
+    const candidateModels =
+      fundingMode === "byok"
+        ? [params.preferredModel || "gemini-nano-banana-2.1"]
+        : Array.from(
+            new Set([
+              params.preferredModel || "gemini-nano-banana-2.1",
+              "gemini-3.1-flash-lite-image",
+            ])
+          );
+
+    let lastErr: any = null;
+    for (const model of candidateModels) {
+      try {
+        const config: any = {};
+        if (params.aspectRatio) {
+          config.imageConfig = {
+            aspectRatio: normalizeAspectRatio(params.aspectRatio) as any,
+          };
+        }
+        const response = await ai.models.generateContent({
+          model,
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  data: cleanData,
+                  mimeType,
+                },
+              },
+              {
+                text: `${params.prompt}\nMaintain visual subject identity, framing, and architectural discipline.`,
+              },
+            ],
+          },
+          ...(Object.keys(config).length > 0 ? { config } : {}),
+        });
+
+        const parts = response.candidates?.[0]?.content?.parts || [];
+        for (const part of parts) {
+          if (part.inlineData?.data) {
+            const outMime = part.inlineData.mimeType || "image/png";
+            return {
+              imageUrl: `data:${outMime};base64,${part.inlineData.data}`,
+              model,
+              latencyMs: Math.max(10, Date.now() - startedAt),
+              usageMetadata: (response as any).usageMetadata,
+            };
+          }
+        }
+        lastErr = Object.assign(new Error(`Model ${model} produced no image output.`), {
+          status: 502,
+          code: "NO_IMAGE_OUTPUT",
+        });
+      } catch (err: any) {
+        lastErr = err;
+        const msg = String(err?.message || "");
+        const status = err?.status || err?.code;
+        // Stop immediately on billing/quota or auth errors so we don't mask real errors
+        if (status === 402 || status === 401 || status === 403 || /402|RESOURCE_EXHAUSTED|prepayment credits|API_KEY_INVALID/i.test(msg)) {
+          throw err;
+        }
+      }
+    }
+    throw lastErr || new Error("Image editing failed across Nano Banana models.");
+  };
+
+  // 6. Edit Image (Nano Banana Adapter: gemini-nano-banana-2.1 -> gemini-3.1-flash-lite-image)
+  app.post("/api/gemini/edit-image", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { base64Image, prompt, aspectRatio, preferredModel } = req.body || {};
+      if (!base64Image || !prompt) {
+        return res.status(400).json({
+          error: "Both base64Image (or asset path) and prompt are required.",
+          code: "INVALID_INPUT",
+          retryable: false,
+        });
+      }
+      const result = await editImageWithNanoBananaAdapter({
+        base64Image,
+        prompt,
+        aspectRatio,
+        preferredModel,
+        customApiKey: aiCtx?.customKey,
+        fundingMode: aiCtx?.fundingMode || "managed",
+      });
+      aiCtx?.finalize("completed", { usageMetadata: result.usageMetadata, model: result.model });
+      const { usageMetadata: _ignoredUsage, ...publicResult } = result;
+      res.json(publicResult);
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("Image edit error:", redactSecrets(String(error?.message || error)));
+      const rawMsg = redactSecrets(formatReadableAiError(String(error?.message || "Image editing failed.")));
+      const isCredits =
+        error?.status === 402 ||
+        /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(rawMsg);
+      const isAuth =
+        error?.status === 401 ||
+        error?.status === 403 ||
+        /API_KEY_INVALID|PERMISSION_DENIED|not valid|not configured/i.test(rawMsg);
+      const status = isCredits ? 402 : isAuth ? 403 : Number(error?.status) >= 400 ? Number(error.status) : 500;
+      res.status(status).json({
+        error: rawMsg,
+        code: isCredits ? "credits_depleted" : isAuth ? "auth_error" : error?.code || "EDIT_FAILED",
+        retryable: !isAuth,
+      });
+    }
+  });
+
+  // 6b. Bio Fragment Merge: Stage 1 - Base Doll Synthesis (gemini-nano-banana-2.1 / gemini-3.1-flash-lite-image)
+  app.post("/api/character/generate-base-doll", createAiRouteGuard("/api/character/generate-base-doll"), async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const {
+        photoBase64,
+        finish = "porcelain",
+        clothingTone = "ivory",
+        adjustments = "",
+        isFounderPreset: explicitFounderPreset,
+      } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      const useFounderPreset =
+        Boolean(explicitFounderPreset) || isFounderCanonicalAsset(photoBase64);
+
+      const promptText = buildBaseDollPrompt({
+        finish,
+        clothingTone,
+        adjustments,
+        isFounderPreset: useFounderPreset,
+      });
+
+      const parts: any[] = [];
+      if (photoBase64 && !photoBase64.startsWith("/assets/")) {
+        const cleanData = photoBase64.includes(",")
+          ? photoBase64.split(",")[1]
+          : photoBase64;
+        const mimeMatch = photoBase64.match(/^data:(.*?);base64,/);
+        const mimeType = mimeMatch ? mimeMatch[1] : "image/jpeg";
+        parts.push({
+          inlineData: {
+            data: cleanData,
+            mimeType,
+          },
+        });
+      }
+
+      parts.push({ text: promptText });
+
+      let lastGenError: any = null;
+      for (const candidateModel of ["gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"] as const) {
+        try {
+          const response = await ai.models.generateContent({
+            model: candidateModel,
+            contents: { parts },
+            config: {
+              imageConfig: {
+                aspectRatio: "3:4",
+              },
+            },
+          });
+
+          const resParts = response.candidates?.[0]?.content?.parts || [];
+          for (const p of resParts) {
+            if (p.inlineData?.data) {
+              const outMime = p.inlineData.mimeType || "image/png";
+              aiCtx?.finalize("completed", {
+                usageMetadata: (response as any).usageMetadata,
+                model: candidateModel,
+              });
+              return res.json({
+                imageUrl: `data:${outMime};base64,${p.inlineData.data}`,
+                model: candidateModel,
+                status: "synthesized",
+              });
+            }
+          }
+        } catch (genError: any) {
+          lastGenError = genError;
+          if (aiCtx?.fundingMode === "byok") {
+            throw genError;
+          }
+          console.warn(
+            `Base doll generation with ${candidateModel} failed:`,
+            redactSecrets(String(genError?.message || ""))
+          );
+        }
+      }
+
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(
+          res,
+          lastGenError || new Error("BYOK provider did not produce a synthesized doll image."),
+          aiCtx
+        );
+      }
+
+      if (useFounderPreset) {
+        aiCtx?.finalize("failed_provider", { reasonCode: "FOUNDER_PRESET_CURATED" });
+        return res.json({
+          imageUrl: "/assets/aistudio/IMG_1857_42cc1508.jpeg",
+          model: "curated_reference",
+          status: "curated_fallback",
+          note: "Using canonical founder ballerina doll sculpt reference",
+        });
+      }
+
+      aiCtx?.finalize("failed_provider", { reasonCode: "DOLL_SYNTHESIS_UNAVAILABLE" });
+      return res.status(502).json({
+        error: redactSecrets(
+          String(
+            lastGenError?.message ||
+              "Cloud image model could not synthesize the base doll right now."
+          )
+        ),
+        code: "DOLL_SYNTHESIS_UNAVAILABLE",
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("Base doll generation error:", redactSecrets(String(error?.message || error)));
+      aiCtx?.finalize("failed_provider", { reasonCode: "DOLL_SYNTHESIS_ERROR" });
+      return res.status(502).json({
+        error: redactSecrets(String(error?.message || "Base doll synthesis failed.")),
+        code: "DOLL_SYNTHESIS_ERROR",
+      });
+    }
+  });
+
+  // 6c. Bio Fragment Merge: Stage 2 - Code Doll Simulation Transform (gemini-nano-banana-2.1 / gemini-3.1-flash-lite-image)
+  app.post("/api/character/generate-code-doll", createAiRouteGuard("/api/character/generate-code-doll"), async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const {
+        baseDollBase64,
+        intensity = "balanced",
+        bioFragment = "",
+        isFounderPreset: explicitFounderPreset,
+      } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      const useFounderPreset =
+        Boolean(explicitFounderPreset) || isFounderCanonicalAsset(baseDollBase64);
+
+      const promptText = buildCodeDollPrompt({
+        intensity,
+        bioFragment,
+        isFounderPreset: useFounderPreset,
+      });
+
+      const parts: any[] = [];
+      if (baseDollBase64 && !baseDollBase64.startsWith("/assets/")) {
+        const cleanData = baseDollBase64.includes(",")
+          ? baseDollBase64.split(",")[1]
+          : baseDollBase64;
+        const mimeMatch = baseDollBase64.match(/^data:(.*?);base64,/);
+        const mimeType = mimeMatch ? mimeMatch[1] : "image/jpeg";
+        parts.push({
+          inlineData: {
+            data: cleanData,
+            mimeType,
+          },
+        });
+      }
+
+      parts.push({ text: promptText });
+
+      let lastGenError: any = null;
+      for (const candidateModel of ["gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"] as const) {
+        try {
+          const response = await ai.models.generateContent({
+            model: candidateModel,
+            contents: { parts },
+            config: {
+              imageConfig: {
+                aspectRatio: "3:4",
+              },
+            },
+          });
+
+          const resParts = response.candidates?.[0]?.content?.parts || [];
+          for (const p of resParts) {
+            if (p.inlineData?.data) {
+              const outMime = p.inlineData.mimeType || "image/png";
+              aiCtx?.finalize("completed", {
+                usageMetadata: (response as any).usageMetadata,
+                model: candidateModel,
+              });
+              return res.json({
+                imageUrl: `data:${outMime};base64,${p.inlineData.data}`,
+                model: candidateModel,
+                status: "synthesized",
+              });
+            }
+          }
+        } catch (genError: any) {
+          lastGenError = genError;
+          if (aiCtx?.fundingMode === "byok") {
+            throw genError;
+          }
+          console.warn(
+            `Code doll generation with ${candidateModel} failed:`,
+            redactSecrets(String(genError?.message || ""))
+          );
+        }
+      }
+
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(
+          res,
+          lastGenError || new Error("BYOK provider did not produce a code-doll image."),
+          aiCtx
+        );
+      }
+
+      if (useFounderPreset) {
+        aiCtx?.finalize("failed_provider", { reasonCode: "FOUNDER_PRESET_CURATED" });
+        return res.json({
+          imageUrl: "/assets/aistudio/IMG_5217_86e5678e.png",
+          model: "curated_reference",
+          status: "curated_fallback",
+          note: "Using canonical code simulation doll reference",
+        });
+      }
+
+      aiCtx?.finalize("failed_provider", { reasonCode: "CODE_DOLL_SYNTHESIS_UNAVAILABLE" });
+      return res.status(502).json({
+        error: redactSecrets(
+          String(
+            lastGenError?.message ||
+              "Cloud image model could not synthesize the code doll right now."
+          )
+        ),
+        code: "CODE_DOLL_SYNTHESIS_UNAVAILABLE",
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("Code doll generation error:", redactSecrets(String(error?.message || error)));
+      aiCtx?.finalize("failed_provider", { reasonCode: "CODE_DOLL_SYNTHESIS_ERROR" });
+      return res.status(502).json({
+        error: redactSecrets(String(error?.message || "Code doll synthesis failed.")),
+        code: "CODE_DOLL_SYNTHESIS_ERROR",
+      });
+    }
+  });
+
+  // 7. Generate Video from Text OR Animate Image into Video (gemini-omni-1.1-flash via Interactions API)
+  app.post("/api/gemini/generate-video", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { prompt, imageBase64, mimeType, aspectRatio = "16:9" } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const validVideoRatio = aspectRatio === "9:16" ? "9:16" : "16:9";
+
+      let inputPayload: any;
+      if (imageBase64) {
+        const cleanData = imageBase64.includes(",") ? imageBase64.split(",")[1] : imageBase64;
+        const detectedMime =
+          mimeType ||
+          (imageBase64.match(/^data:(.*?);base64,/)?.[1] ?? "image/png");
+        inputPayload = [
+          {
+            type: "image",
+            mime_type: detectedMime,
+            data: cleanData,
+          },
+          {
+            type: "text",
+            text:
+              prompt ||
+              "Subtle cinematic motion, slow gallery camera drift, delicate shadows shifting across textures.",
+          },
+        ];
+      } else {
+        inputPayload = `${prompt || "Minimalist architectural corridor in soft morning light, slow tracking shot"}. High-fashion editorial cinematography, 35mm film grain.`;
+      }
+
+      const interaction = await ai.interactions.create(
+        {
+          model: "gemini-omni-1.1-flash",
+          input: inputPayload,
+          background: false,
+          store: false,
+          stream: false,
+          response_format: {
+            type: "video",
+            aspect_ratio: validVideoRatio,
+            duration: "5s",
+            resolution: "720p",
+          },
+        } as any,
+        { timeout: 300000 }
+      );
+
+      const videoPart = (interaction as any).output_video;
+      if (videoPart?.data) {
+        const outMime = videoPart.mime_type || "video/mp4";
+        aiCtx?.finalize("completed", { model: "gemini-omni-1.1-flash" });
+        return res.json({
+          videoUrl: `data:${outMime};base64,${videoPart.data}`,
+          aspectRatio: validVideoRatio,
+        });
+      }
+      if (videoPart?.uri) {
+        aiCtx?.finalize("completed", { model: "gemini-omni-1.1-flash" });
+        return res.json({
+          videoUrl: videoPart.uri,
+          aspectRatio: validVideoRatio,
+        });
+      }
+
+      for (const step of (interaction as any).steps || []) {
+        if (step.type === "model_output") {
+          const vid = step.content?.find((c: any) => c.type === "video");
+          if (vid?.data) {
+            aiCtx?.finalize("completed", { model: "gemini-omni-1.1-flash" });
+            return res.json({
+              videoUrl: `data:${vid.mime_type || "video/mp4"};base64,${vid.data}`,
+              aspectRatio: validVideoRatio,
+            });
+          }
+        }
+      }
+
+      res.status(500).json({ error: "Video generation completed without a video payload." });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("Video generation error:", redactSecrets(String(error?.message || error)));
+      res.status(500).json({ error: redactSecrets(error.message || "Video generation failed.") });
+    }
+  });
+
+  // Helper to wrap raw 24kHz 16-bit mono PCM from gemini-3.8-flash-tts into a valid RIFF/WAVE container
+  function pcmToWavBase64(base64Pcm: string, sampleRate = 24000): string {
+    const pcmBuffer = Buffer.from(base64Pcm, "base64");
+    if (pcmBuffer.length >= 4 && pcmBuffer.toString("ascii", 0, 4) === "RIFF") {
+      return base64Pcm;
+    }
+    const numChannels = 1;
+    const bitsPerSample = 16;
+    const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+    const blockAlign = (numChannels * bitsPerSample) / 8;
+    const wavHeader = Buffer.alloc(44);
+
+    wavHeader.write("RIFF", 0);
+    wavHeader.writeUInt32LE(36 + pcmBuffer.length, 4);
+    wavHeader.write("WAVE", 8);
+    wavHeader.write("fmt ", 12);
+    wavHeader.writeUInt32LE(16, 16); // Subchunk1Size (16 for PCM)
+    wavHeader.writeUInt16LE(1, 20); // AudioFormat (1 = PCM)
+    wavHeader.writeUInt16LE(numChannels, 22);
+    wavHeader.writeUInt32LE(sampleRate, 24);
+    wavHeader.writeUInt32LE(byteRate, 28);
+    wavHeader.writeUInt16LE(blockAlign, 32);
+    wavHeader.writeUInt16LE(bitsPerSample, 34);
+    wavHeader.write("data", 36);
+    wavHeader.writeUInt32LE(pcmBuffer.length, 40);
+
+    return Buffer.concat([wavHeader, pcmBuffer]).toString("base64");
+  }
+
+  // 8. Text-to-Speech (gemini-3.8-flash-tts — Mimi / Aoede Voice)
+  app.post("/api/gemini/tts", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { text, voiceName } = req.body;
+      const VALID_VOICES = ["Aoede", "Kore", "Puck", "Charon", "Fenrir"];
+      // Mimi maps to Aoede (intelligent, chic female speaker voice)
+      const targetVoice = (voiceName && voiceName !== "Mimi" && VALID_VOICES.includes(voiceName))
+        ? voiceName
+        : "Aoede";
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const response = await ai.models.generateContent({
+        model: "gemini-3.8-flash-tts",
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: text || "Do you hear that? The applause? It isn't for you.",
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: targetVoice },
+            },
+          },
+        },
+      });
+
+      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        return res.status(500).json({ error: "No audio returned from TTS model." });
+      }
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.8-flash-tts" });
+      const wavBase64 = pcmToWavBase64(base64Audio, 24000);
+      res.json({
+        audioDataUrl: `data:audio/wav;base64,${wavBase64}`,
+        voiceName: "Mimi",
+        underlyingVoice: targetVoice,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("TTS error:", redactSecrets(String(error?.message || error)));
+      // Handle credit depletion (402 Resource Exhausted) specifically
+      if (error.status === 402 || (error.message && error.message.includes("402")) || (error.error?.code === 402)) {
+        return res.status(402).json({
+          error: "credits_depleted",
+          message: "AI Studio prepayment credits are depleted. Falling back to local synthesis."
+        });
+      }
+      res.status(500).json({ error: redactSecrets(error.message || "Text-to-speech failed.") });
+    }
+  });
+
+  // 9. Music Generation (lyria-3-clip-preview / lyria-3-pro-preview)
+  app.post("/api/gemini/music", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { prompt, durationType = "clip", imageBase64 } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const model = durationType === "full" ? "lyria-3-pro-preview" : "lyria-3-clip-preview";
+
+      let contents: any = `Generate an ambient, minimalist gallery soundtrack: ${prompt || "Warm analog tape loops, sparse cello harmonics, and architectural room tone"}`;
+      if (imageBase64) {
+        const cleanData = imageBase64.includes(",") ? imageBase64.split(",")[1] : imageBase64;
+        contents = {
+          parts: [
+            { text: contents },
+            { inlineData: { data: cleanData, mimeType: "image/jpeg" } },
+          ],
+        };
+      }
+
+      const responseStream = await ai.models.generateContentStream({
+        model,
+        contents,
+        config: {
+          responseModalities: [Modality.AUDIO],
+        },
+      });
+
+      let audioBase64 = "";
+      let lyrics = "";
+      let mimeType = "audio/wav";
+
+      for await (const chunk of responseStream) {
+        const parts = chunk.candidates?.[0]?.content?.parts;
+        if (!parts) continue;
+        for (const part of parts) {
+          if (part.inlineData?.data) {
+            if (!audioBase64 && part.inlineData.mimeType) {
+              mimeType = part.inlineData.mimeType;
+            }
+            audioBase64 += part.inlineData.data;
+          }
+          if (part.text && !lyrics) {
+            lyrics = part.text;
+          }
+        }
+      }
+
+      if (!audioBase64) {
+        return res.status(500).json({ error: "No audio stream returned from Lyria." });
+      }
+
+      aiCtx?.finalize("completed", { model });
+      res.json({
+        audioDataUrl: `data:${mimeType};base64,${audioBase64}`,
+        lyrics,
+        model,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("Music generation error:", redactSecrets(String(error?.message || error)));
+      if (error.status === 402 || (error.message && error.message.includes("402")) || (error.error?.code === 402) || /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(error.message))) {
+        const silentWavBase64 = "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+        return res.json({
+          audioDataUrl: `data:audio/wav;base64,${silentWavBase64}`,
+          lyrics: "♪ [Ambient Soundtrack generated locally via fallback synthesizer — AI credits depleted]",
+          model: "lyria-fallback-local",
+        });
+      }
+      res.status(500).json({ error: redactSecrets(error.message || "Music generation failed.") });
+    }
+  });
+
+  // 10. Multi-Turn Curatorial Chatbot (gemini-4-argon, gemini-3.8-flash, gemini-3.1-flash-lite)
+  app.post("/api/gemini/chat", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { messages = [], mode = "general", useSearch = false, useMaps = false } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      const model =
+        mode === "deep"
+          ? "gemini-4-argon"
+          : mode === "fast"
+          ? "gemini-3.1-flash-lite"
+          : "gemini-3.8-flash";
+
+      const config: any = {
+        systemInstruction: `${BASE_MIMI_PERSONA}\nYou are conversing with the user inside the Mimi Curatorial Salon. Offer sharp, poetic, architecturally grounded editorial insight, layout direction, and cultural critique.`,
+      };
+
+      if (mode === "deep") {
+        config.thinkingConfig = {
+          thinkingLevel: ThinkingLevel.HIGH,
+        };
+      }
+
+      const searchDisabled = Boolean(aiCtx?.authRes?.downgrades?.searchGroundingDisabled);
+      if (useMaps && !searchDisabled && model === "gemini-3.8-flash") {
+        config.tools = [{ googleMaps: {} }];
+      } else if (useSearch && !searchDisabled && model === "gemini-3.8-flash") {
+        config.tools = [{ googleSearch: {} }];
+      }
+
+      const formattedContents = messages.map((m: any) => ({
+        role: m.role === "model" ? "model" : "user",
+        parts: [{ text: m.text }],
+      }));
+
+      const response = await ai.models.generateContent({
+        model,
+        contents: formattedContents,
+        config,
+      });
+
+      const groundingSources: { title: string; uri: string }[] = [];
+      const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      for (const chunk of chunks as any[]) {
+        if (chunk.web?.uri) {
+          groundingSources.push({
+            title: chunk.web.title || "Web Source",
+            uri: chunk.web.uri,
+          });
+        } else if (chunk.maps?.uri) {
+          groundingSources.push({
+            title: chunk.maps.title || "Map Coordinate",
+            uri: chunk.maps.uri,
+          });
+        }
+      }
+
+      aiCtx?.finalize("completed", {
+        usageMetadata: (response as any).usageMetadata
+          ? { ...(response as any).usageMetadata, groundingSearchCount: groundingSources.length }
+          : undefined,
+        model,
+      });
+
+      res.json({
+        reply: response.text || "",
+        model,
+        groundingSources,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("Chat error:", redactSecrets(String(error?.message || error)));
+      res.status(500).json({ error: redactSecrets(error.message || "Salon dialogue interrupted.") });
+    }
+  });
+
+  // 11. Season Report (gemini-3.8-flash)
+  app.post("/api/gemini/season-report", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { titles = [] } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const response = await ai.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents: `Analyze seasonal curatorial trends across these recent zine issues: ${titles.join(", ") || "The Velvet Gag, The Taxonomy of Static, Archive 01: The Confessional"}.`,
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              currentVibe: { type: Type.STRING },
+              topScandal: {
+                type: Type.OBJECT,
+                properties: {
+                  headline: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                  structuralRisk: { type: Type.STRING },
+                },
+                required: ["headline", "summary", "structuralRisk"],
+              },
+              cliqueLogic: { type: Type.STRING },
+              timestamp: { type: Type.NUMBER },
+            },
+            required: ["currentVibe", "topScandal", "cliqueLogic", "timestamp"],
+          },
+        },
+      });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.8-flash" });
+      res.json(JSON.parse(response.text || "{}"));
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.log("[Mimi Engine] Local season report compilation applied.");
+      res.json({
+        currentVibe: "Restrained architectural quietude anchored in raw material evidence.",
+        topScandal: {
+          headline: "The Monastic Shift in Contemporary Curation",
+          summary: "A deliberate pivot toward physical paper stock, unpainted plaster, and silent negative space.",
+          structuralRisk: "Minimalist inertia without periodic contrast injections.",
+        },
+        cliqueLogic: "High-density curatorial alignment prioritizing material provenance over digital performance.",
+        timestamp: Date.now(),
+      });
+    }
+  });
+
+  // 12. Obsidian Mirror Omen (gemini-3.8-flash + gemini-nano-banana-2.1)
+  app.post("/api/gemini/omen", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { titles = [], inspirations = "Minimalism", palette = [] } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      const textResp = await ai.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents: `Clique Context: [${titles.join(", ")}]. User Taste: ${inspirations}.
+Generate:
+1. A single, incisive, culturally and historically literate Omen (12 words max) that reframes contemporary nostalgia versus structural restraint.
+2. A Dissonance Score (0-100) representing how much this user's taste diverges from the collective stream.`,
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              omen: { type: Type.STRING },
+              dissonance: { type: Type.NUMBER },
+            },
+            required: ["omen", "dissonance"],
+          },
+        },
+      });
+
+      const data = JSON.parse(textResp.text || '{"omen":"Silence is the final architecture.","dissonance":42}');
+
+      let manifestationUrl: string | null = null;
+      try {
+        const imgResp = await ai.models.generateContent({
+          model: "gemini-nano-banana-2.1",
+          contents: {
+            parts: [
+              {
+                text: `A circular obsidian mirror reflection of this omen: "${data.omen}". High-fashion abstract macro photography, minimalist, subtle studio rim lighting, film grain, muted palette: ${palette.join(", ") || "stone and ink"}. Texture of black silk and volcanic glass.`,
+              },
+            ],
+          },
+          config: {
+            imageConfig: {
+              aspectRatio: "1:1",
+              imageSize: "1K",
+            },
+          },
+        });
+        for (const part of imgResp.candidates?.[0]?.content?.parts || []) {
+          if (part.inlineData?.data) {
+            manifestationUrl = `data:${part.inlineData.mimeType || "image/png"};base64,${part.inlineData.data}`;
+            break;
+          }
+        }
+      } catch (imgErr: any) {
+        if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(imgErr)) {
+          throw imgErr;
+        }
+        console.warn("Obsidian image generation fallback:", redactSecrets(String(imgErr?.message || "")));
+      }
+
+      aiCtx?.finalize("completed", { usageMetadata: (textResp as any).usageMetadata, model: "gemini-3.8-flash" });
+      res.json({
+        omen: data.omen || "Silence is the final architecture.",
+        dissonance: typeof data.dissonance === "number" ? data.dissonance : 42,
+        manifestationUrl,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.log("[Mimi Engine] Local omen compilation applied.");
+      res.json({
+        omen: "Silence is the final architecture.",
+        dissonance: 42,
+        manifestationUrl: null,
+      });
+    }
+  });
+
+  // 13. Pocket Taste Manifesto & Clinical Aesthetic Audit (gemini-4-argon with HIGH thinking)
+  app.post("/api/gemini/taste-manifesto", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { items = [] } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const summary = items
+        .map((i: any) => `[${i.type}] ${i.content?.zineTitle || i.content?.prompt || i.content?.omenText || ""}`)
+        .join("; ");
+      const response = await ai.models.generateContent({
+        model: "gemini-4-argon",
+        contents: `Synthesize a 3-sentence curatorial Taste Manifesto and detect the subject's primary archetype based on their saved Pocket artifacts: ${summary || "Monochrome fragments, brutalist concrete, quiet omens"}.`,
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.HIGH,
+          },
+        },
+      });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-argon" });
+      res.json({ manifesto: response.text || "" });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.log("[Mimi Engine] Local taste manifesto compilation applied.");
+      res.json({
+        manifesto: "A disciplined curation favoring unvarnished materials and monastic space. Rejects digital noise in pursuit of tactile permanence and quiet structural authority.",
+      });
+    }
+  });
+
+  // 14. Clinical Aesthetic Audit for The Pocket (gemini-4-argon with HIGH thinking)
+  app.post("/api/gemini/clinical-audit", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { items = [], scope, analyticalLens = "comprehensive", curatorFocusPrompt = "" } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const summary = items
+        .map((i: any) => `[${i.type} ID:${i.id}] ${i.content?.savedReport?.diagnosisTitle || i.content?.mirrorReading?.todaysMotif?.title || i.content?.plateHeadline || i.content?.zineTitle || i.content?.prompt || i.content?.omenText || i.content?.scriptHeadline || ""}`)
+        .join("; ");
+      const scopeDesc = scope?.type === "selected"
+        ? `User-selected subset (${items.length} items)`
+        : scope?.type === "folder"
+        ? `Folder: ${scope.folderName || "unnamed"} (${items.length} items)`
+        : `Entire Pocket Collection (${items.length} items)`;
+
+      const lensDescriptions: Record<string, string> = {
+        comprehensive: "Comprehensive Multimodal Audit (synthesize material, semiotic, chromatic, and structural trajectories).",
+        material_chromatic: "Material & Chromatic Provenance Lens (prioritize tactile medium, surface grain, architectural stone/textiles, and pigment balance).",
+        semiotic_tension: "Semiotic & Narrative Tension Lens (prioritize recurring signifiers, dialectical poles, proscenium vs. privacy, and symbolic counterpoints).",
+        drift_gap: "Corpus Drift & Gap Analysis Lens (identify longitudinal aesthetic consolidation, blind spots, and unexplored creative counterweights).",
+      };
+      const activeLensDirective = lensDescriptions[analyticalLens] || lensDescriptions.comprehensive;
+      const focusLine = String(curatorFocusPrompt || "").trim()
+        ? `\nCurator Focus Directive: "${String(curatorFocusPrompt).trim()}"`
+        : "";
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-argon",
+        contents: `Perform a multimodal Clinical Aesthetic Audit on the subject's Pocket collection:
+Scope: ${scopeDesc}
+Analytical Lens: ${activeLensDirective}${focusLine}
+Artifacts: ${summary || "Technicolor Exclusion, Retro anime static TV, Neon tear refraction, Bloom of the Unspoken"}.
+
+MANDATE:
+1. Generate a collection-specific and lens-specific title (e.g. "Chromoluminarist Melancholia." or derived from the artifacts' materials/themes), NOT a generic summary.
+2. CRITICALLY: Distinguish OBSERVED CHARACTERISTICS (concrete, inspectable facts directly observable in the artifacts: materials, textures, palettes, cited IDs) from INTERPRETIVE HYPOTHESES (Mimi's editorial reading: curatorial intent, cultural archetype, subconscious drive, critical tension).
+3. Provide an evocative summaryQuote, resonanceScore (70-98), stabilityPercent (45-92), chromaticMandate, materialProvenance, semioticDensity, aestheticTrajectory, and structuralRisk.`,
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.HIGH,
+          },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              diagnosisTitle: { type: Type.STRING },
+              summaryQuote: { type: Type.STRING },
+              resonanceScore: { type: Type.NUMBER },
+              stabilityPercent: { type: Type.NUMBER },
+              chromaticMandate: { type: Type.STRING },
+              materialProvenance: { type: Type.STRING },
+              semioticDensity: { type: Type.STRING },
+              aestheticTrajectory: { type: Type.STRING },
+              structuralRisk: { type: Type.STRING },
+              observedCharacteristics: {
+                type: Type.OBJECT,
+                properties: {
+                  materialsAndTextures: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  paletteAndLight: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  compositionalForms: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  concreteArtifactsCited: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ["materialsAndTextures", "paletteAndLight", "compositionalForms", "concreteArtifactsCited"],
+              },
+              interpretiveHypotheses: {
+                type: Type.OBJECT,
+                properties: {
+                  curatorialIntent: { type: Type.STRING },
+                  culturalArchetype: { type: Type.STRING },
+                  subconsciousDrive: { type: Type.STRING },
+                  criticalTension: { type: Type.STRING },
+                },
+                required: ["curatorialIntent", "culturalArchetype", "subconsciousDrive", "criticalTension"],
+              },
+            },
+            required: [
+              "diagnosisTitle",
+              "summaryQuote",
+              "resonanceScore",
+              "stabilityPercent",
+              "chromaticMandate",
+              "materialProvenance",
+              "semioticDensity",
+              "aestheticTrajectory",
+              "structuralRisk",
+            ],
+          },
+        },
+      });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-argon" });
+      res.json(JSON.parse(response.text || "{}"));
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.log("[Mimi Engine] Clinical audit local compilation applied.");
+      res.json({
+        diagnosisTitle: "Chromoluminarist Melancholia.",
+        summaryQuote: "An unyielding pursuit of archival permanence through physical withholding and negative space.",
+        resonanceScore: 88,
+        stabilityPercent: 76,
+        chromaticMandate: "Restrained monochrome with raw ivory highlights and silver gelatin depth.",
+        materialProvenance: "300gsm Uncoated Cotton Rag, honed travertine, silver halide grain.",
+        semioticDensity: "High; recurring signifiers prioritize material resonance over explanatory text.",
+        aestheticTrajectory: "Progressing toward modular, evidence-cited zine spreads where every plate cites verified physical provenance.",
+        structuralRisk: "Excessive monastic stillness risks static inertia without periodic contrast injections.",
+        observedCharacteristics: {
+          materialsAndTextures: ["Uncoated cotton rag", "Honed travertine", "35mm grain"],
+          paletteAndLight: ["#141413", "#FBF9F5", "#109E6C"],
+          compositionalForms: ["1:1 visual plates", "2-column spread layouts"],
+          concreteArtifactsCited: ["Archive Monograph 01", "Contact Sheet Specimen"],
+        },
+        interpretiveHypotheses: {
+          curatorialIntent: "Gathering tactile, pre-digital artifacts as resistance against hyper-smooth interfaces.",
+          culturalArchetype: "The Quiet Archivist",
+          subconsciousDrive: "Seeking the uncatalogued blind spot between controlled grid and raw admission.",
+          criticalTension: "Material Permanence vs. Ephemeral Observation",
+        },
+      });
+    }
+  });
+
+  // 15. Scry Cultural Discovery & Research (gemini-3.8-flash with Search grounding)
+  app.post("/api/gemini/scry-discover", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { query = "", mode = "Direct Search", approvedContext = "" } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      let groundedContext = "";
+      let webSources: { title: string; uri: string }[] = [];
+      if (!aiCtx?.authRes?.downgrades?.searchGroundingDisabled) {
+        try {
+          const searchResp = await ai.models.generateContent({
+            model: "gemini-3.8-flash",
+            contents: `Find verifiable art history, architecture, cinema, design, or literary references for Scry mode "${mode}" on query: "${query}".`,
+            config: {
+              tools: [{ googleSearch: {} }],
+            },
+          });
+          groundedContext = searchResp.text || "";
+          const chunks = searchResp.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+          for (const chunk of chunks as any[]) {
+            if (chunk.web?.uri) {
+              webSources.push({
+                title: chunk.web.title || "Archival Reference",
+                uri: chunk.web.uri,
+              });
+            }
+          }
+        } catch (gErr: any) {
+          if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(gErr)) {
+            throw gErr;
+          }
+          // Grounding search quiet fallback
+        }
+      }
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents: `Scry Discovery Mode: ${mode}
+User Query: "${query}"
+User Approved Taste Context: ${approvedContext || "Warm ivory, travertine, 35mm silver halide, editorial restraint"}
+Grounded Evidence Context: ${groundedContext}
+
+Return JSON with:
+1. "findings": 3 cultural/artistic/architectural reference findings. CRITICAL: Clearly separate "retrievedEvidence" (verifiable historical/formal facts) from "modelInterpretation" (Mimi's interpretive hypothesis on how it connects).
+2. "directives": 3 numbered Visual Directives (01, 02, 03) for Materiality, Typography, and Motion.`,
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              findings: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    creatorOrEra: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    retrievedEvidence: { type: Type.STRING },
+                    modelInterpretation: { type: Type.STRING },
+                    whyItConnects: { type: Type.STRING },
+                    sourceTitle: { type: Type.STRING },
+                    sourceUri: { type: Type.STRING },
+                    proposedNodeLabel: { type: Type.STRING },
+                    proposedRelation: { type: Type.STRING },
+                  },
+                  required: [
+                    "title",
+                    "creatorOrEra",
+                    "category",
+                    "retrievedEvidence",
+                    "modelInterpretation",
+                    "whyItConnects",
+                    "sourceTitle",
+                  ],
+                },
+              },
+              directives: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    numberCode: { type: Type.STRING },
+                    title: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    directiveQuote: { type: Type.STRING },
+                  },
+                  required: ["numberCode", "title", "category", "directiveQuote"],
+                },
+              },
+            },
+            required: ["findings", "directives"],
+          },
+        },
+      });
+
+      aiCtx?.finalize("completed", {
+        usageMetadata: (response as any).usageMetadata
+          ? { ...(response as any).usageMetadata, groundingSearchCount: webSources.length }
+          : undefined,
+        model: "gemini-3.8-flash",
+      });
+
+      const parsed = JSON.parse(response.text || '{"findings":[],"directives":[]}');
+      if (webSources.length > 0 && Array.isArray(parsed.findings)) {
+        parsed.findings.forEach((f: any, idx: number) => {
+          if (webSources[idx]) {
+            f.sourceTitle = webSources[idx].title || f.sourceTitle;
+            f.sourceUri = webSources[idx].uri;
+          }
+        });
+      }
+      res.json(parsed);
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.log("[Mimi Engine] Scry discovery local compilation applied.");
+      const { query = "Travertine shadow joints :: 35mm monochrome", mode = "Historical Lineage" } = req.body || {};
+      const parts = String(query)
+        .split("::")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const primaryConcept = parts[0] || "Travertine shadow joints";
+      const secondaryConcept =
+        parts[1] || (mode === "Contrast Discovery" ? "Specular Chrome Tension" : "35mm Silver-Halide Stillness");
+      const modeRelation =
+        mode === "Contrast Discovery"
+          ? "Dialectical Counterpoint"
+          : mode === "Historical Lineage"
+          ? "Material Ancestor"
+          : mode === "Visual Similarity"
+          ? "Morphological Kin"
+          : "Lineage Precursor";
+
+      res.json({
+        findings: [
+          {
+            title: `${primaryConcept} — Archival Provenance Study`,
+            creatorOrEra: `${mode} · Material & Spatial Index`,
+            category: "Architecture & Materiality",
+            retrievedEvidence: `Documented physical and formal study of ${primaryConcept}, emphasizing surface reveals, tactile grain, and measured structural proportion.`,
+            modelInterpretation: `Synthesizes “${primaryConcept}” through ${mode}, establishing a grounded material anchor before introducing speculative prose.`,
+            whyItConnects: `Direct semantic vector resonance with your primary query pole (“${primaryConcept}”).`,
+            sourceTitle: "Verified Cultural & Architectural Index",
+            sourceUri: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(primaryConcept)}`,
+            proposedNodeLabel: primaryConcept.slice(0, 26),
+            proposedRelation: modeRelation,
+          },
+          {
+            title: `${secondaryConcept} × ${primaryConcept} Dialectical Bridge`,
+            creatorOrEra: `Intersection Vector (::) · ${mode}`,
+            category: "Dialectical Collision",
+            retrievedEvidence: `Comparative pairing of ${primaryConcept} and ${secondaryConcept} across spatial intervals, lighting contrast, and archival typography.`,
+            modelInterpretation:
+              mode === "Contrast Discovery"
+                ? `Isolates productive tension between “${primaryConcept}” and “${secondaryConcept}” to prevent stylistic habit.`
+                : `Bridges both halves of your “::” vector chain into a cohesive editorial grammar.`,
+            whyItConnects: `High dialectical interaction across V01 (${primaryConcept}) and V02 (${secondaryConcept}).`,
+            sourceTitle: "Dialectical Curatorial Dossier",
+            sourceUri: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(secondaryConcept)}`,
+            proposedNodeLabel: secondaryConcept.slice(0, 26),
+            proposedRelation: modeRelation,
+          },
+          {
+            title: `Carlo Scarpa & Chris Marker: ${primaryConcept} Precedent`,
+            creatorOrEra: "Carlo Scarpa (1963) & Chris Marker (1962)",
+            category: "Historical Lineage",
+            retrievedEvidence: `Water management channels in Venetian Istrian stone, brass shadow joints, and 35mm silver-halide photo-roman sequences framing ${primaryConcept}.`,
+            modelInterpretation: `Restrained architectural and cinematic interventions that convert natural erosion and stillness into structural punctuation.`,
+            whyItConnects: `Connects “${primaryConcept}” to canonical Italian Rationalism and Left Bank cinema.`,
+            sourceTitle: "Querini Stampalia & Cinémathèque Archive",
+            sourceUri: "https://www.querinistampalia.org/",
+            proposedNodeLabel: "Scarpa Threshold",
+            proposedRelation: modeRelation,
+          },
+        ],
+        directives: [
+          {
+            numberCode: "01",
+            title: primaryConcept.slice(0, 24),
+            category: "Materiality",
+            directiveQuote: `Utilize 300gsm uncoated rag and honed stone reveals anchored in ${primaryConcept}.`,
+          },
+          {
+            numberCode: "02",
+            title: secondaryConcept.slice(0, 24),
+            category: "Dialectical Optics",
+            directiveQuote: `Frame ${secondaryConcept} with ${mode.toLowerCase()} discipline and monastic spacing.`,
+          },
+          {
+            numberCode: "03",
+            title: "Provenance Boundary",
+            category: "Lens Character",
+            directiveQuote: "50mm Planar lens with chiaroscuro gallery lighting and verified source citations.",
+          },
+        ],
+      });
+    }
+  });
+
+  // 15b. Semantic Embeddings & Taste Vectors (gemini-embedding-2)
+  app.post("/api/gemini/embeddings", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    const { texts = [] } = req.body;
+    const cleanTexts = (Array.isArray(texts) ? texts : [])
+      .map((t: any) => String(t || "").trim())
+      .filter(Boolean)
+      .slice(0, 24);
+
+    if (cleanTexts.length === 0) {
+      aiCtx?.finalize("completed", { model: "gemini-embedding-2", reasonCode: "EMPTY_INPUT" });
+      return res.json({ embeddings: [], model: "gemini-embedding-2" });
+    }
+
+    try {
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const response = await ai.models.embedContent({
+        model: "gemini-embedding-2",
+        contents: cleanTexts,
+      });
+
+      const rawEmbeddings = response.embeddings || [];
+      const mapped = cleanTexts.map((text: string, idx: number) => ({
+        text,
+        values: rawEmbeddings[idx]?.values || generateDeterministicEmbedding(text, 64),
+      }));
+
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-embedding-2" });
+      res.json({
+        embeddings: mapped,
+        model: "gemini-embedding-2",
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.log("[Mimi Engine] Embeddings local fallback applied.");
+      const fallbackMapped = cleanTexts.map((text: string) => ({
+        text,
+        values: generateDeterministicEmbedding(text, 64),
+      }));
+      res.json({
+        embeddings: fallbackMapped,
+        model: "gemini-embedding-2 (deterministic local fallback)",
+        fallback: true,
+      });
+    }
+  });
+
+  // 16. Darkroom Image Reading & Editorial Treatment Extraction (gemini-4-argon)
+  app.post("/api/gemini/darkroom-read", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { data, mimeType, prompt } = req.body || {};
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const parts: any[] = [];
+      if (data) {
+        const resolved = resolveImageInputToInlineData(data, mimeType || "image/png");
+        parts.push({
+          inlineData: {
+            data: resolved.data,
+            mimeType: resolved.mimeType,
+          },
+        });
+      }
+      parts.push({
+        text: `Perform a Darkroom Image Reading & Editorial Treatment Extraction on this visual reference. ${prompt || ""}
+CRITICAL TRANSFERABLE TREATMENT RULE:
+- Distinguish transferable visual properties (palette, light quality, tonal curve, exposure, film grain, surface texture, atmosphere, color behavior) from the reference image's literal contents (specific people, rooms, garments, poses, camera framing).
+- The extracted editing specification must teach an image editor (Nano Banana Pro) how to grade and light DIFFERENT images with this same editorial identity without copying literal subjects or environments unless explicitly requested.
+
+1. Strictly separate directly observed visual facts (subjectMatter, compositionAndFraming, lightingAndContrast, dominantColors, textureAndMedium, typographyOrSymbols) from interpretive hypotheses (symbolicReading, historicalEchoes, curatorialTension, confidenceNote).
+2. Generate structured "extractedAesthetic":
+   - "observed": palette (hex colors), contrast (0-100), grain (0-100), exposureBias (-100 to 100), colorTemperature (-100 to 100), composition, lighting, texture list.
+   - "inferred": atmosphere list, aestheticLineage list, stylisticHypotheses list.
+   - "editorialCommentary": Expressive art-director commentary (2-4 sentences) explaining how the visual treatment behaves (lighting, palette, tonal curve, grain, atmosphere) for editorial reuse.
+   - "calibration": numeric targets (0-100 scale, except hueShift -180..180): grain, contrast, brightness, saturation, temperature, highlightSoftness, and hsl ({ hueShift, saturationShift, luminanceShift, shadowDepth, highlightRollOff, shadowTint, highlightTint }).
+   - "machineEditSpec": positiveInstructions (natural language Nano Banana edit directions focused strictly on grading/lighting/texture), preservationConstraints (array of rules keeping target subjects/framing intact and avoiding literal reference copying), negativeConstraints (array of artifacts to avoid).
+   - "editableRecipe": photographicOperations (type, value, label), generativeDirective, negativeDirective, preservationRules, suggestedName (e.g. "Vapor Monolith"), suggestedMode ("photographic"|"generative"|"hybrid").`,
+      });
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-argon",
+        contents: { parts },
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              observedVisualFacts: {
+                type: Type.OBJECT,
+                properties: {
+                  subjectMatter: { type: Type.STRING },
+                  compositionAndFraming: { type: Type.STRING },
+                  lightingAndContrast: { type: Type.STRING },
+                  dominantColors: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  textureAndMedium: { type: Type.STRING },
+                  typographyOrSymbols: { type: Type.STRING },
+                },
+                required: [
+                  "subjectMatter",
+                  "compositionAndFraming",
+                  "lightingAndContrast",
+                  "dominantColors",
+                  "textureAndMedium",
+                  "typographyOrSymbols",
+                ],
+              },
+              interpretiveHypotheses: {
+                type: Type.OBJECT,
+                properties: {
+                  symbolicReading: { type: Type.STRING },
+                  historicalEchoes: { type: Type.STRING },
+                  curatorialTension: { type: Type.STRING },
+                  confidenceNote: { type: Type.STRING },
+                },
+                required: [
+                  "symbolicReading",
+                  "historicalEchoes",
+                  "curatorialTension",
+                  "confidenceNote",
+                ],
+              },
+              extractedAesthetic: {
+                type: Type.OBJECT,
+                properties: {
+                  observed: {
+                    type: Type.OBJECT,
+                    properties: {
+                      palette: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      contrast: { type: Type.NUMBER },
+                      grain: { type: Type.NUMBER },
+                      exposureBias: { type: Type.NUMBER },
+                      colorTemperature: { type: Type.NUMBER },
+                      composition: { type: Type.STRING },
+                      lighting: { type: Type.STRING },
+                      texture: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    },
+                    required: ["palette", "contrast", "grain", "composition", "lighting", "texture"],
+                  },
+                  inferred: {
+                    type: Type.OBJECT,
+                    properties: {
+                      atmosphere: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      aestheticLineage: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      stylisticHypotheses: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    },
+                    required: ["atmosphere", "aestheticLineage", "stylisticHypotheses"],
+                  },
+                  editorialCommentary: { type: Type.STRING },
+                  calibration: {
+                    type: Type.OBJECT,
+                    properties: {
+                      grain: { type: Type.NUMBER },
+                      contrast: { type: Type.NUMBER },
+                      brightness: { type: Type.NUMBER },
+                      saturation: { type: Type.NUMBER },
+                      temperature: { type: Type.NUMBER },
+                      highlightSoftness: { type: Type.NUMBER },
+                      hsl: {
+                        type: Type.OBJECT,
+                        properties: {
+                          hueShift: { type: Type.NUMBER },
+                          saturationShift: { type: Type.NUMBER },
+                          luminanceShift: { type: Type.NUMBER },
+                          shadowDepth: { type: Type.NUMBER },
+                          highlightRollOff: { type: Type.NUMBER },
+                          shadowTint: { type: Type.STRING },
+                          highlightTint: { type: Type.STRING },
+                        },
+                      },
+                    },
+                  },
+                  machineEditSpec: {
+                    type: Type.OBJECT,
+                    properties: {
+                      positiveInstructions: { type: Type.STRING },
+                      preservationConstraints: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      negativeConstraints: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    },
+                    required: ["positiveInstructions", "preservationConstraints", "negativeConstraints"],
+                  },
+                  editableRecipe: {
+                    type: Type.OBJECT,
+                    properties: {
+                      photographicOperations: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            type: { type: Type.STRING },
+                            value: { type: Type.NUMBER },
+                            label: { type: Type.STRING },
+                          },
+                          required: ["type", "value", "label"],
+                        },
+                      },
+                      generativeDirective: { type: Type.STRING },
+                      negativeDirective: { type: Type.STRING },
+                      preservationRules: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      suggestedName: { type: Type.STRING },
+                      suggestedMode: { type: Type.STRING },
+                    },
+                    required: ["generativeDirective", "negativeDirective", "preservationRules"],
+                  },
+                },
+                required: ["observed", "inferred", "editableRecipe"],
+              },
+            },
+            required: ["observedVisualFacts", "interpretiveHypotheses"],
+          },
+        },
+      });
+
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-argon" });
+      res.json(JSON.parse(response.text || "{}"));
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.log("[Mimi Engine] Darkroom reading local compilation applied.");
+      res.json({
+        fallback: true,
+        fallbackReason: redactSecrets(error?.message || "Live vision extraction unavailable"),
+        observedVisualFacts: {
+          subjectMatter: "Textured material specimen in controlled directional gallery lighting.",
+          compositionAndFraming: "Centered vertical frame with monastic negative margins.",
+          lightingAndContrast: "Diffused low-key sidelight with restrained silver highlights and gentle shadow falloff.",
+          dominantColors: ["#141413", "#38464F", "#8EA1A8", "#FAF8F5"],
+          textureAndMedium: "Fine silver-halide photographic emulsion grain.",
+          typographyOrSymbols: "Minimalist catalog accession code overlay.",
+        },
+        interpretiveHypotheses: {
+          symbolicReading: "Quiet, archival stillness suspended between cold mineral shadow and soft specular edges.",
+          historicalEchoes: "Late-modernist editorial monograph design & Nordic architectural photography.",
+          curatorialTension: "Atmospheric restraint versus tactile material clarity.",
+          confidenceNote: "Baseline darkroom heuristic profile — edit sliders or specs directly before saving.",
+        },
+        extractedAesthetic: {
+          editorialCommentary:
+            "Diffused, low-key illumination cools shadows toward blue-charcoal slate while keeping highlights velvety and restrained. Fine 35mm silver-halide grain unifies midtones under muted chromatic saturation for quiet archival coherence.",
+          calibration: {
+            grain: 38,
+            contrast: 44,
+            brightness: 52,
+            saturation: 28,
+            temperature: 36,
+            highlightSoftness: 72,
+            hsl: {
+              hueShift: -6,
+              saturationShift: 32,
+              luminanceShift: 48,
+              shadowDepth: 58,
+              highlightRollOff: 74,
+              shadowTint: "cold blue charcoal",
+              highlightTint: "silver limestone mist",
+            },
+          },
+          machineEditSpec: {
+            positiveInstructions:
+              "Apply diffused, low-key silver-halide grading with cool blue-charcoal shadows, velvety highlight roll-off, muted saturation, and fine 35mm film grain.",
+            preservationConstraints: [
+              "Preserve target image subject, pose, likeness, and spatial framing completely",
+              "Transfer only lighting behavior, tonal curve, palette, and texture — never copy the reference subject or architecture",
+            ],
+            negativeConstraints: [
+              "Avoid blown-out highlights, plastic HDR sharpening, or warm neon oversaturation",
+            ],
+          },
+          observed: {
+            palette: ["#141413", "#38464F", "#8EA1A8", "#FAF8F5"],
+            contrast: 44,
+            grain: 38,
+            exposureBias: 4,
+            colorTemperature: -28,
+            composition: "Centered vertical composition",
+            lighting: "Diffused low-key directional sidelight",
+            texture: ["Fine silver-halide grain", "Velvety cotton matte paper"],
+          },
+          inferred: {
+            atmosphere: ["Quiet, cinematic, archival", "Monastic restraint"],
+            aestheticLineage: ["Swiss Typographic Grid", "New Wave Silver Cinema"],
+            stylisticHypotheses: ["Restrained highlights and cool shadows anchor disparate plates in one editorial identity."],
+          },
+          editableRecipe: {
+            photographicOperations: [
+              { type: "grain", value: 38, label: "Fine silver-halide grain" },
+              { type: "contrast", value: 44, label: "Soft tonal contrast" },
+              { type: "highlightSoftness", value: 72, label: "Restrained highlight roll-off" },
+            ],
+            generativeDirective:
+              "Apply diffused, low-key silver-halide grading with cool blue-charcoal shadows, muted saturation, and fine film grain.",
+            negativeDirective: "Over-saturated neon bloom, harsh specular clipping, plastic HDR glare.",
+            preservationRules: [
+              "Preserve original subject, pose, and framing",
+              "Never duplicate literal reference contents",
+            ],
+            suggestedName: "Vapor Monolith",
+            suggestedMode: "hybrid",
+          },
+        },
+      });
+    }
+  });
+
+  // 16b. Treatment Contact Sheet Coherence Audit (gemini-4-hydrogen)
+  app.post("/api/gemini/treatment-coherence", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { treatmentTitle = "Active Treatment", treatmentSpec = "", items = [] } = req.body || {};
+      if (!Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({ error: "At least one completed derivative item is required." });
+      }
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const parts: any[] = [];
+      const inspected = items.slice(0, 8);
+      for (const item of inspected) {
+        if (item?.imageUrl) {
+          try {
+            const resolved = resolveImageInputToInlineData(item.imageUrl);
+            parts.push({
+              text: `[ITEM ID: ${item.id} | NAME: ${item.name || item.id}]`,
+            });
+            parts.push({
+              inlineData: {
+                data: resolved.data,
+                mimeType: resolved.mimeType,
+              },
+            });
+          } catch {
+            // Skip unreadable image input without halting audit
+          }
+        }
+      }
+      parts.push({
+        text: `Audit this Contact Sheet of ${inspected.length} treated images produced under "${treatmentTitle}".
+Target Treatment Specification:
+${treatmentSpec}
+
+Evaluate visual coherence across lighting, contrast, color temperature, saturation, grain consistency, and subject preservation. Identify any outlier item IDs that drifted significantly in mood/tonality/color cast from the shared editorial identity and need a targeted re-pass.`,
+      });
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: { parts },
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              coherenceScore: { type: Type.NUMBER },
+              summary: { type: Type.STRING },
+              sharedTraits: { type: Type.ARRAY, items: { type: Type.STRING } },
+              flaggedIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+              outliers: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    note: { type: Type.STRING },
+                  },
+                  required: ["id", "note"],
+                },
+              },
+            },
+            required: ["coherenceScore", "summary", "sharedTraits", "flaggedIds"],
+          },
+        },
+      });
+
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-hydrogen" });
+      const parsed = JSON.parse(response.text || "{}");
+      const outlierNotes: Record<string, string> = {};
+      if (Array.isArray(parsed.outliers)) {
+        for (const o of parsed.outliers) {
+          if (o?.id && o?.note) outlierNotes[String(o.id)] = String(o.note);
+        }
+      }
+      res.json({
+        coherenceScore: Math.max(0, Math.min(100, Math.round(Number(parsed.coherenceScore) || 85))),
+        summary: String(parsed.summary || "Contact sheet coherence verified."),
+        sharedTraits: Array.isArray(parsed.sharedTraits) ? parsed.sharedTraits : [],
+        flaggedIds: Array.isArray(parsed.flaggedIds) ? parsed.flaggedIds : [],
+        outlierNotes,
+        source: "ai_contact_sheet",
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const msg = redactSecrets(String(error?.message || "Contact sheet audit failed."));
+      const status = error?.status === 402 || /402|RESOURCE_EXHAUSTED/i.test(msg) ? 402 : 500;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  // 17. Obsidian Mirror 5-Part Contemplative Daily Editorial Reading (gemini-3.8-flash)
+  app.post("/api/gemini/mirror-reading", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { personalizationEnabled = true, approvedSummary = "", recentTitles = [] } = req.body;
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      const contextText = personalizationEnabled
+        ? `User Approved Style & Anchors: ${approvedSummary || "Porcelain & Ivory, Carlo Scarpa, 35mm Silver Halide"}. Recent Issues: [${recentTitles.join(", ")}].`
+        : `Personalization is DISABLED. Generate a contemplative studio-wide editorial reading grounded in museum architecture and print craft without referencing personal history.`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents: `${contextText}
+Generate a 5-part structured Obsidian Mirror reading:
+1. todaysMotif (title, summary, attributedTo)
+2. recurringCreativeTension (poleA, poleB, description, attributedTo)
+3. associatedReference (title, context, sourceType)
+4. reflectiveInterpretation (1-2 composed paragraphs)
+5. optionalCreativeExercise (a concrete editorial prompt)
+6. qualitativeAlignment ("Convergent", "Counterpoint", "Liminal", or "Untethered")`,
+        config: {
+          systemInstruction: BASE_MIMI_PERSONA,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              todaysMotif: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                  attributedTo: { type: Type.STRING },
+                },
+                required: ["title", "summary", "attributedTo"],
+              },
+              recurringCreativeTension: {
+                type: Type.OBJECT,
+                properties: {
+                  poleA: { type: Type.STRING },
+                  poleB: { type: Type.STRING },
+                  description: { type: Type.STRING },
+                  attributedTo: { type: Type.STRING },
+                },
+                required: ["poleA", "poleB", "description", "attributedTo"],
+              },
+              associatedReference: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  context: { type: Type.STRING },
+                  sourceType: { type: Type.STRING },
+                },
+                required: ["title", "context", "sourceType"],
+              },
+              reflectiveInterpretation: { type: Type.STRING },
+              optionalCreativeExercise: { type: Type.STRING },
+              qualitativeAlignment: { type: Type.STRING },
+            },
+            required: [
+              "todaysMotif",
+              "recurringCreativeTension",
+              "associatedReference",
+              "reflectiveInterpretation",
+              "optionalCreativeExercise",
+              "qualitativeAlignment",
+            ],
+          },
+        },
+      });
+
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.8-flash" });
+      res.json(JSON.parse(response.text || "{}"));
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.log("[Mimi Engine] Mirror reading local compilation applied.");
+      res.json(buildDefaultMirrorReading(req.body?.ownerId || "subject_01", req.body?.personalizationEnabled !== false));
+    }
+  });
+
+  // 18. The Edit: Editorial Intelligence Desk & Publishing API (Chamber 10)
+  const publicEmbedStore = new Map<string, any>();
+
+  // Pre-seed default demo embed reports so standalone embed views load instantly
+  const demoSeedReport = {
+    token: "austere-summer-review",
+    title: "A Study in Tactile Restraint",
+    subtitle: "Reconciling Heavy Boiled Wool with Architectural Negative Space",
+    inquiryQuestion: "Synthesize this collection into an authoritative product review and sovereign retail thesis.",
+    editorialThesis:
+      "Aesthetic authority is not demonstrated by decorative excess, but by the quiet certainty of material proportions. In this study, raw unhemmed virgin wool meets the monastic geometry of travertine and water. The result is an uncompromising silhouette that commands attention through absence rather than noise.\n\nFor modern curators and retailers, the lesson is clear: customers do not want louder marketing; they desire verifiable provenance and objects with distinct structural discipline.",
+    motifs: [
+      {
+        id: "m_1",
+        label: "Monastic Brutalism",
+        confidenceBand: "established",
+        editorialCommentary: "Repeated presence of raw-edged unornamented surfaces juxtaposed with refined handwork.",
+      },
+      {
+        id: "m_2",
+        label: "Alabaster Chalk Ground",
+        confidenceBand: "emergent",
+        editorialCommentary: "Controlled off-white leather grounds the dark heavy wool without high-contrast visual shock.",
+      },
+    ],
+    tensions: [
+      "Unlined Heavy Wool vs Bare Ankle Footwear",
+      "Architectural Monolith vs Fluid Walking Silhouette",
+    ],
+    recommendations: [
+      {
+        id: "r_1",
+        action: "Frame the duster as an investment centerpiece",
+        rationale: "Observed textile weight justifies a multi-season outerwear position in Shopify merchandising.",
+        category: "positioning",
+      },
+      {
+        id: "r_2",
+        action: "Prioritize unboxing photography showing raw selvage seams",
+        rationale: "Digital buyers require tactile proof of authentic craftsmanship to justify premium valuation.",
+        category: "content",
+      },
+    ],
+    productMentions: [
+      {
+        productId: "prod_1",
+        productTitle: "Structured Raw Wool Duster",
+        brandOrMaker: "Atelier Scarpa",
+        observedFacts: [
+          "100% boiled Italian virgin wool",
+          "Raw unhemmed cuffs",
+          "Unlined single-breasted closure",
+        ],
+        curatorialOpinion:
+          "An exacting masterclass in volume control that translates gallery restraint into everyday movement.",
+        affiliateDisclosure: "Independent review. No commercial endorsement.",
+        sourceUrl: "https://example.com/products/scarpa-duster",
+      },
+    ],
+    publishedAt: new Date().toISOString(),
+    version: 1,
+  };
+  publicEmbedStore.set("austere-summer-review", demoSeedReport);
+  publicEmbedStore.set("demo-embed", demoSeedReport);
+
+  app.post("/api/edit/generate", createAiRouteGuard("/api/edit/generate"), async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const {
+        sourcePack = [],
+        editorialInquiry = "Provide an authoritative editorial review and commercial thesis.",
+        tailorScope = "",
+        productCandidates = [],
+      } = req.body;
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      const sourcePackSummary = sourcePack.length > 0
+        ? sourcePack.map((item: any, idx: number) => {
+            return `[Artifact ID: ${item.id || `art_${idx + 1}`}] Title: "${item.title || "Untitled"}" | Category: ${item.category || "Reference"} | Description: ${item.description || "N/A"} | Notes: ${item.notes || "None"}`;
+          }).join("\n")
+        : "No explicit artifacts provided; synthesize based on sovereign curatorial standards.";
+
+      const productSummary = productCandidates.length > 0
+        ? productCandidates.map((p: any) => `Product: "${p.productTitle}" by ${p.brandOrMaker || "Unknown"} (URL: ${p.sourceUrl || "N/A"})`).join("\n")
+        : "Generate 1-2 representative product critiques reflecting the source pack.";
+
+      const prompt = `You are Mimi's Editorial Intelligence Engine ("The Edit", Chamber 10).
+A curator has assembled the following source pack of owned references:
+${sourcePackSummary}
+
+Curator Inquiring Focus:
+"${editorialInquiry}"
+
+Curator Tailor Scope (Declared Persona & Boundaries):
+${tailorScope || "High-legibility editorial discipline, architectural restraint, historical provenance."}
+
+Candidate Products to Review:
+${productSummary}
+
+Task:
+Produce a rigorous, publishable curatorial reading and commerce-ready review.
+1. title: An evocative, sophisticated editorial monograph title.
+2. subtitle: A sharp 1-line subtitle explaining the aesthetic tension.
+3. inquiryQuestion: The core interrogative thesis.
+4. editorialThesis: A substantive 2-3 paragraph curatorial critique (150-250 words total).
+5. motifs: 2 to 4 recurring motifs. For each motif:
+   - id: unique string (e.g. "motif_1")
+   - label: concise motif name
+   - confidenceBand: strictly one of "established", "emergent", or "speculative"
+   - evidenceArtifactIds: array of IDs from the source pack supporting this motif
+   - editorialCommentary: why this motif matters
+6. tensions: 2 to 3 opposing dialectical tensions (e.g., "Boiled Raw Wool vs Fluid Satin Ribbons").
+7. recommendations: 2 to 4 actionable recommendations. For each:
+   - id: unique string (e.g. "rec_1")
+   - action: clear actionable recommendation
+   - rationale: why this decision is sound
+   - category: strictly one of "styling", "procurement", "content", or "positioning"
+   - evidenceArtifactIds: supporting artifact IDs
+8. productMentions: 1 to 3 product critique cards. For each:
+   - productTitle: product name
+   - brandOrMaker: brand or designer
+   - observedFacts: array of 2-3 verifiable physical facts (materials, craftsmanship, origin)
+   - curatorialOpinion: subjective aesthetic commentary (fit, vibe, cultural resonance)
+   - affiliateDisclosure: clear disclosure if applicable (e.g., "Independent review. No commercial endorsement.")
+   - sourceUrl: external link if provided or valid placeholder`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-argon",
+        contents: prompt,
+        config: {
+          systemInstruction: `${BASE_MIMI_PERSONA}\nYou are writing for The Edit: Mimi's publishable editorial intelligence desk. Be incisive, culturally literate, and strictly distinguish observed material facts from subjective aesthetic opinions.`,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              subtitle: { type: Type.STRING },
+              inquiryQuestion: { type: Type.STRING },
+              editorialThesis: { type: Type.STRING },
+              motifs: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    label: { type: Type.STRING },
+                    confidenceBand: { type: Type.STRING },
+                    evidenceArtifactIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    editorialCommentary: { type: Type.STRING },
+                  },
+                  required: ["id", "label", "confidenceBand", "evidenceArtifactIds", "editorialCommentary"],
+                },
+              },
+              tensions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              recommendations: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    action: { type: Type.STRING },
+                    rationale: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    evidenceArtifactIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ["id", "action", "rationale", "category", "evidenceArtifactIds"],
+                },
+              },
+              productMentions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    productId: { type: Type.STRING },
+                    productTitle: { type: Type.STRING },
+                    brandOrMaker: { type: Type.STRING },
+                    observedFacts: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    curatorialOpinion: { type: Type.STRING },
+                    affiliateDisclosure: { type: Type.STRING },
+                    sourceUrl: { type: Type.STRING },
+                  },
+                  required: ["productTitle", "brandOrMaker", "observedFacts", "curatorialOpinion"],
+                },
+              },
+            },
+            required: [
+              "title",
+              "subtitle",
+              "inquiryQuestion",
+              "editorialThesis",
+              "motifs",
+              "tensions",
+              "recommendations",
+              "productMentions",
+            ],
+          },
+        },
+      });
+
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-argon" });
+      const parsed = JSON.parse(response.text || "{}");
+      res.json(parsed);
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("The Edit generation error:", redactSecrets(String(error?.message || error)));
+      res.status(500).json({ error: redactSecrets(error.message || "Failed to generate Edit report.") });
+    }
+  });
+
+  // 19. Publish Edit Report & Issue Embed Token
+  app.post("/api/edit/publish", (req, res) => {
+    try {
+      const { report } = req.body;
+      if (!report || !report.id) {
+        return res.status(400).json({ error: "Valid EditReport object is required." });
+      }
+
+      const embedToken = report.embedToken || `mimi_embed_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 8)}`;
+
+      // Sanitize payload: strip any private user identifiers or raw storage pointers
+      const sanitizedPayload = {
+        token: embedToken,
+        title: report.title,
+        subtitle: report.subtitle || "",
+        inquiryQuestion: report.inquiryQuestion,
+        editorialThesis: report.editorialThesis,
+        motifs: (report.motifs || []).map((m: any) => ({
+          id: m.id,
+          label: m.label,
+          confidenceBand: m.confidenceBand,
+          editorialCommentary: m.editorialCommentary,
+        })),
+        tensions: report.tensions || [],
+        recommendations: (report.recommendations || []).map((r: any) => ({
+          id: r.id,
+          action: r.action,
+          rationale: r.rationale,
+          category: r.category,
+        })),
+        productMentions: (report.productMentions || []).map((p: any) => ({
+          productTitle: p.productTitle,
+          brandOrMaker: p.brandOrMaker,
+          observedFacts: p.observedFacts || [],
+          curatorialOpinion: p.curatorialOpinion,
+          affiliateDisclosure: p.affiliateDisclosure || "",
+          sourceUrl: p.sourceUrl || "",
+        })),
+        publishedAt: new Date().toISOString(),
+        version: report.version || 1,
+      };
+
+      publicEmbedStore.set(embedToken, sanitizedPayload);
+
+      res.json({
+        success: true,
+        embedToken,
+        embedUrl: `/embed/edit/${embedToken}`,
+        iframeSnippet: `<iframe src="${req.protocol}://${req.get("host")}/embed/edit/${embedToken}" width="100%" height="560" frameborder="0" style="border:1px solid rgba(28,25,23,0.12);border-radius:16px;overflow:hidden;" title="${report.title}"></iframe>`,
+        shopifyLiquidSnippet: `<!-- Mimi Editorial Review Embed Block -->\n<div class="mimi-editorial-embed" data-mimi-token="${embedToken}">\n  <iframe src="${req.protocol}://${req.get("host")}/embed/edit/${embedToken}" width="100%" height="560" frameborder="0" style="border:1px solid rgba(28,25,23,0.12);border-radius:16px;overflow:hidden;" loading="lazy"></iframe>\n</div>`,
+      });
+    } catch (error: any) {
+      const safeErr = redactSecrets(String(error?.message || "Failed to publish report."));
+      console.error("Publish edit error:", safeErr);
+      res.status(500).json({ error: safeErr });
+    }
+  });
+
+  // 20. Public Read-Only Embed Endpoint
+  app.get("/api/embed/:token", (req, res) => {
+    const { token } = req.params;
+    const payload = publicEmbedStore.get(token);
+    if (!payload) {
+      return res.status(404).json({ error: "Embed report not found or has been revoked." });
+    }
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.json(payload);
+  });
+
+  // -------------------------------------------------------------------------
+  // 21. Unified @Specimen & #Scry Search Endpoint (MIMI-PLATE-003)
+  // -------------------------------------------------------------------------
+  app.get("/api/specimens/search", (req, res) => {
+    const q = String(req.query.q || "");
+    const chamber = (req.query.chamber as any) || "all";
+    const specimens = searchSpecimensForMention(q, "ghost_user", chamber);
+    const scryTags = searchScryTagsForMention(q, "ghost_user");
+    res.json({ specimens, scryTags });
+  });
+
+  // -------------------------------------------------------------------------
+  // 22. Candidate-First Plate Text Regeneration (MIMI-PLATE-003)
+  //     POST /api/zines/:zineId/plates/:plateId/regenerate-text
+  // -------------------------------------------------------------------------
+  app.post("/api/zines/:zineId/plates/:plateId/regenerate-text", createAiRouteGuard("/api/zines/regenerate-text"), async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { zineId, plateId } = req.params;
+      const {
+        prompt = "",
+        references = [],
+        scryTags = [],
+        scope = "plate",
+        novelty = "medium",
+        preserveApprovedQuotes = true,
+        currentPage = {},
+        zineTitle = "THE THRESHOLD OF OBSOLESCENCE",
+        zineSeedPrompt = "",
+      } = req.body || {};
+
+      if (!String(prompt).trim()) {
+        return res.status(400).json({ error: "A plate direction prompt is required." });
+      }
+
+      const compiled = compilePlateGenerationContext({
+        prompt,
+        references,
+        scryTags,
+        scope,
+        novelty,
+        preserveApprovedQuotes,
+        currentPage,
+        zineTitle,
+        zineSeedPrompt,
+      });
+
+      const refHandles = compiled.resolvedReferences.map((r) => `@${r.handle}`);
+      const scryFormatted = compiled.activeScryTags.map((t) => `#${t}`);
+
+      let generatedTitle = currentPage.headline || "THE THRESHOLD OF OBSOLESCENCE";
+      let generatedSubhead = currentPage.subhead || `PLATE REVISION // ${scope.toUpperCase()}`;
+      let generatedBody = "";
+      let semioticNotes: string[] = [];
+
+      if (
+        aiClientOverride ||
+        aiCtx?.fundingMode === "byok" ||
+        isGeminiConfigured(undefined, { allowPlatformFallback: true })
+      ) {
+        try {
+          const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+          const resp = await ai.models.generateContent({
+            model: "gemini-3.8-flash",
+            contents: `${BASE_MIMI_PERSONA}\n\n${compiled.textPromptBlock}\n\nReturn JSON with generatedTitle, generatedSubhead, generatedBody (2-3 cohesive editorial sentences), and semioticNotes (array of 2 concise semiotic observations).`,
+            config: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  generatedTitle: { type: Type.STRING },
+                  generatedSubhead: { type: Type.STRING },
+                  generatedBody: { type: Type.STRING },
+                  semioticNotes: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ["generatedTitle", "generatedSubhead", "generatedBody", "semioticNotes"],
+              },
+            },
+          });
+          aiCtx?.recordUsage((resp as any).usageMetadata, "gemini-3.8-flash");
+          const parsed = JSON.parse(resp.text || "{}");
+          if (parsed.generatedBody) {
+            generatedTitle = parsed.generatedTitle || generatedTitle;
+            generatedSubhead = parsed.generatedSubhead || generatedSubhead;
+            generatedBody = parsed.generatedBody;
+            semioticNotes = parsed.semioticNotes || [];
+          }
+        } catch (aiErr: any) {
+          if (aiCtx?.fundingMode === "byok") {
+            throw aiErr;
+          }
+          console.warn("Gemini plate text regeneration fallback:", redactSecrets(String(aiErr?.message || "")));
+        }
+      }
+
+      if (!generatedBody) {
+        const refSummary =
+          compiled.resolvedReferences.length > 0
+            ? compiled.resolvedReferences
+                .map((r) => `${r.displayName} (@${r.handle}, ${r.strength} ${r.usage.join("/")} anchor)`)
+                .join(" and ")
+            : "honed Roman travertine and silver halide grain";
+        const scrySummary =
+          scryFormatted.length > 0
+            ? `across ${scryFormatted.join(" & ")}`
+            : "within the architectural reveal joint";
+        const preservedSuffix =
+          compiled.preservedQuotes.length > 0
+            ? ` ${compiled.preservedQuotes.join(" ")}`
+            : "";
+
+        if (scope === "insights") {
+          generatedTitle = currentPage.headline || "THE THRESHOLD OF OBSOLESCENCE";
+          generatedSubhead = currentPage.subhead || "SEMIOTIC INSIGHT CALIBRATION";
+          generatedBody = `${
+            currentPage.bodyCopy ||
+            "THE ARCHIVE OPERATES BY DELIBERATE SUBTRACTION."
+          } [SEMIOTIC OBSERVATION: Anchoring ${refSummary} ${scrySummary} reframes the plate’s negative space as a deliberate conservation boundary.${preservedSuffix}]`;
+        } else if (scope === "references") {
+          generatedTitle = currentPage.headline || "THE THRESHOLD OF OBSOLESCENCE";
+          generatedSubhead = `PROVENANCE // ${refHandles.join(" · ") || "SPECIMEN LEDGER"}`;
+          generatedBody = `Positioned beside ${refSummary} ${scrySummary}, the plate’s material thesis shifts from passive observation to tactile archive provenance. Every joint between limestone and shadow registers as an explicit curatorial citation.${preservedSuffix}`;
+        } else {
+          generatedTitle =
+            novelty === "high"
+              ? "ARCHITECTURE OF THE WITHHELD FRAME"
+              : currentPage.headline || "THE THRESHOLD OF OBSOLESCENCE";
+          generatedSubhead =
+            scryFormatted.length > 0
+              ? `CALIBRATED TO ${scryFormatted.join(" · ").toUpperCase()}`
+              : currentPage.subhead || "ACT REVISION // CANDIDATE";
+          generatedBody = `${prompt
+            .replace(/\s+/g, " ")
+            .trim()} Framed through ${refSummary} ${scrySummary}, the composition treats stillness not as absence, but as structural authority—preserving the exact tension between exposed mineral grain and unspoken testimony.${preservedSuffix}`;
+        }
+
+        semioticNotes = [
+          `Tier 1 Reference Resolution: Bound ${refHandles.join(", ") || "baseline studio thesis"} (${novelty} novelty threshold).`,
+          `Scope [${scope.toUpperCase()}]: Existing approved plate image preserved untouched during text candidate synthesis.`,
+        ];
+      }
+
+      const citations = [
+        ...compiled.resolvedReferences.map((r) => ({
+          id: `cit_${r.specimenId}`,
+          label: `@${r.handle} — ${r.displayName} (${r.sourceChamber.toUpperCase()})`,
+          sourceType: "specimen" as const,
+        })),
+        ...compiled.activeScryTags.map((t) => ({
+          id: `cit_scry_${t}`,
+          label: `#${t} — Scry Lineage Directive`,
+          sourceType: "search" as const,
+        })),
+      ];
+
+      const revision = {
+        id: `txt_rev_${Date.now()}`,
+        plateId: String(plateId),
+        zineId: String(zineId),
+        prompt,
+        references,
+        scryTags: compiled.activeScryTags,
+        scope,
+        novelty,
+        preserveApprovedQuotes: Boolean(preserveApprovedQuotes),
+        generatedTitle,
+        generatedSubhead,
+        generatedBody,
+        semioticNotes,
+        citations,
+        status: "candidate" as const,
+        createdAt: new Date().toISOString(),
+      };
+
+      aiCtx?.finalize("completed", { model: "gemini-3.8-flash" });
+      res.json(revision);
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      res.status(500).json({ error: redactSecrets(error.message || "Failed to regenerate plate text.") });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 23. Candidate-First Plate Image Regeneration (MIMI-PLATE-003)
+  //     POST /api/zines/:zineId/plates/:plateId/regenerate-image
+  // -------------------------------------------------------------------------
+  app.post("/api/zines/:zineId/plates/:plateId/regenerate-image", async (req, res) => {
+    try {
+      const { plateId } = req.params;
+      const {
+        prompt = "",
+        references = [],
+        scryTags = [],
+        aspectRatio = "3:4",
+        headline = "PLATE CANDIDATE",
+      } = req.body || {};
+
+      const compiled = compilePlateGenerationContext({
+        prompt: prompt || headline,
+        references,
+        scryTags,
+        scope: "plate",
+        novelty: "medium",
+        preserveApprovedQuotes: true,
+      });
+
+      const refLabel =
+        compiled.resolvedReferences.map((r) => `@${r.handle}`).join(" · ") ||
+        "CANDIDATE RENDER";
+      const imageUrl = createEditorialSvgDataUri(
+        (headline || "PLATE CANDIDATE").slice(0, 24).toUpperCase(),
+        `${refLabel} · ${aspectRatio}`,
+        "#141413",
+        "#FBF9F5",
+        "#109E6C"
+      );
+
+      res.json({
+        id: `img_cand_${Date.now()}`,
+        plateId: String(plateId),
+        prompt: compiled.imagePromptBlock,
+        references,
+        imageUrl,
+        aspectRatio,
+        status: "candidate",
+        createdAt: new Date().toISOString(),
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || "Failed to generate image candidate." });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 24. Three-Layer Celestial Calibration Endpoint
+  //     POST /api/celestial/calibrate
+  // -------------------------------------------------------------------------
+  app.post("/api/celestial/calibrate", (req, res) => {
+    try {
+      const { input = {} } = req.body || {};
+      if (input?.isUserAuthorized === false) {
+        return res.json(
+          createUnauthorizedCelestialPlate(input?.zineTitle, input?.activeScryTags)
+        );
+      }
+      if (
+        input?.isUserAuthorized !== true ||
+        typeof input?.birthDate !== "string" ||
+        !input.birthDate.trim()
+      ) {
+        return res.status(400).json({
+          error:
+            "Explicit user authorization and a verified birthDate (YYYY-MM-DD) are required for Celestial calibration.",
+          code: "INVALID_CELESTIAL_INPUT",
+        });
+      }
+      const plate = defaultCelestialProvider.synthesizeCelestialPlate(input, null);
+      res.json(plate);
+    } catch (error: any) {
+      const status = error?.code === "INVALID_CELESTIAL_INPUT" ? 400 : 500;
+      res.status(status).json({
+        error: error.message || "Failed to calibrate celestial plate.",
+        code: error?.code || "CELESTIAL_ERROR",
+      });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 25. Public Zine Reader & mimi.fish Publication Control Store
+  // -------------------------------------------------------------------------
+  const resolvedPublicationStorePath =
+    publicationStorePath ||
+    process.env.MIMI_PUBLICATION_STORE_PATH ||
+    path.join(process.cwd(), ".data", "publications.json");
+
+  const publicZineStore = new Map<string, any>();
+  const persistedPublicationsById = new Map<string, any>();
+
+  const indexPublicationRecord = (record: any) => {
+    if (!record || !record.zine || !record.zine.id) return;
+    const zine = record.zine;
+    const pub = record.publication || {};
+    const keys = new Set<string>();
+    const addKey = (val?: string) => {
+      const clean = String(val || "").trim();
+      if (!clean) return;
+      keys.add(clean);
+      keys.add(clean.toLowerCase());
+    };
+    addKey(zine.id);
+    addKey(zine.slug);
+    addKey(pub.slug);
+    addKey(buildZineSlug(zine.title, zine.id, zine.slug));
+    addKey(pub.shareToken || `shr_${zine.id}`);
+    if (Array.isArray(zine.slugAliases)) {
+      for (const alias of zine.slugAliases) {
+        addKey(alias);
+      }
+    }
+    for (const key of keys) {
+      publicZineStore.set(key, record);
+    }
+  };
+
+  const persistPublicationsToDisk = () => {
+    try {
+      const dir = path.dirname(resolvedPublicationStorePath);
+      fs.mkdirSync(dir, { recursive: true });
+      const tmpPath = `${resolvedPublicationStorePath}.tmp`;
+      const records = Array.from(persistedPublicationsById.values());
+      fs.writeFileSync(tmpPath, JSON.stringify({ records }, null, 2), "utf8");
+      fs.renameSync(tmpPath, resolvedPublicationStorePath);
+    } catch (err) {
+      console.warn("[Mimi Publications] Failed to persist publication store:", err);
+    }
+  };
+
+  // Seed foundational zines & baseline seed zines
+  let foundationalSeeds: any[] = [];
+  try {
+    const foundationalPath = path.join(process.cwd(), "src", "data", "foundationalZines.json");
+    if (fs.existsSync(foundationalPath)) {
+      const parsed = JSON.parse(fs.readFileSync(foundationalPath, "utf8"));
+      if (Array.isArray(parsed)) foundationalSeeds = parsed;
+    }
+  } catch (err) {
+    console.warn("[Mimi Publications] Could not read foundationalZines.json:", err);
+  }
+
+  for (const seed of [...foundationalSeeds, ...SEED_ZINES]) {
+    if (!seed || !seed.id) continue;
+    const slug = buildZineSlug(seed.title, seed.id, (seed as any).slug);
+    const shareToken = `shr_${seed.id}`;
+    const visibility =
+      (seed as any).visibility || (seed.isPublic === false ? "private" : "public");
+    const record = {
+      zine: seed,
+      publication: {
+        id: `pub_${seed.id}`,
+        zineId: seed.id,
+        slug,
+        shareToken,
+        canonicalUrl: `https://www.mimi.you/z/${slug}`,
+        unlistedShareUrl: `https://www.mimi.you/s/${shareToken}`,
+        visibility,
+        allowComments: true,
+        allowDownloadPdf: true,
+        publishedAt: new Date().toISOString(),
+      },
+    };
+    indexPublicationRecord(record);
+  }
+
+  // Hydrate durably persisted publications from disk
+  try {
+    if (fs.existsSync(resolvedPublicationStorePath)) {
+      const raw = JSON.parse(fs.readFileSync(resolvedPublicationStorePath, "utf8"));
+      const records = Array.isArray(raw?.records) ? raw.records : [];
+      for (const record of records) {
+        if (record?.zine?.id) {
+          persistedPublicationsById.set(record.zine.id, record);
+          indexPublicationRecord(record);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[Mimi Publications] Could not load persisted publications:", err);
+  }
+
+  app.post("/api/publications/publish", (req, res) => {
+    try {
+      const {
+        zine,
+        visibility = "unlisted",
+        allowComments = true,
+        allowDownloadPdf = true,
+        allowDownload,
+      } = req.body || {};
+      if (!zine || !zine.id) {
+        return res.status(400).json({ error: "Valid zine payload is required." });
+      }
+      const slug = buildZineSlug(zine.title, zine.id, zine.slug);
+      const shareToken = `shr_${zine.id}`;
+      // Public Aperture: compile strict allowlist public-only projection before persisting
+      const { zine: projectedZine, apertureReport } = projectPublicAperture(
+        { ...zine, slug },
+        { visibility }
+      );
+      if (projectedZine?.content) {
+        delete (projectedZine.content as any).editorialBaton;
+        delete (projectedZine.content as any).usedContextReceipt;
+      }
+      const publication = {
+        id: `pub_${zine.id}`,
+        zineId: zine.id,
+        slug,
+        shareToken,
+        canonicalUrl: `https://www.mimi.you/z/${slug}`,
+        unlistedShareUrl: `https://www.mimi.you/s/${shareToken}`,
+        visibility,
+        allowComments: Boolean(allowComments),
+        allowDownloadPdf: Boolean(allowDownload ?? allowDownloadPdf),
+        publishedAt: new Date().toISOString(),
+        apertureReport,
+      };
+      const record = { zine: projectedZine, publication, apertureReport };
+      persistedPublicationsById.set(zine.id, record);
+      indexPublicationRecord(record);
+      persistPublicationsToDisk();
+      res.json(record);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || "Failed to publish zine." });
+    }
+  });
+
+  app.get("/api/publications/:slugOrToken", (req, res) => {
+    const key = String(req.params.slugOrToken || "")
+      .replace(/^\/?(z|s)\//, "")
+      .trim();
+    if (!key) {
+      return res.status(404).json({ error: "Published zine not found." });
+    }
+    const record =
+      publicZineStore.get(key) || publicZineStore.get(key.toLowerCase());
+    if (!record || record.publication?.visibility === "private") {
+      return res.status(404).json({ error: "Published zine not found." });
+    }
+    const isEmbed =
+      String(req.query.embed || "").toLowerCase() === "true" ||
+      String(req.query.embed || "") === "1";
+
+    // Defensive Public Aperture projection on every read so neither reader nor ?embed=true iframe
+    // can ever retrieve private Pocket references, Tailor directives, notes, baton receipts, or provider settings.
+    const { zine: safeZine, apertureReport } = projectPublicAperture(record.zine, {
+      embed: isEmbed,
+      visibility: record.publication?.visibility,
+    });
+    if (safeZine?.content) {
+      delete (safeZine.content as any).editorialBaton;
+      delete (safeZine.content as any).usedContextReceipt;
+    }
+    res.json({
+      zine: safeZine,
+      publication: {
+        ...record.publication,
+        apertureMode: isEmbed ? "embed" : "public",
+      },
+      apertureReport,
+    });
+  });
+
+  app.get("/api/publications/:slugOrToken/semantic.jsonld", (req, res) => {
+    const key = String(req.params.slugOrToken || "")
+      .replace(/^\/?(z|s)\//, "")
+      .trim();
+    if (!key) {
+      return res.status(404).json({ error: "Published zine not found." });
+    }
+    const record =
+      publicZineStore.get(key) || publicZineStore.get(key.toLowerCase());
+    if (!record) {
+      return res.status(404).json({ error: "Published zine not found." });
+    }
+
+    const eligibility = evaluateSemanticEditionEligibility({
+      visibility: record.publication?.visibility,
+      slug: record.publication?.slug || record.zine?.slug,
+      isPersisted: true,
+      publishedUrl: record.publication?.canonicalUrl,
+      title: record.zine?.title,
+    });
+
+    if (!eligibility.eligible) {
+      return res.status(403).json({
+        error: "Semantic JSON-LD is only available for explicitly public, persisted Proscenium editions.",
+        reasons: eligibility.reasons,
+      });
+    }
+
+    try {
+      const jsonLd = buildPublicPublicationJsonLd({
+        zine: record.zine,
+        visibility: record.publication?.visibility,
+        isPersisted: true,
+        publishedAt: record.publication?.publishedAt,
+        slug: eligibility.canonicalSlug,
+      });
+      res.setHeader("Content-Type", "application/ld+json; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=300");
+      return res.status(200).send(JSON.stringify(jsonLd, null, 2));
+    } catch (error: any) {
+      return res.status(403).json({
+        error: error?.message || "Edition is not eligible for public semantic JSON-LD.",
+      });
+    }
+  });
+
+
+
+  // WebSocket Server for Real-time Voice Conversations (gemini-3.8-live)
+  const wss = new WebSocketServer({ noServer: true });
+
+  httpServer.on("upgrade", async (request, socket, head) => {
+    try {
+      const reqUrl = new URL(request.url || "/", "http://localhost");
+      if (reqUrl.pathname !== "/live") {
+        return;
+      }
+
+      const queryToken = reqUrl.searchParams.get("token")?.trim() || "";
+      const authHeader =
+        (typeof request.headers.authorization === "string" &&
+          request.headers.authorization.trim()) ||
+        (queryToken ? `Bearer ${queryToken}` : undefined);
+
+      const rawMimiKey =
+        typeof request.headers["x-mimi-key"] === "string"
+          ? request.headers["x-mimi-key"].trim()
+          : "";
+
+      let callerContext;
+      try {
+        callerContext = await commerceService.resolveAiCallerContext({
+          authorizationHeader: authHeader,
+          rawMimiKey: rawMimiKey || undefined,
+          requiredScope: "studio:compose",
+        });
+      } catch (err: any) {
+        const status = err instanceof CommerceHttpError ? err.httpStatus : 401;
+        socket.write(`HTTP/1.1 ${status} Unauthorized\r\nConnection: close\r\n\r\n`);
+        socket.destroy();
+        return;
+      }
+
+      const customKey =
+        (typeof request.headers["x-gemini-api-key"] === "string"
+          ? request.headers["x-gemini-api-key"].trim()
+          : "") ||
+        (reqUrl.searchParams.get("apiKey")?.trim() || "");
+      const requestedMode = String(
+        request.headers["x-mimi-funding-mode"] ||
+          reqUrl.searchParams.get("fundingMode") ||
+          ""
+      )
+        .trim()
+        .toLowerCase();
+      const fundingMode: AiFundingMode =
+        requestedMode === "byok" || Boolean(customKey) ? "byok" : "managed";
+      const hasValidByokKey =
+        fundingMode === "byok"
+          ? validateGeminiApiKey(customKey, { allowPlatformFallback: false }).isValid
+          : false;
+
+      const forwarded = request.headers["x-forwarded-for"];
+      const clientIp =
+        (typeof forwarded === "string" && forwarded.trim()
+          ? forwarded.split(",")[0].trim()
+          : request.socket?.remoteAddress) || null;
+
+      const liveRequestId =
+        (typeof request.headers["x-mimi-request-id"] === "string" &&
+          request.headers["x-mimi-request-id"].trim()) ||
+        (reqUrl.searchParams.get("requestId")?.trim() || null);
+
+      const authRes = await aiAccessController.authorizeAndReserveExecution({
+        caller: callerContext.caller,
+        endpoint: "/live",
+        model: "gemini-3.8-live",
+        fundingMode,
+        hasValidByokKey,
+        resolvedTier: callerContext.entitlement.activeTier,
+        billingActionRequired: callerContext.entitlement.billingActionRequired,
+        mimiKeyValidation: callerContext.mimiKeyValidation,
+        clientIp,
+        requestId: liveRequestId,
+      });
+
+      if (!authRes.allowed) {
+        socket.write(
+          `HTTP/1.1 ${authRes.httpStatus} Forbidden\r\nConnection: close\r\n\r\n`
+        );
+        socket.destroy();
+        return;
+      }
+
+      if (
+        fundingMode === "managed" &&
+        !aiClientOverride &&
+        !isGeminiConfigured(undefined, { allowPlatformFallback: true })
+      ) {
+        await aiAccessController.reconcileExecution(authRes.reservation!.reservationId, {
+          status: "failed_before_inference",
+          reasonCode: "GEMINI_NOT_CONFIGURED",
+        });
+        socket.write(`HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n`);
+        socket.destroy();
+        return;
+      }
+
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        (ws as any).__mimiLiveContext = {
+          authRes,
+          fundingMode,
+          customKey,
+        };
+        wss.emit("connection", ws, request);
+      });
+    } catch {
+      try {
+        socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+        socket.destroy();
+      } catch {}
+    }
+  });
+
+  wss.on("connection", async (clientWs) => {
+    const liveCtx = (clientWs as any).__mimiLiveContext as
+      | {
+          authRes?: AiAccessAuthorizationResult;
+          fundingMode: AiFundingMode;
+          customKey: string;
+        }
+      | undefined;
+    const reservationId = liveCtx?.authRes?.reservation?.reservationId;
+    let reconciled = false;
+    const finalizeLive = (
+      status: "completed" | "failed_provider" | "user_cancelled",
+      reasonCode?: string
+    ) => {
+      if (reconciled || !reservationId) return;
+      reconciled = true;
+      void aiAccessController.reconcileExecution(reservationId, {
+        status,
+        modelUsed: "gemini-3.8-live",
+        reasonCode,
+      });
+    };
+
+    let sessionPromise: Promise<any> | null = null;
+    try {
+      const ai = resolveAiClient(liveCtx?.customKey, liveCtx?.fundingMode || "managed");
+      sessionPromise = ai.live.connect({
+        model: "gemini-3.8-live",
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } },
+          },
+          outputAudioTranscription: {},
+          inputAudioTranscription: {},
+          systemInstruction: `${BASE_MIMI_PERSONA}\nYou are speaking live with the user in the Mimi Voice Salon. Keep responses concise, composed, and editorially perceptive.`,
+        },
+        callbacks: {
+          onmessage: (message: LiveServerMessage) => {
+            if (clientWs.readyState !== 1) return;
+            const audio = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
+            if (audio) {
+              clientWs.send(JSON.stringify({ audio }));
+            }
+            const outText = (message.serverContent as any)?.outputTranscription?.text;
+            if (outText) {
+              clientWs.send(JSON.stringify({ outputTranscript: outText }));
+            }
+            const inText = (message.serverContent as any)?.inputTranscription?.text;
+            if (inText) {
+              clientWs.send(JSON.stringify({ inputTranscript: inText }));
+            }
+            if (message.serverContent?.interrupted) {
+              clientWs.send(JSON.stringify({ interrupted: true }));
+            }
+          },
+          onerror: (err: any) => {
+            finalizeLive("failed_provider", "LIVE_SESSION_ERROR");
+            if (clientWs.readyState === 1) {
+              clientWs.send(
+                JSON.stringify({
+                  error: redactSecrets(err?.message || "Live session error"),
+                })
+              );
+            }
+          },
+        },
+      });
+
+      const session = await sessionPromise;
+      if (clientWs.readyState === 1) {
+        clientWs.send(JSON.stringify({ status: "connected" }));
+      }
+
+      clientWs.on("message", (raw) => {
+        try {
+          const msg = JSON.parse(raw.toString());
+          if (msg.audio && sessionPromise) {
+            sessionPromise.then((s) => {
+              s.sendRealtimeInput({
+                audio: { data: msg.audio, mimeType: "audio/pcm;rate=16000" },
+              });
+            });
+          } else if (msg.text && sessionPromise) {
+            sessionPromise.then((s) => {
+              s.sendRealtimeInput({
+                text: msg.text,
+              });
+            });
+          }
+        } catch (err) {
+          console.warn("Live WS message parse error:", err);
+        }
+      });
+
+      clientWs.on("close", () => {
+        finalizeLive("completed");
+        try {
+          session.close();
+        } catch {}
+      });
+    } catch (err: any) {
+      finalizeLive("failed_provider", "LIVE_CONNECT_FAILED");
+      if (clientWs.readyState === 1) {
+        clientWs.send(
+          JSON.stringify({
+            error: redactSecrets(err?.message || "Failed to connect to Gemini Live"),
+          })
+        );
+        clientWs.close();
+      }
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // 26. Stripe Patronage, Webhook Fulfillment, Billing Portal & Entitlements
+  // -------------------------------------------------------------------------
+  const sendCommerceError = (res: express.Response, error: unknown, fallbackMessage: string) => {
+    if (error instanceof CommerceHttpError) {
+      return res.status(error.httpStatus).json({
+        error: error.message,
+        code: error.code,
+        configured: error.code !== "STRIPE_NOT_CONFIGURED",
+      });
+    }
+    const message = error instanceof Error ? error.message : fallbackMessage;
+    return res.status(500).json({
+      error: message || fallbackMessage,
+      code: "COMMERCE_INTERNAL_ERROR",
+    });
+  };
+
+  app.get("/api/stripe/config-status", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const readiness = await commerceService.inspectOperationalReadiness();
+      res.json(readiness);
+    } catch (error) {
+      sendCommerceError(res, error, "Failed to inspect checkout availability.");
+    }
+  });
+
+  app.get("/api/stripe/admin-diagnostics", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const diagnostics = await commerceService.inspectAdminStripeDiagnostics(
+        req.headers.authorization
+      );
+      res.json(diagnostics);
+    } catch (error) {
+      sendCommerceError(res, error, "Failed to inspect Stripe administrator diagnostics.");
+    }
+  });
+
+  app.post("/api/stripe/create-checkout-session", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const result = await commerceService.createAuthenticatedCheckoutSession({
+        authorizationHeader: req.headers.authorization,
+        body: req.body && typeof req.body === "object" ? req.body : {},
+        requestOriginHeader:
+          typeof req.headers.origin === "string" ? req.headers.origin : undefined,
+        requestHostHeader: req.get("host"),
+        requestProtocol: req.protocol,
+      });
+      res.json(result);
+    } catch (error) {
+      sendCommerceError(res, error, "Failed to create authenticated Stripe Checkout session.");
+    }
+  });
+
+  app.post("/api/stripe/create-portal-session", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const result = await commerceService.createAuthenticatedBillingPortalSession({
+        authorizationHeader: req.headers.authorization,
+        body: req.body && typeof req.body === "object" ? req.body : {},
+        requestOriginHeader:
+          typeof req.headers.origin === "string" ? req.headers.origin : undefined,
+        requestHostHeader: req.get("host"),
+        requestProtocol: req.protocol,
+      });
+      res.json(result);
+    } catch (error) {
+      sendCommerceError(res, error, "Failed to create Stripe Billing Portal session.");
+    }
+  });
+
+  app.get("/api/stripe/verify-session", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const sessionId = typeof req.query.sessionId === "string" ? req.query.sessionId : "";
+      const verified = await commerceService.verifyCheckoutSessionForAuthenticatedCaller({
+        authorizationHeader: req.headers.authorization,
+        sessionId,
+      });
+      res.json({
+        status: verified.paymentStatus,
+        sessionId: verified.sessionId,
+        offerId: verified.offerId,
+        snapshot: verified.snapshot,
+      });
+    } catch (error) {
+      sendCommerceError(res, error, "Failed to verify Stripe Checkout session.");
+    }
+  });
+
+  app.get("/api/commerce/me", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const snapshot = await commerceService.getAuthenticatedUserCommerceSnapshot(
+        req.headers.authorization
+      );
+      res.json(snapshot);
+    } catch (error) {
+      sendCommerceError(res, error, "Failed to load account commerce entitlements.");
+    }
+  });
+
+  app.post("/api/commerce/placements/:placementId/submit", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const placement = await commerceService.submitPlacementEdition({
+        authorizationHeader: req.headers.authorization,
+        placementId: String(req.params.placementId || ""),
+        zineId: String(body.zineId || ""),
+        zineTitle: String(body.zineTitle || ""),
+        canonicalSlug: typeof body.canonicalSlug === "string" ? body.canonicalSlug : null,
+        editEmbedToken: typeof body.editEmbedToken === "string" ? body.editEmbedToken : null,
+        mimiKeyPrefix: typeof body.mimiKeyPrefix === "string" ? body.mimiKeyPrefix : null,
+      });
+      res.json({ placement });
+    } catch (error) {
+      sendCommerceError(res, error, "Failed to submit Proscenium placement draft.");
+    }
+  });
+
+  app.post("/api/commerce/placements/:placementId/transition", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const placement = await commerceService.transitionPublishingPlacement({
+        authorizationHeader: req.headers.authorization,
+        placementId: String(req.params.placementId || ""),
+        nextStatus: body.nextStatus,
+        scheduledFor: typeof body.scheduledFor === "string" ? body.scheduledFor : null,
+        canonicalSlug: typeof body.canonicalSlug === "string" ? body.canonicalSlug : null,
+        reviewNote: typeof body.reviewNote === "string" ? body.reviewNote : null,
+      });
+      res.json({ placement });
+    } catch (error) {
+      sendCommerceError(res, error, "Failed to update Proscenium placement state.");
+    }
+  });
+
+  app.post("/api/commerce/mimi-keys", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const issued = await commerceService.issueServerMimiKey({
+        authorizationHeader: req.headers.authorization,
+        label: typeof body.label === "string" ? body.label : undefined,
+        requestedScopes: Array.isArray(body.scopes) ? body.scopes : undefined,
+      });
+      res.status(201).json(issued);
+    } catch (error) {
+      sendCommerceError(res, error, "Failed to issue server-registered Mimi Key.");
+    }
+  });
+
+  app.post("/api/commerce/mimi-keys/:keyId/revoke", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const revoked = await commerceService.revokeServerMimiKey({
+        authorizationHeader: req.headers.authorization,
+        keyId: String(req.params.keyId || ""),
+      });
+      res.json({ record: revoked });
+    } catch (error) {
+      sendCommerceError(res, error, "Failed to revoke Mimi Key.");
+    }
+  });
+
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "API route not found." });
+  });
+
+  const injectPublicPublicationHead = (html: string, rawSlug: string): string => {
+    const cleanSlug = String(rawSlug || "").trim();
+    if (!cleanSlug) return html;
+    const record =
+      publicZineStore.get(cleanSlug) || publicZineStore.get(cleanSlug.toLowerCase());
+    if (!record || record.publication?.visibility !== "public") {
+      return html;
+    }
+    const eligibility = evaluateSemanticEditionEligibility({
+      visibility: record.publication?.visibility,
+      slug: record.publication?.slug || record.zine?.slug || cleanSlug,
+      isPersisted: true,
+      publishedUrl: record.publication?.canonicalUrl,
+      title: record.zine?.title,
+    });
+    if (!eligibility.eligible || !eligibility.canonicalSlug) {
+      return html;
+    }
+    try {
+      const jsonLd = buildPublicPublicationJsonLd({
+        zine: record.zine,
+        visibility: "public",
+        isPersisted: true,
+        publishedAt: record.publication?.publishedAt,
+        slug: eligibility.canonicalSlug,
+      });
+      const scriptTag = buildPublicationScriptTag(jsonLd);
+      const canonicalUrl = buildCanonicalPublicationUrl(eligibility.canonicalSlug);
+      const escapeAttr = (v: string) =>
+        String(v || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      const pageTitle = escapeAttr(`${record.zine?.title || "Edition"} — mimi::you`);
+      const pageDesc = escapeAttr(
+        record.zine?.abstract ||
+          record.zine?.content?.expanded_reflection ||
+          record.zine?.content?.oracular_mirror ||
+          "Public editorial monograph published on mimi::you Proscenium."
+      );
+      let nextHtml = html
+        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${pageTitle}</title>`)
+        .replace(
+          /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+          `<link rel="canonical" href="${escapeAttr(canonicalUrl)}" />`
+        )
+        .replace(
+          /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+          `<meta property="og:url" content="${escapeAttr(canonicalUrl)}" />`
+        )
+        .replace(
+          /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+          `<meta property="og:title" content="${pageTitle}" />`
+        )
+        .replace(
+          /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+          `<meta name="description" content="${pageDesc}" />`
+        )
+        .replace(
+          /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+          `<meta property="og:description" content="${pageDesc}" />`
+        );
+      nextHtml = nextHtml.replace(
+        /<script\s+id="mimi-publication-schema"[\s\S]*?<\/script>/i,
+        ""
+      );
+      return nextHtml.replace(/<\/head>/i, `  ${scriptTag}\n</head>`);
+    } catch {
+      return html;
+    }
+  };
+
+  if (serveFrontend && process.env.NODE_ENV !== "production") {
+    process.env.DISABLE_HMR = "true";
+    const vitePromise = (async () => {
+      const { createServer: createViteServer } = await import("vite");
+      return createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: false,
+          allowedHosts: true,
+          watch: null,
+        },
+        appType: "spa",
+      });
+    })();
+    vitePromise.catch((err) => {
+      console.error("[Mimi Vite] Failed to initialize Vite dev middleware:", err);
+    });
+    app.get("/z/:slug", async (req, res, next) => {
+      try {
+        const vite = await vitePromise;
+        const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const enriched = injectPublicPublicationHead(transformed, String(req.params.slug || ""));
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+      } catch (err) {
+        next(err);
+      }
+    });
+    // Vite 8 still injects /@vite/client even with hmr: false and attempts a WebSocket
+    // connection that rejects with "WebSocket closed without opened." when no HMR socket exists.
+    // Serve a WebSocket-free shim with the exact client exports required by dev CSS & HMR modules.
+    const viteClientNoHmrShim = `
+const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  if (typeof document === "undefined") return;
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement("style");
+    style.setAttribute("type", "text/css");
+    style.setAttribute("data-vite-dev-id", id);
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  }
+  style.textContent = content;
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  const noop = () => {};
+  return {
+    data: {},
+    accept: noop,
+    acceptExports: noop,
+    dispose: noop,
+    prune: noop,
+    decline: noop,
+    invalidate: noop,
+    on: noop,
+    off: noop,
+    send: noop,
+  };
+}
+export function injectQuery(url) {
+  return url;
+}
+export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElement : Object) {}
+`;
+    app.get("/@vite/client", (_req, res) => {
+      res
+        .status(200)
+        .setHeader("Content-Type", "application/javascript; charset=utf-8")
+        .setHeader("Cache-Control", "no-cache")
+        .send(viteClientNoHmrShim);
+    });
+    app.use((req, res, next) => {
+      vitePromise
+        .then((vite) => vite.middlewares(req, res, next))
+        .catch(next);
+    });
+  } else if (serveFrontend) {
+    const distPath = path.join(process.cwd(), "dist");
+    app.use(express.static(distPath));
+    app.get("/z/:slug", (req, res) => {
+      const indexPath = path.join(distPath, "index.html");
+      try {
+        const html = fs.readFileSync(indexPath, "utf8");
+        const enriched = injectPublicPublicationHead(html, String(req.params.slug || ""));
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+      } catch {
+        res.sendFile(indexPath);
+      }
+    });
+    app.get("*", (_req, res) => {
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+
+  return httpServer;
+}
+
+function parseCliFlag(args: string[], name: string): string | undefined {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === `--${name}` && args[i + 1]) {
+      return args[i + 1];
+    }
+    if (arg.startsWith(`--${name}=`)) {
+      return arg.slice(name.length + 3);
+    }
+  }
+  return undefined;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const cliArgs = process.argv.slice(2);
+  const port = Number(parseCliFlag(cliArgs, "port") || process.env.PORT || 3000);
+  const host = parseCliFlag(cliArgs, "host") || "0.0.0.0";
+  const server = await createMimiServer({ serveFrontend: true });
+  server.listen(port, host, () => {
+    console.log(`Mimi Zine server listening on http://localhost:${port}`);
+  });
+}

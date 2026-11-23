@@ -1,0 +1,41 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidFileSize() {
+      return request.resource.size < 25 * 1024 * 1024; // 25MB max
+    }
+
+    function isPermittedContentType() {
+      return request.resource.contentType.matches('image/.*')
+        || request.resource.contentType.matches('audio/.*')
+        || request.resource.contentType == 'application/json';
+    }
+
+    // User-scoped private assets (specimens, draft portraits, audio voiceovers)
+    match /users/{userId}/{allPaths=**} {
+      allow read: if isOwner(userId);
+      allow write: if isOwner(userId) && isValidFileSize() && isPermittedContentType();
+      allow delete: if isOwner(userId);
+    }
+
+    // Public / published edition assets (covers, spreads, published zine media)
+    match /public/{allPaths=**} {
+      allow read: if true;
+      allow write: if isSignedIn() && isValidFileSize() && isPermittedContentType();
+      allow delete: if isSignedIn();
+    }
+
+    // Default deny for all other paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

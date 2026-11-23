@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mimi.you/schemas/editorial_zine.schema.json",
+  "title": "Mimi Editorial Zine Projection",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "document_id",
+    "intelligence_ref",
+    "publication",
+    "issue",
+    "cover_composite",
+    "narrative",
+    "acts",
+    "plates",
+    "semiotics",
+    "biosemiotics",
+    "celestial",
+    "continuum"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "enum": ["0.1.0"] },
+    "document_id": { "type": "string" },
+    "intelligence_ref": { "type": "string" },
+    "publication": {
+      "type": "object",
+      "required": ["layout_template", "theme_tokens", "section_order"],
+      "properties": {
+        "layout_template": { "type": "string", "enum": ["editorial_zine", "monograph_folio"] },
+        "theme_tokens": {
+          "type": "object",
+          "properties": {
+            "surface": { "type": "string" },
+            "ink": { "type": "string" },
+            "accent": { "type": "string" },
+            "secondary": { "type": "string" }
+          }
+        },
+        "section_order": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "required": ["id", "title", "edition_status", "subject_handle", "temporal_range", "accession_id"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "edition_status": { "type": "string" },
+        "subject_handle": { "type": "string" },
+        "temporal_range": { "type": "string" },
+        "accession_id": { "type": "string" }
+      }
+    },
+    "cover_composite": {
+      "type": "object",
+      "required": [
+        "aspect_ratio",
+        "header_watermark",
+        "cover_media_url",
+        "audio_embed",
+        "specimen_anchor",
+        "title_hierarchy",
+        "provenance_tombstone",
+        "issue_numeral",
+        "footer_watermark",
+        "embed_code"
+      ],
+      "properties": {
+        "aspect_ratio": { "type": "string", "enum": ["3:4", "US_Poster"] },
+        "header_watermark": { "type": "string", "default": "M I M I : : Y O U" },
+        "cover_media_url": { "type": "string" },
+        "cover_image_prompt": { "type": "string" },
+        "audio_embed": {
+          "type": "object",
+          "required": ["provider", "track_title", "stream_url", "ambient_description"],
+          "properties": {
+            "provider": { "type": "string", "enum": ["lyria", "suno", "ambient_stream"] },
+            "track_title": { "type": "string" },
+            "track_subtitle": { "type": "string" },
+            "stream_url": { "type": "string" },
+            "artwork_url": { "type": "string" },
+            "ambient_description": { "type": "string" },
+            "duration_label": { "type": "string" }
+          }
+        },
+        "specimen_anchor": {
+          "type": "object",
+          "required": ["registry_code", "specimen_title", "specimen_origin"],
+          "properties": {
+            "registry_code": { "type": "string" },
+            "specimen_title": { "type": "string" },
+            "specimen_origin": { "type": "string" }
+          }
+        },
+        "title_hierarchy": {
+          "type": "object",
+          "required": ["main_title", "subtitle"],
+          "properties": {
+            "main_title": { "type": "string" },
+            "subtitle": { "type": "string" }
+          }
+        },
+        "provenance_tombstone": {
+          "type": "object",
+          "required": ["classification_code", "case_citation", "accession_date"],
+          "properties": {
+            "classification_code": { "type": "string" },
+            "case_citation": { "type": "string" },
+            "accession_date": { "type": "string" }
+          }
+        },
+        "issue_numeral": { "type": "string", "default": "01" },
+        "footer_watermark": { "type": "string", "default": "M I M I : : Y O U" },
+        "embed_code": {
+          "type": "object",
+          "required": ["iframe_html", "share_url"],
+          "properties": {
+            "iframe_html": { "type": "string" },
+            "share_url": { "type": "string" }
+          }
+        }
+      }
+    },
+    "narrative": {
+      "type": "object",
+      "required": ["core_premise", "critical_dialectic", "thematic_lineage", "provocation"],
+      "properties": {
+        "core_premise": { "type": "string" },
+        "critical_dialectic": { "type": "string" },
+        "thematic_lineage": { "type": "array", "items": { "type": "string" } },
+        "provocation": { "type": "string" },
+        "expanded_reflection": { "type": "string" }
+      }
+    },
+    "acts": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["act_number", "stage_name", "act_title", "scene_objective", "clock_dynamic"],
+        "properties": {
+          "act_number": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "stage_name": { "type": "string", "enum": ["Threshold", "Observation", "Touchpoint", "Interpretation", "Conclusion"] },
+          "act_title": { "type": "string" },
+          "scene_objective": { "type": "string" },
+          "clock_dynamic": { "type": "string", "enum": ["legacy_runway", "stream_acceleration", "micro_cluster_sorting", "drama_snapback", "resale_permanence"] }
+        }
+      }
+    },
+    "plates": {
+      "type": "array",
+      "minItems": 5,
+      "items": {
+        "type": "object",
+        "required": [
+          "plate_id",
+          "act_number",
+          "layout_type",
+          "headline",
+          "subhead",
+          "body_copy",
+          "tactile_ledger",
+          "grounding_citations",
+          "visual_direction"
+        ],
+        "properties": {
+          "plate_id": { "type": "string" },
+          "act_number": { "type": "integer" },
+          "layout_type": { "type": "string", "enum": ["split_image_text", "monolithic_image", "typographic_broadside"] },
+          "headline": { "type": "string" },
+          "subhead": { "type": "string" },
+          "body_copy": { "type": "string" },
+          "tactile_ledger": {
+            "type": "object",
+            "required": ["primary_substrate", "hardware_or_finishes", "sensory_properties"],
+            "properties": {
+              "primary_substrate": { "type": "string" },
+              "hardware_or_finishes": { "type": "string" },
+              "sensory_properties": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "grounding_citations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["source_id", "source_title", "citation_text"],
+              "properties": {
+                "source_id": { "type": "string" },
+                "source_title": { "type": "string" },
+                "citation_text": { "type": "string" },
+                "page_or_url": { "type": "string" }
+              }
+            }
+          },
+          "visual_direction": {
+            "type": "object",
+            "required": ["prompt", "aspect_ratio", "lighting", "film_stock"],
+            "properties": {
+              "prompt": { "type": "string" },
+              "aspect_ratio": { "type": "string", "enum": ["3:4", "1:1", "16:9"] },
+              "lighting": { "type": "string" },
+              "film_stock": { "type": "string" },
+              "palette_swatches": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "semiotics": {
+      "type": "object",
+      "required": ["specimen_object", "taste_lexicon", "scry_inquiry"],
+      "properties": {
+        "specimen_object": {
+          "type": "object",
+          "required": ["title", "provenance", "tactile_description", "archive_id"],
+          "properties": {
+            "title": { "type": "string" },
+            "provenance": { "type": "string" },
+            "tactile_description": { "type": "string" },
+            "archive_id": { "type": "string" }
+          }
+        },
+        "taste_lexicon": {
+          "type": "object",
+          "required": ["term", "etymology", "definition", "contextual_citation"],
+          "properties": {
+            "term": { "type": "string" },
+            "etymology": { "type": "string" },
+            "definition": { "type": "string" },
+            "contextual_citation": { "type": "string" }
+          }
+        },
+        "scry_inquiry": {
+          "type": "object",
+          "required": ["critical_theme", "provocation_question", "recommended_query"],
+          "properties": {
+            "critical_theme": { "type": "string" },
+            "provocation_question": { "type": "string" },
+            "recommended_query": { "type": "string" }
+          }
+        }
+      }
+    },
+    "biosemiotics": {
+      "type": "object",
+      "required": ["mode", "concept", "biological_definition", "creative_application", "relationship_type", "sign_classification", "guardrails_notice"],
+      "properties": {
+        "mode": { "type": "string" },
+        "concept": { "type": "string" },
+        "biological_definition": { "type": "string" },
+        "creative_application": { "type": "string" },
+        "relationship_type": { "type": "string" },
+        "sign_classification": { "type": "string" },
+        "guardrails_notice": { "type": "string" }
+      }
+    },
+    "celestial": {
+      "type": "object",
+      "required": ["sun_transit", "moon_vessel", "rising_horizon", "dominant_element", "astronomical_data", "canonical_symbolism", "scry_crossover", "chromatic_palette"],
+      "properties": {
+        "sun_transit": { "type": "string" },
+        "moon_vessel": { "type": "string" },
+        "rising_horizon": { "type": "string" },
+        "dominant_element": { "type": "string" },
+        "astronomical_data": { "type": "string" },
+        "canonical_symbolism": { "type": "string" },
+        "scry_crossover": { "type": "string" },
+        "chromatic_palette": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "hex", "symbolic_resonance"],
+            "properties": {
+              "name": { "type": "string" },
+              "hex": { "type": "string" },
+              "symbolic_resonance": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "continuum": {
+      "type": "object",
+      "required": ["catalyst_question", "structural_conclusion", "sequel_seed_trace", "debris_anchor"],
+      "properties": {
+        "catalyst_question": { "type": "string" },
+        "structural_conclusion": { "type": "string" },
+        "sequel_seed_trace": { "type": "string" },
+        "debris_anchor": { "type": "string" }
+      }
+    }
+  }
+}

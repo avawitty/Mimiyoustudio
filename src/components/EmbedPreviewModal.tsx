@@ -1,0 +1,502 @@
+import React, { useState } from 'react';
+import {
+  X,
+  Copy,
+  Check,
+  Smartphone,
+  Monitor,
+  ShoppingBag,
+  Download,
+  Layers,
+} from 'lucide-react';
+import { EditLayoutTemplate, EditReport } from '../types';
+import { PublicEmbedCard } from './PublicEmbedCard';
+import { EvidenceItem } from './EvidenceDrawer';
+import { buildEditReportJsonLd, serializeJsonLdForScript } from '../utils/semanticGraph';
+import {
+  canvasToPngBlob,
+  captureElementToPngBlob,
+  createPngExportAsset,
+  distributePngAssets,
+  loadCorsSafeImage,
+  sanitizePngFilename,
+} from '../utils/pngExportEngine';
+
+interface EmbedPreviewModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  report: EditReport;
+  sourceItems?: EvidenceItem[];
+  onChangeTemplate?: (template: EditLayoutTemplate) => void;
+}
+
+export const EmbedPreviewModal: React.FC<EmbedPreviewModalProps> = ({
+  isOpen,
+  onClose,
+  report,
+  sourceItems = [],
+  onChangeTemplate,
+}) => {
+  const [viewportMode, setViewportMode] = useState<'desktop' | 'shopify' | 'mobile'>('shopify');
+  const [selectedTemplate, setSelectedTemplate] = useState<EditLayoutTemplate>(
+    report.layoutTemplate || 'field_review'
+  );
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [isExportingPng, setIsExportingPng] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+
+  if (!isOpen) return null;
+
+  const activeTemplate = onChangeTemplate
+    ? report.layoutTemplate || selectedTemplate
+    : selectedTemplate;
+
+  const handleSelectTemplate = (tpl: EditLayoutTemplate) => {
+    setSelectedTemplate(tpl);
+    if (onChangeTemplate) {
+      onChangeTemplate(tpl);
+    }
+  };
+
+  const origin = window.location.origin;
+  const token = report.embedToken || 'mimi_demo_token';
+  const embedUrl = `${origin}/embed/edit/${token}?template=${activeTemplate}`;
+
+  const iframeCode = `<iframe src="${embedUrl}" width="100%" height="620" frameborder="0" style="border:1px solid rgba(28,25,23,0.12);border-radius:16px;overflow:hidden;" title="${report.title}"></iframe>`;
+
+  const shopifyLiquidCode = `<!-- Mimi Editorial Review & Commerce Block (${activeTemplate}) -->
+<div class="mimi-editorial-embed" data-mimi-token="${token}" data-mimi-template="${activeTemplate}" data-mimi-mode="${report.editorialMode || 'independent_critique'}">
+  <iframe 
+    src="${embedUrl}" 
+    width="100%" 
+    height="620" 
+    frameborder="0" 
+    style="border:1px solid rgba(28,25,23,0.12);border-radius:16px;overflow:hidden;" 
+    loading="lazy"
+  ></iframe>
+</div>`;
+
+  const jsonLdCode = `<script type="application/ld+json">
+${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
+</script>`;
+
+  const copyToClipboard = (text: string, key: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2000);
+  };
+
+  const renderFallbackPressCardPng = async (): Promise<{
+    blob: Blob;
+    width: number;
+    height: number;
+  } | null> => {
+    if (typeof document === 'undefined') return null;
+    const width = 1080;
+    const height = 1350;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = '#FAF8F5';
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = '#D8D3CA';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(32, 32, width - 64, height - 64);
+
+    // Header badge
+    ctx.fillStyle = '#0D7A53';
+    ctx.font = 'bold 20px "JetBrains Mono", monospace';
+    ctx.fillText(
+      `MIMI ARCHIVAL ${activeTemplate.replace(/_/g, ' ').toUpperCase()} // PRESS CARD`,
+      72,
+      104
+    );
+    ctx.strokeStyle = '#E5E0D8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(72, 132);
+    ctx.lineTo(width - 72, 132);
+    ctx.stroke();
+
+    let cursorY = 196;
+    ctx.fillStyle = '#141413';
+    ctx.font = 'italic 54px "Cormorant Garamond", Georgia, serif';
+    const titleWords = String(report.title || 'Mimi Archival Edit').split(/\s+/);
+    let line = '';
+    const titleLines: string[] = [];
+    for (const w of titleWords) {
+      const test = line ? `${line} ${w}` : w;
+      if (ctx.measureText(test).width > width - 144 && line) {
+        titleLines.push(line);
+        line = w;
+      } else {
+        line = test;
+      }
+    }
+    if (line) titleLines.push(line);
+    titleLines.slice(0, 3).forEach((ln) => {
+      ctx.fillText(ln, 72, cursorY);
+      cursorY += 64;
+    });
+
+    // Optional lead image
+    const leadImage =
+      report.productMentions?.find((p) => p.imageUrl)?.imageUrl ||
+      report.productMentions?.find((p) => p.provenancePhotos?.[0]?.url)?.provenancePhotos?.[0]?.url ||
+      sourceItems.find((s) => s.imageUrl)?.imageUrl ||
+      '';
+    if (leadImage) {
+      const img = await loadCorsSafeImage(leadImage);
+      if (img) {
+        const boxX = 72;
+        const boxY = cursorY + 12;
+        const boxW = width - 144;
+        const boxH = 520;
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(boxX, boxY, boxW, boxH, 16);
+        ctx.clip();
+        const scale = Math.max(boxW / img.naturalWidth, boxH / img.naturalHeight);
+        const dw = img.naturalWidth * scale;
+        const dh = img.naturalHeight * scale;
+        ctx.drawImage(img, boxX + (boxW - dw) / 2, boxY + (boxH - dh) / 2, dw, dh);
+        ctx.restore();
+        cursorY = boxY + boxH + 46;
+      }
+    }
+
+    // Verdict / thesis block
+    const summaryText =
+      report.editorialThesis ||
+      report.subtitle ||
+      report.inquiryQuestion ||
+      'Independent editorial critique compiled in Mimi::you.';
+    ctx.fillStyle = '#109E6C';
+    ctx.fillRect(72, cursorY - 22, 4, 150);
+    ctx.fillStyle = '#262523';
+    ctx.font = 'italic 30px "Cormorant Garamond", Georgia, serif';
+    const words = String(summaryText).split(/\s+/);
+    let bodyLine = '';
+    const bodyLines: string[] = [];
+    for (const w of words) {
+      const test = bodyLine ? `${bodyLine} ${w}` : w;
+      if (ctx.measureText(test).width > width - 180 && bodyLine) {
+        bodyLines.push(bodyLine);
+        bodyLine = w;
+      } else {
+        bodyLine = test;
+      }
+    }
+    if (bodyLine) bodyLines.push(bodyLine);
+    bodyLines.slice(0, 5).forEach((ln, idx) => {
+      ctx.fillText(ln, 96, cursorY + idx * 38);
+    });
+
+    // Footer
+    ctx.strokeStyle = '#E5E0D8';
+    ctx.beginPath();
+    ctx.moveTo(72, height - 112);
+    ctx.lineTo(width - 72, height - 112);
+    ctx.stroke();
+    ctx.fillStyle = '#6E6A63';
+    ctx.font = '500 18px "JetBrains Mono", monospace';
+    ctx.fillText('MIMI::YOU // SOVEREIGN RECORD', 72, height - 68);
+    ctx.fillStyle = '#0D7A53';
+    ctx.textAlign = 'right';
+    ctx.fillText(`TOKEN ${token.slice(0, 12).toUpperCase()}`, width - 72, height - 68);
+
+    const blob = await canvasToPngBlob(canvas);
+    return blob ? { blob, width, height } : null;
+  };
+
+  const handleExportPngCard = async () => {
+    const el = document.getElementById('mimi-simulator-embed-card');
+    if (!el || isExportingPng) return;
+    setIsExportingPng(true);
+    setExportFeedback(null);
+    try {
+      const rendered = await captureElementToPngBlob(el, {
+        scale: 2,
+        backgroundColor: '#FAF8F5',
+        fallbackRender: renderFallbackPressCardPng,
+      });
+      if (!rendered) {
+        setExportFeedback('Unable to render Press Card PNG in this context.');
+        return;
+      }
+      const asset = await createPngExportAsset({
+        blob: rendered.blob,
+        filename: sanitizePngFilename(
+          `${report.title || 'mimi_edit'}_${activeTemplate}_press_card`
+        ),
+        width: rendered.width,
+        height: rendered.height,
+        label: `${report.title || 'Mimi Edit'} · ${activeTemplate.replace(/_/g, ' ')}`,
+        subtitle: 'Press Card PNG Export',
+        formatTag: 'PRESS CARD',
+      });
+      const outcome = await distributePngAssets([asset], {
+        title: `${report.title || 'Mimi Edit'} — Press Card`,
+        subtitle: `Verified PNG (${asset.width}×${asset.height}) · ${activeTemplate.replace(/_/g, ' ')}`,
+        shareText: `${report.title || 'Mimi Edit'} — Mimi Archival Press Card`,
+        preferSheet: true,
+      });
+      setExportFeedback(outcome.message);
+    } catch (e) {
+      console.warn('PNG export failed:', e);
+      setExportFeedback('Press Card PNG export encountered an error.');
+    } finally {
+      setIsExportingPng(false);
+    }
+  };
+
+  const getContainerWidth = () => {
+    switch (viewportMode) {
+      case 'mobile':
+        return 'max-w-[360px]';
+      case 'shopify':
+        return 'max-w-[440px]';
+      case 'desktop':
+      default:
+        return 'max-w-[720px]';
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+      <div
+        className="w-full max-w-6xl max-h-[92vh] bg-nous-surface border border-nous-border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        role="dialog"
+        aria-label="Embed & Publishing Simulator"
+      >
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 p-5 border-b border-nous-border bg-nous-base/40">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-mono text-[#109E6C]">
+              <span>DISTRIBUTION ENGINE</span>
+              <span>·</span>
+              <span>TOKEN: {token.substring(0, 14)}...</span>
+            </div>
+            <h2 className="font-serif italic text-xl text-nous-text">
+              Embed & Commerce Simulator
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Layout Template Selector */}
+            <div className="flex items-center gap-1 p-1 bg-nous-base rounded-lg border border-nous-border text-[11px] font-mono">
+              {(
+                [
+                  { id: 'field_review', label: 'Field Review' },
+                  { id: 'capsule_lookbook', label: 'Lookbook' },
+                  { id: 'comparison_matrix', label: 'Matrix' },
+                  { id: 'citation_slip', label: 'Citation Slip' },
+                ] as const
+              ).map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => handleSelectTemplate(tpl.id)}
+                  className={`px-2 py-1 rounded transition-colors cursor-pointer ${
+                    activeTemplate === tpl.id
+                      ? 'bg-[#0D7A53] text-white font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  {tpl.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Viewport Selectors */}
+            <div className="flex items-center gap-1 p-1 bg-nous-base rounded-lg border border-nous-border text-xs">
+              <button
+                type="button"
+                onClick={() => setViewportMode('shopify')}
+                className={`px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  viewportMode === 'shopify'
+                    ? 'bg-nous-surface text-nous-text shadow-xs font-medium'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+                title="Shopify Product Tab (440px)"
+              >
+                <ShoppingBag size={13} />
+                <span>Shopify</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setViewportMode('desktop')}
+                className={`px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  viewportMode === 'desktop'
+                    ? 'bg-nous-surface text-nous-text shadow-xs font-medium'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+                title="Desktop Monograph / Blog (720px)"
+              >
+                <Monitor size={13} />
+                <span>Desktop</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setViewportMode('mobile')}
+                className={`px-2.5 py-1 rounded flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  viewportMode === 'mobile'
+                    ? 'bg-nous-surface text-nous-text shadow-xs font-medium'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+                title="Mobile Screen (360px)"
+              >
+                <Smartphone size={13} />
+                <span>Mobile</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-testid="embed-press-card-png-btn"
+              onClick={handleExportPngCard}
+              disabled={isExportingPng}
+              className="px-3 py-1.5 rounded-lg bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+            >
+              <Download size={12} />
+              <span>{isExportingPng ? 'Rendering PNG...' : 'Press Card PNG'}</span>
+            </button>
+
+            <button
+              onClick={onClose}
+              className="p-1.5 text-nous-subtle hover:text-nous-text hover:bg-nous-base rounded-md transition-colors cursor-pointer"
+              aria-label="Close modal"
+            >
+              <X size={20} />
+            </button>
+          </div>
+          {exportFeedback && (
+            <div className="w-full px-3 py-1.5 rounded-lg bg-[#109E6C]/10 border border-[#109E6C]/30 font-mono text-[10px] text-[#0D7A53] flex items-center gap-1.5">
+              <Check size={12} className="shrink-0" />
+              <span>{exportFeedback}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Content Split: Simulator & Code Snippets */}
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+          {/* Simulator Viewport Column */}
+          <div className="lg:col-span-7 p-6 overflow-y-auto bg-nous-base/30 flex justify-center items-start border-b lg:border-b-0 lg:border-r border-nous-border">
+            <div className={`w-full ${getContainerWidth()} transition-all duration-300`}>
+              <div className="mb-2 flex items-center justify-between text-[11px] font-mono text-nous-subtle">
+                <span>SIMULATED CONTAINER: {viewportMode.toUpperCase()}</span>
+                <span>TEMPLATE: {activeTemplate.replace('_', ' ').toUpperCase()}</span>
+              </div>
+              <PublicEmbedCard
+                report={report}
+                compact={viewportMode !== 'desktop'}
+                templateOverride={activeTemplate}
+                sourceItems={sourceItems}
+                cardId="mimi-simulator-embed-card"
+              />
+            </div>
+          </div>
+
+          {/* Snippets Column */}
+          <div className="lg:col-span-5 p-6 overflow-y-auto bg-nous-surface space-y-5">
+            <div>
+              <h3 className="text-xs font-mono uppercase tracking-wider text-nous-subtle mb-1">
+                Shopify Theme Embed Block
+              </h3>
+              <p className="text-xs text-nous-subtle mb-2">
+                Paste inside any Shopify theme <code>Custom Liquid</code> section or product template.
+              </p>
+              <div className="relative">
+                <pre className="p-3 rounded-lg bg-nous-base border border-nous-border text-[11px] font-mono text-nous-text overflow-x-auto">
+                  {shopifyLiquidCode}
+                </pre>
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(shopifyLiquidCode, 'liquid')}
+                  className="absolute top-2 right-2 p-1.5 rounded bg-nous-surface border border-nous-border hover:bg-nous-base text-nous-subtle hover:text-nous-text text-xs flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
+                >
+                  {copiedKey === 'liquid' ? (
+                    <Check size={12} className="text-[#109E6C]" />
+                  ) : (
+                    <Copy size={12} />
+                  )}
+                  <span>{copiedKey === 'liquid' ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-xs font-mono uppercase tracking-wider text-nous-subtle mb-1">
+                Substack / Ghost / Webflow Responsive Iframe
+              </h3>
+              <p className="text-xs text-nous-subtle mb-2">
+                Universal embed snippet with template parameter locked to{' '}
+                <code>{activeTemplate}</code>.
+              </p>
+              <div className="relative">
+                <pre className="p-3 rounded-lg bg-nous-base border border-nous-border text-[11px] font-mono text-nous-text overflow-x-auto">
+                  {iframeCode}
+                </pre>
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(iframeCode, 'iframe')}
+                  className="absolute top-2 right-2 p-1.5 rounded bg-nous-surface border border-nous-border hover:bg-nous-base text-nous-subtle hover:text-nous-text text-xs flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
+                >
+                  {copiedKey === 'iframe' ? (
+                    <Check size={12} className="text-[#109E6C]" />
+                  ) : (
+                    <Copy size={12} />
+                  )}
+                  <span>{copiedKey === 'iframe' ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-xs font-mono uppercase tracking-wider text-nous-subtle mb-1">
+                Schema.org Review & ItemList (GEO JSON-LD)
+              </h3>
+              <p className="text-xs text-nous-subtle mb-2">
+                Structured data for search engine grounding and generative AI citation.
+              </p>
+              <div className="relative">
+                <pre className="p-3 rounded-lg bg-nous-base border border-nous-border text-[11px] font-mono text-nous-text overflow-x-auto max-h-48">
+                  {jsonLdCode}
+                </pre>
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(jsonLdCode, 'jsonld')}
+                  className="absolute top-2 right-2 p-1.5 rounded bg-nous-surface border border-nous-border hover:bg-nous-base text-nous-subtle hover:text-nous-text text-xs flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
+                >
+                  {copiedKey === 'jsonld' ? (
+                    <Check size={12} className="text-[#109E6C]" />
+                  ) : (
+                    <Copy size={12} />
+                  )}
+                  <span>{copiedKey === 'jsonld' ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="p-4 border-t border-nous-border bg-nous-base/50 flex items-center justify-between text-xs text-nous-subtle">
+          <span>Private input sources are excluded from embed responses by design.</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-lg bg-nous-text text-nous-base font-medium text-xs hover:opacity-90 transition-opacity cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

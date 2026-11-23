@@ -1,0 +1,5010 @@
+import { restoreCustomFonts } from '../services/accountTypography';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
+import {
+  BrandDossierResult,
+  CelestialProfile,
+  CommencerAnalysisResult,
+  CommencerGridSlot,
+  CommencerSlotRole,
+  ResearchFinding,
+  StyleDNA,
+  TailorAestheticDetailing,
+  TailorCalibrationInput,
+  TasteProfileVersion,
+  ToneTag,
+  VisualDirective,
+} from '../types';
+import { useUser } from '../contexts/UserContext';
+import { DEFAULT_CALIBRATION } from '../utils/tailorDefaults';
+import { useTailorPersistence } from '../hooks/useTailorPersistence';
+import { writeSavedState, type TailorDraft } from '../services/userStatePersistence';
+import { PalettePicker } from '../design-system/components/PalettePicker';
+import { EditorialPresentationControl } from './EditorialPresentationControl';
+import {
+  derivePresentationFromTailorCalibration,
+  saveTailorPresentationDefault,
+} from '../utils/editorialPresentation';
+import {
+  compileStyleDna,
+  createEditorialSvgDataUri,
+  DEFAULT_TAILOR_DETAILING,
+  DEFAULT_TAILOR_FREQUENCY,
+  TONE_TAGS,
+} from '../utils/zineLogic';
+import { calculateCelestialProfile } from '../utils/celestialLogic';
+import { FILM_FRAME_SPECS, createDefaultContactSheetSlots } from '../utils/contactSheetPresets';
+import {
+  canvasToPngBlob,
+  createPngExportAsset,
+  distributePngAssets,
+  loadCorsSafeImage,
+  sanitizePngFilename,
+} from '../utils/pngExportEngine';
+import {
+  analyzeCommencerGrid,
+  compileBrandDossier,
+  discoverWithScry,
+  extractImageDominantHex,
+  generateZineImage,
+  scrapeOpenGraphLink,
+} from '../services/geminiService';
+import {
+  getLocalTasteVersions,
+  getLocalScryFindings,
+  recordLocalTasteDecision,
+  saveLocalTasteVersions,
+  getActiveStudioPalette,
+  saveActiveStudioPalette,
+} from '../services/localArchive';
+import {
+  consumePendingTailorLineage,
+  deriveScryLineageSuggestions,
+  SCRY_FINDINGS_UPDATED_EVENT,
+  type ScryLineageSuggestion,
+} from '../utils/scryLineageBridge';
+import {
+  approveProofVersion,
+  compareProofVersions,
+  createAnchoredProofVersion,
+  createApprovedProofVersion,
+  describePersistenceHonesty,
+  forkDraftFromWorkingEdit,
+  formatProofCode,
+  resolveActiveApprovedProof,
+  resolveVersionProofState,
+} from '../utils/proofState';
+import type { EditorialProofState, SavePersistenceState } from '../types';
+import {
+  Camera,
+  Check,
+  CheckCheck,
+  Compass,
+  Copy,
+  Eye,
+  FileText,
+  Grid,
+  History,
+  Image as ImageIcon,
+  Layers,
+  Loader2,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Sliders,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+  Palette,
+  Save,
+  Building2,
+  BookOpen,
+  Download,
+  Link as LinkIcon,
+  Share2,
+  Code,
+  ExternalLink,
+  HelpCircle,
+} from 'lucide-react';
+
+interface TailorChamberProps {
+  onApplyToStudio?: (styleDna: StyleDNA) => void;
+  onOpenScry?: () => void;
+}
+
+export const CURATED_FONTS = [
+  { name: 'Cormorant Garamond', category: 'Editorial Serif', url: 'https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&display=swap' },
+  { name: 'Newsreader', category: 'Editorial Serif', url: 'https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap' },
+  { name: 'Playfair Display', category: 'Display Serif', url: 'https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&display=swap' },
+  { name: 'Syne', category: 'High-Fashion Display', url: 'https://fonts.googleapis.com/css2?family=Syne:wght@500;700;800&display=swap' },
+  { name: 'Cinzel', category: 'Monumental Serif', url: 'https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&display=swap' },
+  { name: 'JetBrains Mono', category: 'Indexical Mono', url: 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap' },
+  { name: 'IBM Plex Mono', category: 'Industrial Mono', url: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap' },
+  { name: 'Space Grotesk', category: 'Swiss Sans', url: 'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap' },
+  { name: 'Space Mono', category: 'Agency Mono', url: 'https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap' },
+  { name: 'Libre Baskerville', category: 'Literary Serif', url: 'https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&display=swap' },
+];
+
+
+
+const COMMENCER_ROLE_OPTIONS: { value: CommencerSlotRole; label: string; short: string }[] = [
+  { value: 'self_silhouette', label: 'Self / Silhouette', short: 'SILHOUETTE' },
+  { value: 'space_architecture', label: 'Space / Architecture', short: 'ARCHITECTURE' },
+  { value: 'object_texture', label: 'Object / Texture', short: 'TEXTURE' },
+  { value: 'cinema_reference', label: 'Cinema / Reference', short: 'CINEMA' },
+  { value: 'color_mood', label: 'Color / Mood', short: 'CHROMATIC' },
+];
+
+const DEFAULT_SLOT_ROLES: CommencerSlotRole[] = [
+  'self_silhouette',
+  'space_architecture',
+  'object_texture',
+  'cinema_reference',
+  'color_mood',
+  'self_silhouette',
+  'space_architecture',
+  'object_texture',
+  'cinema_reference',
+];
+
+function createInitialCommencerSlots(saved?: CommencerGridSlot[]): CommencerGridSlot[] {
+  if (saved && saved.some((s) => Boolean(s.imageUrl))) {
+    return Array.from({ length: 9 }, (_, idx) => {
+      const existing = saved.find((s) => s.slotIndex === idx);
+      if (existing) return existing;
+      const defaultSpec = FILM_FRAME_SPECS[idx];
+      return {
+        slotIndex: idx,
+        id: `contact_slot_${idx}`,
+        imageUrl: defaultSpec?.svgDataUri || '',
+        roleTag: defaultSpec?.roleTag || DEFAULT_SLOT_ROLES[idx] || 'object_texture',
+        dominantHex: defaultSpec?.dominantHex || '#1C1917',
+        visionNote: defaultSpec?.visionNote || '',
+      };
+    });
+  }
+  return createDefaultContactSheetSlots();
+}
+
+export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, onOpenScry }) => {
+  const { user, profile, updateProfile } = useUser();
+  const uid = user?.uid || profile?.uid || 'ghost_user';
+
+  const [versions, setVersions] = useState<TasteProfileVersion[]>(() =>
+    getLocalTasteVersions(uid)
+  );
+  const [calibration, setCalibration] = useState<TailorCalibrationInput>(() => {
+    const existing = getLocalTasteVersions(uid);
+    const storedPalette = getActiveStudioPalette(uid);
+    if (existing.length > 0) {
+      const base = existing[0].calibration;
+      return {
+        ...base,
+        narrativeRegister:
+          Array.isArray(storedPalette) && storedPalette.length > 0
+            ? (storedPalette as any)
+            : base.narrativeRegister || DEFAULT_CALIBRATION.narrativeRegister,
+        detailing: base.detailing || DEFAULT_TAILOR_DETAILING,
+        editorialFrequency:
+          base.editorialFrequency ||
+          profile?.frequencyProfile ||
+          DEFAULT_TAILOR_FREQUENCY,
+      };
+    }
+    return {
+      ...DEFAULT_CALIBRATION,
+      narrativeRegister:
+        Array.isArray(storedPalette) && storedPalette.length > 0
+          ? (storedPalette as any)
+          : DEFAULT_CALIBRATION.narrativeRegister,
+      editorialFrequency: profile?.frequencyProfile || DEFAULT_TAILOR_FREQUENCY,
+      celestialProfile:
+        profile?.celestialProfile !== undefined
+          ? profile.celestialProfile
+          : DEFAULT_CALIBRATION.celestialProfile,
+    };
+  });
+
+  // Automatically synchronize active studio palette whenever registers are toggled or modified
+  useEffect(() => {
+    if (Array.isArray(calibration.narrativeRegister)) {
+      saveActiveStudioPalette(calibration.narrativeRegister, uid);
+    }
+  }, [calibration.narrativeRegister, uid]);
+
+  // Commencer 3x3 Contact Sheet state
+  const [commencerSlots, setCommencerSlots] = useState<CommencerGridSlot[]>(() =>
+    createInitialCommencerSlots(calibration.commencerSlots || (() => {
+      try { return JSON.parse(localStorage.getItem(`mimi_contact_sheet_saved_${uid}`) || 'null'); } catch { return null; }
+    })())
+  );
+  const [isAnalyzingCommencer, setIsAnalyzingCommencer] = useState(false);
+  const [commencerResult, setCommencerResult] = useState<CommencerAnalysisResult | null>(null);
+  const [activeSlotUploadIndex, setActiveSlotUploadIndex] = useState<number | null>(null);
+  const [selectedCommencerSlotIndex, setSelectedCommencerSlotIndex] = useState<number>(0);
+  const [isDraggingOverGrid, setIsDraggingOverGrid] = useState(false);
+  const commencerMultiInputRef = useRef<HTMLInputElement>(null);
+  const commencerSingleInputRef = useRef<HTMLInputElement>(null);
+  // Commencer Personal Taste Quick-Start & Optional Contact Sheet Export state
+  const [contactSheetBrandingMode, setContactSheetBrandingMode] = useState<'house' | 'mimi'>('mimi');
+  const [showBoardTools, setShowBoardTools] = useState(false);
+  const [referenceLinkInput, setReferenceLinkInput] = useState('');
+  const [isIngestingLink, setIsIngestingLink] = useState(false);
+  const [linkIngestFeedback, setLinkIngestFeedback] = useState<{
+    kind: 'error' | 'success';
+    message: string;
+  } | null>(null);
+  const [showPinterestInfoModal, setShowPinterestInfoModal] = useState(false);
+  const [isExportingPng, setIsExportingPng] = useState(false);
+  const [showEmbedModal, setShowEmbedModal] = useState(false);
+  const [embedCopied, setEmbedCopied] = useState(false);
+  const [colorPickerTargetSlotIndex, setColorPickerTargetSlotIndex] = useState<number | null>(null);
+  const slotColorPickerRef = useRef<HTMLInputElement>(null);
+  const [showExportConfigPanel, setShowExportConfigPanel] = useState(false);
+  const [exportFrameBg, setExportFrameBg] = useState('#FFFFFF'); // #FFFFFF default for light mode contact sheet
+  const [exportBorderColor, setExportBorderColor] = useState('#E4E4E7');
+  const [exportGrainIntensity, setExportGrainIntensity] = useState<number>(35);
+
+  // Quick input states for tag lists
+  const [newVocab, setNewVocab] = useState('');
+  const [newMaterial, setNewMaterial] = useState('');
+  const [newLineage, setNewLineage] = useState('');
+  const [newBoundary, setNewBoundary] = useState('');
+  const [newFavColor, setNewFavColor] = useState('#109E6C');
+  const [newRejColor, setNewRejColor] = useState('#FF0055');
+  const [newNarrativeTag, setNewNarrativeTag] = useState('');
+  const [scryLineageSuggestions, setScryLineageSuggestions] = useState<ScryLineageSuggestion[]>(
+    () => deriveScryLineageSuggestions(getLocalScryFindings(uid))
+  );
+
+  useEffect(() => {
+    const syncFromScry = () => {
+      setScryLineageSuggestions(deriveScryLineageSuggestions(getLocalScryFindings(uid)));
+      const queued = consumePendingTailorLineage(uid);
+      if (queued.length > 0) {
+        setCalibration((prev) => {
+          const existingLower = new Set(prev.culturalLineage.map((x) => x.toLowerCase()));
+          const additions = queued.filter((item) => !existingLower.has(item.toLowerCase()));
+          if (additions.length === 0) return prev;
+          return {
+            ...prev,
+            culturalLineage: [...prev.culturalLineage, ...additions],
+          };
+        });
+        setApprovalStatus('draft');
+      }
+    };
+    syncFromScry();
+    window.addEventListener(SCRY_FINDINGS_UPDATED_EVENT, syncFromScry);
+    window.addEventListener('storage', syncFromScry);
+    return () => {
+      window.removeEventListener(SCRY_FINDINGS_UPDATED_EVENT, syncFromScry);
+      window.removeEventListener('storage', syncFromScry);
+    };
+  }, [uid]);
+
+  // Celestial inputs (strictly opt-in; never pre-filled with fabricated dates)
+  const [birthDate, setBirthDate] = useState(
+    calibration.celestialProfile?.birthDate || ''
+  );
+  const [birthTime, setBirthTime] = useState(
+    calibration.celestialProfile?.birthTime || ''
+  );
+  const [birthUtcOffset, setBirthUtcOffset] = useState(() => {
+    const mins = calibration.celestialProfile?.utcOffsetMinutes;
+    if (mins === undefined || mins === null || !Number.isFinite(mins)) return '';
+    if (mins === 0) return '+00:00';
+    const sign = mins < 0 ? '-' : '+';
+    const abs = Math.abs(Math.round(mins));
+    return `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+  });
+  const [birthLatitude, setBirthLatitude] = useState(
+    typeof calibration.celestialProfile?.latitude === 'number'
+      ? String(calibration.celestialProfile.latitude)
+      : ''
+  );
+  const [birthLongitude, setBirthLongitude] = useState(
+    typeof calibration.celestialProfile?.longitude === 'number'
+      ? String(calibration.celestialProfile.longitude)
+      : ''
+  );
+  const [birthLocation, setBirthLocation] = useState(
+    calibration.celestialProfile?.birthLocation || ''
+  );
+  const [celestialStrength, setCelestialStrength] = useState<
+    'Off' | 'Subtle' | 'Expressive'
+  >(calibration.celestialProfile?.influenceStrength || 'Subtle');
+  const [celestialEnabled, setCelestialEnabled] = useState<boolean>(
+    Boolean(
+      calibration.celestialProfile?.enabled &&
+        calibration.celestialProfile?.isUserAuthorized !== false &&
+        calibration.celestialProfile?.birthDate
+    )
+  );
+
+  // Manifestation & comparison state
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [compareMode, setCompareMode] = useState(false);
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
+  const [approvalStatus, setApprovalStatus] = useState<'draft' | 'anchored' | 'approved' | 'applied'>(() => {
+    const initialApproved = resolveActiveApprovedProof(versions);
+    return initialApproved ? 'approved' : versions.length > 0 ? 'anchored' : 'draft';
+  });
+  const [activeProofId, setActiveProofId] = useState<string | null>(() => versions[0]?.id || null);
+  const [savePersistenceState, setSavePersistenceState] = useState<SavePersistenceState>('saved_local');
+  const [compareBaseId, setCompareBaseId] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  // Custom Brand Identity & Style Sheet states
+  const [brandName, setBrandName] = useState(() => localStorage.getItem('mimi_brand_name') || 'STUDIO NOUS');
+  const [brandTagline, setBrandTagline] = useState(() => localStorage.getItem('mimi_brand_tagline') || 'Architectural quietude, warm travertine, and unhurried editorial authority.');
+  const [brandPrimaryHex, setBrandPrimaryHex] = useState(() => localStorage.getItem('mimi_brand_primary') || '#1C1917');
+  const [brandAccentHex, setBrandAccentHex] = useState(() => localStorage.getItem('mimi_brand_accent') || '#109E6C');
+  const [brandTypography, setBrandTypography] = useState(() => localStorage.getItem('mimi_brand_typography') || 'Editorial Serif & Indexical Mono');
+  const [brandRules, setBrandRules] = useState(() => localStorage.getItem('mimi_brand_rules') || '01. Prioritize negative space and 3:4 medium format\n02. Exclude glossy cyberpunk neon\n03. Maintain quiet, confident restraint');
+
+  // Apparatus Logo & Dedicated Brand Scry Engine state
+  const [logoType, setLogoType] = useState<'monogram' | 'upload'>(() => {
+    return (localStorage.getItem('mimi_brand_logo_type') as 'monogram' | 'upload') || 'monogram';
+  });
+  const [logoUrl, setLogoUrl] = useState(() => localStorage.getItem('mimi_brand_logo_url') || '');
+  const [monogramText, setMonogramText] = useState(() => localStorage.getItem('mimi_brand_monogram_text') || 'SN');
+  const [monogramSubtext, setMonogramSubtext] = useState(() => localStorage.getItem('mimi_brand_monogram_subtext') || 'EDITIONS');
+  const [brandDossierResult, setBrandDossierResult] = useState<BrandDossierResult | null>(null);
+  const [isCompilingBrandDossier, setIsCompilingBrandDossier] = useState(false);
+  const logoFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Custom Fonts & Foundry State
+  const [customFonts, setCustomFonts] = useState<Array<{ name: string; url: string; source: 'upload' | 'fetched' }>>(() => {
+    try {
+      const saved = localStorage.getItem('mimi_custom_fonts');
+      return saved ? JSON.parse(saved) : [
+        { name: 'Cormorant Garamond', url: 'https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&display=swap', source: 'fetched' },
+        { name: 'JetBrains Mono', url: 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap', source: 'fetched' },
+      ];
+    } catch {
+      return [];
+    }
+  });
+  const [isFontModalOpen, setIsFontModalOpen] = useState(false);
+  const fontFileInputRef = useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    CURATED_FONTS.forEach((font) => {
+      if (!document.querySelector(`link[href="${font.url}"]`)) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = font.url;
+        document.head.appendChild(link);
+      }
+    });
+    restoreCustomFonts(customFonts).catch(error => setStatusBanner(`A saved font could not load: ${error.message}`));
+  }, [customFonts]);
+
+  const handleUploadFontFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      const dataUrl = evt.target?.result as string;
+      const fontName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
+      try {
+        const fontFace = new FontFace(fontName, `url(${dataUrl})`);
+        await fontFace.load();
+        document.fonts.add(fontFace);
+        const updated = [...customFonts, { name: fontName, url: dataUrl, source: 'upload' as const }];
+        setCustomFonts(updated);
+        setBrandTypography(fontName);
+        setStatusBanner(`Successfully uploaded & loaded font: "${fontName}". Active on canvas.`);
+      } catch (err) {
+        console.warn('Font upload loading error:', err);
+        setStatusBanner(`Failed to load font file ${file.name}. Ensure it is a valid .woff2, .otf, or .ttf file.`);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleFetchCuratedFont = (fontName: string, cssUrl: string) => {
+    if (!document.querySelector(`link[href="${cssUrl}"]`)) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = cssUrl;
+      document.head.appendChild(link);
+    }
+    const updated = [...customFonts.filter(f => f.name !== fontName), { name: fontName, url: cssUrl, source: 'fetched' as const }];
+    setCustomFonts(updated);
+    setBrandTypography(fontName);
+    setIsFontModalOpen(false);
+    setStatusBanner(`Fetched and applied curated font: "${fontName}".`);
+  };
+
+  // Scry Brand Directives Analysis states
+  const [isScryingBrand, setIsScryingBrand] = useState(false);
+  const [scryBrandDirectives, setScryBrandDirectives] = useState<VisualDirective[] | null>(null);
+  const [scryBrandFindings, setScryBrandFindings] = useState<ResearchFinding[] | null>(null);
+
+  const handleUploadLogoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const dataUrl = evt.target?.result as string;
+      setLogoUrl(dataUrl);
+      setLogoType('upload');
+      setStatusBanner(`Loaded brand insignia mark: ${file.name}`);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCompileBrandDossier = async () => {
+    setIsCompilingBrandDossier(true);
+    try {
+      const detailing = calibration.detailing || DEFAULT_TAILOR_DETAILING;
+      const res = await compileBrandDossier({
+        houseName: brandName,
+        thesis: brandTagline,
+        typographySystem: brandTypography,
+        primarySwatch: brandPrimaryHex,
+        accentSwatch: brandAccentHex,
+        detailing,
+      });
+      setBrandDossierResult(res);
+      setStatusBanner(`Apparatus Brand Dossier compiled for ${res.houseName}. Ready for review.`);
+    } catch (err) {
+      console.warn('Brand dossier compilation error:', err);
+      setStatusBanner('Compiled Apparatus Brand Dossier using studio deterministic engine.');
+    } finally {
+      setIsCompilingBrandDossier(false);
+    }
+  };
+
+  const isSignedInAccount = Boolean(user && !user.isAnonymous && !uid.startsWith('ghost_'));
+
+  const effectiveProofState: EditorialProofState =
+    approvalStatus === 'applied' || approvalStatus === 'approved'
+      ? 'approved'
+      : approvalStatus === 'anchored'
+      ? 'anchored'
+      : 'draft';
+
+  const activeApprovedProof = useMemo(
+    () => resolveActiveApprovedProof(versions),
+    [versions]
+  );
+
+  const activeProofRecord = useMemo(
+    () => versions.find((v) => v.id === activeProofId) || versions[0] || null,
+    [versions, activeProofId]
+  );
+
+  const activeProofCode =
+    effectiveProofState === 'draft'
+      ? null
+      : activeProofRecord?.proofCode || formatProofCode(activeProofRecord?.versionNumber);
+
+  const markWorkingDraftForked = () => {
+    const { nextProofState } = forkDraftFromWorkingEdit(effectiveProofState, activeProofId);
+    setApprovalStatus(nextProofState);
+    setSavePersistenceState('saved_local');
+  };
+  const handleAnchorPlate = (plateId: string, plateTitle: string) => {
+    handleSaveBrandIdentity();
+    const newVersion = createAnchoredProofVersion({
+      existingVersions: versions,
+      ownerId: uid,
+      plateId,
+      plateTitle,
+      calibration: effectiveCalibration,
+      styleDna: compileStyleDna(calibration),
+      saveState: 'saved_local',
+    });
+    const next = [newVersion, ...versions];
+    setVersions(next);
+    try { saveLocalTasteVersions(next, uid); } catch { /* Full history is retained in the vault. */ }
+    persistTailor.save({ ...draft, versions: next }).catch(() => {});
+    setActiveProofId(newVersion.id);
+    setApprovalStatus('anchored');
+    setSavePersistenceState('saved_local');
+    setStatusBanner(
+      `Proof ${newVersion.proofCode} anchored for ${plateId} (${plateTitle}) in local archive. Approve this proof when ready for Studio generation.`
+    );
+  };
+
+  const handleApproveSpecificProof = async (versionId: string) => {
+    const targetSaveState: SavePersistenceState = isSignedInAccount
+      ? 'saved_cloud'
+      : 'saved_local';
+    const { versions: nextVersions, approvedVersion } = approveProofVersion(versions, versionId, {
+      saveState: targetSaveState,
+    });
+    if (!approvedVersion) return;
+
+    setVersions(nextVersions);
+    try { saveLocalTasteVersions(nextVersions, uid); } catch { /* Full history is retained in the vault. */ }
+    await writeSavedState(uid, `tailor_version_${approvedVersion.id}`, approvedVersion, 0, true).catch(() => {});
+    await persistTailor.save({ ...draft, versions: nextVersions }).catch(() => {});
+    setActiveProofId(approvedVersion.id);
+    recordLocalTasteDecision(
+      {
+        id: `dec_${Date.now()}`,
+        ownerId: uid,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        schemaVersion: 2,
+        source: 'user_stated',
+        approvalState: 'approved',
+        visibility: 'private',
+        targetType: 'taste_version',
+        targetId: approvedVersion.id,
+        decision: 'approved',
+        note: `Approved proof ${approvedVersion.proofCode} (${approvedVersion.label})`,
+      },
+      uid
+    );
+
+    let syncedCloud = false;
+    if (profile) {
+      try {
+        const nextFreq =
+          approvedVersion.calibration.editorialFrequency ||
+          profile.frequencyProfile ||
+          DEFAULT_TAILOR_FREQUENCY;
+        await updateProfile({
+          ...profile,
+          celestialProfile: approvedVersion.calibration.celestialProfile,
+          activeStyleDna: approvedVersion.styleDna,
+          frequencyProfile: {
+            ...nextFreq,
+            version: (profile.frequencyProfile?.version || 1) + 1,
+            updatedAt: Date.now(),
+          },
+          tasteProfile: {
+            ...profile.tasteProfile,
+            inspirations: approvedVersion.calibration.visualVocabulary.join(', '),
+            keywords: approvedVersion.calibration.materiality.join(', '),
+          },
+        });
+        syncedCloud = isSignedInAccount;
+      } catch {
+        syncedCloud = false;
+      }
+    }
+
+    const finalSaveState: SavePersistenceState = syncedCloud ? 'saved_cloud' : 'saved_local';
+    setSavePersistenceState(finalSaveState);
+    approvedCalibration.current = calibrationKey;
+    setApprovalStatus(latestCalibrationKey.current === calibrationKey ? 'approved' : 'draft');
+    setStatusBanner(
+      `${approvedVersion.proofCode} approved for Studio use (${
+        syncedCloud ? 'cloud synced' : 'saved in local browser archive'
+      }). Prior proofs remain intact.`
+    );
+  };
+
+  const handleSaveBrandIdentity = () => {
+    const nextCalibration = {
+      ...calibration,
+      brandIdentity: {
+        brandName, brandThesis: brandTagline, primarySwatch: brandPrimaryHex,
+        accentSwatch: brandAccentHex, typographySystem: brandTypography,
+        houseRules: brandRules, logoType, logoUrl, monogramText, monogramSubtext,
+      },
+    };
+    setCalibration(nextCalibration);
+    persistTailor.save({ ...draft, calibration: nextCalibration }).catch(() => {});
+  };
+
+  const handleRunScryBrandAnalysis = async () => {
+    setIsScryingBrand(true);
+    try {
+      const res = await discoverWithScry({
+        ownerId: uid,
+        query: `${brandName}: ${brandTagline}. Vocabulary: ${calibration.visualVocabulary.join(', ')}. House Rules: ${brandRules}`,
+        mode: 'Direct Search',
+        approvedContext: `${calibration.narrativeRegister.join(', ')} // Brand Swatches: ${brandPrimaryHex}, ${brandAccentHex}`,
+      });
+      setScryBrandDirectives(res.directives);
+      setScryBrandFindings(res.findings);
+      setStatusBanner(`Scry Brand Directives generated for ${brandName}. Review and integrate below.`);
+    } catch (err) {
+      console.warn('Scry brand analysis fallback:', err);
+    } finally {
+      setIsScryingBrand(false);
+    }
+  };
+
+  const handleIntegrateScryBrandDirectives = () => {
+    if (!scryBrandDirectives || scryBrandDirectives.length === 0) return;
+    const directiveQuotes = scryBrandDirectives.map((d) => `[${d.category.toUpperCase()}] ${d.title}: ${d.directiveQuote}`).join('\n');
+    setCalibration((prev) => ({
+      ...prev,
+      editorialIntent: `${prev.editorialIntent}\n\nSCRY BRAND DIRECTIVES:\n${directiveQuotes}`,
+    }));
+    setApprovalStatus('draft');
+    setStatusBanner(`Integrated ${scryBrandDirectives.length} Scry Brand Directives into active Editorial Intent.`);
+  };
+
+  // Out-of-order generation guard
+  const generationSeqRef = useRef(0);
+
+  // Keep personal chromatics separate from Brand Likeness swatches (Studio elects Brand Likeness ON/OFF independently)
+  const effectiveCalibration = useMemo(() => ({
+    ...calibration,
+    commencerSlots,
+    brandIdentity: {
+      brandName, brandThesis: brandTagline, primarySwatch: brandPrimaryHex,
+      accentSwatch: brandAccentHex, typographySystem: brandTypography, houseRules: brandRules,
+      logoType, logoUrl, monogramText, monogramSubtext,
+    },
+  }), [calibration, commencerSlots, brandName, brandTagline, brandPrimaryHex, brandAccentHex,
+    brandTypography, brandRules, logoType, logoUrl, monogramText, monogramSubtext]);
+
+  const compiledDna: StyleDNA = useMemo(
+    () => compileStyleDna(effectiveCalibration),
+    [effectiveCalibration]
+  );
+
+  const [manifestationUrl, setManifestationUrl] = useState<string>(() =>
+    versions[0]?.manifestationImageUrl ||
+    createEditorialSvgDataUri(
+      'TAILOR MANIFESTATION',
+      'LIVING STYLE DNA · V1',
+      '#FBF9F5',
+      '#141413',
+      '#109E6C'
+    )
+  );
+
+  const draft: TailorDraft = {
+    calibration: effectiveCalibration,
+    brand: { brandName, brandTagline, brandPrimaryHex, brandAccentHex, brandTypography, brandRules,
+      logoType, logoUrl, monogramText, monogramSubtext },
+    customFonts, manifestationUrl, versions,
+  };
+  const persistTailor = useTailorPersistence(uid, draft, saved => {
+    setCalibration(saved.calibration);
+    setCommencerSlots(createInitialCommencerSlots(saved.calibration.commencerSlots));
+    setVersions(saved.versions || []);
+    try { saveLocalTasteVersions(saved.versions || [], uid); } catch { /* Canonical vault copy remains intact. */ }
+    setManifestationUrl(saved.manifestationUrl || '');
+    if (saved.customFonts) setCustomFonts(saved.customFonts);
+    const b = saved.brand;
+    if (b) {
+      setBrandName(b.brandName); setBrandTagline(b.brandTagline);
+      setBrandPrimaryHex(b.brandPrimaryHex); setBrandAccentHex(b.brandAccentHex);
+      setBrandTypography(b.brandTypography); setBrandRules(b.brandRules);
+      setLogoType(b.logoType === 'upload' ? 'upload' : 'monogram'); setLogoUrl(b.logoUrl);
+      setMonogramText(b.monogramText); setMonogramSubtext(b.monogramSubtext);
+    }
+    const celestial = saved.calibration.celestialProfile;
+    setBirthDate(celestial?.birthDate || ''); setBirthTime(celestial?.birthTime || '');
+    setBirthLocation(celestial?.birthLocation || '');
+    setCelestialEnabled(Boolean(celestial?.enabled && celestial?.isUserAuthorized));
+    setCelestialStrength(celestial?.influenceStrength || 'Subtle');
+    setBirthLatitude(celestial?.latitude == null ? '' : String(celestial.latitude));
+    setBirthLongitude(celestial?.longitude == null ? '' : String(celestial.longitude));
+    const minutes = celestial?.utcOffsetMinutes;
+    setBirthUtcOffset(minutes == null ? '' : `${minutes < 0 ? '-' : '+'}${String(Math.floor(Math.abs(minutes) / 60)).padStart(2, '0')}:${String(Math.abs(minutes) % 60).padStart(2, '0')}`);
+  });
+
+  const effectiveSaveState: SavePersistenceState =
+    /saving|syncing/i.test(persistTailor.status)
+      ? 'saving'
+      : /needs attention|could not/i.test(persistTailor.status) && effectiveProofState === 'draft'
+      ? 'unsaved'
+      : (/synced to your account/i.test(persistTailor.status) || savePersistenceState === 'saved_cloud') && isSignedInAccount
+      ? 'saved_cloud'
+      : 'saved_local';
+
+  const persistenceCopy = describePersistenceHonesty(effectiveSaveState);
+
+  const approvedCalibration = useRef<string | null>(null);
+  const calibrationKey = JSON.stringify(effectiveCalibration);
+  const latestCalibrationKey = useRef(calibrationKey); latestCalibrationKey.current = calibrationKey;
+  useEffect(() => {
+    if (approvedCalibration.current !== calibrationKey) setApprovalStatus('draft');
+  }, [calibrationKey]);
+  const previousVersion = versions[0] || null;
+
+  const handleRecalculateCelestial = (
+    nextDate = birthDate,
+    nextTime = birthTime,
+    nextLoc = birthLocation,
+    nextStrength = celestialStrength,
+    nextEnabled = celestialEnabled,
+    nextUtcOffset = birthUtcOffset,
+    nextLat = birthLatitude,
+    nextLon = birthLongitude
+  ) => {
+    const parsedLat =
+      nextLat.trim() !== '' && Number.isFinite(Number(nextLat.trim()))
+        ? Number(nextLat.trim())
+        : null;
+    const parsedLon =
+      nextLon.trim() !== '' && Number.isFinite(Number(nextLon.trim()))
+        ? Number(nextLon.trim())
+        : null;
+    const computed: CelestialProfile | null =
+      nextEnabled && nextDate.trim()
+        ? calculateCelestialProfile({
+            birthDate: nextDate.trim(),
+            birthTime: nextTime.trim() || null,
+            utcOffset: nextUtcOffset.trim() || null,
+            birthLocation: nextLoc.trim() || null,
+            latitude: parsedLat !== null && parsedLon !== null ? parsedLat : null,
+            longitude: parsedLat !== null && parsedLon !== null ? parsedLon : null,
+            influenceStrength: nextStrength,
+            enabled: nextEnabled,
+            isUserAuthorized: true,
+          })
+        : null;
+
+    setCalibration((prev) => ({
+      ...prev,
+      celestialProfile: computed,
+    }));
+    setApprovalStatus('draft');
+  };
+
+  const handleRegenerateManifestation = async () => {
+    const seq = ++generationSeqRef.current;
+    setIsGenerating(true);
+    setStatusBanner(null);
+    try {
+      const url = await generateZineImage(
+        compiledDna.compiledPromptBlock,
+        '3:4',
+        '1K',
+        false
+      );
+      // Guard against out-of-order completion
+      if (seq === generationSeqRef.current) {
+        setManifestationUrl(url);
+      }
+    } finally {
+      if (seq === generationSeqRef.current) {
+        setIsGenerating(false);
+      }
+    }
+  };
+
+  const handleApproveVersion = async () => {
+    try {
+      // If the currently viewed record is an unapproved anchored proof, approve it in place;
+      // otherwise capture a new immutable approved proof version from the working draft.
+      if (
+        effectiveProofState === 'anchored' &&
+        activeProofRecord &&
+        resolveVersionProofState(activeProofRecord) === 'anchored'
+      ) {
+        await handleApproveSpecificProof(activeProofRecord.id);
+        return true;
+      }
+
+      const now = Date.now();
+      let syncedCloud = false;
+      if (profile) {
+        try {
+          const nextFreq =
+            calibration.editorialFrequency ||
+            profile.frequencyProfile ||
+            DEFAULT_TAILOR_FREQUENCY;
+          await updateProfile({
+            ...profile,
+            celestialProfile: calibration.celestialProfile,
+            activeStyleDna: compiledDna,
+            frequencyProfile: {
+              ...nextFreq,
+              version: (profile.frequencyProfile?.version || 1) + 1,
+              updatedAt: now,
+            },
+            tasteProfile: {
+              ...profile.tasteProfile,
+              inspirations: calibration.visualVocabulary.join(', '),
+              keywords: calibration.materiality.join(', '),
+            },
+          });
+          syncedCloud = isSignedInAccount;
+        } catch {
+          syncedCloud = false;
+        }
+      }
+
+      const finalSaveState: SavePersistenceState = syncedCloud ? 'saved_cloud' : 'saved_local';
+      const newVersion = createApprovedProofVersion({
+        existingVersions: versions,
+        ownerId: uid,
+        calibration: effectiveCalibration,
+        styleDna: compiledDna,
+        saveState: finalSaveState,
+        manifestationImageUrl: manifestationUrl,
+        manifestationPrompt: compiledDna.compiledPromptBlock,
+        now,
+      });
+
+      const nextVersions = [newVersion, ...versions];
+      setVersions(nextVersions);
+      try { saveLocalTasteVersions(nextVersions, uid); } catch { /* Full history is retained in the vault. */ }
+      // Preserve the approved snapshot separately from the mutable working draft.
+      await writeSavedState(uid, `tailor_version_${newVersion.id}`, newVersion, 0, true);
+      await persistTailor.save({ ...draft, versions: nextVersions });
+      setActiveProofId(newVersion.id);
+      recordLocalTasteDecision(
+        {
+          id: `dec_${now}`,
+          ownerId: uid,
+          createdAt: now,
+          updatedAt: now,
+          schemaVersion: 2,
+          source: 'user_stated',
+          approvalState: 'approved',
+          visibility: 'private',
+          targetType: 'taste_version',
+          targetId: newVersion.id,
+          decision: 'approved',
+          note: `Approved ${newVersion.proofCode} (${newVersion.label})`,
+        },
+        uid
+      );
+
+      approvedCalibration.current = calibrationKey;
+      setSavePersistenceState(finalSaveState);
+      setApprovalStatus(latestCalibrationKey.current === calibrationKey ? 'approved' : 'draft');
+      setStatusBanner(
+        `${newVersion.proofCode} approved for Studio use (${
+          syncedCloud ? 'cloud synced' : 'saved in local browser archive'
+        }). Prior proofs remain immutable.`
+      );
+      return true;
+    } catch (error) {
+      setStatusBanner(`Approval could not finish. Your draft is retained. ${error instanceof Error ? error.message : 'Please retry.'}`);
+      return false;
+    }
+  };
+
+  const handleApplyToStudio = async () => {
+    if (effectiveProofState !== 'approved' || approvedCalibration.current !== calibrationKey) {
+      if (!(await handleApproveVersion())) return;
+    }
+    if (latestCalibrationKey.current !== calibrationKey) return;
+    setApprovalStatus('applied');
+    setStatusBanner('Approved Style DNA proof applied to active Studio & Continuum pipeline.');
+    onApplyToStudio?.(compiledDna);
+  };
+
+  const handleRollbackVersion = (ver: TasteProfileVersion) => {
+    setCalibration({
+      ...ver.calibration,
+      detailing: ver.calibration.detailing || DEFAULT_TAILOR_DETAILING,
+      editorialFrequency:
+        ver.calibration.editorialFrequency ||
+        profile?.frequencyProfile ||
+        DEFAULT_TAILOR_FREQUENCY,
+    });
+    if (ver.calibration.commencerSlots) {
+      setCommencerSlots(createInitialCommencerSlots(ver.calibration.commencerSlots));
+    }
+    setManifestationUrl(ver.manifestationImageUrl || '');
+    setActiveProofId(ver.id);
+    const loadedState = resolveVersionProofState(ver);
+    setApprovalStatus(loadedState);
+    setStatusBanner(
+      `Loaded ${ver.proofCode || formatProofCode(ver.versionNumber) || 'proof'} (${loadedState}) into worktable. Any edits will fork into a new draft.`
+    );
+  };
+
+  // Commencer 3x3 file ingestion helpers
+  const ingestFilesIntoCommencerSlots = async (
+    fileList: FileList | File[],
+    targetSlotIndex: number | null = null
+  ) => {
+    const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) return;
+
+    const readFileAsDataUrl = (file: File): Promise<string> =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+
+    const nextSlots = [...commencerSlots];
+    let fileCursor = 0;
+
+    for (let i = 0; i < 9 && fileCursor < files.length; i++) {
+      const slotIdx =
+        targetSlotIndex !== null && files.length === 1
+          ? targetSlotIndex
+          : targetSlotIndex !== null
+          ? (targetSlotIndex + i) % 9
+          : i;
+
+      if (targetSlotIndex === null && files.length > 1 && nextSlots[slotIdx].imageUrl && i < 9) {
+        // Prefer empty slots first unless all slots are full
+        const emptyIdx = nextSlots.findIndex((s) => !s.imageUrl);
+        const resolvedIdx = emptyIdx !== -1 ? emptyIdx : slotIdx;
+        const file = files[fileCursor++];
+        const dataUrl = await readFileAsDataUrl(file);
+        const dominantHex = await extractImageDominantHex(dataUrl);
+        const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+        nextSlots[resolvedIdx] = {
+          ...nextSlots[resolvedIdx],
+          imageUrl: dataUrl,
+          data: base64Data,
+          mimeType: file.type || 'image/jpeg',
+          fileName: file.name,
+          dominantHex,
+        };
+      } else if (targetSlotIndex !== null || !nextSlots[slotIdx].imageUrl || files.length === 1) {
+        const file = files[fileCursor++];
+        const dataUrl = await readFileAsDataUrl(file);
+        const dominantHex = await extractImageDominantHex(dataUrl);
+        const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+        nextSlots[slotIdx] = {
+          ...nextSlots[slotIdx],
+          imageUrl: dataUrl,
+          data: base64Data,
+          mimeType: file.type || 'image/jpeg',
+          fileName: file.name,
+          dominantHex,
+        };
+        if (targetSlotIndex !== null && files.length === 1) break;
+      }
+    }
+
+    setCommencerSlots(nextSlots);
+    setCalibration((prev) => ({ ...prev, commencerSlots: nextSlots }));
+    setApprovalStatus('draft');
+  };
+
+  const handleLoadSampleCommencerGrid = () => {
+    const populated = createDefaultContactSheetSlots();
+    setCommencerSlots(populated);
+    setCalibration((prev) => ({ ...prev, commencerSlots: populated }));
+    setStatusBanner('Loaded 9 authentic film contact-sheet specimens. Click "Analyze Board Aesthetic" to synthesize your Tailor baseline.');
+  };
+
+  const handleRunCommencerAnalysis = async () => {
+    const populatedCount = commencerSlots.filter((s) => Boolean(s.imageUrl)).length;
+    if (populatedCount === 0) {
+      setStatusBanner('Upload at least 1 reference image (or load the sample 3×3 film contact sheet) before running Contact Sheet vision analysis.');
+      return;
+    }
+    setIsAnalyzingCommencer(true);
+    try {
+      const result = await analyzeCommencerGrid(commencerSlots, calibration);
+      setCommencerResult(result);
+      // Sync per-slot observations back onto slots
+      setCommencerSlots((prev) =>
+        prev.map((slot) => {
+          const reading = result.slotReadings.find((r) => r.slotIndex === slot.slotIndex);
+          if (!reading) return slot;
+          return {
+            ...slot,
+            dominantHex: reading.dominantHex || slot.dominantHex,
+            visionNote: reading.observation || slot.visionNote,
+          };
+        })
+      );
+      setStatusBanner(
+        `Contact Sheet analyzed ${result.slotCount} reference specimen${result.slotCount === 1 ? '' : 's'}. Review the extracted profile diff below to Apply as Baseline or Merge.`
+      );
+    } finally {
+      setIsAnalyzingCommencer(false);
+    }
+  };
+
+  const handleApplyCommencerDiff = (mode: 'replace' | 'merge') => {
+    if (!commencerResult) return;
+    const p = commencerResult.proposedCalibration;
+    const freq = commencerResult.proposedFrequency;
+
+    setCalibration((prev) => {
+      if (mode === 'replace') {
+        return {
+          ...prev,
+          visualVocabulary: p.visualVocabulary || prev.visualVocabulary,
+          materiality: p.materiality || prev.materiality,
+          narrativeRegister: (p.narrativeRegister as ToneTag[]) || prev.narrativeRegister,
+          culturalLineage: p.culturalLineage || prev.culturalLineage,
+          chromatics: {
+            ...prev.chromatics,
+            ...(p.chromatics || {}),
+            favoriteColors: p.chromatics?.favoriteColors || prev.chromatics.favoriteColors,
+            rejectedColors: prev.chromatics.rejectedColors,
+          },
+          composition: {
+            ...prev.composition,
+            ...(p.composition || {}),
+          },
+          editorialIntent: p.editorialIntent || prev.editorialIntent,
+          detailing: p.detailing || prev.detailing || DEFAULT_TAILOR_DETAILING,
+          editorialFrequency: freq,
+          commencerSlots,
+        };
+      }
+
+      // Additive Merge mode
+      const currentFreq = prev.editorialFrequency || DEFAULT_TAILOR_FREQUENCY;
+      const mergedFreq = {
+        melancholy: Math.round((currentFreq.melancholy + freq.melancholy) / 2),
+        irony: Math.round((currentFreq.irony + freq.irony) / 2),
+        glamour: Math.round((currentFreq.glamour + freq.glamour) / 2),
+        grit: Math.round((currentFreq.grit + freq.grit) / 2),
+        esotericism: Math.round((currentFreq.esotericism + freq.esotericism) / 2),
+      };
+
+      return {
+        ...prev,
+        visualVocabulary: Array.from(
+          new Set([...prev.visualVocabulary, ...(p.visualVocabulary || [])])
+        ).slice(0, 12),
+        materiality: Array.from(
+          new Set([...prev.materiality, ...(p.materiality || [])])
+        ).slice(0, 10),
+        narrativeRegister: Array.from(
+          new Set([...prev.narrativeRegister, ...((p.narrativeRegister as ToneTag[]) || [])])
+        ).slice(0, 5),
+        culturalLineage: Array.from(
+          new Set([...prev.culturalLineage, ...(p.culturalLineage || [])])
+        ).slice(0, 10),
+        chromatics: {
+          ...prev.chromatics,
+          favoriteColors: Array.from(
+            new Set([
+              ...(p.chromatics?.favoriteColors || []),
+              ...prev.chromatics.favoriteColors,
+            ])
+          ).slice(0, 10),
+        },
+        detailing: p.detailing || prev.detailing || DEFAULT_TAILOR_DETAILING,
+        editorialFrequency: mergedFreq,
+        commencerSlots,
+      };
+    });
+
+    if (profile) {
+      updateProfile({
+        ...profile,
+        frequencyProfile: {
+          ...freq,
+          version: (profile.frequencyProfile?.version || 1) + 1,
+          updatedAt: Date.now(),
+        },
+      });
+    }
+
+    setApprovalStatus('draft');
+    setStatusBanner(
+      mode === 'replace'
+        ? 'Applied Contact Sheet 3×3 vision synthesis as your new Tailor baseline. Review or click Approve Style DNA below.'
+        : 'Merged Contact Sheet 3×3 vision motifs, swatches, detailing, and frequencies into your active Tailor calibration.'
+    );
+    setCommencerResult(null);
+  };
+
+  const handleClearContactSheet = () => {
+    const emptySlots: CommencerGridSlot[] = Array.from({ length: 9 }, (_, idx) => ({
+      slotIndex: idx,
+      id: `contact_slot_${idx}`,
+      imageUrl: '',
+      data: undefined,
+      fileName: undefined,
+      roleTag: '',
+      dominantHex: '',
+      visionNote: '',
+      justification: '',
+    }));
+    setCommencerSlots(emptySlots);
+    setCommencerResult(null);
+    setCalibration((prev) => ({ ...prev, commencerSlots: emptySlots }));
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(`mimi_contact_sheet_saved_${uid}`);
+    }
+    setStatusBanner('Cleared all contact sheet frames. Grid reset to minimalist + blank state.');
+  };
+
+  const handleSaveContactSheet = () => {
+    const nextCalibration = { ...calibration, commencerSlots };
+    setCalibration(nextCalibration);
+    persistTailor.save({ ...draft, calibration: nextCalibration }).catch(() => {});
+  };
+
+  const handleIngestReferenceLink = async (targetIdx?: number) => {
+    const rawUrl = referenceLinkInput.trim();
+    if (!rawUrl) {
+      const msg = 'Please paste a valid reference URL (Pinterest pin, Are.na, direct image, or web page).';
+      setLinkIngestFeedback({ kind: 'error', message: msg });
+      setStatusBanner(msg);
+      return;
+    }
+    setIsIngestingLink(true);
+    setLinkIngestFeedback(null);
+    try {
+      const scraped = await scrapeOpenGraphLink(rawUrl);
+      if (!scraped.imageUrl) {
+        throw new Error(
+          scraped.error ||
+            `No preview image found on "${scraped.title || scraped.domain || 'this page'}". Try a direct image URL or a public pin.`
+        );
+      }
+
+      const resolvedSlotIdx =
+        targetIdx !== undefined
+          ? targetIdx
+          : selectedCommencerSlotIndex !== null && !commencerSlots[selectedCommencerSlotIndex]?.imageUrl
+          ? selectedCommencerSlotIndex
+          : (() => {
+              const emptyIdx = commencerSlots.findIndex((s) => !s.imageUrl);
+              return emptyIdx !== -1 ? emptyIdx : selectedCommencerSlotIndex;
+            })();
+
+      const dominantHex = await extractImageDominantHex(scraped.imageUrl).catch(() => '#1C1917');
+      const nextSlots = [...commencerSlots];
+      nextSlots[resolvedSlotIdx] = {
+        ...nextSlots[resolvedSlotIdx],
+        imageUrl: scraped.imageUrl,
+        data: scraped.base64Data,
+        mimeType: scraped.mimeType || 'image/jpeg',
+        fileName: scraped.title || `Specimen ${FILM_FRAME_SPECS[resolvedSlotIdx]?.frameCode || resolvedSlotIdx + 1}`,
+        dominantHex,
+        visionNote: scraped.sourceUrl
+          ? `Ingested from ${scraped.domain || 'web'}: ${scraped.resolvedUrl || scraped.sourceUrl}`
+          : '',
+        roleTag: nextSlots[resolvedSlotIdx]?.roleTag || 'Web Reference',
+      };
+
+      const nextCalibration = { ...calibration, commencerSlots: nextSlots };
+      setCommencerSlots(nextSlots);
+      setCalibration(nextCalibration);
+      setApprovalStatus('draft');
+      persistTailor.save({ ...draft, calibration: nextCalibration }).catch(() => {});
+      setReferenceLinkInput('');
+      setSelectedCommencerSlotIndex(resolvedSlotIdx);
+      const frameLabel = FILM_FRAME_SPECS[resolvedSlotIdx]?.frameCode || `${resolvedSlotIdx + 1}`;
+      const successMsg = `Ingested "${(scraped.title || scraped.domain || 'reference').slice(0, 60)}" into Frame ${frameLabel}.`;
+      setLinkIngestFeedback({ kind: 'success', message: successMsg });
+      setStatusBanner(successMsg);
+    } catch (err: any) {
+      console.warn('Link ingestion failed:', err);
+      const errMsg = `${err?.message || 'Could not ingest link preview.'}`;
+      setLinkIngestFeedback({ kind: 'error', message: errMsg });
+      setStatusBanner(`Link notice: ${errMsg}`);
+    } finally {
+      setIsIngestingLink(false);
+    }
+  };
+
+  const handleCustomSwatchChange = (slotIndex: number, newHex: string) => {
+    setCommencerSlots((prev) =>
+      prev.map((s, idx) => (idx === slotIndex ? { ...s, dominantHex: newHex } : s))
+    );
+    setCalibration((prev) => ({
+      ...prev,
+      chromatics: {
+        ...prev.chromatics,
+        favoriteColors: Array.from(new Set([newHex, ...prev.chromatics.favoriteColors])).slice(0, 10),
+      },
+    }));
+    setStatusBanner(`Customized chromatic swatch for Frame ${FILM_FRAME_SPECS[slotIndex]?.frameCode || slotIndex + 1} to ${newHex.toUpperCase()}.`);
+  };
+
+  const exportContactSheetAsPng = async (isUserBranded: boolean) => {
+    setIsExportingPng(true);
+    try {
+      const canvas = document.createElement('canvas');
+      const width = 1600;
+      const height = 2100;
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Could not initialize canvas context');
+
+      const isDark = document.documentElement.classList.contains('dark');
+
+      // Background:
+      ctx.fillStyle = isDark ? '#0D0C0B' : '#F6F3EC';
+      ctx.fillRect(0, 0, width, height);
+
+      // Header:
+      const displayHouse = isUserBranded && brandName ? brandName : 'Mimi::you';
+      ctx.fillStyle = isDark ? '#FFFFFF' : '#141413';
+      ctx.font = 'bold 36px "JetBrains Mono", monospace';
+
+      if (isUserBranded && brandName) {
+        ctx.fillText(brandName.toUpperCase(), 80, 105);
+        ctx.font = '500 16px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#109E6C';
+        ctx.fillText('THE CONTACT SHEET // 35MM PROOF BOARD', 80, 138);
+        ctx.fillStyle = isDark ? '#A1A1AA' : '#71717A';
+        ctx.font = '14px "Cormorant Garamond", serif';
+        ctx.fillText(brandTagline || 'Visual baseline proof & chromatic calibration', 80, 164);
+      } else {
+        ctx.fillText('Mimi::', 80, 100);
+        ctx.fillText('  ::you', 80, 140);
+        ctx.font = '500 14px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#109E6C';
+        ctx.fillText('THE CONTACT SHEET · 35MM PROOF SPECIMEN', 80, 172);
+      }
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = isDark ? '#71717A' : '#8A847C';
+      ctx.font = '12px "JetBrains Mono", monospace';
+      ctx.fillText(`SPECIMEN ID: CS-${Date.now().toString().slice(-6)}`, width - 80, 100);
+      ctx.fillText(`CALIBRATION: 9-FRAME 35MM REBATE`, width - 80, 124);
+      ctx.fillText(`STATUS: VERIFIED BASELINE`, width - 80, 148);
+      ctx.textAlign = 'left';
+
+      // Rule separator
+      ctx.strokeStyle = isDark ? '#27272A' : '#DED8CD';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(80, 195);
+      ctx.lineTo(width - 80, 195);
+      ctx.stroke();
+
+      // 3x3 Grid
+      const gridLeft = 80;
+      const gridTop = 230;
+      const gridWidth = width - 160;
+      const gap = 28;
+      const cellWidth = (gridWidth - gap * 2) / 3;
+      const cellHeight = cellWidth * 1.08;
+
+      const loadImage = async (src: string): Promise<HTMLImageElement> => {
+        const img = await loadCorsSafeImage(src);
+        if (!img) throw new Error('Image unavailable for proof export');
+        return img;
+      };
+
+      for (let i = 0; i < 9; i++) {
+        const row = Math.floor(i / 3);
+        const col = i % 3;
+        const x = gridLeft + col * (cellWidth + gap);
+        const y = gridTop + row * (cellHeight + gap);
+        const spec = FILM_FRAME_SPECS[i] || { frameCode: `0${i + 1}A`, exposureNum: 13 + i };
+        const slot = commencerSlots[i];
+
+        // Custom Frame Background & Border Color with default #FFFFFF for light mode
+        ctx.fillStyle = exportFrameBg || (isDark ? '#FFFFFF' : '#FFFFFF');
+        ctx.strokeStyle = exportBorderColor || (isDark ? '#E4E4E7' : '#D1D1D6');
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(x, y, cellWidth, cellHeight, 14);
+        ctx.fill();
+        ctx.stroke();
+
+        // Bonus: Film grain texture overlay for light and dark modes
+        if (exportGrainIntensity > 0) {
+          ctx.save();
+          ctx.fillStyle = isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)';
+          const grainCount = Math.floor((cellWidth * cellHeight * exportGrainIntensity) / 900);
+          for (let g = 0; g < grainCount; g++) {
+            const gx = x + Math.random() * cellWidth;
+            const gy = y + Math.random() * cellHeight;
+            ctx.fillRect(gx, gy, 1.5, 1.5);
+          }
+          ctx.restore();
+        }
+
+        // Sprocket holes
+        ctx.fillStyle = isDark ? '#E4E4E7' : '#1F1D1A';
+        ctx.fillRect(x + 16, y + 10, 18, 9);
+        ctx.fillRect(x + cellWidth - 34, y + 10, 18, 9);
+
+        // Film stock label
+        ctx.fillStyle = isDark ? '#52525B' : '#71717A';
+        ctx.font = 'bold 11px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('MIMI CO-100', x + cellWidth / 2, y + 18);
+
+        // Inner image container
+        const imgPadX = 14;
+        const imgPadTop = 28;
+        const imgW = cellWidth - imgPadX * 2;
+        const imgH = cellHeight - 64;
+        const imgX = x + imgPadX;
+        const imgY = y + imgPadTop;
+
+        ctx.fillStyle = isDark ? '#F4F4F5' : '#050505';
+        ctx.fillRect(imgX, imgY, imgW, imgH);
+
+        if (slot?.imageUrl) {
+          try {
+            const imgObj = await loadImage(slot.imageUrl);
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(imgX, imgY, imgW, imgH);
+            ctx.clip();
+            const hRatio = imgW / imgObj.width;
+            const vRatio = imgH / imgObj.height;
+            const ratio = Math.max(hRatio, vRatio);
+            const centerShiftX = (imgW - imgObj.width * ratio) / 2;
+            const centerShiftY = (imgH - imgObj.height * ratio) / 2;
+            ctx.drawImage(
+              imgObj,
+              0,
+              0,
+              imgObj.width,
+              imgObj.height,
+              imgX + centerShiftX,
+              imgY + centerShiftY,
+              imgObj.width * ratio,
+              imgObj.height * ratio
+            );
+            ctx.restore();
+          } catch {
+            ctx.fillStyle = isDark ? '#E4E4E7' : '#141413';
+            ctx.fillRect(imgX, imgY, imgW, imgH);
+          }
+        } else {
+          ctx.fillStyle = isDark ? '#A1A1AA' : '#3F3F46';
+          ctx.font = '32px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('+', imgX + imgW / 2, imgY + imgH / 2 + 10);
+        }
+
+        // Frame badge (01A - 09A)
+        ctx.fillStyle = 'rgba(0,0,0,0.85)';
+        ctx.fillRect(imgX + imgW - 46, imgY + imgH - 22, 42, 18);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 10.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(spec.frameCode, imgX + imgW - 25, imgY + imgH - 9);
+
+        // Role tag
+        if (slot?.roleTag) {
+          const tagText = slot.roleTag.toUpperCase().slice(0, 18);
+          ctx.fillStyle = 'rgba(0,0,0,0.75)';
+          ctx.fillRect(imgX + 6, imgY + 6, Math.min(imgW - 12, tagText.length * 7.5 + 14), 18);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '8.5px "JetBrains Mono", monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText(tagText, imgX + 11, imgY + 18);
+        }
+
+        // Bottom rebate stock & exposure number
+        ctx.fillStyle = isDark ? '#71717A' : '#7A746B';
+        ctx.font = '11px "JetBrains Mono", monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('MIMI CO-100', x + 16, y + cellHeight - 12);
+
+        // Chromatic indicator
+        const swatchColor = slot.dominantHex || spec.dominantHex || '#1C1917';
+        ctx.fillStyle = swatchColor;
+        ctx.beginPath();
+        ctx.arc(x + 105, y + cellHeight - 15, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = isDark ? '#C82A18' : '#E24A33';
+        ctx.font = 'bold 13px "JetBrains Mono", monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(String(spec.exposureNum), x + cellWidth - 16, y + cellHeight - 12);
+      }
+
+      // Bottom Telemetry & Swatches
+      const footerY = height - 125;
+      ctx.strokeStyle = isDark ? '#27272A' : '#DED8CD';
+      ctx.beginPath();
+      ctx.moveTo(80, footerY);
+      ctx.lineTo(width - 80, footerY);
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isDark ? '#A1A1AA' : '#71717A';
+      ctx.font = '11px "JetBrains Mono", monospace';
+      ctx.fillText('CALIBRATED CHROMATIC VECTORS:', 80, footerY + 32);
+
+      let swatchX = 330;
+      commencerSlots.forEach((slot, idx) => {
+        const hex = slot.dominantHex || FILM_FRAME_SPECS[idx]?.dominantHex || '#1C1917';
+        ctx.fillStyle = hex;
+        ctx.beginPath();
+        ctx.roundRect(swatchX, footerY + 18, 22, 22, 4);
+        ctx.fill();
+        ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.2)';
+        ctx.stroke();
+        swatchX += 32;
+      });
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = isDark ? '#71717A' : '#8A847C';
+      ctx.font = '11px "JetBrains Mono", monospace';
+      ctx.fillText('MIMI ATELIER // ALL RIGHTS RESERVED // 35MM PROOF ARCHIVE', width - 80, footerY + 32);
+
+      const pngBlob = await canvasToPngBlob(canvas);
+      if (!pngBlob) {
+        throw new Error('Could not encode proof canvas to PNG.');
+      }
+      const cleanHouse = (brandName || 'MIMI').toLowerCase().replace(/[^a-z0-9]/g, '_');
+      const asset = await createPngExportAsset({
+        blob: pngBlob,
+        filename: sanitizePngFilename(`${cleanHouse}_contact_sheet_proof`),
+        width,
+        height,
+        label: `${brandName || 'Mimi::you'} · 35mm Contact Sheet Proof`,
+        subtitle: '9-Specimen Archival Proof Board',
+        formatTag: 'CONTACT SHEET',
+      });
+      const outcome = await distributePngAssets([asset], {
+        title: `${brandName || 'Mimi::you'} — Contact Sheet Proof`,
+        subtitle: `Verified PNG (${width}×${height}) · 9-Specimen Proof Board`,
+        shareText: `${brandName || 'Mimi::you'} — 35mm Archival Contact Sheet Proof`,
+      });
+      setStatusBanner(outcome.message);
+    } catch (err: any) {
+      console.error('Export failed:', err);
+      setStatusBanner('Export notice: Some images could not be reached. Uploaded or scraped cards export cleanly.');
+    } finally {
+      setIsExportingPng(false);
+    }
+  };
+
+  const generateEmbedCode = (isUserBranded: boolean) => {
+    const house = isUserBranded && brandName ? brandName : 'Mimi::you';
+    return `<!-- Mimi The Contact Sheet Photographic Proof Embed -->
+<figure class="mimi-contact-sheet-proof" style="max-width: 760px; margin: 2rem auto; font-family: 'JetBrains Mono', monospace; background: #0E0D0C; color: #FFFFFF; border-radius: 24px; padding: 24px; border: 1px solid #27272A; box-shadow: 0 20px 40px rgba(0,0,0,0.6);">
+  <header style="display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid #27272A; padding-bottom: 14px; margin-bottom: 18px;">
+    <div>
+      <h3 style="font-size: 20px; font-weight: 700; margin: 0; letter-spacing: 0.05em;">${house}</h3>
+      <p style="font-size: 10px; color: #109E6C; margin: 4px 0 0; letter-spacing: 0.18em; text-transform: uppercase;">The Contact Sheet // 35mm Proof Board</p>
+    </div>
+    <span style="font-size: 9px; color: #71717A; letter-spacing: 0.2em;">9-SPECIMEN ARCHIVE</span>
+  </header>
+  <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">
+    ${commencerSlots
+      .map((s, idx) => {
+        const code = FILM_FRAME_SPECS[idx]?.frameCode || `0${idx + 1}A`;
+        const num = FILM_FRAME_SPECS[idx]?.exposureNum || 13 + idx;
+        return `<div style="background: #000000; border-radius: 10px; border: 1px solid #222; padding: 8px;">
+      <div style="font-size: 7px; color: #666; display: flex; justify-content: space-between; margin-bottom: 4px;"><span>MIMI CO-100</span><span style="color: #E24A33; font-weight: bold;">EXP ${num}</span></div>
+      <div style="aspect-ratio: 1/1; background: #111; overflow: hidden; border-radius: 4px; display: flex; align-items: center; justify-content: center; position: relative;">
+        ${s.imageUrl ? `<img src="${s.imageUrl}" alt="${code}" style="width: 100%; height: 100%; object-fit: cover;" />` : `<span style="color: #444; font-size: 20px;">+</span>`}
+        <span style="position: absolute; bottom: 4px; right: 4px; background: rgba(0,0,0,0.8); color: #fff; font-size: 8px; padding: 2px 4px; border-radius: 2px;">${code}</span>
+      </div>
+    </div>`;
+      })
+      .join('\n    ')}
+  </div>
+  <footer style="margin-top: 18px; padding-top: 12px; border-top: 1px dashed #27272A; font-size: 9px; color: #71717A; display: flex; justify-content: space-between;">
+    <span>VERIFIED PROOF SPECIMEN</span>
+    <span style="color: #109E6C;">CALIBRATION APPLIED</span>
+  </footer>
+</figure>`;
+  };
+
+  if (!persistTailor.ready) return <p role="status" className="p-6">{persistTailor.status}</p>;
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-8 pb-48 space-y-8">
+      {/* Chamber Header */}
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-nous-border pb-6">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2.5">
+            <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C]/30 font-mono text-[9px] font-semibold uppercase tracking-[0.2em]">
+              CHAMBER 01 · COLLECT → READ → APPROVE → APPLY
+            </span>
+            <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle">
+              VERSION {versions.length + 1}.0 WORKING STATE
+            </span>
+          </div>
+          <h1 className="font-serif italic text-4xl sm:text-6xl text-nous-text tracking-tight">
+            The Tailor.
+          </h1>
+          <p className="font-sans text-xs text-nous-subtle max-w-2xl">
+            Construct, visualize, and refine your editorial Style DNA across 8 structural axes and optional astronomical coordinates. Nothing inferred becomes permanent until you approve it.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setCompareMode(!compareMode)}
+            disabled={!previousVersion}
+            className={`px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.18em] transition-all flex items-center gap-1.5 ${
+              compareMode
+                ? 'bg-[#E6F7F0] text-[#0D7A53] border-[#109E6C]'
+                : 'bg-white dark:bg-zinc-900 border-nous-border text-nous-subtle hover:text-nous-text disabled:opacity-40'
+            }`}
+          >
+            <Layers size={12} />
+            <span>{compareMode ? 'A/B COMPARISON ACTIVE' : 'COMPARE A/B'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCalibration(DEFAULT_CALIBRATION);
+              setApprovalStatus('draft');
+              setStatusBanner('Reset working calibration to studio defaults.');
+            }}
+            className="px-4 py-2 rounded-full border border-nous-border bg-white dark:bg-zinc-900 font-sans text-[10px] font-semibold uppercase tracking-[0.18em] text-nous-subtle hover:text-nous-text flex items-center gap-1.5"
+          >
+            <RotateCcw size={12} />
+            <span>RESET</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Quick-Jump Axis Index Strip */}
+      <nav
+        aria-label="Calibration Axes Quick Jump"
+        className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1"
+      >
+        <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle shrink-0 pr-1">
+          JUMP TO AXIS:
+        </span>
+        {[
+          { id: 'tailor-commencer', label: '00 Commencer' },
+          { id: 'tailor-axis-01', label: '01 Vocabulary' },
+          { id: 'tailor-axis-02', label: '02 Chromatics' },
+          { id: 'tailor-axis-03', label: '03 Materiality' },
+          { id: 'tailor-axis-04', label: '04 Composition' },
+          { id: 'tailor-axis-05', label: '05 Register' },
+          { id: 'tailor-axis-06', label: '06 Lineage' },
+          { id: 'tailor-axis-07', label: '07 Boundaries' },
+          { id: 'tailor-axis-08', label: '08 Intent' },
+          { id: 'tailor-axis-08b', label: '08.5 Frequency' },
+          { id: 'tailor-axis-09', label: '09 Celestial' },
+          { id: 'tailor-apparatus', label: '10 Brand Likeness' },
+        ].map((ax) => (
+          <button
+            key={ax.id}
+            type="button"
+            onClick={() =>
+              document.getElementById(ax.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            }
+            className="px-3 py-1 rounded-full bg-[#FBF9F5] dark:bg-zinc-800 border border-nous-border hover:border-[#109E6C] hover:text-[#0D7A53] font-mono text-[9px] uppercase tracking-wider text-nous-text whitespace-nowrap shrink-0 transition-colors"
+          >
+            {ax.label}
+          </button>
+        ))}
+      </nav>
+
+      <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-nous-subtle">
+        <span>{persistTailor.status}</span>
+        <button type="button" onClick={() => persistTailor.save().catch(() => {})}>Save / retry</button>
+        {!uid.startsWith('ghost_') && <button type="button" onClick={persistTailor.loadAccountVersion}>Load account version (keep draft backup)</button>}
+      </div>
+      {statusBanner && (
+        <div
+          role="status"
+          className="px-5 py-3.5 rounded-2xl bg-[#E6F7F0] border border-[#109E6C]/40 text-[#0D7A53] font-sans text-xs flex items-center justify-between gap-4"
+        >
+          <div className="flex items-center gap-2">
+            <Check size={14} className="shrink-0" />
+            <span>{statusBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusBanner(null)}
+            className="text-[#0D7A53] hover:opacity-70"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* 00. THE CONTACT SHEET — 3×3 Photographic Negative Film Proof Board */}
+      <section
+        id="tailor-commencer"
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDraggingOverGrid(true);
+        }}
+        onDragLeave={() => setIsDraggingOverGrid(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDraggingOverGrid(false);
+          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            ingestFilesIntoCommencerSlots(e.dataTransfer.files, null);
+          }
+        }}
+        className={`bg-white dark:bg-[#121110] paper-container paper-card border border-nous-border/80 rounded-3xl p-5 sm:p-8 space-y-7 shadow-md relative transition-all ${
+          isDraggingOverGrid
+            ? 'ring-2 ring-[#109E6C]/50 bg-[#EBF6F0] dark:bg-[#1C2520]'
+            : ''
+        }`}
+      >
+        <input
+          ref={commencerMultiInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files.length > 0) {
+              ingestFilesIntoCommencerSlots(e.target.files, null);
+              e.target.value = '';
+            }
+          }}
+        />
+        <input
+          ref={commencerSingleInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files.length > 0 && activeSlotUploadIndex !== null) {
+              ingestFilesIntoCommencerSlots(e.target.files, activeSlotUploadIndex);
+              setActiveSlotUploadIndex(null);
+              e.target.value = '';
+            }
+          }}
+        />
+
+        {/* 00. Commencer — Personal Taste Quick-Start Header */}
+        <div className="space-y-5 pb-6 border-b border-[#DDD7CD]/90 dark:border-zinc-800">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div className="space-y-2 max-w-2xl">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
+                <span className="text-[#0D7A53] dark:text-emerald-400 font-bold">
+                  00 · COMMENCER
+                </span>
+                <span className="text-nous-subtle" aria-hidden="true">·</span>
+                <span className="text-nous-subtle">
+                  PERSONAL TASTE QUICK-START
+                </span>
+              </div>
+              <h2 className="font-serif italic text-3xl sm:text-4xl text-nous-text leading-tight">
+                Commencer — Personal Taste Concept Board
+              </h2>
+              <p className="font-sans text-xs sm:text-sm text-nous-subtle leading-relaxed">
+                Formulate your personal aesthetic baseline from up to 9 visual references, film frames, or pins. House / Brand Likeness stays separate in{' '}
+                <button
+                  type="button"
+                  onClick={() =>
+                    document.getElementById('tailor-apparatus')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="text-[#0D7A53] dark:text-emerald-400 underline underline-offset-2 cursor-pointer"
+                >
+                  Axis 10 Brand Likeness
+                </button>{' '}
+                and can be toggled on or off per session inside Studio.
+              </p>
+            </div>
+
+            {/* Primary Actions — Clean, Uncluttered Editorial Bar */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => commencerMultiInputRef.current?.click()}
+                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-opacity cursor-pointer"
+              >
+                <Upload size={12} />
+                <span>Upload (1–9)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSaveContactSheet}
+                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-nous-border hover:border-[#109E6C] font-mono text-[10px] uppercase tracking-wider text-nous-text flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Save personal concept board to local archive & Style DNA"
+              >
+                <Save size={12} className="text-[#109E6C]" />
+                <span>Save</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => exportContactSheetAsPng(contactSheetBrandingMode === 'house')}
+                disabled={isExportingPng}
+                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-nous-border hover:border-nous-text font-mono text-[10px] uppercase tracking-wider text-nous-text flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                title="Export high-resolution photographic proof PNG"
+              >
+                {isExportingPng ? (
+                  <Loader2 size={12} className="animate-spin text-[#109E6C]" />
+                ) : (
+                  <Download size={12} className="text-[#109E6C]" />
+                )}
+                <span>Export PNG</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="commencer-board-tools-toggle"
+                aria-expanded={showBoardTools}
+                onClick={() => setShowBoardTools((prev) => !prev)}
+                className={`min-h-[38px] px-3 py-2 rounded-xl border font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  showBoardTools
+                    ? 'border-[#109E6C] bg-[#E6F7F0] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                    : 'border-nous-border bg-[#FAF8F5] dark:bg-zinc-900 text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                <Sliders size={12} />
+                <span>{showBoardTools ? 'Hide Tools' : 'Board Tools'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Collapsible Secondary Board & Print Utilities */}
+          {showBoardTools && (
+            <div className="pt-3 border-t border-nous-border/70 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleLoadSampleCommencerGrid}
+                className="px-3 py-1.5 rounded-lg bg-[#FAF8F5] dark:bg-zinc-800/80 border border-nous-border hover:border-nous-text font-mono text-[9.5px] uppercase tracking-wider text-nous-text transition-colors cursor-pointer"
+              >
+                Reset to Film
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowExportConfigPanel(!showExportConfigPanel)}
+                className={`px-3 py-1.5 rounded-lg border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  showExportConfigPanel
+                    ? 'bg-[#E6F7F0] text-[#0D7A53] border-[#109E6C]'
+                    : 'bg-white dark:bg-zinc-900 border-nous-border text-nous-subtle hover:text-nous-text'
+                }`}
+                title="Configure export frame background color, border, and film grain"
+              >
+                <Sliders size={11} className="text-[#109E6C]" />
+                <span>Frame Style</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowEmbedModal(true)}
+                className="px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-nous-border hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-wider text-nous-text flex items-center gap-1.5 cursor-pointer"
+                title="Get copyable embed snippet"
+              >
+                <Code size={11} className="text-[#109E6C]" />
+                <span>Embed</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setContactSheetBrandingMode((m) => (m === 'house' ? 'mimi' : 'house'))}
+                className="px-3 py-1.5 rounded-lg border border-nous-border bg-white dark:bg-zinc-900 font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                title="Optional PNG print stamp header (does not alter personal taste calibration)"
+              >
+                Print Stamp: <span className="text-[#0D7A53] font-bold">{contactSheetBrandingMode === 'house' ? brandName || 'HOUSE' : 'PERSONAL'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleClearContactSheet}
+                className="px-3 py-1.5 rounded-lg border border-dashed border-nous-border text-nous-subtle hover:text-red-600 font-mono text-[9.5px] uppercase tracking-wider cursor-pointer transition-colors"
+                title="Clear all frames to minimalist blank state"
+              >
+                Clear All
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Export & Frame Configuration Panel */}
+        {showExportConfigPanel && (
+          <div className="p-5 rounded-2xl bg-white dark:bg-zinc-900 border border-[#109E6C]/50 space-y-4 shadow-sm animate-fadeIn">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-full bg-[#109E6C] text-white font-mono text-[8.5px] uppercase tracking-wider font-bold">
+                  PNG EXPORT CONFIGURATION
+                </span>
+                <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                  FRAME BACKGROUND, BORDER & FILM GRAIN
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowExportConfigPanel(false)}
+                className="text-nous-subtle hover:text-nous-text cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-4">
+              {/* Frame Background Color Well */}
+              <div className="space-y-1.5">
+                <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                  FRAME BACKGROUND COLOR (DEFAULT #FFFFFF)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label="Frame Background Color"
+                    value={exportFrameBg}
+                    onChange={(e) => setExportFrameBg(e.target.value)}
+                    className="w-10 h-10 rounded-lg border-0 bg-transparent cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={exportFrameBg}
+                    onChange={(e) => setExportFrameBg(e.target.value)}
+                    className="w-28 px-3 py-2 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border font-mono text-xs uppercase"
+                  />
+                  <div
+                    className="w-10 h-10 rounded-xl border border-nous-border shadow-xs"
+                    style={{ backgroundColor: exportFrameBg }}
+                  />
+                </div>
+              </div>
+
+              {/* Border Color Well */}
+              <div className="space-y-1.5">
+                <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                  FRAME BORDER COLOR
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label="Frame Border Color"
+                    value={exportBorderColor}
+                    onChange={(e) => setExportBorderColor(e.target.value)}
+                    className="w-10 h-10 rounded-lg border-0 bg-transparent cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={exportBorderColor}
+                    onChange={(e) => setExportBorderColor(e.target.value)}
+                    className="w-28 px-3 py-2 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border font-mono text-xs uppercase"
+                  />
+                  <div
+                    className="w-10 h-10 rounded-xl border border-nous-border shadow-xs"
+                    style={{ backgroundColor: exportBorderColor }}
+                  />
+                </div>
+              </div>
+
+              {/* Film Grain Intensity Slider */}
+              <div className="space-y-1.5">
+                <div className="flex justify-between font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                  <span>FILM GRAIN INTENSITY</span>
+                  <span>{exportGrainIntensity}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  aria-label="Film Grain Intensity"
+                  value={exportGrainIntensity}
+                  onChange={(e) => setExportGrainIntensity(Number(e.target.value))}
+                  className="w-full accent-[#109E6C] mt-2 cursor-pointer"
+                />
+                <span className="font-mono text-[8px] text-nous-subtle block">
+                  Adds tactile silver halide noise texture to export frames.
+                </span>
+              </div>
+            </div>
+
+            {/* Quick Presets */}
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-nous-border/60">
+              <span className="font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mr-2">
+                PRESETS:
+              </span>
+              {[
+                { name: 'Pure Lightbox White', bg: '#FFFFFF', border: '#E4E4E7', grain: 35 },
+                { name: 'Pitch Black', bg: '#000000', border: '#1C1A17', grain: 40 },
+                { name: 'Warm Travertine', bg: '#F9F7F2', border: '#D8D3CA', grain: 30 },
+                { name: 'Obsidian Noir', bg: '#141413', border: '#27272A', grain: 45 },
+              ].map((p) => (
+                <button
+                  key={p.name}
+                  type="button"
+                  onClick={() => {
+                    setExportFrameBg(p.bg);
+                    setExportBorderColor(p.border);
+                    setExportGrainIntensity(p.grain);
+                    setStatusBanner(`Applied preset: ${p.name}`);
+                  }}
+                  className="px-3 py-1 rounded-full border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 font-mono text-[8.5px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Reference Link & OpenGraph Share Card Ingestion Bar */}
+        <div className="p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border border-[#DDD7CD] dark:border-zinc-800 space-y-2.5 paper-card shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <LinkIcon size={12} className="text-[#109E6C]" />
+              <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-nous-text font-semibold">
+                DROP REFERENCE LINK OR OPENGRAPH PIN
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[8.5px] text-nous-subtle">
+                Target: Frame {FILM_FRAME_SPECS[selectedCommencerSlotIndex]?.frameCode || selectedCommencerSlotIndex + 1}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowPinterestInfoModal(true)}
+                className="font-mono text-[8.5px] text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <HelpCircle size={10} />
+                <span>Pinterest / Web Ingestion Logic</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center gap-2">
+            <div className="relative flex-1 w-full">
+              <input
+                type="url"
+                value={referenceLinkInput}
+                onChange={(e) => {
+                  setReferenceLinkInput(e.target.value);
+                  if (linkIngestFeedback) setLinkIngestFeedback(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleIngestReferenceLink();
+                  }
+                }}
+                placeholder="Paste reference link or Pinterest pin (e.g. https://pin.it/5fbp6rFYp), Are.na, or direct image URL..."
+                className="w-full pl-3.5 pr-20 py-2 rounded-xl bg-white dark:bg-zinc-800 border border-nous-border font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+              />
+              {referenceLinkInput && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReferenceLinkInput('');
+                    setLinkIngestFeedback(null);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-nous-subtle hover:text-nous-text text-xs"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => handleIngestReferenceLink()}
+                disabled={isIngestingLink || !referenceLinkInput.trim()}
+                className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-[#141413] hover:bg-black text-white font-mono text-[9.5px] uppercase tracking-wider font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 shadow-xs"
+              >
+                {isIngestingLink ? (
+                  <>
+                    <Loader2 size={12} className="animate-spin text-[#109E6C]" />
+                    <span>INGESTING...</span>
+                  </>
+                ) : (
+                  <>
+                    <Download size={12} className="text-[#109E6C]" />
+                    <span>INGEST LINK</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setReferenceLinkInput('https://pin.it/5fbp6rFYp');
+                  setLinkIngestFeedback(null);
+                }}
+                className="px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-[#DDD7CD] dark:border-zinc-700 font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer shrink-0"
+                title="Load user Pinterest reference sample link"
+              >
+                Sample Pin
+              </button>
+            </div>
+          </div>
+
+          {linkIngestFeedback && (
+            <div
+              role={linkIngestFeedback.kind === 'error' ? 'alert' : 'status'}
+              className={`px-3 py-2 rounded-xl border font-mono text-[10px] leading-relaxed ${
+                linkIngestFeedback.kind === 'error'
+                  ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300'
+                  : 'bg-[#E6F7F0] dark:bg-emerald-950/30 border-[#109E6C]/35 text-[#0D7A53] dark:text-emerald-300'
+              }`}
+            >
+              {linkIngestFeedback.message}
+            </div>
+          )}
+        </div>
+
+        {/* 3×3 Photographic Film Proof Board (Theme Inversion: Lightbox in Dark Mode, Pitch Black in Light Mode) */}
+        <div className="grid grid-cols-3 gap-2.5 sm:gap-4 md:gap-5">
+          {commencerSlots.map((slot, idx) => {
+            const spec = FILM_FRAME_SPECS[idx] || {
+              frameCode: `0${idx + 1}A`,
+              exposureNum: 13 + idx,
+            };
+            const isSelected = selectedCommencerSlotIndex === idx;
+            const hasImage = Boolean(slot.imageUrl);
+
+            return (
+              <div
+                key={slot.id}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSelectedCommencerSlotIndex(idx);
+                  if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    ingestFilesIntoCommencerSlots(e.dataTransfer.files, idx);
+                  }
+                }}
+                onClick={() => {
+                  setSelectedCommencerSlotIndex(idx);
+                  if (!hasImage) {
+                    setActiveSlotUploadIndex(idx);
+                    commencerSingleInputRef.current?.click();
+                  }
+                }}
+                style={{
+                  backgroundColor: exportFrameBg || '#FFFFFF',
+                  borderColor: exportBorderColor || '#E4E4E7',
+                }}
+                className={`transition-all rounded-xl p-2 sm:p-2.5 md:p-3 space-y-2 cursor-pointer group relative border shadow-xs ${
+                  isSelected
+                    ? 'ring-2 ring-[#109E6C] border-[#109E6C] scale-[1.01]'
+                    : 'hover:border-[#109E6C]/50'
+                }`}
+              >
+                {/* Top film rebate sprocket indicators */}
+                <div className="flex items-center justify-between px-1 opacity-60">
+                  <div className="w-2.5 h-1 rounded-xs bg-[#22201D] dark:bg-zinc-200" />
+                  <span className="font-mono text-[7px] text-zinc-500 dark:text-zinc-600 tracking-widest uppercase font-bold">
+                    MIMI CO-100
+                  </span>
+                  <div className="w-2.5 h-1 rounded-xs bg-[#22201D] dark:bg-zinc-200" />
+                </div>
+
+                {/* Film Frame Image */}
+                <div className="relative aspect-[4/3] sm:aspect-square bg-[#050505] dark:bg-[#F4F4F5] rounded-xs overflow-hidden border border-black dark:border-zinc-300 flex items-center justify-center">
+                  {hasImage ? (
+                    <>
+                      <img
+                        src={slot.imageUrl}
+                        alt={slot.fileName || `Specimen ${spec.frameCode}`}
+                        className="w-full h-full object-cover filter contrast-[1.06]"
+                      />
+                      {/* Frame badge in bottom right (01A - 09A) */}
+                      <div className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-xs bg-black/85 border border-white/20 font-mono text-[8.5px] font-bold text-white tracking-widest shadow-xs">
+                        {spec.frameCode}
+                      </div>
+
+                      {/* Intent tag pill in top left */}
+                      <div className="absolute top-1 left-1 max-w-[80%] truncate px-1.5 py-0.5 rounded-xs bg-black/80 border border-white/10 font-mono text-[7.5px] text-white/95 tracking-wider">
+                        {slot.roleTag || 'SPECIMEN'}
+                      </div>
+
+                      {/* Clear Button */}
+                      <button
+                        type="button"
+                        aria-label={`Clear Frame ${spec.frameCode}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCommencerSlots((prev) =>
+                            prev.map((s, i) =>
+                              i === idx
+                                ? {
+                                    ...s,
+                                    imageUrl: '',
+                                    data: undefined,
+                                    fileName: undefined,
+                                    dominantHex: '',
+                                    visionNote: '',
+                                    justification: '',
+                                  }
+                                : s
+                            )
+                          );
+                        }}
+                        className="absolute bottom-1 left-1 p-1 rounded-full bg-black/80 text-white/80 opacity-0 group-hover:opacity-100 hover:text-red-400 transition-opacity"
+                      >
+                        <X size={10} />
+                      </button>
+                    </>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center gap-1 p-2 text-center">
+                      <span className="font-mono text-[8px] text-zinc-500 dark:text-zinc-600 font-bold">{spec.frameCode}</span>
+                      <Plus size={16} className="text-[#109E6C]" />
+                      <span className="font-mono text-[7.5px] uppercase tracking-wider line-clamp-1 text-zinc-500 dark:text-zinc-600 font-medium">
+                        {slot.roleTag || 'BLANK'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Bottom Film Rebate Markings: Stock Code, Customizable Color Swatch, & Red Exposure Number */}
+                <div className="flex items-center justify-between px-0.5 pt-0.5 font-mono leading-none">
+                  <div className="flex items-center gap-1.5">
+                    {/* Interactive Color Well Swatch */}
+                    <button
+                      type="button"
+                      title={`Frame ${spec.frameCode} chromatic swatch: ${slot.dominantHex || spec.dominantHex || '#1C1917'} (Click to open color well)`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setColorPickerTargetSlotIndex(idx);
+                        slotColorPickerRef.current?.click();
+                      }}
+                      className="w-3.5 h-3.5 rounded-full border border-black/20 dark:border-white/40 shadow-xs hover:scale-125 transition-transform cursor-pointer"
+                      style={{ backgroundColor: slot.dominantHex || spec.dominantHex || '#1C1917' }}
+                    />
+                    <span className="text-[#7A746B] dark:text-zinc-600 text-[8px] uppercase tracking-wider font-semibold">
+                      MIMI CO-100
+                    </span>
+                  </div>
+
+                  <span className="text-[#E24A33] dark:text-[#C82A18] font-bold text-[10px] tabular-nums tracking-wide">
+                    {spec.exposureNum}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Hidden Global Color Well Input for Contact Sheet Swatches */}
+        <input
+          ref={slotColorPickerRef}
+          type="color"
+          className="hidden"
+          value={
+            colorPickerTargetSlotIndex !== null
+              ? (commencerSlots[colorPickerTargetSlotIndex]?.dominantHex || '#1C1917')
+              : '#1C1917'
+          }
+          onChange={(e) => {
+            if (colorPickerTargetSlotIndex !== null) {
+              handleCustomSwatchChange(colorPickerTargetSlotIndex, e.target.value);
+            }
+          }}
+        />
+
+        {/* 9-Frame Chromatic Vector Strip with Customizable Color Wells */}
+        <div className="p-3 rounded-2xl bg-white/60 dark:bg-zinc-900/60 border border-[#DDD7CD] dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Palette size={13} className="text-[#109E6C]" />
+            <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-text font-semibold">
+              CHROMATIC VECTOR REBATE:
+            </span>
+            <span className="font-mono text-[8px] text-nous-subtle">
+              (Click any swatch to open color well)
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
+            {commencerSlots.map((s, i) => {
+              const hex = s.dominantHex || FILM_FRAME_SPECS[i]?.dominantHex || '#1C1917';
+              const code = FILM_FRAME_SPECS[i]?.frameCode || `0${i + 1}A`;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  title={`Frame ${code} Swatch: ${hex} (Click to customize)`}
+                  onClick={() => {
+                    setColorPickerTargetSlotIndex(i);
+                    slotColorPickerRef.current?.click();
+                  }}
+                  className="group relative flex items-center gap-1 px-2 py-1 rounded-md border border-nous-border hover:border-[#109E6C] bg-white dark:bg-zinc-800 transition-all cursor-pointer shadow-xs"
+                >
+                  <span
+                    className="w-3 h-3 rounded-full border border-black/20 dark:border-white/20 group-hover:scale-110 transition-transform"
+                    style={{ backgroundColor: hex }}
+                  />
+                  <span className="font-mono text-[8px] uppercase text-nous-subtle group-hover:text-nous-text font-bold">
+                    {code}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Perforated Divider & Personal Taste Formulation CTA */}
+        <div className="pt-6 border-t border-dashed border-[#DDD7CD] dark:border-zinc-800 space-y-4">
+          <div className="text-center space-y-1">
+            <div className="font-mono text-xs sm:text-sm font-bold uppercase tracking-[0.24em] text-nous-text">
+              PERSONAL TASTE FORMULATION
+            </div>
+            <div className="font-sans text-xs text-nous-subtle">
+              Extract vocabulary, palette, materiality, and 5-axis tone directly from your 9-frame Commencer board.
+            </div>
+          </div>
+
+          <div className="flex justify-center pt-1">
+            <button
+              type="button"
+              onClick={handleRunCommencerAnalysis}
+              disabled={isAnalyzingCommencer}
+              className="w-full max-w-md py-3.5 px-6 rounded-2xl bg-[#141413] hover:bg-black text-white font-mono text-xs font-semibold uppercase tracking-[0.22em] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-[0.99] disabled:opacity-50"
+            >
+              {isAnalyzingCommencer ? (
+                <>
+                  <Loader2 size={14} className="animate-spin text-[#109E6C]" />
+                  <span>FORMULATING TASTE BASELINE...</span>
+                </>
+              ) : (
+                <span>FORMULATE PERSONAL TASTE BASELINE</span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Specimen Intent & Curatorial Justification Drawer */}
+        {(() => {
+          const activeIdx = selectedCommencerSlotIndex;
+          const activeSlot = commencerSlots[activeIdx] || commencerSlots[0];
+          const activeSpec = FILM_FRAME_SPECS[activeIdx] || {
+            frameCode: `0${activeIdx + 1}A`,
+            exposureNum: 13 + activeIdx,
+          };
+          const hasActiveImage = Boolean(activeSlot?.imageUrl);
+
+          return (
+            <div className="p-4 sm:p-5 rounded-2xl bg-white/80 dark:bg-zinc-900/80 border border-[#DDD7CD] dark:border-zinc-700/80 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DDD7CD] dark:border-zinc-800 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="px-2.5 py-1 rounded bg-[#0D0C0B] text-white font-mono text-[9px] font-bold tracking-widest border border-white/20">
+                    FRAME {activeSpec.frameCode} (EXP. {activeSpec.exposureNum})
+                  </span>
+                  <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    SPECIMEN INTENT & CURATORIAL JUSTIFICATION
+                  </span>
+                </div>
+
+                {/* Quick 01A-09A Frame Selector Strip */}
+                <div className="flex items-center gap-1">
+                  {commencerSlots.map((s, i) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setSelectedCommencerSlotIndex(i)}
+                      className={`w-6 h-6 rounded font-mono text-[8.5px] font-bold transition-all cursor-pointer ${
+                        selectedCommencerSlotIndex === i
+                          ? 'bg-[#109E6C] text-white shadow-xs'
+                          : 'bg-[#F2EFE9] dark:bg-zinc-800 text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      {FILM_FRAME_SPECS[i]?.frameCode.replace('A', '') || i + 1}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Freeform Role Intent Tag + Suggestion Chips */}
+              <div className="space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <label className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    SPECIMEN ROLE INTENT / TAG (FREEFORM TEXT)
+                  </label>
+                  <span className="font-mono text-[8.5px] text-nous-subtle">
+                    Type custom intent or click suggestions below
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={activeSlot?.roleTag || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCommencerSlots((prev) =>
+                      prev.map((s, i) => (i === activeIdx ? { ...s, roleTag: val } : s))
+                    );
+                  }}
+                  placeholder="e.g. Sculptural Form, Raw Material Enclosure, Typographic Eclipse..."
+                  className="w-full px-3.5 py-2 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border font-serif italic text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
+                {/* Suggestion Chips */}
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {[
+                    'Sculptural Form',
+                    'Typographic Eclipse',
+                    'Material Envelope',
+                    'Window Prose',
+                    'Polaroid Astronomy',
+                    'Archival Folio',
+                    'Collage Letterform',
+                    'Price List Ephemera',
+                    'Wrought-Iron Insignia',
+                    'Architectural Shadow',
+                    'Botanical Specimen',
+                    'Textile Weave',
+                  ].map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => {
+                        setCommencerSlots((prev) =>
+                          prev.map((s, i) => (i === activeIdx ? { ...s, roleTag: chip } : s))
+                        );
+                      }}
+                      className={`px-2 py-0.5 rounded-full font-mono text-[8px] uppercase tracking-wider transition-colors cursor-pointer border ${
+                        activeSlot?.roleTag === chip
+                          ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                          : 'bg-white dark:bg-zinc-800 border-[#DDD7CD] text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Curatorial Justification */}
+              <div className="space-y-1.5">
+                <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                  CURATORIAL JUSTIFICATION & AESTHETIC RATIONALE
+                </label>
+                <textarea
+                  rows={2}
+                  value={activeSlot?.justification || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCommencerSlots((prev) =>
+                      prev.map((s, i) => (i === activeIdx ? { ...s, justification: val } : s))
+                    );
+                  }}
+                  placeholder="State why this image belongs on your contact sheet and how it guides your zine's materiality, geometry, or mood..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border font-serif italic text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
+              </div>
+
+              {/* Source Upload and Extracted Palette */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-nous-border">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSlotUploadIndex(activeIdx);
+                      commencerSingleInputRef.current?.click();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-800 border border-nous-border hover:border-[#109E6C] font-mono text-[9px] uppercase tracking-wider text-nous-text flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Upload size={10} className="text-[#109E6C]" />
+                    <span>{hasActiveImage ? 'Replace Specimen Image' : 'Upload Specimen Image'}</span>
+                  </button>
+
+                  {hasActiveImage && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCommencerSlots((prev) =>
+                          prev.map((s, i) =>
+                            i === activeIdx
+                              ? {
+                                  ...s,
+                                  imageUrl: '',
+                                  data: undefined,
+                                  fileName: undefined,
+                                  dominantHex: '',
+                                  visionNote: '',
+                                  justification: '',
+                                }
+                              : s
+                          )
+                        )
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-nous-border hover:border-red-400 font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:text-red-600 cursor-pointer"
+                    >
+                      Clear Frame
+                    </button>
+                  )}
+                </div>
+
+                {activeSlot?.dominantHex && (
+                  <div className="flex items-center gap-1.5 font-mono text-[9.5px] text-nous-subtle">
+                    <span>EXTRACTED CHROMATIC:</span>
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-black/20"
+                      style={{ backgroundColor: activeSlot.dominantHex }}
+                    />
+                    <span className="uppercase">{activeSlot.dominantHex}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Commencer Diff Preview & Apply / Merge Modal Drawer */}
+        {commencerResult && (
+          <div className="p-5 sm:p-6 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-800/95 border border-[#109E6C]/50 shadow-xs space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-nous-border pb-4">
+              <div>
+                <span className="block font-mono text-[9px] font-semibold uppercase tracking-[0.24em] text-[#0D7A53]">
+                  COMMENCER VISION SYNTHESIS · EXTRACTED PROFILE DIFF PREVIEW
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Review Extracted Style DNA Before Applying
+                </h3>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleApplyCommencerDiff('merge')}
+                  className="px-4 py-2 rounded-full bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-[#109E6C] hover:text-white transition-colors cursor-pointer"
+                >
+                  MERGE INTO CURRENT PROFILE (ADDITIVE)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyCommencerDiff('replace')}
+                  className="px-4 py-2 rounded-full bg-[#141413] text-white font-mono text-[10px] font-semibold uppercase tracking-wider hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  APPLY AS BASELINE (REPLACE)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCommencerResult(null)}
+                  className="p-1.5 rounded-full border border-nous-border text-nous-subtle hover:text-nous-text"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+
+            <p className="font-serif italic text-base text-nous-text leading-relaxed bg-white dark:bg-zinc-900 p-4 rounded-xl border border-nous-border">
+              “{commencerResult.collectiveSummary}”
+            </p>
+
+            {/* Per-Slot Vision Observations */}
+            <div className="space-y-2">
+              <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle">
+                PER-FRAME VISION OBSERVATIONS ({commencerResult.slotReadings.length})
+              </span>
+              <div className="grid sm:grid-cols-3 gap-2.5">
+                {commencerResult.slotReadings.map((reading) => (
+                  <div
+                    key={reading.slotIndex}
+                    className="p-3 rounded-xl bg-white dark:bg-zinc-900 border border-nous-border space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[8px] uppercase tracking-widest text-[#0D7A53] font-semibold">
+                        FRAME 0{reading.slotIndex + 1} · {reading.roleTag.replace('_', ' ')}
+                      </span>
+                      <span
+                        className="w-3 h-3 rounded-full border border-black/20"
+                        style={{ backgroundColor: reading.dominantHex }}
+                      />
+                    </div>
+                    <p className="font-serif italic text-xs text-nous-text">
+                      {reading.observation}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Side-by-Side Diff Table: Current vs. Proposed */}
+            <div className="grid md:grid-cols-2 gap-4 pt-2">
+              <div className="p-4 rounded-xl bg-white/70 dark:bg-zinc-900/60 border border-nous-border space-y-2.5">
+                <span className="block font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                  CURRENT WORKING PROFILE
+                </span>
+                <div className="text-xs space-y-1.5">
+                  <p>
+                    <strong className="font-mono text-[9px] uppercase text-nous-subtle">VOCABULARY: </strong>
+                    <span className="font-serif italic">{calibration.visualVocabulary.join(', ')}</span>
+                  </p>
+                  <p>
+                    <strong className="font-mono text-[9px] uppercase text-nous-subtle">MATERIALITY: </strong>
+                    <span className="font-serif italic">{calibration.materiality.join(', ')}</span>
+                  </p>
+                  <p>
+                    <strong className="font-mono text-[9px] uppercase text-nous-subtle">OPTICAL / PRINT: </strong>
+                    <span className="font-mono text-[10px]">
+                      {(calibration.detailing || DEFAULT_TAILOR_DETAILING).opticalSignature.lensCharacter} ·{' '}
+                      {(calibration.detailing || DEFAULT_TAILOR_DETAILING).printFinishing.paperStock}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[#E6F7F0]/40 dark:bg-zinc-900 border border-[#109E6C]/50 space-y-2.5">
+                <span className="block font-mono text-[9px] uppercase tracking-widest text-[#0D7A53] font-semibold">
+                  EXTRACTED COMMENCER BASELINE (PROPOSED)
+                </span>
+                <div className="text-xs space-y-1.5">
+                  <p>
+                    <strong className="font-mono text-[9px] uppercase text-[#0D7A53]">VOCABULARY: </strong>
+                    <span className="font-serif italic">
+                      {(commencerResult.proposedCalibration.visualVocabulary || []).join(', ')}
+                    </span>
+                  </p>
+                  <p>
+                    <strong className="font-mono text-[9px] uppercase text-[#0D7A53]">MATERIALITY: </strong>
+                    <span className="font-serif italic">
+                      {(commencerResult.proposedCalibration.materiality || []).join(', ')}
+                    </span>
+                  </p>
+                  <p>
+                    <strong className="font-mono text-[9px] uppercase text-[#0D7A53]">OPTICAL / PRINT: </strong>
+                    <span className="font-mono text-[10px]">
+                      {commencerResult.proposedCalibration.detailing?.opticalSignature.lensCharacter} ·{' '}
+                      {commencerResult.proposedCalibration.detailing?.printFinishing.paperStock}
+                    </span>
+                  </p>
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <strong className="font-mono text-[9px] uppercase text-[#0D7A53]">SWATCHES: </strong>
+                    {(commencerResult.proposedCalibration.chromatics?.favoriteColors || []).map((hex, i) => (
+                      <span
+                        key={i}
+                        className="w-4 h-4 rounded-full border border-black/20"
+                        style={{ backgroundColor: hex }}
+                        title={hex}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Split-Screen Tailor Layout: Left = Calibration Fields + Detailing + Celestial; Right = Living Visual Manifestation */}
+      <div className="grid lg:grid-cols-12 gap-8 items-start">
+        {/* LEFT COLUMN (7 cols): 8 Calibration Sections + Celestial Calibration */}
+        <div className="lg:col-span-7 space-y-6">
+          {/* 01. Visual Vocabulary */}
+          <section id="tailor-axis-01" className="porcelain-card rounded-3xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle block">
+                  01. Visual Vocabulary (Artists, Films, Aesthetics)
+                </span>
+                <div
+                  data-testid="tailor-pl01-proof-meta"
+                  className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-nous-subtle tabular-nums"
+                >
+                  <span>Save: {persistenceCopy.label}</span>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={
+                      effectiveProofState === 'approved'
+                        ? 'text-[#0D7A53] font-semibold'
+                        : 'text-nous-text font-medium'
+                    }
+                  >
+                    Proof:{' '}
+                    {effectiveProofState === 'approved'
+                      ? `${activeProofCode || 'P/01'} Approved`
+                      : effectiveProofState === 'anchored'
+                      ? `${activeProofCode || 'P/01'} Anchored (Unapproved)`
+                      : 'Draft (Editable)'}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="tailor-anchor-pl01-btn"
+                  onClick={() => handleAnchorPlate('PL-01', 'Visual Vocabulary')}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[10px] text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer transition-colors flex items-center gap-1.5 shadow-2xs whitespace-nowrap"
+                >
+                  <Save size={11} />
+                  <span>Anchor Proof</span>
+                </button>
+                {effectiveProofState === 'anchored' && activeProofRecord && (
+                  <button
+                    type="button"
+                    data-testid="tailor-approve-pl01-btn"
+                    onClick={() => handleApproveSpecificProof(activeProofRecord.id)}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0D7A53] text-white font-mono text-[10px] font-semibold hover:opacity-90 cursor-pointer transition-opacity flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <Check size={11} />
+                    <span>Approve {activeProofCode}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {calibration.visualVocabulary.map((item, idx) => (
+                <span
+                  key={idx}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FBF9F5] dark:bg-zinc-800 border border-nous-border font-serif italic text-base text-nous-text"
+                >
+                  <span>{item}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${item}`}
+                    onClick={() => {
+                      setCalibration((prev) => ({
+                        ...prev,
+                        visualVocabulary: prev.visualVocabulary.filter((_, i) => i !== idx),
+                      }));
+                      markWorkingDraftForked();
+                    }}
+                    className="text-nous-subtle hover:text-red-600"
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                type="text"
+                data-testid="tailor-vocab-input"
+                value={newVocab}
+                onChange={(e) => setNewVocab(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && newVocab.trim()) {
+                    e.preventDefault();
+                    setCalibration((prev) => ({
+                      ...prev,
+                      visualVocabulary: [...prev.visualVocabulary, newVocab.trim()],
+                    }));
+                    setNewVocab('');
+                    markWorkingDraftForked();
+                  }
+                }}
+                placeholder="Add artist, director, monograph, or reference..."
+                className="flex-1 rounded-full bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border px-4 py-2 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+              />
+              <button
+                type="button"
+                data-testid="tailor-vocab-add-btn"
+                onClick={() => {
+                  if (!newVocab.trim()) return;
+                  setCalibration((prev) => ({
+                    ...prev,
+                    visualVocabulary: [...prev.visualVocabulary, newVocab.trim()],
+                  }));
+                  setNewVocab('');
+                  markWorkingDraftForked();
+                }}
+                className="px-4 py-2 rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-1 cursor-pointer"
+              >
+                <Plus size={12} />
+                <span>ADD</span>
+              </button>
+            </div>
+          </section>
+
+          {/* 02. Chromatics */}
+          <section id="tailor-axis-02" className="porcelain-card rounded-3xl p-6 space-y-5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
+                02 // CHROMATICS (PALETTE, WARMTH, CONTRAST & EXCLUSIONS)
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-2 py-0.5 rounded-md font-bold">
+                  [PL-02]
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleAnchorPlate('PL-02', 'Chromatics')}
+                  className="px-2.5 py-1 rounded-lg border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer transition-colors flex items-center gap-1 shadow-xs"
+                >
+                  <Save size={10} />
+                  <span>Anchor Plate</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="border-b border-nous-border pb-5">
+              <PalettePicker showHeader={true} />
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <span className="block font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
+                  APPROVED SWATCHES
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {calibration.chromatics.favoriteColors.map((hex, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      title={`Remove ${hex}`}
+                      onClick={() =>
+                        setCalibration((prev) => ({
+                          ...prev,
+                          chromatics: {
+                            ...prev.chromatics,
+                            favoriteColors: prev.chromatics.favoriteColors.filter(
+                              (_, idx) => idx !== i
+                            ),
+                          },
+                        }))
+                      }
+                      className="w-8 h-8 rounded-full border border-black/20 flex items-center justify-center group"
+                      style={{ backgroundColor: hex }}
+                    >
+                      <X
+                        size={10}
+                        className="opacity-0 group-hover:opacity-100 text-white drop-shadow"
+                      />
+                    </button>
+                  ))}
+                  <input
+                    type="color"
+                    aria-label="Pick approved color"
+                    value={newFavColor}
+                    onChange={(e) => setNewFavColor(e.target.value)}
+                    className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCalibration((prev) => ({
+                        ...prev,
+                        chromatics: {
+                          ...prev.chromatics,
+                          favoriteColors: [...prev.chromatics.favoriteColors, newFavColor],
+                        },
+                      }))
+                    }
+                    className="px-2.5 py-1 rounded-full border border-nous-border text-[9px] font-mono uppercase"
+                  >
+                    + Swatch
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <span className="block font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
+                  REJECTED COLORS (NEVER USED)
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {calibration.chromatics.rejectedColors.map((hex, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      title={`Remove rejected color ${hex}`}
+                      onClick={() =>
+                        setCalibration((prev) => ({
+                          ...prev,
+                          chromatics: {
+                            ...prev.chromatics,
+                            rejectedColors: prev.chromatics.rejectedColors.filter(
+                              (_, idx) => idx !== i
+                            ),
+                          },
+                        }))
+                      }
+                      className="w-8 h-8 rounded-full border-2 border-red-500/60 relative flex items-center justify-center"
+                      style={{ backgroundColor: hex }}
+                    >
+                      <span className="w-full h-0.5 bg-red-600 rotate-45 absolute" />
+                    </button>
+                  ))}
+                  <input
+                    type="color"
+                    aria-label="Pick rejected color"
+                    value={newRejColor}
+                    onChange={(e) => setNewRejColor(e.target.value)}
+                    className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCalibration((prev) => ({
+                        ...prev,
+                        chromatics: {
+                          ...prev.chromatics,
+                          rejectedColors: [...prev.chromatics.rejectedColors, newRejColor],
+                        },
+                      }))
+                    }
+                    className="px-2.5 py-1 rounded-full border border-red-300 text-red-700 text-[9px] font-mono uppercase"
+                  >
+                    + Exclude
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-4 pt-2">
+              {(
+                [
+                  { key: 'contrast', label: 'CONTRAST' },
+                  { key: 'warmth', label: 'WARMTH' },
+                  { key: 'saturation', label: 'SATURATION' },
+                ] as const
+              ).map((slider) => (
+                <div key={slider.key} className="space-y-1.5">
+                  <div className="flex justify-between text-[9px] font-mono uppercase tracking-wider text-nous-subtle">
+                    <span>{slider.label}</span>
+                    <span>{calibration.chromatics[slider.key]}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label={slider.label}
+                    min={0}
+                    max={100}
+                    value={calibration.chromatics[slider.key]}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setCalibration((prev) => ({
+                        ...prev,
+                        chromatics: { ...prev.chromatics, [slider.key]: val },
+                      }));
+                      setApprovalStatus('draft');
+                    }}
+                    className="w-full accent-[#109E6C] cursor-pointer h-1.5 bg-nous-border rounded-lg"
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 03. Materiality & 04. Composition */}
+          <div className="grid sm:grid-cols-2 gap-6">
+            <section id="tailor-axis-03" className="porcelain-card rounded-3xl p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
+                  03 // MATERIALITY & TEXTURE
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-1.5 py-0.5 rounded font-bold">[PL-03]</span>
+                  <button type="button" onClick={() => handleAnchorPlate('PL-03', 'Materiality')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Anchor</span></button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Honed travertine',
+                  'Frosted glass',
+                  'Uncoated cotton rag',
+                  '35mm silver gelatin grain',
+                  'Silk velvet',
+                  'Board-formed concrete',
+                  'Translucent vellum',
+                  'Obsidian glass',
+                ].map((mat) => {
+                  const active = calibration.materiality.includes(mat);
+                  return (
+                    <button
+                      key={mat}
+                      type="button"
+                      onClick={() => {
+                        setCalibration((prev) => ({
+                          ...prev,
+                          materiality: active
+                            ? prev.materiality.filter((m) => m !== mat)
+                            : [...prev.materiality, mat],
+                        }));
+                        setApprovalStatus('draft');
+                      }}
+                      className={`px-3 py-1.5 rounded-full font-sans text-[10px] uppercase tracking-[0.14em] border transition-all ${
+                        active
+                          ? 'bg-[#E6F7F0] text-[#0D7A53] border-[#109E6C] font-semibold'
+                          : 'bg-[#FBF9F5] dark:bg-zinc-800 text-nous-subtle border-nous-border hover:text-nous-text'
+                      }`}
+                    >
+                      {mat}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newMaterial}
+                  onChange={(e) => setNewMaterial(e.target.value)}
+                  placeholder="Custom texture..."
+                  className="flex-1 rounded-full bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3.5 py-1.5 text-xs font-serif"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newMaterial.trim()) return;
+                    setCalibration((prev) => ({
+                      ...prev,
+                      materiality: [...prev.materiality, newMaterial.trim()],
+                    }));
+                    setNewMaterial('');
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-[#141413] text-white text-[9px] font-mono uppercase"
+                >
+                  Add
+                </button>
+              </div>
+            </section>
+
+            <section className="porcelain-card rounded-3xl p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
+                  04 // COMPOSITION & TYPOGRAPHY
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-1.5 py-0.5 rounded font-bold">[PL-04]</span>
+                  <button type="button" onClick={() => handleAnchorPlate('PL-04', 'Composition')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Anchor</span></button>
+                </div>
+              </div>
+
+              <EditorialPresentationControl
+                compact
+                source="tailor-default"
+                title="Default Editorial Presentation"
+                subtitle="Propagates automatically into new Studio editions. Existing issues can be restyled non-destructively at any time."
+                value={derivePresentationFromTailorCalibration(calibration)}
+                onChange={(nextPresentation) => {
+                  saveTailorPresentationDefault(nextPresentation, uid);
+                  setCalibration((prev) => ({
+                    ...prev,
+                    editorialPresentation: nextPresentation,
+                    composition: {
+                      ...prev.composition,
+                      symmetry: nextPresentation.symmetry,
+                      imageToTextRatio: nextPresentation.imageToTextRatio,
+                      spacing:
+                        nextPresentation.spacing === 'compact'
+                          ? 'Compressed'
+                          : nextPresentation.spacing === 'balanced'
+                          ? 'Balanced'
+                          : 'Generous',
+                      typography:
+                        nextPresentation.typography === 'atelier-sans'
+                          ? 'Swiss Sans'
+                          : nextPresentation.typography === 'archival-mono'
+                          ? 'Indexical Mono'
+                          : 'Editorial Serif',
+                      imageCadence: nextPresentation.imageCadence,
+                      layoutPreset: nextPresentation.preset,
+                      readingMode: nextPresentation.readingMode,
+                    },
+                  }));
+                }}
+              />
+            </section>
+
+            {/* 04.5 // Typography & Foundry Studio (Fetch & Upload) */}
+            <section className="porcelain-card rounded-3xl p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
+                  04.5 // FOUNDRY · FETCH & UPLOAD TYPOGRAPHY
+                </span>
+                <span className="font-mono text-[8.5px] text-[#0D7A53] font-bold">
+                  {customFonts.length} ACTIVE FONTS
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fontFileInputRef.current?.click()}
+                  className="px-3.5 py-1.5 rounded-full bg-[#141413] text-white font-mono text-[9px] uppercase tracking-wider font-bold hover:bg-[#109E6C] transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus size={11} />
+                  <span>Upload Font (.woff2 / .otf / .ttf)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsFontModalOpen(true)}
+                  className="px-3.5 py-1.5 rounded-full border border-nous-border bg-white dark:bg-stone-800 font-mono text-[9px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Compass size={11} className="text-[#109E6C]" />
+                  <span>Fetch Curated Font</span>
+                </button>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-nous-border/60">
+                <span className="font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle block">
+                  LOADED FOUNDRY FAMILIES
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {customFonts.map((font, idx) => (
+                    <span
+                      key={idx}
+                      style={{ fontFamily: `'${font.name}', serif` }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white dark:bg-stone-800 border border-nous-border text-sm text-nous-text shadow-2xs"
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#109E6C]" />
+                      <span style={{ fontFamily: `'${font.name}', serif` }}>{font.name}</span>
+                      <span className="font-mono text-[8px] uppercase tracking-widest text-nous-subtle opacity-70">
+                        ({font.source})
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <input
+                type="file"
+                ref={fontFileInputRef}
+                accept=".woff2,.otf,.ttf,.woff"
+                onChange={handleUploadFontFile}
+                className="hidden"
+              />
+            </section>
+          </div>
+
+          {/* 05. Narrative Register & 06. Cultural Lineage */}
+          <div className="grid sm:grid-cols-2 gap-6">
+            <section id="tailor-axis-05" className="porcelain-card rounded-3xl p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-nous-border/60 pb-3">
+                <div className="flex items-center gap-2">
+                  <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
+                    05 // NARRATIVE REGISTER
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full font-mono text-[8px] font-bold tracking-wider ${
+                      calibration.narrativeRegister.length >= 9
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300'
+                        : 'bg-[#E6F7F0] text-[#0D7A53] dark:bg-emerald-950/80 dark:text-emerald-300'
+                    }`}
+                  >
+                    {calibration.narrativeRegister.length}/9 ACTIVE
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-1.5 py-0.5 rounded font-bold">[PL-05]</span>
+                  <button type="button" onClick={() => handleAnchorPlate('PL-05', 'Register')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Tear Off</span></button>
+                </div>
+              </div>
+
+              {/* Architectural Definition & Guidance */}
+              <div className="p-3.5 rounded-2xl bg-[#FAF8F5] dark:bg-zinc-800/80 border border-nous-border/70 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-mono text-[8.5px] uppercase tracking-widest text-[#109E6C] font-semibold">
+                  <Sparkles size={11} />
+                  <span>REGISTER DEFINITION & WORKTABLE PURPOSE</span>
+                </div>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  Categorize and direct narrative register, rhetorical posture, or <span className="italic font-serif text-nous-text font-medium">*vibes*</span> of output. The active tags configured here (up to 9) populate the visible tone selectors in the Worktable/Studio.
+                </p>
+              </div>
+
+              {/* Text Input for Custom Tone Tags */}
+              <div className="space-y-1.5">
+                <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                  ADD CUSTOM TONE / VIBE TAG
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newNarrativeTag}
+                    onChange={(e) => setNewNarrativeTag(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const tag = newNarrativeTag.trim();
+                        if (!tag) return;
+                        if (calibration.narrativeRegister.length >= 9) {
+                          setStatusBanner('Maximum of 9 active narrative tone tags reached. Remove a tag first.');
+                          return;
+                        }
+                        if (calibration.narrativeRegister.some((t) => t.toLowerCase() === tag.toLowerCase())) {
+                          setStatusBanner(`Tone tag "${tag}" is already active.`);
+                          setNewNarrativeTag('');
+                          return;
+                        }
+                        setCalibration((prev) => ({
+                          ...prev,
+                          narrativeRegister: [...prev.narrativeRegister, tag as any],
+                        }));
+                        setNewNarrativeTag('');
+                        setApprovalStatus('draft');
+                        setStatusBanner(`Added "${tag}" to active Narrative Register (${calibration.narrativeRegister.length + 1}/9).`);
+                      }
+                    }}
+                    disabled={calibration.narrativeRegister.length >= 9}
+                    placeholder={
+                      calibration.narrativeRegister.length >= 9
+                        ? 'Max 9 tags reached (remove a tag to add new)'
+                        : 'Type custom tone tag (e.g. Acid House, Brutalist, Flâneur)...'
+                    }
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-white dark:bg-zinc-800 border border-nous-border font-serif italic text-sm text-nous-text focus:outline-none focus:border-[#109E6C] disabled:opacity-50"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tag = newNarrativeTag.trim();
+                      if (!tag) return;
+                      if (calibration.narrativeRegister.length >= 9) {
+                        setStatusBanner('Maximum of 9 active narrative tone tags reached. Remove a tag first.');
+                        return;
+                      }
+                      if (calibration.narrativeRegister.some((t) => t.toLowerCase() === tag.toLowerCase())) {
+                        setStatusBanner(`Tone tag "${tag}" is already active.`);
+                        setNewNarrativeTag('');
+                        return;
+                      }
+                      setCalibration((prev) => ({
+                        ...prev,
+                        narrativeRegister: [...prev.narrativeRegister, tag as any],
+                      }));
+                      setNewNarrativeTag('');
+                      setApprovalStatus('draft');
+                      setStatusBanner(`Added "${tag}" to active Narrative Register (${calibration.narrativeRegister.length + 1}/9).`);
+                    }}
+                    disabled={!newNarrativeTag.trim() || calibration.narrativeRegister.length >= 9}
+                    className="px-4 py-2 rounded-xl bg-[#141413] hover:bg-black text-white font-mono text-[9px] uppercase tracking-wider font-semibold transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+                  >
+                    ADD TAG
+                  </button>
+                </div>
+              </div>
+
+              {/* Active Selected Tone Tags (Max 9) */}
+              <div className="space-y-1.5">
+                <span className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                  ACTIVE STUDIO PALETTE ({calibration.narrativeRegister.length}/9)
+                </span>
+                <div className="flex flex-wrap gap-1.5 min-h-[38px] p-2.5 rounded-2xl bg-white/70 dark:bg-zinc-900/70 border border-dashed border-nous-border">
+                  {calibration.narrativeRegister.length === 0 ? (
+                    <span className="font-mono text-[8.5px] text-nous-subtle italic py-1">
+                      No tone tags active. Select from suggestions below or type a custom tag.
+                    </span>
+                  ) : (
+                    calibration.narrativeRegister.map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-mono text-[9px] font-bold uppercase tracking-wider bg-[#E6F7F0] text-[#0D7A53] dark:bg-emerald-950/80 dark:text-emerald-300 border border-[#109E6C] shadow-2xs group"
+                      >
+                        <span>{tag}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCalibration((prev) => ({
+                              ...prev,
+                              narrativeRegister: prev.narrativeRegister.filter((t) => t !== tag),
+                            }));
+                            setApprovalStatus('draft');
+                          }}
+                          aria-label={`Remove ${tag}`}
+                          className="hover:text-red-600 transition-colors cursor-pointer"
+                        >
+                          <X size={11} />
+                        </button>
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Curated Suggestion Tags Bank */}
+              <div className="space-y-1.5 pt-2 border-t border-nous-border/60">
+                <div className="flex items-center justify-between">
+                  <span className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                    SUGGESTED REGISTERS (CLICK TO TOGGLE)
+                  </span>
+                  <span className="font-mono text-[8px] text-nous-subtle">
+                    {Math.max(0, 9 - calibration.narrativeRegister.length)} SLOTS REMAINING
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Chic',
+                    'Unhinged',
+                    'Romantic',
+                    'Cryptic',
+                    'Corporate',
+                    '2014-Tumblr',
+                    'Academic',
+                    'Brutalist',
+                    'Melancholic',
+                    'Obsessive',
+                    'Calculated',
+                    'Playful',
+                    'Nihilist',
+                    'Sovereign',
+                    'Flâneur',
+                    'Acid House',
+                  ].map((sugg) => {
+                    const isActive = calibration.narrativeRegister.includes(sugg as any);
+                    return (
+                      <button
+                        key={sugg}
+                        type="button"
+                        onClick={() => {
+                          if (isActive) {
+                            setCalibration((prev) => ({
+                              ...prev,
+                              narrativeRegister: prev.narrativeRegister.filter((t) => t !== sugg),
+                            }));
+                            setApprovalStatus('draft');
+                          } else {
+                            if (calibration.narrativeRegister.length >= 9) {
+                              setStatusBanner('Maximum of 9 active narrative tone tags reached. Remove a tag first.');
+                              return;
+                            }
+                            setCalibration((prev) => ({
+                              ...prev,
+                              narrativeRegister: [...prev.narrativeRegister, sugg as any],
+                            }));
+                            setApprovalStatus('draft');
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-full font-sans text-[9px] font-semibold uppercase tracking-wider border transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                            : 'bg-[#FBF9F5] dark:bg-zinc-800 text-nous-subtle border-nous-border hover:border-nous-text/40 hover:text-nous-text'
+                        }`}
+                      >
+                        {isActive && <Check size={9} className="inline mr-1" />}
+                        {sugg}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+
+            <section id="tailor-axis-06" className="porcelain-card rounded-3xl p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
+                  06 // CULTURAL LINEAGE (MOVEMENTS & ERAS)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-1.5 py-0.5 rounded font-bold">[PL-06]</span>
+                  <button type="button" onClick={() => handleAnchorPlate('PL-06', 'Lineage')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Tear Off</span></button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {calibration.culturalLineage.map((era, i) => (
+                  <span
+                    key={i}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#FBF9F5] dark:bg-zinc-800 border border-nous-border font-serif italic text-sm"
+                  >
+                    <span>{era}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCalibration((prev) => ({
+                          ...prev,
+                          culturalLineage: prev.culturalLineage.filter((_, idx) => idx !== i),
+                        }))
+                      }
+                      className="text-nous-subtle hover:text-red-500"
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newLineage}
+                  onChange={(e) => setNewLineage(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newLineage.trim()) {
+                      e.preventDefault();
+                      setCalibration((prev) => ({
+                        ...prev,
+                        culturalLineage: [...prev.culturalLineage, newLineage.trim()],
+                      }));
+                      setNewLineage('');
+                      setApprovalStatus('draft');
+                    }
+                  }}
+                  placeholder="Add movement or era..."
+                  className="flex-1 rounded-full bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3.5 py-1.5 text-xs font-serif"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newLineage.trim()) return;
+                    setCalibration((prev) => ({
+                      ...prev,
+                      culturalLineage: [...prev.culturalLineage, newLineage.trim()],
+                    }));
+                    setNewLineage('');
+                    setApprovalStatus('draft');
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-[#141413] text-white text-[9px] font-mono uppercase cursor-pointer"
+                >
+                  Add
+                </button>
+              </div>
+
+              <div className="space-y-2.5 pt-3 border-t border-nous-border/60">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#0D7A53] font-semibold">
+                    Surfaced from Scry
+                  </span>
+                  {onOpenScry && (
+                    <button
+                      type="button"
+                      onClick={onOpenScry}
+                      className="font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle hover:text-nous-text underline cursor-pointer"
+                    >
+                      Open Scry →
+                    </button>
+                  )}
+                </div>
+
+                {scryLineageSuggestions.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5" data-testid="tailor-scry-lineage-suggestions">
+                    {scryLineageSuggestions.map((suggestion) => {
+                      const alreadyAdded = calibration.culturalLineage.some(
+                        (item) => item.toLowerCase() === suggestion.label.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={suggestion.id}
+                          type="button"
+                          title={
+                            suggestion.era
+                              ? `${suggestion.label} · ${suggestion.era}`
+                              : suggestion.label
+                          }
+                          onClick={() => {
+                            if (!alreadyAdded) {
+                              setCalibration((prev) => ({
+                                ...prev,
+                                culturalLineage: [...prev.culturalLineage, suggestion.label],
+                              }));
+                              setApprovalStatus('draft');
+                            }
+                          }}
+                          disabled={alreadyAdded}
+                          className={`px-2.5 py-1.5 border font-mono text-[9.5px] tracking-wide transition-colors flex items-center gap-1.5 ${
+                            alreadyAdded
+                              ? 'bg-[#F4F0E8] dark:bg-zinc-800 text-nous-subtle border-nous-border cursor-not-allowed'
+                              : 'bg-white dark:bg-zinc-900 hover:border-[#109E6C] text-nous-text border-nous-border cursor-pointer'
+                          }`}
+                        >
+                          <span className="text-[#0D7A53] font-semibold">
+                            {alreadyAdded ? '✓' : '+'}
+                          </span>
+                          <span>{suggestion.label}</span>
+                          {suggestion.era && (
+                            <span className="text-[8.5px] text-nous-subtle">
+                              · {suggestion.era}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="font-serif italic text-xs text-nous-subtle leading-relaxed">
+                    Movements, eras, and cultural references surfaced in Scry appear here so you can add them directly to your lineage.
+                  </p>
+                )}
+              </div>
+            </section>
+          </div>
+
+          {/* 07. Creative Boundaries & 08. Editorial Intent */}
+          <div className="grid sm:grid-cols-2 gap-6">
+            <section id="tailor-axis-07" className="porcelain-card rounded-3xl p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
+                  07 // CREATIVE BOUNDARIES (EXCLUSIONS)
+                </span>
+                <span className="font-mono text-[8px] uppercase text-red-600">
+                  HARD EXCLUSION
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {calibration.creativeBoundaries.map((b, i) => (
+                  <div
+                    key={i}
+                    className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-red-50/70 dark:bg-red-950/20 border border-red-200/70 dark:border-red-900/40 text-xs font-serif italic text-red-900 dark:text-red-200"
+                  >
+                    <span>{b}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCalibration((prev) => ({
+                          ...prev,
+                          creativeBoundaries: prev.creativeBoundaries.filter(
+                            (_, idx) => idx !== i
+                          ),
+                        }))
+                      }
+                      className="text-red-500 hover:text-red-700"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newBoundary}
+                  onChange={(e) => setNewBoundary(e.target.value)}
+                  placeholder="Prohibit motif or convention..."
+                  className="flex-1 rounded-full bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3.5 py-1.5 text-xs font-serif"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newBoundary.trim()) return;
+                    setCalibration((prev) => ({
+                      ...prev,
+                      creativeBoundaries: [
+                        ...prev.creativeBoundaries,
+                        newBoundary.trim(),
+                      ],
+                    }));
+                    setNewBoundary('');
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-[#141413] text-white text-[9px] font-mono uppercase"
+                >
+                  Exclude
+                </button>
+              </div>
+            </section>
+
+            <section id="tailor-axis-08" className="porcelain-card rounded-3xl p-6 space-y-4">
+              <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
+                08 // EDITORIAL INTENT
+              </span>
+              <textarea
+                aria-label="Editorial Intent"
+                value={calibration.editorialIntent}
+                onChange={(e) => {
+                  setCalibration((prev) => ({
+                    ...prev,
+                    editorialIntent: e.target.value,
+                  }));
+                  setApprovalStatus('draft');
+                }}
+                rows={4}
+                placeholder="What should your work communicate, and to whom?"
+                className="w-full rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border p-3.5 font-serif italic text-base text-nous-text focus:outline-none focus:border-[#109E6C]"
+              />
+            </section>
+          </div>
+
+
+
+          {/* 08.5 // 5-Axis Editorial Frequency Sliders */}
+          <section id="tailor-axis-08b" className="porcelain-card rounded-3xl p-6 sm:p-8 space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
+                08.5 // 5-AXIS EDITORIAL FREQUENCY SLIDERS
+              </span>
+              <Sliders size={13} className="text-[#109E6C]" />
+            </div>
+
+            <div className="space-y-3">
+              {(
+                [
+                  { key: 'melancholy', label: 'MELANCHOLY (NOCTURNAL / ELEGIAC)' },
+                  { key: 'irony', label: 'IRONY (DETACHED / DIALECTICAL)' },
+                  { key: 'glamour', label: 'GLAMOUR (SARTORIAL / COMPOSED)' },
+                  { key: 'grit', label: 'GRIT (RAW / TACTILE HALIDE)' },
+                  { key: 'esotericism', label: 'ESOTERICISM (CRYPTIC / HERMETIC)' },
+                ] as const
+              ).map((axis) => {
+                const freqObj = calibration.editorialFrequency || DEFAULT_TAILOR_FREQUENCY;
+                const val = freqObj[axis.key] ?? 50;
+                return (
+                  <div key={axis.key}>
+                    <div className="flex justify-between font-mono text-[9px] uppercase text-nous-subtle mb-0.5">
+                      <span>{axis.label}</span>
+                      <span className="text-nous-text font-semibold">{val}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      aria-label={axis.label}
+                      value={val}
+                      onChange={(e) => {
+                        const nextVal = Number(e.target.value);
+                        setCalibration((prev) => ({
+                          ...prev,
+                          editorialFrequency: {
+                            ...(prev.editorialFrequency || DEFAULT_TAILOR_FREQUENCY),
+                            [axis.key]: nextVal,
+                          },
+                        }));
+                        setApprovalStatus('draft');
+                      }}
+                      className="w-full accent-[#109E6C]"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 09. CELESTIAL CALIBRATION (Inside Tailor, matching Spec Section 3 & IMG_8165_979b1e65.png) */}
+          <section id="tailor-axis-09" className="porcelain-card rounded-3xl p-6 sm:p-8 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Compass size={16} className="text-[#109E6C]" />
+                <div>
+                  <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
+                    CHAMBER 03 // CELESTIAL CALIBRATION (OPTIONAL SYMBOLIC LAYER)
+                  </span>
+                  <h3 className="font-serif italic text-2xl text-nous-text">
+                    Cosmic Coordinates & Ephemeris Translation
+                  </h3>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={celestialEnabled}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setCelestialEnabled(next);
+                      handleRecalculateCelestial(
+                        birthDate,
+                        birthTime,
+                        birthLocation,
+                        celestialStrength,
+                        next
+                      );
+                    }}
+                    className="accent-[#109E6C]"
+                  />
+                  <span>{celestialEnabled ? 'ENABLED' : 'HIDDEN'}</span>
+                </label>
+
+                {celestialEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCelestialEnabled(false);
+                      setBirthDate('');
+                      setBirthTime('');
+                      setBirthUtcOffset('');
+                      setBirthLatitude('');
+                      setBirthLongitude('');
+                      setBirthLocation('');
+                      handleRecalculateCelestial(
+                        '',
+                        '',
+                        '',
+                        'Off',
+                        false,
+                        '',
+                        '',
+                        ''
+                      );
+                    }}
+                    title="Delete Celestial Birth Data"
+                    aria-label="Delete Celestial Birth Data"
+                    className="p-1.5 rounded-full border border-nous-border text-nous-subtle hover:text-red-600"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {!celestialEnabled && (
+              <p className="text-xs font-serif italic text-nous-subtle">
+                Opt-in only. Disabled by default; enabling Tailor Celestial preferences never automatically
+                publishes celestial content in new zines.
+              </p>
+            )}
+
+            {celestialEnabled && (
+              <>
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
+                      BIRTH DATE (REQUIRED)
+                    </label>
+                    <input
+                      type="date"
+                      aria-label="Birth Date"
+                      value={birthDate}
+                      onChange={(e) => {
+                        setBirthDate(e.target.value);
+                        handleRecalculateCelestial(
+                          e.target.value,
+                          birthTime,
+                          birthLocation,
+                          celestialStrength,
+                          true,
+                          birthUtcOffset,
+                          birthLatitude,
+                          birthLongitude
+                        );
+                      }}
+                      className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
+                      BIRTH TIME (OPTIONAL)
+                    </label>
+                    <input
+                      type="time"
+                      aria-label="Birth Time"
+                      value={birthTime}
+                      onChange={(e) => {
+                        setBirthTime(e.target.value);
+                        handleRecalculateCelestial(
+                          birthDate,
+                          e.target.value,
+                          birthLocation,
+                          celestialStrength,
+                          true,
+                          birthUtcOffset,
+                          birthLatitude,
+                          birthLongitude
+                        );
+                      }}
+                      className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
+                      UTC OFFSET (OPTIONAL · ±HH:MM)
+                    </label>
+                    <input
+                      type="text"
+                      aria-label="Birth UTC Offset"
+                      value={birthUtcOffset}
+                      placeholder="e.g. +01:00 or -05:00"
+                      onChange={(e) => {
+                        setBirthUtcOffset(e.target.value);
+                        handleRecalculateCelestial(
+                          birthDate,
+                          birthTime,
+                          birthLocation,
+                          celestialStrength,
+                          true,
+                          e.target.value,
+                          birthLatitude,
+                          birthLongitude
+                        );
+                      }}
+                      className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
+                      LATITUDE (OPTIONAL · DECIMAL)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label="Birth Latitude"
+                      value={birthLatitude}
+                      placeholder="e.g. 48.8566"
+                      onChange={(e) => {
+                        setBirthLatitude(e.target.value);
+                        handleRecalculateCelestial(
+                          birthDate,
+                          birthTime,
+                          birthLocation,
+                          celestialStrength,
+                          true,
+                          birthUtcOffset,
+                          e.target.value,
+                          birthLongitude
+                        );
+                      }}
+                      className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
+                      LONGITUDE (OPTIONAL · DECIMAL)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label="Birth Longitude"
+                      value={birthLongitude}
+                      placeholder="e.g. 2.3522"
+                      onChange={(e) => {
+                        setBirthLongitude(e.target.value);
+                        handleRecalculateCelestial(
+                          birthDate,
+                          birthTime,
+                          birthLocation,
+                          celestialStrength,
+                          true,
+                          birthUtcOffset,
+                          birthLatitude,
+                          e.target.value
+                        );
+                      }}
+                      className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
+                      INFLUENCE STRENGTH
+                    </label>
+                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 p-1 border border-nous-border">
+                      {(['Off', 'Subtle', 'Expressive'] as const).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => {
+                            setCelestialStrength(lvl);
+                            handleRecalculateCelestial(
+                              birthDate,
+                              birthTime,
+                              birthLocation,
+                              lvl,
+                              true,
+                              birthUtcOffset,
+                              birthLatitude,
+                              birthLongitude
+                            );
+                          }}
+                          className={`py-1 rounded-lg font-mono text-[9px] uppercase transition-all ${
+                            celestialStrength === lvl
+                              ? 'bg-[#109E6C] text-white font-semibold'
+                              : 'text-nous-subtle hover:text-nous-text'
+                          }`}
+                        >
+                          {lvl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {!calibration.celestialProfile && (
+                  <p className="text-xs font-mono text-nous-subtle">
+                    Enter a verified Gregorian birth date (YYYY-MM-DD) above to calculate astronomical
+                    ephemeris positions. No missing details are inferred.
+                  </p>
+                )}
+
+                {calibration.celestialProfile && (
+                  <div className="p-4 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-900/90 border border-nous-border space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="px-3 py-1 rounded-full bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C]/30 font-serif italic text-base">
+                          {calibration.celestialProfile.sunSign} Sun
+                        </span>
+                        <span className="font-mono text-[10px] text-nous-subtle">
+                          · Moon:{' '}
+                          {calibration.celestialProfile.moonSign ||
+                            'Omitted (cusp window requires birth time & UTC offset)'}
+                        </span>
+                      </div>
+
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                        Rising:{' '}
+                        <strong className="text-nous-text">
+                          {calibration.celestialProfile.risingSign ||
+                            'Omitted (requires time, UTC offset & lat/lon)'}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="grid sm:grid-cols-2 gap-3 text-xs font-serif italic text-nous-subtle pt-1 border-t border-nous-border/60">
+                      <div>
+                        <span className="block font-mono not-italic text-[9px] uppercase text-nous-text">
+                          ASTRONOMICAL EPHEMERIS (PHYSICAL)
+                        </span>
+                        {calibration.celestialProfile.astronomical?.astronomicalSummary ||
+                          `Verified ${calibration.celestialProfile.sunSign} solar placement.`}
+                      </div>
+                      <div>
+                        <span className="block font-mono not-italic text-[9px] uppercase text-nous-text">
+                          SYMBOLIC TRANSLATION (NON-ASTRONOMICAL)
+                        </span>
+                        {calibration.celestialProfile.elementalBalance.dominantElement} /{' '}
+                        {calibration.celestialProfile.elementalBalance.dominantModality} — Motifs:{' '}
+                        {calibration.celestialProfile.symbolicTranslation.recurringMotifs.join(
+                          ', '
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+
+          {/* 10. THE APPARATUS — The Machinery of an Identity */}
+          <section
+            id="tailor-apparatus"
+            className="porcelain-card rounded-3xl p-6 sm:p-8 space-y-8 border border-nous-border/80 relative"
+          >
+            {/* Apparatus Header */}
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-nous-border pb-6">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <SlidersHorizontal size={14} className="text-[#109E6C]" />
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-[#0D7A53]">
+                    AXIS 10 // BRAND LIKENESS &amp; APPARATUS
+                  </span>
+                </div>
+                <h2 className="font-serif italic text-3xl sm:text-4xl text-nous-text">
+                  Brand Likeness Apparatus
+                </h2>
+                <p className="font-mono text-xs uppercase tracking-wider text-[#109E6C] font-semibold">
+                  Electable house overlay — toggled on or off inside Studio
+                </p>
+                <p className="font-sans text-xs text-nous-subtle max-w-2xl">
+                  Configure house rules, typography, swatches, and insignias independently from your personal taste baseline. Studio runs your personal taste by default and only applies Brand Likeness when you switch it ON.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                  {persistTailor.status || persistenceCopy.label}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSaveBrandIdentity}
+                  className="px-4 py-2 rounded-full bg-[#109E6C] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-1.5 hover:bg-[#0D7A53] transition-colors cursor-pointer shadow-sm"
+                >
+                  <Save size={12} />
+                  <span>SAVE APPARATUS</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Hidden file input for logo SVG/PNG */}
+            <input
+              ref={logoFileInputRef}
+              type="file"
+              accept="image/svg+xml,image/png,image/jpeg"
+              className="hidden"
+              onChange={handleUploadLogoFile}
+            />
+
+            {/* 01. CORE IDENTITY & TYPOGRAPHY SYSTEM */}
+            <div className="space-y-4">
+              <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-semibold">
+                01 // CORE NOMENCLATURE & TYPOGRAPHIC GOVERNANCE
+              </span>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    BRAND / HOUSE NAME
+                  </label>
+                  <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border">
+                    <Building2 size={14} className="text-[#109E6C] shrink-0" />
+                    <input
+                      type="text"
+                      aria-label="Brand / House Name"
+                      value={brandName}
+                      onChange={(e) => setBrandName(e.target.value)}
+                      placeholder="e.g. STUDIO NOUS"
+                      className="w-full bg-transparent font-serif italic text-lg text-nous-text focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                      TYPOGRAPHY SYSTEM
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setIsFontModalOpen(true)}
+                      className="font-mono text-[8.5px] uppercase tracking-wider text-[#109E6C] hover:underline cursor-pointer"
+                    >
+                      + BROWSE / LOAD FONTS
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    aria-label="Typography System"
+                    value={brandTypography}
+                    onChange={(e) => setBrandTypography(e.target.value)}
+                    placeholder="e.g. Editorial Serif & Swiss Mono"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border font-serif italic text-base text-nous-text focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 space-y-1.5">
+                  <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    BRAND THESIS / MISSION
+                  </label>
+                  <input
+                    type="text"
+                    aria-label="Brand Thesis or Mission"
+                    value={brandTagline}
+                    onChange={(e) => setBrandTagline(e.target.value)}
+                    placeholder="e.g. Architectural quietude, warm travertine, and unhurried editorial authority."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border font-serif text-sm text-nous-text focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 02. LOGO REFERENCE (DUAL OPTION: TYPOGRAPHIC MONOGRAM GENERATOR vs SVG UPLOAD) */}
+            <div className="space-y-4 pt-4 border-t border-nous-border">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-semibold">
+                  02 // LOGO & INSIGNIA REFERENCE (DUAL GENERATOR / VECTOR)
+                </span>
+                {/* Selector pills */}
+                <div className="flex items-center gap-1.5 p-1 rounded-full bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border">
+                  <button
+                    type="button"
+                    onClick={() => setLogoType('monogram')}
+                    className={`px-3 py-1 rounded-full font-mono text-[8.5px] uppercase tracking-wider transition-colors cursor-pointer ${
+                      logoType === 'monogram'
+                        ? 'bg-[#109E6C] text-white font-semibold shadow-xs'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    Typographic Monogram
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLogoType('upload')}
+                    className={`px-3 py-1 rounded-full font-mono text-[8.5px] uppercase tracking-wider transition-colors cursor-pointer ${
+                      logoType === 'upload'
+                        ? 'bg-[#109E6C] text-white font-semibold shadow-xs'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    Upload SVG / Mark
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-5 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/60 border border-nous-border flex flex-col sm:flex-row items-center gap-6">
+                {/* Left: Rendered Mark / Seal */}
+                <div className="shrink-0 flex flex-col items-center gap-2">
+                  {logoType === 'monogram' ? (
+                    <div className="w-24 h-24 rounded-full border-2 border-dashed border-[#109E6C]/50 bg-white dark:bg-zinc-900 flex flex-col items-center justify-center p-2 text-center shadow-inner relative group">
+                      <div className="absolute inset-1 rounded-full border border-nous-border pointer-events-none" />
+                      <span className="font-serif italic text-2xl font-bold tracking-tight text-nous-text">
+                        {monogramText || 'SN'}
+                      </span>
+                      <span className="font-mono text-[6.5px] uppercase tracking-[0.26em] text-[#109E6C] mt-0.5 max-w-[76px] truncate font-semibold">
+                        {monogramSubtext || 'EDITIONS'}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="w-24 h-24 rounded-2xl border border-nous-border bg-white dark:bg-zinc-900 flex items-center justify-center p-2 overflow-hidden shadow-inner">
+                      {logoUrl ? (
+                        <img src={logoUrl} alt="Uploaded Brand Mark" className="w-full h-full object-contain" />
+                      ) : (
+                        <span className="font-mono text-[8px] uppercase tracking-wider text-nous-subtle text-center">
+                          NO VECTOR LOADED
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <span className="font-mono text-[8px] uppercase tracking-wider text-nous-subtle">
+                    {logoType === 'monogram' ? 'TYPOGRAPHIC SEAL' : 'VECTOR MARK'}
+                  </span>
+                </div>
+
+                {/* Right: Controls */}
+                <div className="flex-1 w-full space-y-3">
+                  {logoType === 'monogram' ? (
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                          MONOGRAM INITIALS (1–3 GLYPHS)
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={4}
+                          value={monogramText}
+                          onChange={(e) => setMonogramText(e.target.value.toUpperCase())}
+                          placeholder="SN"
+                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-800 border border-nous-border font-serif italic text-lg text-nous-text focus:outline-none focus:border-[#109E6C]"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                          MONOGRAM SUBTEXT / CLASSIFICATION
+                        </label>
+                        <input
+                          type="text"
+                          value={monogramSubtext}
+                          onChange={(e) => setMonogramSubtext(e.target.value.toUpperCase())}
+                          placeholder="EDITIONS"
+                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-800 border border-nous-border font-mono text-xs uppercase tracking-wider text-nous-text focus:outline-none focus:border-[#109E6C]"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => logoFileInputRef.current?.click()}
+                          className="px-4 py-2 rounded-xl bg-white dark:bg-zinc-800 border border-nous-border hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-wider text-nous-text flex items-center gap-1.5 cursor-pointer shadow-xs"
+                        >
+                          <Upload size={11} className="text-[#109E6C]" />
+                          <span>{logoUrl ? 'Replace Vector / SVG Logo' : 'Upload SVG / Vector Mark'}</span>
+                        </button>
+                        {logoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setLogoUrl('')}
+                            className="px-3 py-2 rounded-xl border border-nous-border text-nous-subtle hover:text-red-600 font-mono text-[9px] uppercase cursor-pointer"
+                          >
+                            Clear Logo
+                          </button>
+                        )}
+                      </div>
+                      <p className="font-sans text-xs text-nous-subtle">
+                        Accepts SVG vector emblems, transparent PNGs, or monochrome typography marks for foil stamping and folio covers.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 03. CHROMATIC SIGNATURE & BEHAVIORAL DIRECTIVES */}
+            <div className="space-y-4 pt-4 border-t border-nous-border">
+              <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-semibold">
+                03 // CHROMATIC SIGNATURE & BEHAVIORAL DIRECTIVES
+              </span>
+              <div className="grid sm:grid-cols-2 gap-4">
+                {/* Brand Primary Swatch */}
+                <div className="space-y-1.5">
+                  <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    PRIMARY BRAND SWATCH
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      aria-label="Primary Brand Color"
+                      value={brandPrimaryHex}
+                      onChange={(e) => setBrandPrimaryHex(e.target.value)}
+                      className="w-10 h-10 rounded-lg border-0 bg-transparent cursor-pointer"
+                    />
+                    <input
+                      type="text"
+                      value={brandPrimaryHex}
+                      onChange={(e) => setBrandPrimaryHex(e.target.value)}
+                      className="w-28 px-3 py-2 rounded-lg bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border font-mono text-xs uppercase"
+                    />
+                    <div
+                      className="w-12 h-10 rounded-lg border border-nous-border shadow-xs"
+                      style={{ backgroundColor: brandPrimaryHex }}
+                    />
+                  </div>
+                </div>
+
+                {/* Brand Accent Swatch */}
+                <div className="space-y-1.5">
+                  <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    ACCENT BRAND SWATCH
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      aria-label="Accent Brand Color"
+                      value={brandAccentHex}
+                      onChange={(e) => setBrandAccentHex(e.target.value)}
+                      className="w-10 h-10 rounded-lg border-0 bg-transparent cursor-pointer"
+                    />
+                    <input
+                      type="text"
+                      value={brandAccentHex}
+                      onChange={(e) => setBrandAccentHex(e.target.value)}
+                      className="w-28 px-3 py-2 rounded-lg bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border font-mono text-xs uppercase"
+                    />
+                    <div
+                      className="w-12 h-10 rounded-lg border border-nous-border shadow-xs"
+                      style={{ backgroundColor: brandAccentHex }}
+                    />
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2 space-y-1.5">
+                  <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    BRAND HOUSE RULES & DIRECTIVES
+                  </label>
+                  <textarea
+                    value={brandRules}
+                    onChange={(e) => setBrandRules(e.target.value)}
+                    rows={3}
+                    placeholder="01. Prioritize negative space and 3:4 medium format..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border font-serif italic text-sm text-nous-text focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 04. CONSOLIDATED PRINT FINISHING, OPTICAL CAMERA, & PROSE CADENCE */}
+            <div className="space-y-4 pt-4 border-t border-nous-border">
+              <div className="flex items-center justify-between">
+                <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-semibold">
+                  04 // PHYSICAL MATERIALITY, OPTICAL & PROSE MECHANICS
+                </span>
+                <span className="font-mono text-[8.5px] uppercase tracking-wider text-[#0D7A53] font-semibold">
+                  CONSOLIDATED APPARATUS GOVERNANCE
+                </span>
+              </div>
+
+              <div className="grid md:grid-cols-3 gap-4">
+                {/* 03.5 Print Paper Stock, Grain & Border Rules */}
+                <div className="p-4 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border space-y-3">
+                  <div className="flex items-center justify-between border-b border-nous-border pb-2">
+                    <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#0D7A53]">
+                      03.5 // PRINT & PAPER STOCK
+                    </span>
+                    <Layers size={12} className="text-[#109E6C]" />
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        PAPER SUBSTRATE STOCK
+                      </label>
+                      <select
+                        aria-label="Paper Substrate Stock"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).printFinishing.paperStock}
+                        onChange={(e) => {
+                          const val = e.target.value as TailorAestheticDetailing['printFinishing']['paperStock'];
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, printFinishing: { ...det.printFinishing, paperStock: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs font-serif text-nous-text"
+                      >
+                        {[
+                          '300gsm Uncoated Cotton Rag',
+                          'Newsprint 55gsm Pulp',
+                          'Silk-Coated Monograph',
+                          'Japanese Washi Vellum',
+                          'Raw Greyboard Folio',
+                        ].map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        PLATE BORDER RULE
+                      </label>
+                      <select
+                        aria-label="Plate Border Rule"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).printFinishing.borderRule}
+                        onChange={(e) => {
+                          const val = e.target.value as TailorAestheticDetailing['printFinishing']['borderRule'];
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, printFinishing: { ...det.printFinishing, borderRule: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs font-serif text-nous-text"
+                      >
+                        {[
+                          'Hairline 0.5pt Rule',
+                          'Double Archival Ledger',
+                          'Raw Full-Bleed',
+                          '12mm Museum Shadow Gap',
+                          'Crop Marks & Registration',
+                        ].map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        CORNER RADIUS
+                      </label>
+                      <select
+                        aria-label="Corner Radius Style"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).printFinishing.cornerStyle}
+                        onChange={(e) => {
+                          const val = e.target.value as TailorAestheticDetailing['printFinishing']['cornerStyle'];
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, printFinishing: { ...det.printFinishing, cornerStyle: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs font-mono text-nous-text"
+                      >
+                        {['Razor Sharp 0px', 'Micro-Chamfer 4px', 'Soft Folio 12px'].map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between font-mono text-[8.5px] uppercase text-nous-subtle mb-1">
+                        <span>SURFACE GRAIN INTENSITY</span>
+                        <span>{(calibration.detailing || DEFAULT_TAILOR_DETAILING).printFinishing.grainIntensity}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        aria-label="Surface Grain Intensity"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).printFinishing.grainIntensity}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, printFinishing: { ...det.printFinishing, grainIntensity: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full accent-[#109E6C]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 04.2 Optical & Lighting Camera Signature */}
+                <div className="p-4 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border space-y-3">
+                  <div className="flex items-center justify-between border-b border-nous-border pb-2">
+                    <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#0D7A53]">
+                      04.2 // OPTICAL & CAMERA
+                    </span>
+                    <Camera size={12} className="text-[#109E6C]" />
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        LENS FOCAL CHARACTER
+                      </label>
+                      <select
+                        aria-label="Lens Focal Character"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).opticalSignature.lensCharacter}
+                        onChange={(e) => {
+                          const val = e.target.value as TailorAestheticDetailing['opticalSignature']['lensCharacter'];
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, opticalSignature: { ...det.opticalSignature, lensCharacter: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs font-serif text-nous-text"
+                      >
+                        {[
+                          '35mm Photojournalistic',
+                          '50mm Standard Planar',
+                          '85mm Portrait Compression',
+                          'Medium Format 6x7',
+                          'Anamorphic Wide',
+                        ].map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        LIGHTING KEY
+                      </label>
+                      <select
+                        aria-label="Lighting Key"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).opticalSignature.lightingKey}
+                        onChange={(e) => {
+                          const val = e.target.value as TailorAestheticDetailing['opticalSignature']['lightingKey'];
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, opticalSignature: { ...det.opticalSignature, lightingKey: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs font-serif text-nous-text"
+                      >
+                        {[
+                          'Chiaroscuro Gallery',
+                          'Overcast North-Light',
+                          'Direct Flash Contact',
+                          'Tungsten Nocturne',
+                          'Golden Hour Rim',
+                        ].map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        FILM EMULSION
+                      </label>
+                      <select
+                        aria-label="Film Emulsion"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).opticalSignature.filmEmulsion}
+                        onChange={(e) => {
+                          const val = e.target.value as TailorAestheticDetailing['opticalSignature']['filmEmulsion'];
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, opticalSignature: { ...det.opticalSignature, filmEmulsion: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs font-mono text-nous-text"
+                      >
+                        {[
+                          'Silver Gelatin Tri-X',
+                          'Portra Warm Halide',
+                          'Slide Chrome High-DMax',
+                          'Archival Digital Neutral',
+                          'Cyanotype / Wet Plate',
+                        ].map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        APERTURE DEPTH
+                      </label>
+                      <select
+                        aria-label="Aperture Depth"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).opticalSignature.apertureDepth}
+                        onChange={(e) => {
+                          const val = e.target.value as TailorAestheticDetailing['opticalSignature']['apertureDepth'];
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, opticalSignature: { ...det.opticalSignature, apertureDepth: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs font-mono text-nous-text"
+                      >
+                        {[
+                          'f/1.4 Shallow Isolate',
+                          'f/4 Balanced Editorial',
+                          'f/11 Deep Architectural',
+                        ].map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 05.2 Prose Cadence, Syntax & Marginalia */}
+                <div className="p-4 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border space-y-3">
+                  <div className="flex items-center justify-between border-b border-nous-border pb-2">
+                    <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#0D7A53]">
+                      05.2 // PROSE & MARGINALIA
+                    </span>
+                    <FileText size={12} className="text-[#109E6C]" />
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        SENTENCE CADENCE
+                      </label>
+                      <select
+                        aria-label="Sentence Cadence"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).proseMechanics.sentenceCadence}
+                        onChange={(e) => {
+                          const val = e.target.value as TailorAestheticDetailing['proseMechanics']['sentenceCadence'];
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, proseMechanics: { ...det.proseMechanics, sentenceCadence: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs font-serif text-nous-text"
+                      >
+                        {[
+                          'Clipped Staccato',
+                          'Measured Literary',
+                          'Labyrinthine Periodic',
+                          'Apothegmatic / Aphoristic',
+                        ].map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        MARGINALIA STYLE
+                      </label>
+                      <select
+                        aria-label="Marginalia Style"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).proseMechanics.marginaliaStyle}
+                        onChange={(e) => {
+                          const val = e.target.value as TailorAestheticDetailing['proseMechanics']['marginaliaStyle'];
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, proseMechanics: { ...det.proseMechanics, marginaliaStyle: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs font-serif text-nous-text"
+                      >
+                        {[
+                          'Footnotes & Catalog Codes',
+                          'Poetic Epigraphs',
+                          'Clinical Timestamps',
+                          'Whispered Asides',
+                          'Unannotated Clean',
+                        ].map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        CITATION & ARCHIVAL REGISTER
+                      </label>
+                      <select
+                        aria-label="Citation Register"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).proseMechanics.citationRegister}
+                        onChange={(e) => {
+                          const val = e.target.value as TailorAestheticDetailing['proseMechanics']['citationRegister'];
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, proseMechanics: { ...det.proseMechanics, citationRegister: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs font-mono text-nous-text"
+                      >
+                        {[
+                          'Curatorial Tombstone',
+                          'Continental Theory',
+                          'Field Notebook',
+                          'Salon Letter',
+                        ].map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between font-mono text-[8.5px] uppercase text-nous-subtle mb-1">
+                        <span>SYNTAX DENSITY (SPARSE → BAROQUE)</span>
+                        <span>{(calibration.detailing || DEFAULT_TAILOR_DETAILING).proseMechanics.syntaxDensity}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        aria-label="Syntax Density"
+                        value={(calibration.detailing || DEFAULT_TAILOR_DETAILING).proseMechanics.syntaxDensity}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setCalibration((prev) => {
+                            const det = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                            return {
+                              ...prev,
+                              detailing: { ...det, proseMechanics: { ...det.proseMechanics, syntaxDensity: val } },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full accent-[#109E6C]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 05. DEDICATED BRAND SCRY ENGINE & DOSSIER COMPILER */}
+            <div className="pt-6 border-t border-nous-border space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-[#109E6C] font-semibold">
+                    DEDICATED BRAND SCRY ENGINE
+                  </span>
+                  <h4 className="font-serif italic text-2xl text-nous-text">
+                    Compile Brand Dossier Receipt
+                  </h4>
+                  <p className="font-sans text-xs text-nous-subtle max-w-xl">
+                    Synthesizes your Apparatus typography, chromatic coordinates, substrate rules, and camera signatures into an authoritative brand manifesto and governance dossier.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCompileBrandDossier}
+                  disabled={isCompilingBrandDossier}
+                  className="px-5 py-2.5 rounded-full bg-[#141413] hover:bg-black text-white font-mono text-[10px] font-semibold uppercase tracking-[0.22em] flex items-center gap-2 cursor-pointer shadow-md transition-all active:scale-[0.99] disabled:opacity-50"
+                >
+                  {isCompilingBrandDossier ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin text-[#109E6C]" />
+                      <span>COMPILING BRAND DOSSIER...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={13} className="text-[#109E6C]" />
+                      <span>COMPILE BRAND DOSSIER</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Structured Brand Dossier Result */}
+              {brandDossierResult && (
+                <div className="p-6 rounded-3xl bg-[#E6F7F0]/40 dark:bg-zinc-800/90 border border-[#109E6C]/50 shadow-xs space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-[#109E6C]/30 pb-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#109E6C] text-white font-mono text-[8.5px] uppercase tracking-widest font-bold">
+                          DOSSIER SPECIFICATION
+                        </span>
+                        <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53]">
+                          ARCHIVAL RECEIPT
+                        </span>
+                      </div>
+                      <h3 className="font-serif italic text-3xl text-nous-text mt-1">
+                        {brandDossierResult.houseName}
+                      </h3>
+                      <p className="font-serif italic text-sm text-nous-subtle">
+                        “{brandDossierResult.curatorialSummary}”
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCalibration((prev) => ({
+                          ...prev,
+                          editorialIntent: `${prev.editorialIntent}\n\nAPPARATUS DOSSIER (${brandDossierResult.houseName}):\n${brandDossierResult.manifestText}\n\nRULES:\n${brandDossierResult.brandBehaviors.map((r: string) => `• ${r}`).join('\n')}`,
+                        }));
+                        setStatusBanner(`Integrated ${brandDossierResult.houseName} Brand Dossier into active Editorial Intent.`);
+                      }}
+                      className="px-4 py-2 rounded-full bg-[#109E6C] text-white font-mono text-[9px] uppercase tracking-wider font-semibold hover:bg-[#0D7A53] transition-colors cursor-pointer shrink-0"
+                    >
+                      INTEGRATE INTO STYLE DNA
+                    </button>
+                  </div>
+
+                  {/* Dossier Grid Details */}
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {/* Typography Guidance */}
+                    <div className="p-4 rounded-xl bg-white dark:bg-zinc-900 border border-nous-border space-y-1.5">
+                      <span className="block font-mono text-[8.5px] uppercase tracking-wider text-[#0D7A53] font-bold">
+                        TYPOGRAPHIC GOVERNANCE
+                      </span>
+                      <div className="space-y-1">
+                        {brandDossierResult.typographicDirectives.map((d: string, i: number) => (
+                          <p key={i} className="font-serif italic text-xs text-nous-text leading-relaxed">
+                            {d}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Camera and Optical Directive */}
+                    <div className="p-4 rounded-xl bg-white dark:bg-zinc-900 border border-nous-border space-y-1.5">
+                      <span className="block font-mono text-[8.5px] uppercase tracking-wider text-[#0D7A53] font-bold">
+                        OPTICAL & CAMERA DIRECTIVES
+                      </span>
+                      <div className="space-y-1">
+                        {brandDossierResult.cameraAndOpticalDirectives.map((d: string, i: number) => (
+                          <p key={i} className="font-serif italic text-xs text-nous-text leading-relaxed">
+                            {d}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Materiality Directive */}
+                    <div className="p-4 rounded-xl bg-white dark:bg-zinc-900 border border-nous-border space-y-1.5 sm:col-span-2 lg:col-span-1">
+                      <span className="block font-mono text-[8.5px] uppercase tracking-wider text-[#0D7A53] font-bold">
+                        MATERIALITY & SUBSTRATE
+                      </span>
+                      <div className="space-y-1">
+                        {brandDossierResult.materialAndSubstrateRules.map((d: string, i: number) => (
+                          <p key={i} className="font-serif italic text-xs text-nous-text leading-relaxed">
+                            {d}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Brand Behaviors */}
+                  <div className="space-y-2">
+                    <span className="block font-mono text-[8.5px] uppercase tracking-wider text-[#0D7A53] font-bold">
+                      BRAND BEHAVIORS & HOUSE RULES ({brandDossierResult.brandBehaviors.length})
+                    </span>
+                    <div className="grid sm:grid-cols-2 gap-2">
+                      {brandDossierResult.brandBehaviors.map((rule: string, idx: number) => (
+                        <div
+                          key={idx}
+                          className="p-3 rounded-lg bg-white dark:bg-zinc-900 border border-nous-border font-serif italic text-xs text-nous-text flex items-start gap-2"
+                        >
+                          <span className="font-mono text-[9px] font-bold text-[#109E6C] shrink-0 mt-0.5">
+                            0{idx + 1}
+                          </span>
+                          <span>{rule}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* RIGHT COLUMN (5 cols): Living Visual Manifestation + A/B Comparison + Version History */}
+        <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-24">
+          <div className="porcelain-card rounded-3xl p-6 space-y-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle">
+                  LIVING VISUAL MANIFESTATION
+                </span>
+                <h2 className="font-serif italic text-2xl text-nous-text">
+                  Style DNA Plate Preview
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleRegenerateManifestation}
+                disabled={isGenerating}
+                className="px-4 py-2 rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+              >
+                {isGenerating ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <RefreshCw size={12} />
+                )}
+                <span>{isGenerating ? 'RENDERING...' : 'REGENERATE'}</span>
+              </button>
+            </div>
+
+            {/* Single or A/B Comparison Canvas */}
+            {compareMode && previousVersion ? (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    PREVIOUS ({(previousVersion.label || 'Version').slice(0, 14)})
+                  </span>
+                  <div className="aspect-[3/4] rounded-2xl overflow-hidden border border-nous-border bg-[#F7F4EE]">
+                    <img
+                      src={previousVersion.manifestationImageUrl}
+                      alt="Previous Style DNA"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <span className="block font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] font-semibold">
+                    CURRENT WORKING DNA
+                  </span>
+                  <div className="aspect-[3/4] rounded-2xl overflow-hidden border-2 border-[#109E6C] bg-[#F7F4EE]">
+                    <img
+                      src={manifestationUrl}
+                      alt="Current Working Style DNA"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="relative aspect-[3/4] rounded-2xl overflow-hidden border border-nous-border bg-[#F7F4EE]">
+                <img
+                  src={manifestationUrl}
+                  alt="Living Visual Manifestation"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute bottom-3 left-3 right-3 p-3 rounded-xl bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border border-black/10 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    {compiledDna.paletteHexes.slice(0, 5).map((hex, idx) => (
+                      <span
+                        key={idx}
+                        className="w-4 h-4 rounded-full border border-black/15"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </div>
+                  <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                    {compiledDna.typographicCadence}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Toggleable Prompt Preview */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowPromptPreview(!showPromptPreview)}
+                className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle hover:text-nous-text flex items-center gap-1.5 underline"
+              >
+                <Eye size={12} />
+                <span>
+                  {showPromptPreview
+                    ? 'HIDE COMPILED PROMPT BLOCK'
+                    : 'INSPECT COMPILED PROMPT BLOCK'}
+                </span>
+              </button>
+
+              {showPromptPreview && (
+                <div className="p-3.5 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/90 border border-nous-border font-mono text-[10px] text-nous-text leading-relaxed">
+                  {compiledDna.compiledPromptBlock}
+                </div>
+              )}
+            </div>
+
+            {/* Proof Archive: Draft / Anchored / Approved + Compare & Rollback */}
+            {versions.length > 0 && (
+              <div
+                data-testid="tailor-proof-archive"
+                className="pt-4 border-t border-nous-border space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
+                  <div className="flex items-center gap-1.5">
+                    <History size={12} />
+                    <span>Proof Archive ({versions.length})</span>
+                  </div>
+                  {activeApprovedProof && (
+                    <span className="text-[#0D7A53] font-medium">
+                      Active for Studio:{' '}
+                      {activeApprovedProof.proofCode ||
+                        formatProofCode(activeApprovedProof.versionNumber)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {versions.map((ver) => {
+                    const vState = resolveVersionProofState(ver);
+                    const vCode = ver.proofCode || formatProofCode(ver.versionNumber) || 'P/01';
+                    const vSave = describePersistenceHonesty(ver.saveState || 'saved_local');
+                    const isCompareBase = compareBaseId === ver.id;
+                    return (
+                      <div
+                        key={ver.id}
+                        data-testid={`tailor-proof-row-${vCode}`}
+                        className="p-2.5 rounded-xl bg-[#FBF9F5] dark:bg-zinc-800/60 border border-nous-border flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums">
+                            <span className="font-semibold text-nous-text">{vCode}</span>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={
+                                vState === 'approved'
+                                  ? 'text-[#0D7A53] font-semibold'
+                                  : 'text-nous-subtle'
+                              }
+                            >
+                              {vState === 'approved'
+                                ? 'Approved (Usable)'
+                                : vState === 'anchored'
+                                ? 'Anchored (Versioned)'
+                                : 'Draft'}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-nous-subtle">{vSave.label}</span>
+                          </div>
+                          <span className="block font-serif italic text-sm text-nous-text truncate">
+                            {ver.label}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {vState !== 'approved' && (
+                            <button
+                              type="button"
+                              onClick={() => handleApproveSpecificProof(ver.id)}
+                              className="px-2.5 py-1 rounded-lg bg-[#0D7A53] text-white font-mono text-[10px] font-medium hover:opacity-90 cursor-pointer whitespace-nowrap"
+                            >
+                              Approve
+                            </button>
+                          )}
+                          {versions.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCompareBaseId((prev) => (prev === ver.id ? null : ver.id))
+                              }
+                              className={`px-2.5 py-1 rounded-lg border font-mono text-[10px] cursor-pointer whitespace-nowrap ${
+                                isCompareBase
+                                  ? 'border-nous-text bg-nous-text text-nous-base'
+                                  : 'border-nous-border text-nous-subtle hover:text-nous-text'
+                              }`}
+                            >
+                              {isCompareBase ? 'Comparing' : 'Compare'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRollbackVersion(ver)}
+                            className="px-2.5 py-1 rounded-lg border border-nous-border hover:border-nous-text font-mono text-[10px] cursor-pointer whitespace-nowrap"
+                          >
+                            Load
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Proof Diff Callback (Original Proof vs Latest Direction) */}
+                {versions.length > 1 && (() => {
+                  const base =
+                    versions.find((v) => v.id === compareBaseId) ||
+                    versions[versions.length - 1];
+                  const latest = versions[0];
+                  if (!base || !latest || base.id === latest.id) return null;
+                  const diff = compareProofVersions(base, latest);
+                  return (
+                    <div
+                      data-testid="tailor-proof-diff"
+                      className="p-2.5 rounded-xl border border-nous-border bg-nous-surface font-mono text-[10px] text-nous-subtle tabular-nums"
+                    >
+                      <span className="text-nous-text font-medium">{diff.summary}</span>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Proof State Summary Bar & Approve / Apply Controls */}
+      <div className="fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-1.5rem)] max-w-5xl">
+        <div
+          data-testid="tailor-proof-status-bar"
+          className="porcelain-card rounded-3xl sm:rounded-full px-5 sm:px-7 py-3.5 bg-white/95 dark:bg-[#121110]/95 backdrop-blur-xl border border-nous-border/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg"
+        >
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
+              <Sliders size={12} className="text-[#109E6C] shrink-0" />
+              <span className="font-semibold text-nous-text">
+                {effectiveProofState === 'approved'
+                  ? `${activeProofCode || 'P/01'} Approved · Usable in Studio`
+                  : effectiveProofState === 'anchored'
+                  ? `${activeProofCode || 'P/01'} Anchored · Awaiting Approval`
+                  : 'Draft · Editable Working Calibration'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{persistenceCopy.label}</span>
+            </div>
+            <p className="font-serif italic text-sm sm:text-base text-nous-text truncate max-w-xl">
+              {compiledDna.summaryStatement}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-auto">
+            <button
+              type="button"
+              data-testid="tailor-approve-dna-btn"
+              onClick={handleApproveVersion}
+              className={`min-h-[40px] px-4 py-2 rounded-full font-sans text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                effectiveProofState === 'approved'
+                  ? 'bg-[#109E6C] text-white shadow-sm'
+                  : 'bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C] hover:bg-[#109E6C] hover:text-white'
+              }`}
+            >
+              <Check size={13} />
+              <span>
+                {effectiveProofState === 'approved'
+                  ? `${activeProofCode || 'P/01'} Approved`
+                  : effectiveProofState === 'anchored'
+                  ? `Approve ${activeProofCode || 'Proof'}`
+                  : 'Approve Proof'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleApplyToStudio}
+              className="min-h-[40px] px-4 py-2 rounded-full bg-[#141413] text-white font-sans text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles size={13} />
+              <span>Apply to Studio</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      {isFontModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-[#121110] paper-card border border-nous-border/80 rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-6 shadow-xl overflow-y-auto max-h-[85vh]">
+            <div className="flex items-center justify-between border-b border-nous-border pb-4">
+              <div className="flex items-center gap-2">
+                <Compass size={18} className="text-[#109E6C]" />
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.24em] text-[#0D7A53]">
+                  FOUNDRY // CURATED FONT REGISTRY
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsFontModalOpen(false)}
+                className="text-nous-subtle hover:text-nous-text p-1"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <p className="font-serif italic text-sm text-nous-subtle">
+                Select an editorial typeface to fetch and inject into your active Tailor style sheet.
+              </p>
+
+              <div className="grid gap-2.5">
+                {CURATED_FONTS.map((font) => {
+                  const isAlreadyLoaded = customFonts.some((f) => f.name === font.name);
+                  return (
+                    <div
+                      key={font.name}
+                      onClick={() => handleFetchCuratedFont(font.name, font.url)}
+                      className="p-4 rounded-2xl bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] flex items-center justify-between cursor-pointer transition-all group shadow-2xs"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <h4
+                            style={{ fontFamily: `'${font.name}', serif` }}
+                            className="text-xl text-nous-text font-bold group-hover:text-[#109E6C] transition-colors"
+                          >
+                            {font.name}
+                          </h4>
+                          {isAlreadyLoaded && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#E6F7F0] text-[#0D7A53] font-mono text-[8px] uppercase tracking-wider font-bold">
+                              ACTIVE
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle block">
+                          {font.category}
+                        </span>
+                        <p
+                          style={{ fontFamily: `'${font.name}', serif` }}
+                          className="text-xs text-nous-text/80 opacity-90 pt-0.5"
+                        >
+                          The quick brown fox jumps over the lazy dog. 0123456789
+                        </p>
+                      </div>
+                      <span className="font-mono text-[9px] uppercase tracking-widest text-[#0D7A53] font-bold shrink-0 ml-3">
+                        FETCH & APPLY →
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setIsFontModalOpen(false)}
+                className="px-5 py-2 rounded-full border border-nous-border font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text"
+              >
+                Close Registry
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+

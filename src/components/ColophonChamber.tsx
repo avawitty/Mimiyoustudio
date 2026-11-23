@@ -1,0 +1,652 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowRight, Search, X } from 'lucide-react';
+import type { ViewMode } from './NavigationMenu';
+import { MimiWordmark } from './MimiWordmark';
+import {
+  COLOPHON_CHAMBERS,
+  COLOPHON_ESSAY,
+  COLOPHON_PATRONAGE_AND_KEY_GUIDE,
+  COLOPHON_PHASES,
+  COLOPHON_PRACTICE_CYCLE,
+  ColophonPhaseId,
+  filterColophonChambers,
+} from '../data/colophonData';
+
+interface ColophonChamberProps {
+  onSelectView: (view: ViewMode) => void;
+  onOpenPatronageModal?: (tab?: 'plans' | 'mimi-key') => void;
+}
+
+export const ColophonChamber: React.FC<ColophonChamberProps> = ({
+  onSelectView,
+  onOpenPatronageModal,
+}) => {
+  const [selectedPhase, setSelectedPhase] = useState<ColophonPhaseId>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const filteredChambers = useMemo(
+    () => filterColophonChambers(COLOPHON_CHAMBERS, selectedPhase, searchQuery),
+    [selectedPhase, searchQuery]
+  );
+
+  const scrollToSection = (elementId: string) => {
+    const el = document.getElementById(elementId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  return (
+    <div
+      data-testid="colophon-chamber"
+      className="max-w-5xl mx-auto px-4 sm:px-6 md:px-10 py-8 sm:py-12 space-y-12 text-nous-text"
+    >
+      {/* SECTION 01: COLOPHON ESSAY PLATE — MIMI, IN SEVERAL SENSES */}
+      <article
+        id="colophon-essay"
+        aria-labelledby="colophon-main-heading"
+        className="paper-card rounded-3xl border border-nous-border/80 shadow-md p-6 sm:p-11 lg:p-14"
+      >
+        {/* Top Archival Masthead */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-6 border-b border-nous-border/70">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono tracking-wider text-nous-subtle">
+            <span>{COLOPHON_ESSAY.kicker}</span>
+            <span aria-hidden="true">·</span>
+            <span>Imprint &amp; Reader’s Guide</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs font-sans text-nous-subtle">
+            <button
+              type="button"
+              onClick={() => scrollToSection('colophon-practice')}
+              className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Practice Cycle
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => scrollToSection('colophon-directory')}
+              className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Chamber Guide ({COLOPHON_CHAMBERS.length})
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => scrollToSection('colophon-patronage')}
+              className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Patronage &amp; Mimi Key
+            </button>
+          </div>
+        </div>
+
+        {/* Asymmetric Museum Reading Grid (70% Essay / 30% Margin Notes) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 pt-8 sm:pt-10">
+          {/* Primary Reading Column */}
+          <div className="lg:col-span-8 space-y-6">
+            <header className="space-y-3 pb-6 border-b border-nous-border/60">
+              <p className="font-mono text-[11px] tracking-[0.2em] uppercase text-nous-subtle">
+                {COLOPHON_ESSAY.rawHeading}
+              </p>
+              <h1
+                id="colophon-main-heading"
+                style={{ textWrap: 'balance' }}
+                className="font-serif italic font-normal text-4xl sm:text-5xl text-nous-text leading-[1.08]"
+              >
+                {COLOPHON_ESSAY.heading}
+              </h1>
+              <p
+                style={{ textWrap: 'balance' }}
+                className="font-serif italic text-xl sm:text-2xl text-nous-subtle leading-relaxed pt-1"
+              >
+                {COLOPHON_ESSAY.subtitle}
+              </p>
+            </header>
+
+            {/* Verbatim Long-Form Editorial Body */}
+            <div className="max-w-[65ch] space-y-5 pt-2">
+              {COLOPHON_ESSAY.blocks.map((block, index) => {
+                if (block.kind === 'proposition') {
+                  return (
+                    <blockquote
+                      key={block.id}
+                      className="my-8 py-6 border-y border-nous-border/70 font-serif italic text-2xl sm:text-[1.7rem] leading-[1.45] text-nous-text"
+                      style={{ textWrap: 'balance' }}
+                    >
+                      {block.text}
+                    </blockquote>
+                  );
+                }
+
+                if (block.kind === 'coda') {
+                  return (
+                    <p
+                      key={block.id}
+                      className="pt-3 font-serif italic text-2xl sm:text-[1.65rem] text-nous-text leading-relaxed"
+                    >
+                      {block.text}
+                    </p>
+                  );
+                }
+
+                const isOpeningParagraph = index === 0;
+                return (
+                  <p
+                    key={block.id}
+                    className={`font-serif text-[1.14rem] sm:text-[1.22rem] leading-[1.8] text-nous-text/95 ${
+                      isOpeningParagraph
+                        ? 'first-letter:text-5xl first-letter:font-serif first-letter:font-medium first-letter:float-left first-letter:mr-3.5 first-letter:mt-1.5 first-letter:leading-none first-letter:text-nous-text'
+                        : ''
+                    }`}
+                  >
+                    {block.text}
+                  </p>
+                );
+              })}
+
+              {/* Dedication Rule & Feline Companions Line */}
+              <footer className="pt-8 mt-8 space-y-5">
+                <div className="flex items-center gap-4 text-nous-subtle/60" aria-hidden="true">
+                  <span className="h-px w-16 bg-nous-border" />
+                  <span className="font-serif text-sm tracking-widest">⸻</span>
+                  <span className="h-px flex-1 max-w-28 bg-nous-border" />
+                </div>
+                <p
+                  data-testid="colophon-dedication"
+                  className="font-serif italic text-lg sm:text-xl text-nous-subtle leading-relaxed"
+                >
+                  {COLOPHON_ESSAY.dedication}
+                </p>
+              </footer>
+            </div>
+          </div>
+
+          {/* Right Margin Rail: Accession & Epistemic Commitments */}
+          <aside
+            aria-label="Colophon Margin Notes"
+            className="lg:col-span-4 lg:border-l lg:border-nous-border/60 lg:pl-8 space-y-8 pt-6 lg:pt-2 border-t lg:border-t-0 border-nous-border/60"
+          >
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5">
+                <MimiWordmark height={22} title={null} className="text-nous-text shrink-0" />
+                <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-nous-subtle">
+                  Edition Imprint
+                </span>
+              </div>
+              <dl className="divide-y divide-nous-border/60 text-xs">
+                <div className="py-2.5 flex items-baseline justify-between gap-4">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                    Publication
+                  </dt>
+                  <dd className="font-serif italic text-base text-nous-text text-right">
+                    Mimi.you
+                  </dd>
+                </div>
+                <div className="py-2.5 flex items-baseline justify-between gap-4">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                    Etymology
+                  </dt>
+                  <dd className="font-sans text-xs text-nous-text text-right">
+                    Meme · Individual (.you)
+                  </dd>
+                </div>
+                <div className="py-2.5 flex items-baseline justify-between gap-4">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                    Architecture
+                  </dt>
+                  <dd className="font-mono text-[11px] tabular-nums text-nous-text text-right">
+                    {COLOPHON_CHAMBERS.length} Chambers
+                  </dd>
+                </div>
+                <div className="py-2.5 flex items-baseline justify-between gap-4">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                    Form
+                  </dt>
+                  <dd className="font-sans text-xs text-nous-text text-right">
+                    Field Guide · Studio · Archive
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="space-y-3 pt-2 border-t border-nous-border/60">
+              <h2 className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
+                Epistemic Guardrails
+              </h2>
+              <ul className="space-y-2.5 font-serif italic text-base text-nous-text leading-snug">
+                <li>A reference is not a verdict.</li>
+                <li>A pattern is not a prescription.</li>
+                <li>An interpretation is not automatically a fact.</li>
+              </ul>
+              <p className="font-sans text-xs text-nous-subtle leading-relaxed pt-1">
+                Across every chamber, Mimi separates verifiable provenance and retrieved citations
+                from interpretive synthesis and personal creative direction.
+              </p>
+            </div>
+
+            <div className="space-y-3 pt-2 border-t border-nous-border/60">
+              <h2 className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
+                Begin an Inquiry
+              </h2>
+              <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                Move directly into the primary worktable to compose an issue, or calibrate your
+                visual and linguistic axes first.
+              </p>
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onSelectView('studio')}
+                  className="w-full py-2.5 px-4 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-medium flex items-center justify-between hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                >
+                  <span>Open The Studio</span>
+                  <ArrowRight size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectView('tailor')}
+                  className="w-full py-2.5 px-4 rounded-xl border border-nous-border/80 text-nous-text font-sans text-xs font-medium flex items-center justify-between hover:border-nous-text transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>Open The Tailor</span>
+                  <ArrowRight size={14} />
+                </button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </article>
+
+      {/* SECTION 02: PRACTICE & CIRCULATION CYCLE */}
+      <section
+        id="colophon-practice"
+        aria-labelledby="colophon-practice-heading"
+        className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-6 sm:p-10 space-y-8"
+      >
+        <div className="max-w-2xl space-y-2">
+          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-nous-subtle">
+            02. Curatorial Practice
+          </p>
+          <h2
+            id="colophon-practice-heading"
+            style={{ textWrap: 'balance' }}
+            className="font-serif italic text-3xl sm:text-4xl text-nous-text leading-tight"
+          >
+            How References Travel Across Mimi
+          </h2>
+          <p className="font-sans text-sm text-nous-subtle leading-relaxed">
+            You do not need to visit every chamber in linear order. Most creative inquiries move
+            naturally through five recurring gestures—from noticing a fragment to composing and
+            sharing an original edition.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-5 divide-y md:divide-y-0 md:divide-x divide-nous-border/60 border-t border-nous-border/60 pt-6 gap-y-6 md:gap-y-0">
+          {COLOPHON_PRACTICE_CYCLE.map((item, idx) => (
+            <div
+              key={item.step}
+              className={`flex flex-col justify-between gap-4 ${
+                idx === 0 ? 'md:pr-5' : idx === COLOPHON_PRACTICE_CYCLE.length - 1 ? 'pt-5 md:pt-0 md:pl-5' : 'pt-5 md:pt-0 md:px-5'
+              }`}
+            >
+              <div className="space-y-2">
+                <div className="font-mono text-[11px] tabular-nums text-nous-subtle">
+                  {item.step} · {item.verb}
+                </div>
+                <h3 className="font-serif italic text-xl text-nous-text leading-snug">
+                  {item.title}
+                </h3>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  {item.summary}
+                </p>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => onSelectView(item.primaryChamber)}
+                  className="inline-flex items-center gap-1.5 font-sans text-xs font-medium text-nous-text hover:text-[#109E6C] underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>{item.primaryChamberLabel}</span>
+                  <ArrowRight size={12} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* SECTION 03: CHAMBER DIRECTORY — PURPOSE, INTENTION & HOW TO UTILIZE */}
+      <section
+        id="colophon-directory"
+        aria-labelledby="colophon-directory-heading"
+        className="space-y-6"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="max-w-2xl space-y-2">
+            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-nous-subtle">
+              03. Architectural Guide
+            </p>
+            <h2
+              id="colophon-directory-heading"
+              style={{ textWrap: 'balance' }}
+              className="font-serif italic text-3xl sm:text-4xl text-nous-text leading-tight"
+            >
+              Chambers, Intentions &amp; How to Utilize
+            </h2>
+            <p className="font-sans text-sm text-nous-subtle leading-relaxed">
+              Each space in Mimi.you is dedicated to a distinct mode of attention—examining
+              references, calibrating sensibility, testing media, composing monographs, or
+              archiving what endures.
+            </p>
+          </div>
+
+          {/* Search Input */}
+          <div className="w-full lg:w-80">
+            <label htmlFor="colophon-chamber-search" className="sr-only">
+              Search chambers, tools, or workflows
+            </label>
+            <div className="relative flex items-center">
+              <Search
+                size={14}
+                className="absolute left-3.5 text-nous-subtle pointer-events-none"
+              />
+              <input
+                id="colophon-chamber-search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search chambers, @ specimens, # anchors..."
+                className="w-full pl-9 pr-8 py-2 rounded-xl border border-nous-border/80 bg-white dark:bg-[#121110] text-xs font-sans text-nous-text placeholder:text-nous-subtle focus:outline-none focus:border-nous-text transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear chamber search"
+                  className="absolute right-2.5 p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Interactive Phase Filter Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-nous-border/70 pb-4">
+          <div
+            role="tablist"
+            aria-label="Filter chambers by curatorial phase"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {COLOPHON_PHASES.map((phase) => {
+              const active = selectedPhase === phase.id;
+              return (
+                <button
+                  key={phase.id}
+                  role="tab"
+                  aria-selected={active}
+                  type="button"
+                  onClick={() => setSelectedPhase(phase.id)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-nous-text text-nous-base shadow-2xs'
+                      : 'text-nous-subtle hover:text-nous-text hover:bg-nous-surface'
+                  }`}
+                >
+                  {phase.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="font-mono text-xs tabular-nums text-nous-subtle">
+            Showing {filteredChambers.length} of {COLOPHON_CHAMBERS.length} chambers
+          </div>
+        </div>
+
+        {/* Chamber Cards */}
+        {filteredChambers.length === 0 ? (
+          <div className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-10 text-center space-y-3">
+            <p className="font-serif italic text-2xl text-nous-text">
+              No chambers match “{searchQuery}”
+            </p>
+            <p className="font-sans text-xs text-nous-subtle">
+              Try searching by chamber name, @ specimens, # anchors, lineage, or calibration.
+            </p>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPhase('all');
+                  setSearchQuery('');
+                }}
+                className="px-4 py-2 rounded-xl border border-nous-border/80 text-xs font-sans font-medium text-nous-text hover:border-nous-text transition-colors cursor-pointer"
+              >
+                Reset Filter
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {filteredChambers.map((chamber) => (
+              <article
+                key={chamber.id}
+                data-testid={`colophon-card-${chamber.id}`}
+                className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-6 sm:p-8 space-y-6"
+              >
+                {/* Chamber Header */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums text-nous-subtle">
+                      <span>Chapter {chamber.code}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{chamber.phaseLabel}</span>
+                    </div>
+                    <h3 className="font-serif italic text-2xl sm:text-3xl text-nous-text leading-tight">
+                      {chamber.title}
+                    </h3>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectView(chamber.id)}
+                    className="self-start sm:self-center px-4 py-2 rounded-xl border border-nous-border/80 hover:border-nous-text text-xs font-sans font-medium text-nous-text inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <span>Open {chamber.title.replace(/\s*\(Atelier\)$/, '')}</span>
+                    <ArrowRight size={13} />
+                  </button>
+                </div>
+
+                {/* Three-Column Editorial Specification: Purpose / Intention / How to Utilize */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-6 pt-5 border-t border-nous-border/60">
+                  <div className="md:col-span-4 space-y-2">
+                    <h4 className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                      Purpose
+                    </h4>
+                    <p className="font-sans text-sm text-nous-text/90 leading-relaxed">
+                      {chamber.purpose}
+                    </p>
+                  </div>
+
+                  <div className="md:col-span-4 space-y-2 md:border-l md:border-nous-border/60 md:pl-6">
+                    <h4 className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                      Intention
+                    </h4>
+                    <p className="font-serif italic text-lg text-nous-text leading-relaxed">
+                      {chamber.intention}
+                    </p>
+                  </div>
+
+                  <div className="md:col-span-4 space-y-2.5 md:border-l md:border-nous-border/60 md:pl-6">
+                    <h4 className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                      How to Utilize
+                    </h4>
+                    <ol className="space-y-2 font-sans text-xs text-nous-subtle leading-relaxed">
+                      {chamber.howToUtilize.map((stepText, stepIdx) => (
+                        <li key={stepIdx} className="flex items-start gap-2">
+                          <span className="font-mono text-[10px] tabular-nums text-nous-text font-medium mt-0.5 shrink-0">
+                            {stepIdx + 1}.
+                          </span>
+                          <span>{stepText}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                </div>
+
+                {/* Connected Chambers Footer */}
+                <div className="pt-4 border-t border-nous-border/50 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-nous-subtle">
+                  <span className="font-mono text-[10px] uppercase tracking-wider">
+                    Connected Chambers:
+                  </span>
+                  {chamber.connectedTo.map((conn, idx) => (
+                    <React.Fragment key={conn.view}>
+                      {idx > 0 && <span aria-hidden="true">·</span>}
+                      <button
+                        type="button"
+                        onClick={() => onSelectView(conn.view)}
+                        className="font-sans text-xs text-nous-text hover:text-[#109E6C] underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        {conn.label}
+                      </button>
+                    </React.Fragment>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* SECTION 04: PATRONAGE, CIRCULATION & THE MIMI KEY */}
+      <section
+        id="colophon-patronage"
+        data-testid="colophon-patronage-section"
+        aria-labelledby="colophon-patronage-heading"
+        className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-6 sm:p-10 space-y-8"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-nous-border/60 pb-6">
+          <div className="max-w-2xl space-y-2">
+            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-nous-subtle">
+              {COLOPHON_PATRONAGE_AND_KEY_GUIDE.kicker}
+            </p>
+            <h2
+              id="colophon-patronage-heading"
+              style={{ textWrap: 'balance' }}
+              className="font-serif italic text-3xl sm:text-4xl text-nous-text leading-tight"
+            >
+              {COLOPHON_PATRONAGE_AND_KEY_GUIDE.heading}
+            </h2>
+            <p className="font-sans text-sm text-nous-subtle leading-relaxed">
+              {COLOPHON_PATRONAGE_AND_KEY_GUIDE.intro}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {onOpenPatronageModal && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenPatronageModal('mimi-key')}
+                  className="px-4 py-2.5 rounded-xl border border-nous-border/80 hover:border-nous-text font-sans text-xs font-medium text-nous-text transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  How the Mimi Key Works
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenPatronageModal('plans')}
+                  className="px-4 py-2.5 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-sans text-xs font-medium inline-flex items-center gap-2 transition-opacity cursor-pointer whitespace-nowrap"
+                >
+                  <span>View Membership &amp; Proscenium</span>
+                  <ArrowRight size={14} />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="space-y-6 divide-y divide-nous-border/60">
+          {COLOPHON_PATRONAGE_AND_KEY_GUIDE.notes.map((note, idx) => (
+            <article
+              key={note.id}
+              data-testid={`colophon-patronage-note-${note.id}`}
+              className={`grid grid-cols-1 md:grid-cols-12 gap-6 ${idx > 0 ? 'pt-6' : ''}`}
+            >
+              <div className="md:col-span-4 space-y-2">
+                <div className="font-mono text-[11px] tabular-nums text-nous-subtle">
+                  {note.code} · Protocol
+                </div>
+                <h3 className="font-serif italic text-2xl text-nous-text leading-snug">
+                  {note.title}
+                </h3>
+                <p className="font-serif italic text-base text-nous-text/85 leading-relaxed">
+                  {note.principle}
+                </p>
+                <p className="font-mono text-[10.5px] text-nous-subtle pt-1">
+                  Reference: {note.referenceBasis}
+                </p>
+              </div>
+
+              <div className="md:col-span-4 space-y-2 md:border-l md:border-nous-border/60 md:pl-6">
+                <h4 className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                  How It Operates
+                </h4>
+                <p className="font-sans text-xs sm:text-sm text-nous-text/90 leading-relaxed">
+                  {note.explanation}
+                </p>
+              </div>
+
+              <div className="md:col-span-4 space-y-2.5 md:border-l md:border-nous-border/60 md:pl-6">
+                <h4 className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                  Key Provisions
+                </h4>
+                <ul className="space-y-2 font-sans text-xs text-nous-subtle leading-relaxed">
+                  {note.operationalNotes.map((item, itemIdx) => (
+                    <li key={itemIdx} className="flex items-start gap-2">
+                      <span className="font-mono text-[10px] tabular-nums text-nous-text font-medium mt-0.5 shrink-0">
+                        {itemIdx + 1}.
+                      </span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </article>
+          ))}
+        </div>
+
+        <div className="pt-4 border-t border-nous-border/60 flex flex-wrap items-center justify-between gap-3 text-xs text-nous-subtle">
+          <span>
+            Manage your Mimi Keys, inspect usage logs, or export full JSON/IndexedDB archives at any
+            time in your Identity Vault.
+          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onSelectView('profile')}
+              className="font-sans text-xs font-medium text-nous-text hover:text-[#109E6C] underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Open Identity Vault
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => onSelectView('the_edit')}
+              className="font-sans text-xs font-medium text-nous-text hover:text-[#109E6C] underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Open The Edit
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => onSelectView('clique')}
+              className="font-sans text-xs font-medium text-nous-text hover:text-[#109E6C] underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Open The Proscenium
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};

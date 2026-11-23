@@ -1,0 +1,383 @@
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap');
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  /* Mimi:: Chromatic System Fallback Tokens (Default: Day / Porcelain) */
+  --color-canvas: #FFFFFF;
+  --color-surface: #F7F7F8;
+  --color-surface-raised: #FFFFFF;
+  --color-foreground: #171413;
+  --color-foreground-muted: #635B58;
+  --color-border: #E6E4E2;
+  --color-accent: #171413;
+  --color-on-accent: #FFFFFF;
+  --color-selection: #DDE8E9;
+  --color-focus: #171413;
+
+  --material-opacity: 0.04;
+  --material-blend: multiply;
+  --material-size: 320px 320px;
+
+  /* Studio Workspace Semantic Bridge */
+  --nous-base: #FFFFFF;
+  --nous-surface: #F7F7F8;
+  --warm-panel: #FFFFFF;
+  --nous-text: #171413;
+  --nous-subtle: #635B58;
+  --nous-accent: #171413;
+  --nous-border: #E6E4E2;
+
+  /* Paper Component State variables derived from ThemeContext */
+  --paper-bg: #FFFFFF;
+  --paper-grain-opacity: 0.08;
+  --paper-grain-blend: multiply;
+}
+
+.dark {
+  /* Default Night / Lead Grain Fallback */
+  --color-canvas: #000000;
+  --color-surface: #0D0C0D;
+  --color-surface-raised: #1A1819;
+  --color-foreground: #F5F5F7;
+  --color-foreground-muted: #A49F9D;
+  --color-border: #262324;
+  --color-accent: #CFE1E2;
+  --color-on-accent: #000000;
+  --color-selection: #262324;
+  --color-focus: #CFE1E2;
+
+  --material-opacity: 0.06;
+  --material-blend: soft-light;
+  --material-size: 320px 320px;
+
+  --nous-base: #000000;
+  --nous-surface: #0D0C0D;
+  --warm-panel: #1A1819;
+  --nous-text: #F5F5F7;
+  --nous-subtle: #A49F9D;
+  --nous-accent: #CFE1E2;
+  --nous-border: #262324;
+
+  /* Paper Component State variables derived from ThemeContext (Dark Mode) */
+  --paper-bg: #121110;
+  --paper-grain-opacity: 0.14;
+  --paper-grain-blend: soft-light;
+}
+
+/* Tactile Component-State Paper Grain Container System */
+.paper-container,
+.paper-card {
+  position: relative;
+  background-color: var(--paper-bg, #FFFFFF) !important;
+  color: var(--color-foreground, #171413);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+@layer components {
+  .porcelain-card,
+  .mimi-card {
+    position: relative;
+    background-color: var(--paper-bg, #FFFFFF);
+    color: var(--color-foreground, #171413);
+    border: 1px solid color-mix(in srgb, var(--nous-border, #E6E4E2) 80%, transparent);
+    border-radius: 1.5rem;
+    box-shadow: 0 1px 3px 0 rgba(20, 20, 19, 0.05), 0 1px 2px -1px rgba(20, 20, 19, 0.04);
+    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+  }
+
+  .dark .porcelain-card,
+  .dark .mimi-card {
+    box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.45), 0 1px 2px -1px rgba(0, 0, 0, 0.35);
+  }
+}
+
+.paper-container::before,
+.paper-card::before,
+.porcelain-card::before,
+.mimi-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: 
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E"),
+    url("/textures/uncoated-paper.webp");
+  background-repeat: repeat;
+  background-size: auto, 280px 280px;
+  opacity: var(--paper-grain-opacity, 0.08);
+  mix-blend-mode: var(--paper-grain-blend, multiply);
+  z-index: 0;
+  transition: opacity 0.25s ease;
+}
+
+.paper-container > *,
+.paper-card > *,
+.porcelain-card > *,
+.mimi-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+@theme {
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --font-space: "Space Mono", monospace;
+
+  --color-nous-base: var(--nous-base);
+  --color-nous-surface: var(--nous-surface);
+  --color-nous-panel: var(--warm-panel);
+  --color-warm-panel: var(--warm-panel);
+  --color-nous-text: var(--nous-text);
+  --color-nous-subtle: var(--nous-subtle);
+  --color-nous-accent: var(--nous-accent);
+  --color-nous-border: var(--nous-border);
+}
+
+/* CRT Scanline & Department of Aesthetics Tactical Overlay */
+.scanline:not(.fixed):not(.absolute) {
+  position: relative;
+}
+.scanline {
+  overflow: hidden;
+}
+
+.scanline::after {
+  content: " ";
+  display: block;
+  position: absolute;
+  top: 0; left: 0; bottom: 0; right: 0;
+  background: linear-gradient(
+    rgba(18, 16, 16, 0) 50%, 
+    rgba(0, 0, 0, 0.22) 50%
+  ), linear-gradient(
+    90deg,
+    rgba(16, 158, 108, 0.03),
+    rgba(0, 255, 0, 0.01),
+    rgba(13, 122, 83, 0.03)
+  );
+  z-index: 20;
+  background-size: 100% 3px, 6px 100%;
+  pointer-events: none;
+  opacity: 0.6;
+}
+
+html,
+body {
+  min-height: 100%;
+  background-color: var(--color-canvas);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+body {
+  position: relative;
+}
+
+/* Chromatic System Material Surface Overlay */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: var(--material-opacity, 0);
+  mix-blend-mode: var(--material-blend, normal);
+  background-repeat: repeat;
+  background-size: var(--material-size, 320px 320px);
+}
+
+[data-material="lead-grain"] body::before {
+  background-image: url("/textures/lead-grain.webp");
+}
+
+[data-material="paper-fine"] body::before,
+[data-material="uncoated-paper"] body::before {
+  background-image: url("/textures/uncoated-paper.webp");
+}
+
+[data-material="canvas-fine"] body::before {
+  background-image: url("/textures/canvas-fine.webp");
+}
+
+[data-material="lacquer"] body::before,
+[data-material="clean"] body::before {
+  background-image: none;
+  opacity: 0;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  body::before {
+    display: none;
+  }
+}
+
+body > #root {
+  position: relative;
+  z-index: 1;
+}
+
+.mimi-panel {
+  background: var(--color-surface);
+  color: var(--color-foreground);
+  border: 1px solid var(--color-border);
+}
+
+.mimi-button--primary {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+::selection {
+  background: var(--color-selection);
+  color: var(--color-foreground);
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* Editorial Drop Cap */
+.drop-cap::first-letter {
+  float: left;
+  font-family: var(--font-serif);
+  font-size: 4.5rem;
+  line-height: 0.8;
+  padding-top: 4px;
+  padding-right: 12px;
+  padding-bottom: 4px;
+  color: var(--color-foreground);
+  font-style: italic;
+}
+
+/* Custom subtle scrollbar */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-canvas);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-foreground-muted);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media print {
+  body {
+    background: white !important;
+    color: black !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-page-break {
+    page-break-after: always;
+  }
+}
+
+/* Zine Plate Physical Tear-Off Animation & Perforated Effects */
+@keyframes zineTearOff {
+  0% {
+    transform: translateY(0) rotate(0deg) scale(1);
+    opacity: 1;
+    filter: drop-shadow(0 20px 25px rgba(0,0,0,0.4));
+  }
+  30% {
+    transform: translateY(-8px) rotate(-1.2deg) scale(1.01);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(140px) rotate(9deg) scale(0.95);
+    opacity: 0;
+    clip-path: polygon(0 0, 100% 0, 100% 88%, 0 100%);
+  }
+}
+
+@keyframes zineSlideIn {
+  0% {
+    transform: translateY(35px) scale(0.97);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-zine-tear {
+  animation: zineTearOff 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-zine-slide {
+  animation: zineSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.perforated-top-edge {
+  position: relative;
+  border-top: 2px dashed rgba(255, 255, 255, 0.15);
+}
+
+.perforated-top-edge::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  background-image: radial-gradient(circle, transparent 3px, #121214 3px);
+  background-size: 12px 12px;
+  background-repeat: repeat-x;
+}
+
+/* Continuum Prelude — restrained archival orbital cadence */
+@keyframes continuumRingDrift {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .continuum-orbit-drift {
+    transform-origin: 180px 180px;
+    animation: continuumRingDrift 96s linear infinite;
+  }
+  .continuum-orbit-drift-reverse {
+    transform-origin: 180px 180px;
+    animation: continuumRingDrift 144s linear infinite reverse;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .continuum-orbit-drift,
+  .continuum-orbit-drift-reverse {
+    animation: none !important;
+  }
+}
+
+

@@ -1,0 +1,485 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { CoverCompositeMonograph as CoverCompositeType } from '../types';
+import {
+  Volume2,
+  Square,
+  Play,
+  Pause,
+  ExternalLink,
+  Sparkles,
+  Radio,
+  Music,
+  Check,
+  Upload,
+  Image as ImageIcon,
+} from 'lucide-react';
+import { SonicSignatureTailorControl } from './SonicSignatureTailorControl';
+
+interface CoverCompositeMonographProps {
+  composite: CoverCompositeType;
+  onOpenSpecimen?: () => void;
+  className?: string;
+  // Dynamic Zine-Relevant Audio & Stand Media
+  zineTitle?: string;
+  voiceoverUrl?: string;
+  isPlayingVoiceover?: boolean;
+  onToggleVoiceover?: () => void;
+  isLoadingVoiceover?: boolean;
+  lyriaMusicUrl?: string;
+  isGeneratingMusic?: boolean;
+  onGenerateLyriaScore?: () => void;
+  activeCoverMediaUrl?: string;
+  onUpdateCoverMediaUrl?: (url: string) => void;
+}
+
+export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = ({
+  composite,
+  onOpenSpecimen,
+  className = '',
+  zineTitle,
+  voiceoverUrl,
+  isPlayingVoiceover = false,
+  onToggleVoiceover,
+  isLoadingVoiceover = false,
+  lyriaMusicUrl,
+  isGeneratingMusic = false,
+  onGenerateLyriaScore,
+  activeCoverMediaUrl,
+  onUpdateCoverMediaUrl,
+}) => {
+  const [showEmbedModal, setShowEmbedModal] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  // Audio Channel Selection: 'lyria' | 'kore' | 'suno'
+  const [selectedChannel, setSelectedChannel] = useState<'lyria' | 'kore' | 'suno'>('lyria');
+
+  // Lyria Audio playback state
+  const lyriaAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [isPlayingLyria, setIsPlayingLyria] = useState(false);
+  const [lyriaCurrentTime, setLyriaCurrentTime] = useState(0);
+  const [lyriaDuration, setLyriaDuration] = useState(164); // 2m 44s default
+
+  // Media file input ref
+  const mediaFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [mediaLoadError, setMediaLoadError] = useState(false);
+
+  const displayTitle = zineTitle || composite.titleHierarchy?.mainTitle || 'An autobiography in competing interpretations';
+  const displayMediaUrl = activeCoverMediaUrl || composite.coverMediaUrl;
+
+  useEffect(() => {
+    setMediaLoadError(false);
+  }, [displayMediaUrl]);
+
+  useEffect(() => {
+    const audio = lyriaAudioRef.current;
+    if (!audio) return;
+
+    const onTimeUpdate = () => setLyriaCurrentTime(audio.currentTime);
+    const onLoadedMetadata = () => {
+      if (audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) {
+        setLyriaDuration(audio.duration);
+      }
+    };
+    const onEnded = () => {
+      setIsPlayingLyria(false);
+      setLyriaCurrentTime(0);
+    };
+
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('loadedmetadata', onLoadedMetadata);
+    audio.addEventListener('ended', onEnded);
+
+    return () => {
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+      audio.removeEventListener('ended', onEnded);
+    };
+  }, [lyriaMusicUrl]);
+
+  const togglePlayLyria = () => {
+    const audio = lyriaAudioRef.current;
+    if (!audio) return;
+
+    if (isPlayingLyria) {
+      audio.pause();
+      setIsPlayingLyria(false);
+    } else {
+      audio.play().then(() => {
+        setIsPlayingLyria(true);
+      }).catch((err) => {
+        console.warn('Lyria playback failed:', err);
+      });
+    }
+  };
+
+  const formatSecs = (sec: number) => {
+    if (isNaN(sec) || !isFinite(sec)) return '0:00';
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  const handleCopyEmbed = () => {
+    if (composite.embedCode?.iframeHtml) {
+      navigator.clipboard.writeText(composite.embedCode.iframeHtml);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  const handleMediaUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (onUpdateCoverMediaUrl && typeof reader.result === 'string') {
+        onUpdateCoverMediaUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Determine current playing status and label based on selected channel
+  const isCurrentlyPlaying =
+    selectedChannel === 'kore'
+      ? isPlayingVoiceover
+      : selectedChannel === 'lyria'
+      ? isPlayingLyria
+      : false;
+
+  const currentTrackTitle =
+    selectedChannel === 'kore'
+      ? `Mimi Transmission · Kore · ${displayTitle}`
+      : selectedChannel === 'lyria'
+      ? `Lyria Ambient Score · ${displayTitle}`
+      : composite.audioEmbed?.trackTitle || 'Suno Ambient Score · @wittyworld';
+
+  const currentProviderTag =
+    selectedChannel === 'kore'
+      ? 'KORE VOICE'
+      : selectedChannel === 'lyria'
+      ? 'LYRIA'
+      : 'SUNO AI';
+
+  return (
+    <div className={`w-full max-w-2xl mx-auto ${className}`}>
+      {/* Hidden Audio element for Lyria Ambient Jingle */}
+      {lyriaMusicUrl && <audio ref={lyriaAudioRef} src={lyriaMusicUrl} preload="metadata" />}
+
+      <input
+        ref={mediaFileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleMediaUpload}
+        className="hidden"
+      />
+
+      {/* 3:4 US Poster Monograph Frame */}
+      <div
+        className="relative w-full bg-[#FAF8F5] text-[#171413] shadow-xl border border-[#E5E0D8] overflow-hidden flex flex-col font-serif select-none"
+        style={{ aspectRatio: '3 / 4' }}
+      >
+        {/* Top Watermark & Crosshair Header */}
+        <div className="w-full px-8 pt-5 pb-2 flex items-center justify-between border-b border-[#EAE4DC]/60 text-[10px] tracking-[0.35em] text-[#78716C] font-mono">
+          <div className="flex items-center gap-2">
+            <span>{composite.headerWatermark || 'M I M I : : Y O U'}</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setShowEmbedModal(true)}
+              className="hover:text-[#171413] transition-colors cursor-pointer text-[9px] tracking-wider uppercase border-b border-[#78716C]/40 hover:border-[#171413]"
+              title="Get external embed code"
+            >
+              EMBED ↗
+            </button>
+            <span className="text-[#C4BDB5]">✛</span>
+          </div>
+        </div>
+
+        {/* Hero Artwork Area - The Media Portrayed in the Stand */}
+        <div className="relative flex-1 w-full bg-[#F4F0E8] overflow-hidden flex items-center justify-center group">
+          {displayMediaUrl && !mediaLoadError ? (
+            <img
+              src={displayMediaUrl}
+              alt={displayTitle}
+              referrerPolicy="no-referrer"
+              onError={() => setMediaLoadError(true)}
+              className="w-full h-full object-cover object-center filter grayscale contrast-[1.08] brightness-[0.98]"
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-[#78716C]">
+              <span className="text-3xl font-light italic mb-2">{displayTitle}</span>
+              <span className="text-xs font-mono tracking-widest uppercase">Archival Stand Plate 00</span>
+            </div>
+          )}
+
+          {/* Stand Media Swap Trigger */}
+          <button
+            type="button"
+            onClick={() => mediaFileInputRef.current?.click()}
+            title="Update Stand Media Specimen"
+            className="absolute top-4 right-14 opacity-0 group-hover:opacity-100 bg-black/75 hover:bg-black text-white px-2.5 py-1 rounded-md text-[9px] font-mono uppercase tracking-wider flex items-center gap-1 transition-all shadow-md cursor-pointer z-10"
+          >
+            <Upload size={10} />
+            <span>Update Stand Media</span>
+          </button>
+
+          {/* Corner Crosshairs */}
+          <div className="absolute top-4 left-4 text-[#A8A29E]/70 font-mono text-[9px] pointer-events-none">⌜ 00.1</div>
+          <div className="absolute top-4 right-4 text-[#A8A29E]/70 font-mono text-[9px] pointer-events-none">00.2 ⌝</div>
+        </div>
+
+        {/* AUDIO EMBED STRIP: Connected directly to Zine's Lyria Jingle and Mimi Transmission */}
+        <div className="w-full bg-[#0F172A] text-white px-5 py-3 border-y border-[#1E293B] space-y-2">
+          {/* Channel Selector Header */}
+          <div className="flex flex-wrap items-center justify-between text-[8.5px] font-mono tracking-[0.2em] text-[#94A3B8] uppercase">
+            <div className="flex items-center gap-2">
+              <span className="text-[#38BDF8] font-bold">AUDIO FEED:</span>
+              <button
+                type="button"
+                onClick={() => setSelectedChannel('lyria')}
+                className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                  selectedChannel === 'lyria'
+                    ? 'bg-[#38BDF8] text-[#0F172A] font-bold'
+                    : 'text-[#94A3B8] hover:text-white'
+                }`}
+              >
+                LYRIA JINGLE
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedChannel('kore')}
+                className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                  selectedChannel === 'kore'
+                    ? 'bg-[#38BDF8] text-[#0F172A] font-bold'
+                    : 'text-[#94A3B8] hover:text-white'
+                }`}
+              >
+                MIMI TRANSMISSION
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedChannel('suno')}
+                className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                  selectedChannel === 'suno'
+                    ? 'bg-[#38BDF8] text-[#0F172A] font-bold'
+                    : 'text-[#94A3B8] hover:text-white'
+                }`}
+              >
+                SUNO
+              </button>
+            </div>
+            <span className="text-[#38BDF8]">{currentProviderTag}</span>
+          </div>
+
+          {/* Audio Player Controls */}
+          <div className="flex items-center gap-3.5">
+            {/* Specimen Thumbnail */}
+            <div
+              className="w-10 h-10 rounded bg-[#1E293B] overflow-hidden flex-shrink-0 border border-[#334155] relative group cursor-pointer"
+              onClick={onOpenSpecimen}
+              title="Inspect anchored specimen"
+            >
+              {displayMediaUrl && !mediaLoadError ? (
+                <img
+                  src={displayMediaUrl}
+                  alt="Audio Cover"
+                  referrerPolicy="no-referrer"
+                  onError={() => setMediaLoadError(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-[10px] text-[#94A3B8]">♫</div>
+              )}
+            </div>
+
+            {/* Track Info & Scrubber */}
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-sans font-medium text-slate-100 truncate">
+                  {currentTrackTitle}
+                </span>
+                <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                  {selectedChannel === 'lyria'
+                    ? `${formatSecs(lyriaCurrentTime)} / ${formatSecs(lyriaDuration)}`
+                    : selectedChannel === 'kore'
+                    ? isPlayingVoiceover
+                      ? 'STREAMING'
+                      : '0:00 / 01:20'
+                    : '0:00 / 02:44'}
+                </span>
+              </div>
+
+              {/* Progress Slider Track */}
+              <div
+                className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden relative cursor-pointer"
+                onClick={(e) => {
+                  if (selectedChannel === 'lyria' && lyriaAudioRef.current) {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const ratio = (e.clientX - rect.left) / rect.width;
+                    lyriaAudioRef.current.currentTime = ratio * (lyriaDuration || 1);
+                  }
+                }}
+              >
+                <div
+                  className="bg-[#38BDF8] h-full rounded-full transition-all duration-300"
+                  style={{
+                    width:
+                      selectedChannel === 'lyria'
+                        ? `${(lyriaCurrentTime / (lyriaDuration || 1)) * 100}%`
+                        : selectedChannel === 'kore' && isPlayingVoiceover
+                        ? '65%'
+                        : '0%',
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Transport Button */}
+            {selectedChannel === 'lyria' ? (
+              lyriaMusicUrl ? (
+                <button
+                  type="button"
+                  onClick={togglePlayLyria}
+                  className="w-8 h-8 rounded-full bg-white text-slate-900 flex items-center justify-center flex-shrink-0 hover:bg-slate-200 transition-colors shadow-sm cursor-pointer"
+                  aria-label={isPlayingLyria ? 'Pause Jingle' : 'Play Jingle'}
+                >
+                  {isPlayingLyria ? (
+                    <Pause size={12} className="fill-current" />
+                  ) : (
+                    <Play size={12} className="ml-0.5 fill-current" />
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onGenerateLyriaScore}
+                  disabled={isGeneratingMusic}
+                  className="px-2.5 py-1.5 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white text-[9px] font-mono uppercase font-bold tracking-wider flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40"
+                  title="Generate bespoke Lyria ambient jingle for this zine"
+                >
+                  <Sparkles size={10} />
+                  <span>{isGeneratingMusic ? 'Synthesizing...' : 'Gen Jingle'}</span>
+                </button>
+              )
+            ) : selectedChannel === 'kore' ? (
+              <button
+                type="button"
+                onClick={onToggleVoiceover}
+                disabled={isLoadingVoiceover}
+                className="w-8 h-8 rounded-full bg-[#109E6C] text-white flex items-center justify-center flex-shrink-0 hover:bg-[#0D7A53] transition-colors shadow-sm cursor-pointer"
+                aria-label={isPlayingVoiceover ? 'Pause Transmission' : 'Play Transmission'}
+              >
+                {isLoadingVoiceover ? (
+                  <span className="w-3 h-3 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                ) : isPlayingVoiceover ? (
+                  <Square size={10} className="fill-current" />
+                ) : (
+                  <Play size={12} className="ml-0.5 fill-current" />
+                )}
+              </button>
+            ) : (
+              <a
+                href={
+                  composite.audioEmbed?.streamUrl &&
+                  composite.audioEmbed.streamUrl !== '#ambient-stream'
+                    ? composite.audioEmbed.streamUrl
+                    : 'https://suno.com/@wittyworld'
+                }
+                target="_blank"
+                rel="noreferrer"
+                className="w-8 h-8 rounded-full bg-[#38BDF8] text-[#0F172A] flex items-center justify-center flex-shrink-0 hover:bg-sky-300 transition-colors shadow-sm cursor-pointer"
+                title="Open Suno Stream"
+              >
+                <ExternalLink size={12} />
+              </a>
+            )}
+          </div>
+        </div>
+
+        {/* Title, Year & Provenance Block */}
+        <div className="w-full px-8 py-5 border-t border-[#EAE4DC] flex flex-col justify-between">
+          <div>
+            <h2 className="text-2xl sm:text-3xl font-light italic text-[#171413] tracking-tight leading-tight">
+              {displayTitle}
+            </h2>
+            <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#78716C] mt-1.5">
+              {composite.provenanceTombstone?.classificationCode || 'Autumn 2026'}
+            </p>
+          </div>
+
+          <div className="flex items-end justify-between pt-4 mt-2 border-t border-[#EAE4DC]/50">
+            <span className="text-5xl font-mono font-light text-[#171413] leading-none">
+              {composite.provenanceTombstone?.caseCitation?.match(/\d+/)?.[0] || '01'}
+            </span>
+            <span className="text-[9px] font-mono tracking-[0.3em] text-[#A8A29E] uppercase">
+              M I M I : : Y O U
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* ♪ Sonic Signature Tailor Sound Control for Cover Composer & Poster */}
+      <div className="w-full mt-4">
+        <SonicSignatureTailorControl
+          userId="current-user"
+          zineId={composite.provenanceTombstone?.caseCitation || 'cover'}
+          compact={true}
+        />
+      </div>
+
+      {/* External Embed Modal */}
+      {showEmbedModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setShowEmbedModal(false)}
+        >
+          <div
+            className="relative w-full max-w-lg bg-nous-surface border border-nous-border rounded-2xl shadow-2xl overflow-hidden p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <h3 className="font-serif italic text-lg text-nous-text font-bold">
+                  External Poster Monograph Embed
+                </h3>
+                <p className="font-mono text-[9px] text-nous-subtle uppercase tracking-wider">
+                  Zero-dependency 3:4 responsive iframe code
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEmbedModal(false)}
+                className="text-nous-subtle hover:text-nous-text"
+              >
+                ✕
+              </button>
+            </div>
+
+            <textarea
+              readOnly
+              value={composite.embedCode?.iframeHtml}
+              rows={6}
+              className="w-full p-3 font-mono text-xs bg-black/5 dark:bg-white/5 border border-nous-border rounded-xl text-nous-text resize-none select-all"
+            />
+
+            <div className="flex items-center justify-between pt-2">
+              <span className="font-mono text-[9px] text-nous-subtle uppercase">
+                {copied ? '✓ COPIED TO CLIPBOARD' : 'READY TO EMBED ON CANVA / WEB'}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyEmbed}
+                className="px-4 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-xs uppercase font-bold tracking-wider transition-colors cursor-pointer"
+              >
+                {copied ? 'Copied' : 'Copy HTML'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

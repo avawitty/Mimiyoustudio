@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mimi.you/schemas/cultural_atlas.schema.json",
+  "title": "Mimi Cultural Atlas Projection",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "document_id",
+    "intelligence_ref",
+    "publication",
+    "atlas",
+    "cluster_map",
+    "taxonomy_views",
+    "aesthetic_clocks",
+    "comparisons",
+    "sections"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "enum": ["0.1.0"] },
+    "document_id": { "type": "string" },
+    "intelligence_ref": { "type": "string" },
+    "publication": { "type": "object" },
+    "atlas": {
+      "type": "object",
+      "required": ["title", "scope", "signal_design", "temporal_horizon"],
+      "properties": {
+        "title": { "type": "string" },
+        "scope": { "type": "string" },
+        "signal_design": { "type": "array", "items": { "type": "string" } },
+        "temporal_horizon": { "type": "string" }
+      }
+    },
+    "cluster_map": {
+      "type": "object",
+      "required": ["dimensions", "quadrants", "clusters"],
+      "properties": {
+        "dimensions": {
+          "type": "object",
+          "properties": {
+            "y_axis": { "type": "object", "properties": { "high": { "type": "string" }, "low": { "type": "string" } } },
+            "x_axis": { "type": "object", "properties": { "high": { "type": "string" }, "low": { "type": "string" } } }
+          }
+        },
+        "quadrants": { "type": "array", "items": { "type": "object" } },
+        "clusters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["cluster_id", "name", "subtitle", "definition", "visual_codes", "beauty_codes", "brand_anchors", "psychological_drivers", "growth_trajectory", "citations"],
+            "properties": {
+              "cluster_id": { "type": "string" },
+              "name": { "type": "string" },
+              "subtitle": { "type": "string" },
+              "definition": { "type": "string" },
+              "visual_codes": { "type": "array", "items": { "type": "string" } },
+              "beauty_codes": { "type": "string" },
+              "brand_anchors": { "type": "array", "items": { "type": "string" } },
+              "psychological_drivers": { "type": "string" },
+              "growth_trajectory": { "type": "string", "enum": ["baseline_armor", "spike_recurrence", "stable_cyclical", "upward_system", "compounding_resale", "mature_fragmenting"] },
+              "citations": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "taxonomy_views": { "type": "array" },
+    "aesthetic_clocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["model_name", "legacy_clock", "stream_clock", "key_shifts"],
+        "properties": {
+          "model_name": { "type": "string" },
+          "legacy_clock": { "type": "object" },
+          "stream_clock": { "type": "object" },
+          "key_shifts": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "comparisons": { "type": "array" },
+    "sections": { "type": "array" }
+  }
+}

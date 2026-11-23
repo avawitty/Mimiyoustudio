@@ -1,0 +1,1493 @@
+import React, { useEffect, useRef, useState, useMemo } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  TasteEdge,
+  TasteEdgeRelation,
+  TasteNode,
+  TasteNodeType,
+  TasteSemanticRing,
+} from '../types';
+import { useUser } from '../contexts/UserContext';
+import { useTheme } from '../contexts/ThemeContext';
+import {
+  computeNodeWeightBreakdown,
+  getLocalDossier,
+  recordLocalTasteDecision,
+  reconcileAccountTasteGraph,
+  saveLocalTasteGraph,
+} from '../services/localArchive';
+import { filterPositiveTasteNodes } from '../utils/zineLogic';
+import { MioApprovalGatewayModal } from './MioApprovalGatewayModal';
+import { mimiIntelligenceService } from '../services/mimiIntelligenceService';
+import {
+  Check,
+  Compass,
+  Filter,
+  GitBranch,
+  Layers,
+  List,
+  Network,
+  Plus,
+  RefreshCw,
+  Shield,
+  ShieldAlert,
+  Sparkles,
+  X,
+} from 'lucide-react';
+
+interface TasteGraphChamberProps {
+  onExploreInScry?: (query: string) => void;
+}
+
+const NODE_TYPE_LABELS: Record<TasteNodeType, string> = {
+  cultural_reference: 'Cultural Reference',
+  artist: 'Artist / Maker',
+  motif: 'Visual Motif',
+  color_material: 'Color & Material',
+  archetype: 'Archetype',
+  zine: 'Zine / Monograph',
+  plate: 'Visual Plate',
+  saved_asset: 'Account Artifact',
+  approved_style: 'Approved Style DNA',
+  rejected_characteristic: 'Excluded Boundary',
+};
+
+const SEMANTIC_RING_META: Record<
+  TasteSemanticRing,
+  { label: string; radius3d: number; radius2d: number; description: string }
+> = {
+  core: {
+    label: 'Ring 01 · Core Identity & Tailor DNA',
+    radius3d: 1.8,
+    radius2d: 65,
+    description: 'Identity Vault avatar, approved style DNA, and Celestial calibration.',
+  },
+  artifacts: {
+    label: 'Ring 02 · Account Artifacts (Zines, Wardrobe, Specimens)',
+    radius3d: 3.4,
+    radius2d: 120,
+    description: 'Published Continuum issues, Saved Edits, Wardrobe garments, looks, and Specimens.',
+  },
+  references: {
+    label: 'Ring 03 · Cultural Lineages, Scry & Darkroom',
+    radius3d: 4.8,
+    radius2d: 165,
+    description: 'Approved Anchors, Scry cultural references, and Darkroom optical recipes.',
+  },
+  boundary: {
+    label: 'Ring 04 · Excluded Boundaries (Not Me)',
+    radius3d: 6.0,
+    radius2d: 205,
+    description: 'Explicitly rejected aesthetics quarantined from positive generation.',
+  },
+};
+
+const CHAMBER_LABELS: Record<string, string> = {
+  identity: 'Identity Vault',
+  tailor: 'Tailor & Celestial',
+  zine: 'Continuum Zine',
+  edit: 'The Edit (Chamber 10)',
+  wardrobe: 'The Wardrobe',
+  specimen: 'Pocket Cabinet',
+  anchor: 'Approved Anchor',
+  scry: 'Scry Research',
+  darkroom: 'Darkroom Lab',
+};
+
+export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
+  onExploreInScry,
+}) => {
+  const { user, profile } = useUser();
+  const { resolvedMode, currentPalette } = useTheme();
+  const isDark = resolvedMode === 'dark' || Boolean(currentPalette?.isDark);
+  const uid = user?.uid || profile?.uid || 'ghost_user';
+
+  const [graph, setGraph] = useState<{ nodes: TasteNode[]; edges: TasteEdge[] }>(() =>
+    reconcileAccountTasteGraph(uid, profile)
+  );
+  const [viewMode, setViewMode] = useState<'3d' | '2d' | 'list'>('3d');
+  const [isMioGatewayOpen, setIsMioGatewayOpen] = useState(false);
+  const [filterType, setFilterType] = useState<TasteNodeType | 'all'>('all');
+  const [filterRing, setFilterRing] = useState<TasteSemanticRing | 'all'>('all');
+  const [filterApproval, setFilterApproval] = useState<
+    'all' | 'approved' | 'proposed' | 'rejected'
+  >('all');
+  const [selectedNodeId, setSelectedNodeId] = useState<string>(
+    () => graph.nodes[0]?.id || 'node_style_porcelain'
+  );
+  const [newNodeLabel, setNewNodeLabel] = useState('');
+  const [newNodeType, setNewNodeType] = useState<TasteNodeType>('cultural_reference');
+  const [newEdgeTargetId, setNewEdgeTargetId] = useState<string>('');
+  const [newEdgeRelation, setNewEdgeRelation] =
+    useState<TasteEdgeRelation>('references');
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [windowWidth, setWindowWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
+  const isMobile = windowWidth < 640;
+
+  useEffect(() => {
+    const handleResize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Reactive sync whenever uid or profile updates (e.g. Firebase Auth hydration or Tailor changes)
+  useEffect(() => {
+    mimiIntelligenceService.setActiveOwner(uid);
+    const reconciled = reconcileAccountTasteGraph(uid, profile);
+    setGraph(reconciled);
+    setSelectedNodeId((prev) =>
+      reconciled.nodes.some((n) => n.id === prev)
+        ? prev
+        : reconciled.nodes[0]?.id || 'node_style_porcelain'
+    );
+  }, [uid, profile]);
+
+  const handleManualReconcile = () => {
+    const reconciled = reconcileAccountTasteGraph(uid, profile);
+    setGraph(reconciled);
+    setSyncNotice(
+      `Reconciled ${reconciled.nodes.length} nodes & ${reconciled.edges.length} edges across Identity Vault, Wardrobe, Zines, Specimens, Anchors, Scry & Darkroom.`
+    );
+    setTimeout(() => setSyncNotice(null), 4000);
+  };
+
+  const resolveSemanticRing = (n: TasteNode): TasteSemanticRing => {
+    if (
+      n.nodeType === 'rejected_characteristic' ||
+      n.approvalState === 'rejected'
+    ) {
+      return 'boundary';
+    }
+    if (n.semanticRing) return n.semanticRing;
+    if (n.nodeType === 'approved_style' || n.nodeType === 'archetype') {
+      return 'core';
+    }
+    if (
+      n.nodeType === 'zine' ||
+      n.nodeType === 'saved_asset' ||
+      n.nodeType === 'plate'
+    ) {
+      return 'artifacts';
+    }
+    return 'references';
+  };
+
+  const filteredNodes = useMemo(() => {
+    return graph.nodes.filter((n) => {
+      if (filterType !== 'all' && n.nodeType !== filterType) return false;
+      if (filterRing !== 'all' && resolveSemanticRing(n) !== filterRing) return false;
+      if (filterApproval === 'approved') {
+        return n.approvalState === 'approved' || n.approvalState === 'applied';
+      }
+      if (filterApproval === 'proposed') return n.approvalState === 'proposed';
+      if (filterApproval === 'rejected') {
+        return (
+          n.approvalState === 'rejected' ||
+          n.nodeType === 'rejected_characteristic'
+        );
+      }
+      return true;
+    });
+  }, [graph.nodes, filterType, filterRing, filterApproval]);
+
+  const filteredEdges = useMemo(() => {
+    const nodeIds = new Set(filteredNodes.map((n) => n.id));
+    return graph.edges.filter(
+      (e) => nodeIds.has(e.sourceNodeId) && nodeIds.has(e.targetNodeId)
+    );
+  }, [graph.edges, filteredNodes]);
+
+  const proposedNodes = useMemo(
+    () => graph.nodes.filter((n) => n.approvalState === 'proposed'),
+    [graph.nodes]
+  );
+
+  const selectedNode =
+    graph.nodes.find((n) => n.id === selectedNodeId) || filteredNodes[0] || null;
+
+  const selectedBreakdown = useMemo(() => {
+    if (!selectedNode) return null;
+    if (selectedNode.weightBreakdown) return selectedNode.weightBreakdown;
+    return computeNodeWeightBreakdown(
+      selectedNode,
+      graph.edges,
+      getLocalDossier(uid)
+    );
+  }, [selectedNode, graph.edges, uid]);
+
+  const positiveInfluenceCount = useMemo(
+    () => filterPositiveTasteNodes(graph.nodes).length,
+    [graph.nodes]
+  );
+
+  // Chamber ingestion counts
+  const chamberSummary = useMemo(() => {
+    const counts = {
+      core: 0,
+      artifacts: 0,
+      references: 0,
+      boundary: 0,
+    };
+    graph.nodes.forEach((n) => {
+      counts[resolveSemanticRing(n)] += 1;
+    });
+    return counts;
+  }, [graph.nodes]);
+
+  // Deterministic 3D coordinates grouped by Semantic Domain Rings
+  const nodePositions = useMemo(() => {
+    const map = new Map<string, [number, number, number]>();
+    const rings: Record<TasteSemanticRing, TasteNode[]> = {
+      core: [],
+      artifacts: [],
+      references: [],
+      boundary: [],
+    };
+    filteredNodes.forEach((n) => {
+      rings[resolveSemanticRing(n)].push(n);
+    });
+
+    (Object.keys(rings) as TasteSemanticRing[]).forEach((ringKey) => {
+      const list = rings[ringKey];
+      const baseRadius = SEMANTIC_RING_META[ringKey].radius3d;
+      list.forEach((node, idx) => {
+        if (ringKey === 'core' && idx === 0) {
+          map.set(node.id, [0, 0, 0]);
+          return;
+        }
+        const angle = (idx / Math.max(list.length, 1)) * Math.PI * 2;
+        const verticalOffset =
+          ringKey === 'core'
+            ? 0.35 * Math.sin(angle * 2)
+            : ringKey === 'artifacts'
+            ? 0.55 * Math.cos(angle * 1.5)
+            : ringKey === 'references'
+            ? -0.45 * Math.sin(angle * 2)
+            : 0.7 * Math.cos(angle);
+        const x = Number((baseRadius * Math.cos(angle)).toFixed(2));
+        const y = Number(verticalOffset.toFixed(2));
+        const z = Number((baseRadius * Math.sin(angle)).toFixed(2));
+        map.set(node.id, [x, y, z]);
+      });
+    });
+
+    return map;
+  }, [filteredNodes]);
+
+  // Deterministic 2D Constellation coordinates grouped by Semantic Domain Rings
+  const nodePositions2D = useMemo(() => {
+    const map = new Map<string, { x: number; y: number; ring: TasteSemanticRing }>();
+    const rings: Record<TasteSemanticRing, TasteNode[]> = {
+      core: [],
+      artifacts: [],
+      references: [],
+      boundary: [],
+    };
+    filteredNodes.forEach((n) => {
+      rings[resolveSemanticRing(n)].push(n);
+    });
+
+    (Object.keys(rings) as TasteSemanticRing[]).forEach((ringKey) => {
+      const list = rings[ringKey];
+      const radius = SEMANTIC_RING_META[ringKey].radius2d;
+      list.forEach((node, idx) => {
+        if (ringKey === 'core' && idx === 0) {
+          map.set(node.id, { x: 420, y: 260, ring: ringKey });
+          return;
+        }
+        const totalInRing = Math.max(list.length, 1);
+        const angleOffset =
+          ringKey === 'core'
+            ? 0
+            : ringKey === 'artifacts'
+            ? 0.35
+            : ringKey === 'references'
+            ? 0.7
+            : 1.05;
+        const angle =
+          angleOffset + (idx / totalInRing) * Math.PI * 2;
+        
+        // Match exact aspect ratio (1.25 for rx, 0.92 for ry) of the visual ring ellipse
+        const dR = (idx % 2 === 0 ? 1 : 1.06);
+        const x = 420 + Math.cos(angle) * radius * 1.25 * dR;
+        const y = 260 + Math.sin(angle) * radius * 0.92 * dR;
+        map.set(node.id, { x, y, ring: ringKey });
+      });
+    });
+
+    return map;
+  }, [filteredNodes]);
+
+  // Three.js 3D Spatial Graph with Semantic Domain Rings & Theme-Aware Dark/Light Mode
+  useEffect(() => {
+    if (viewMode !== '3d' || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      setViewMode('2d');
+      return;
+    }
+
+    const gl = renderer.getContext();
+    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = debugInfo
+      ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)
+      : '';
+    const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software/i.test(rendererStr);
+
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.shadowMap.enabled = !isSoftwareGl;
+
+    const width = canvas.parentElement?.clientWidth || 720;
+    const height = canvas.parentElement?.clientHeight || 480;
+    renderer.setSize(width, height, false);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(isDark ? '#0D0C0D' : '#F7F4EE');
+
+    if (!isSoftwareGl) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+    } else {
+      scene.add(
+        new THREE.HemisphereLight(
+          0xffffff,
+          isDark ? 0x18181b : 0x78716c,
+          isDark ? 1.35 : 1.2
+        )
+      );
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.4);
+      dirLight.position.set(5, 8, 6);
+      scene.add(dirLight);
+    }
+
+    const camera = new THREE.PerspectiveCamera(isMobile ? 58 : 48, width / height, 0.1, 100);
+    camera.position.set(0, isMobile ? 5.2 : 3.8, isMobile ? 13.5 : 10.6);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.06;
+
+    const group = new THREE.Group();
+    scene.add(group);
+
+    // 4 Semantic Domain Orbital Rings
+    const ringConfigs: Array<{ radius: number; color: number; opacity: number }> = [
+      { radius: 1.8, color: 0x109e6c, opacity: isDark ? 0.45 : 0.4 },
+      { radius: 3.4, color: isDark ? 0x52525b : 0xa8a29e, opacity: 0.38 },
+      { radius: 4.8, color: isDark ? 0x3f3f46 : 0xd6cebe, opacity: 0.35 },
+      { radius: 6.0, color: 0xdc2626, opacity: 0.25 },
+    ];
+    ringConfigs.forEach((rc) => {
+      const ringGeo = new THREE.RingGeometry(rc.radius - 0.02, rc.radius + 0.02, 72);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: rc.color,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: rc.opacity,
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.rotation.x = Math.PI / 2;
+      group.add(ringMesh);
+    });
+
+    // Edges
+    filteredEdges.forEach((edge) => {
+      const p1 = nodePositions.get(edge.sourceNodeId);
+      const p2 = nodePositions.get(edge.targetNodeId);
+      if (!p1 || !p2) return;
+      const points = [new THREE.Vector3(...p1), new THREE.Vector3(...p2)];
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
+      const isApproved = edge.approvalState === 'approved';
+      const isRejected = edge.approvalState === 'rejected';
+      const lineMat = new THREE.LineBasicMaterial({
+        color: isRejected
+          ? 0xdc2626
+          : isApproved
+          ? 0x109e6c
+          : isDark
+          ? 0x71717a
+          : 0xa8a29e,
+        transparent: true,
+        opacity: isApproved ? 0.72 : 0.42,
+      });
+      const line = new THREE.Line(lineGeo, lineMat);
+      group.add(line);
+    });
+
+    // Nodes
+    const nodeMeshes: THREE.Mesh[] = [];
+    filteredNodes.forEach((node) => {
+      const pos = nodePositions.get(node.id) || [0, 0, 0];
+      const isSelected = node.id === selectedNodeId;
+      const isApproved =
+        node.approvalState === 'approved' || node.approvalState === 'applied';
+      const isProposed = node.approvalState === 'proposed';
+      const isRejected =
+        node.nodeType === 'rejected_characteristic' ||
+        node.approvalState === 'rejected';
+
+      const radius = isMobile
+        ? (isSelected ? 0.36 : 0.18 + (node.weight || 5) * 0.012)
+        : (isSelected ? 0.44 : 0.24 + (node.weight || 5) * 0.016);
+      const geo = isRejected
+        ? new THREE.OctahedronGeometry(radius, 0)
+        : isProposed
+        ? new THREE.DodecahedronGeometry(radius, 0)
+        : new THREE.SphereGeometry(
+            radius,
+            isSoftwareGl ? 16 : 32,
+            isSoftwareGl ? 12 : 24
+          );
+
+      const colorHex = isRejected
+        ? '#DC2626'
+        : isProposed
+        ? '#D97706'
+        : isSelected
+        ? '#109E6C'
+        : isApproved
+        ? '#0D7A53'
+        : node.colorHex || (isDark ? '#E4E4E7' : '#141413');
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(colorHex),
+        roughness: isSelected ? 0.15 : 0.28,
+        metalness: isSelected ? 0.25 : 0.15,
+        emissive: isSelected ? new THREE.Color('#109E6C') : new THREE.Color('#000000'),
+        emissiveIntensity: isSelected ? 0.25 : 0,
+      });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(...pos);
+      mesh.userData = { nodeId: node.id };
+      group.add(mesh);
+      nodeMeshes.push(mesh);
+    });
+
+    let rafId = 0;
+    const renderScene = () => {
+      rafId = 0;
+      if (!isSoftwareGl) controls.update();
+      renderer.render(scene, camera);
+    };
+
+    const requestRender = () => {
+      if (!rafId) rafId = requestAnimationFrame(renderScene);
+    };
+
+    controls.addEventListener('change', requestRender);
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const handlePointerDown = (ev: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(nodeMeshes, false);
+      if (hits.length > 0 && hits[0].object.userData?.nodeId) {
+        setSelectedNodeId(hits[0].object.userData.nodeId);
+      }
+    };
+    canvas.addEventListener('click', handlePointerDown);
+
+    const handleResize = () => {
+      if (!canvas.parentElement) return;
+      const w = canvas.parentElement.clientWidth;
+      const h = canvas.parentElement.clientHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+      requestRender();
+    };
+    window.addEventListener('resize', handleResize);
+
+    requestRender();
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      controls.removeEventListener('change', requestRender);
+      canvas.removeEventListener('click', handlePointerDown);
+      window.removeEventListener('resize', handleResize);
+      controls.dispose();
+      renderer.dispose();
+    };
+  }, [viewMode, filteredNodes, filteredEdges, nodePositions, selectedNodeId, isDark]);
+
+  const handleNodeDecision = (
+    nodeId: string,
+    decision: 'approved' | 'rejected'
+  ) => {
+    const now = Date.now();
+    const dossier = getLocalDossier(uid);
+    const nextNodes = graph.nodes.map((n) => {
+      if (n.id !== nodeId) return n;
+      const updatedNode: TasteNode = {
+        ...n,
+        approvalState: decision,
+        source: 'user_stated',
+        nodeType:
+          decision === 'rejected' ? 'rejected_characteristic' : n.nodeType,
+        semanticRing:
+          decision === 'rejected'
+            ? 'boundary'
+            : n.semanticRing === 'boundary'
+            ? 'references'
+            : n.semanticRing,
+        updatedAt: now,
+      };
+      const breakdown = computeNodeWeightBreakdown(
+        updatedNode,
+        graph.edges,
+        dossier
+      );
+      return {
+        ...updatedNode,
+        weightBreakdown: breakdown,
+        weight: decision === 'rejected' ? 2 : Math.max(5, Math.round(breakdown.total / 10)),
+      };
+    });
+    const nextGraph = { ...graph, nodes: nextNodes };
+    setGraph(nextGraph);
+    saveLocalTasteGraph(nextGraph, uid);
+    recordLocalTasteDecision(
+      {
+        id: `dec_node_${now}`,
+        ownerId: uid,
+        createdAt: now,
+        updatedAt: now,
+        schemaVersion: 1,
+        source: 'user_stated',
+        approvalState: decision,
+        visibility: 'private',
+        targetType: 'taste_node',
+        targetId: nodeId,
+        decision,
+      },
+      uid
+    );
+  };
+
+  const handleAddManualNode = () => {
+    if (!newNodeLabel.trim()) return;
+    const now = Date.now();
+    const isRejected = newNodeType === 'rejected_characteristic';
+    const semanticRing: TasteSemanticRing = isRejected
+      ? 'boundary'
+      : newNodeType === 'approved_style' || newNodeType === 'archetype'
+      ? 'core'
+      : newNodeType === 'zine' || newNodeType === 'saved_asset'
+      ? 'artifacts'
+      : 'references';
+
+    const newNode: TasteNode = {
+      id: `node_${now}`,
+      ownerId: uid,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+      source: 'user_stated',
+      approvalState: isRejected ? 'rejected' : 'approved',
+      visibility: 'private',
+      nodeType: newNodeType,
+      label: newNodeLabel.trim(),
+      subtitle: NODE_TYPE_LABELS[newNodeType],
+      description: 'Added manually by curator in the Taste Graph chamber.',
+      colorHex: isRejected ? '#DC2626' : '#109E6C',
+      provenanceNote: 'User-stated manual Taste Graph node.',
+      accessionCode: `CUR.${String(now).slice(-4)}`,
+      semanticRing,
+      weight: isRejected ? 2 : 9,
+    };
+
+    const nextEdges = [...graph.edges];
+    if (selectedNode && selectedNode.id !== newNode.id) {
+      nextEdges.push({
+        id: `edge_${now}`,
+        ownerId: uid,
+        createdAt: now,
+        updatedAt: now,
+        schemaVersion: 1,
+        source: 'user_stated',
+        approvalState: 'approved',
+        visibility: 'private',
+        sourceNodeId: newNode.id,
+        targetNodeId: selectedNode.id,
+        relation: newEdgeRelation,
+        rationale: `Manually linked (${newEdgeRelation}) by curator.`,
+      });
+    }
+
+    const breakdown = computeNodeWeightBreakdown(
+      newNode,
+      nextEdges,
+      getLocalDossier(uid)
+    );
+    newNode.weightBreakdown = breakdown;
+
+    const nextGraph = {
+      nodes: [newNode, ...graph.nodes],
+      edges: nextEdges,
+    };
+    setGraph(nextGraph);
+    saveLocalTasteGraph(nextGraph, uid);
+    setSelectedNodeId(newNode.id);
+    setNewNodeLabel('');
+  };
+
+  const handleLinkToTarget = () => {
+    if (!selectedNode || !newEdgeTargetId || selectedNode.id === newEdgeTargetId)
+      return;
+    const now = Date.now();
+    const edge: TasteEdge = {
+      id: `edge_${now}`,
+      ownerId: uid,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+      source: 'user_stated',
+      approvalState: 'approved',
+      visibility: 'private',
+      sourceNodeId: selectedNode.id,
+      targetNodeId: newEdgeTargetId,
+      relation: newEdgeRelation,
+      rationale: `Explicitly linked (${newEdgeRelation}) by curator.`,
+    };
+    const nextGraph = { ...graph, edges: [edge, ...graph.edges] };
+    setGraph(nextGraph);
+    saveLocalTasteGraph(nextGraph, uid);
+  };
+
+  const connectedEdges = useMemo(() => {
+    if (!selectedNode) return [];
+    return graph.edges.filter(
+      (e) =>
+        e.sourceNodeId === selectedNode.id || e.targetNodeId === selectedNode.id
+    );
+  }, [graph.edges, selectedNode]);
+
+  return (
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 md:px-12 pt-4 sm:pt-8 pb-8 sm:pb-12 space-y-4 sm:space-y-6 overflow-x-hidden">
+      {/* Header */}
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-nous-border pb-6">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
+            <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+              CHAMBER 02 · VISUAL TASTE INTELLIGENCE
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              ACCOUNT: @{profile?.handle || uid.slice(0, 8)}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {positiveInfluenceCount} VERIFIED POSITIVE NODES · {graph.edges.length} EDGES
+            </span>
+          </div>
+          <h1 className="font-serif italic text-3xl sm:text-6xl text-nous-text tracking-tight">
+            Taste Graph.
+          </h1>
+          <p className="font-sans text-xs text-nous-subtle max-w-2xl">
+            Live semantic constellation synchronized with your Identity Vault, Tailor calibration, Continuum zines, Saved Edits, Wardrobe pieces, Specimens, Anchors, Scry research, and Darkroom recipes.
+          </p>
+        </div>
+
+        {/* View Mode Switcher + Reconcile Button */}
+        <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={handleManualReconcile}
+            className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <RefreshCw size={12} className="text-[#109E6C]" />
+            <span>Reconcile Account Signals</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsMioGatewayOpen(true)}
+            className="px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-amber-500/20"
+          >
+            <Shield size={12} />
+            <span>MIO Consent Gateway ({mimiIntelligenceService.getPendingProposals(uid).length})</span>
+          </button>
+
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-nous-surface border border-nous-border">
+            <button
+              type="button"
+              onClick={() => setViewMode('3d')}
+              className={`px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all ${
+                viewMode === '3d'
+                  ? 'bg-[#109E6C] text-white'
+                  : 'text-nous-subtle hover:text-nous-text'
+              }`}
+            >
+              <Network size={12} />
+              <span>3D RINGS</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('2d')}
+              className={`px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all ${
+                viewMode === '2d'
+                  ? 'bg-[#109E6C] text-white'
+                  : 'text-nous-subtle hover:text-nous-text'
+              }`}
+            >
+              <GitBranch size={12} />
+              <span>2D CONSTELLATION</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all ${
+                viewMode === 'list'
+                  ? 'bg-[#109E6C] text-white'
+                  : 'text-nous-subtle hover:text-nous-text'
+              }`}
+            >
+              <List size={12} />
+              <span>LEDGER</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {syncNotice && (
+        <div
+          role="status"
+          className="px-4 py-2.5 rounded-xl bg-[#E6F7F0] dark:bg-emerald-950/60 border border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] uppercase tracking-wider flex items-center justify-between"
+        >
+          <span>{syncNotice}</span>
+          <button type="button" onClick={() => setSyncNotice(null)}>
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      {/* Semantic Domain Rings Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+        {(
+          [
+            {
+              id: 'core',
+              title: '01. Core Identity & DNA',
+              count: chamberSummary.core,
+              sub: 'Vault Avatar · Tailor · Celestial',
+            },
+            {
+              id: 'artifacts',
+              title: '02. Account Artifacts',
+              count: chamberSummary.artifacts,
+              sub: 'Zines · Edits · Wardrobe · Specimens',
+            },
+            {
+              id: 'references',
+              title: '03. Cultural & Optical',
+              count: chamberSummary.references,
+              sub: 'Anchors · Scry · Darkroom Recipes',
+            },
+            {
+              id: 'boundary',
+              title: '04. Excluded',
+              count: chamberSummary.boundary,
+              sub: 'Boundaries',
+            },
+          ] as const
+        ).map((ring) => {
+          const active = filterRing === ring.id;
+          return (
+            <button
+              key={ring.id}
+              type="button"
+              onClick={() =>
+                setFilterRing((prev) => (prev === ring.id ? 'all' : ring.id))
+              }
+              className={`p-3 sm:p-3.5 rounded-2xl border text-left transition-all ${
+                active
+                  ? 'border-[#109E6C] bg-[#E6F7F0]/50 dark:bg-emerald-950/40'
+                  : 'border-nous-border bg-nous-surface hover:border-nous-text'
+              }`}
+            >
+              <div className="flex items-center justify-between font-mono text-[9px] sm:text-[10px] uppercase tracking-wider text-nous-subtle">
+                <span className="truncate mr-1">{ring.title}</span>
+                <span className="font-bold text-nous-text shrink-0">{ring.count}</span>
+              </div>
+              <p className="font-sans text-[10px] sm:text-[11px] text-nous-subtle mt-1 truncate">
+                {ring.sub}
+              </p>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* AI Proposed Inferences Review Queue */}
+      {proposedNodes.length > 0 && (
+        <div className="p-3.5 sm:p-4 rounded-2xl border border-amber-500/40 bg-amber-500/5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300 font-bold">
+              <Sparkles size={12} className="shrink-0" />
+              <span className="truncate">
+                PROPOSED DNA ({proposedNodes.length})
+              </span>
+            </div>
+            <span className="font-sans text-[10.5px] sm:text-[11px] text-nous-subtle leading-tight">
+              Proposed nodes never steer Studio generation until you explicitly approve them.
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-2.5">
+            {proposedNodes.map((pNode) => (
+              <div
+                key={pNode.id}
+                className="p-3 rounded-xl border border-nous-border bg-nous-surface flex items-center justify-between gap-2.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedNodeId(pNode.id)}
+                  className="text-left min-w-0 flex-1"
+                >
+                  <div className="font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle truncate">
+                    {CHAMBER_LABELS[pNode.sourceChamber || 'scry'] || pNode.subtitle}
+                  </div>
+                  <div className="font-serif italic text-sm sm:text-base text-nous-text truncate">
+                    {pNode.label}
+                  </div>
+                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleNodeDecision(pNode.id, 'approved')}
+                    className="px-2 py-1 rounded-lg bg-[#109E6C] text-white font-mono text-[8.5px] uppercase tracking-wider font-semibold cursor-pointer"
+                    title="Approve to Core DNA"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNodeDecision(pNode.id, 'rejected')}
+                    className="px-2 py-1 rounded-lg border border-red-400/50 text-red-600 dark:text-red-400 font-mono text-[8.5px] uppercase tracking-wider cursor-pointer"
+                    title="Exclude as Not-Me Boundary"
+                  >
+                    Exclude
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Filter Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 rounded-2xl border border-nous-border bg-nous-surface px-3.5 sm:px-4 py-2.5 sm:py-3">
+        <div className="flex flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0 min-w-0">
+          <Filter size={13} className="text-nous-subtle shrink-0 mr-1" />
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'approved', label: 'Verified' },
+              { id: 'proposed', label: `Proposed (${proposedNodes.length})` },
+              { id: 'rejected', label: 'Excluded' },
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilterApproval(f.id)}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] transition-all whitespace-nowrap shrink-0 ${
+                filterApproval === f.id
+                  ? 'bg-[#109E6C] text-white'
+                  : 'text-nous-subtle hover:text-nous-text bg-nous-base/40 border border-transparent'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {filterRing !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setFilterRing('all')}
+              className="px-2.5 py-1.5 rounded-lg border border-nous-border font-mono text-[9px] uppercase text-nous-subtle hover:text-nous-text whitespace-nowrap cursor-pointer"
+            >
+              Clear ×
+            </button>
+          )}
+          <select
+            aria-label="Filter by Node Type"
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value as any)}
+            className="rounded-xl bg-nous-base border border-nous-border px-3 py-1.5 font-mono text-[9.5px] sm:text-[10px] uppercase tracking-wider text-nous-text appearance-none pr-7 relative bg-[url('data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20viewBox%3D%220%200%2020%2020%22%3E%3Cpath%20stroke%3D%22currentColor%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.5%22%20d%3D%22M6%208l4%204%204-4%22%2F%3E%3C%2Fsvg%3E')] bg-[position:right_0.5rem_center] bg-[size:1.1rem_1.1rem] bg-no-repeat cursor-pointer"
+          >
+            <option value="all">TYPES ({graph.nodes.length})</option>
+            {Object.entries(NODE_TYPE_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label.toUpperCase()}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Main Grid: Canvas/List (7 cols) + Node Provenance Inspector & Weight Breakdown (5 cols) */}
+      <div className="grid lg:grid-cols-12 gap-4 sm:gap-8 items-start">
+        <div className="lg:col-span-7 space-y-4">
+          {viewMode === '3d' && (
+            <div className="relative h-[320px] xs:h-[380px] sm:h-[540px] rounded-3xl overflow-hidden border border-nous-border/80 bg-nous-surface shadow-xs">
+              <canvas
+                ref={canvasRef}
+                className="w-full h-full block cursor-grab active:cursor-grabbing"
+              />
+              {/* Floating Legend Overlay */}
+              <div className="absolute top-2.5 left-2.5 px-2 py-1.5 rounded-xl bg-nous-surface/90 backdrop-blur-md border border-nous-border flex items-center gap-2 text-[8px] sm:text-[8.5px] font-mono uppercase tracking-wider text-nous-text pointer-events-none z-10">
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#109E6C]" />
+                  <span>Verified</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#D97706]" />
+                  <span>Proposed</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#DC2626]" />
+                  <span>Excluded</span>
+                </span>
+              </div>
+
+              {/* Active Node & Connected Neighbors 3D HUD */}
+              {selectedNode && (
+                <div className="absolute top-2.5 right-2.5 max-w-[150px] xs:max-w-[180px] sm:max-w-xs px-2.5 py-1.5 sm:py-2.5 rounded-xl sm:rounded-2xl bg-nous-surface/95 backdrop-blur-md border border-[#109E6C]/40 shadow-sm space-y-0.5 z-10">
+                  <div className="flex items-center justify-between gap-1 font-mono text-[7.5px] sm:text-[8.5px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-300">
+                    <span className="truncate">
+                      {CHAMBER_LABELS[selectedNode.sourceChamber || ''] ||
+                        NODE_TYPE_LABELS[selectedNode.nodeType]}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {selectedNode.thumbnailUrl && (
+                      <img
+                        src={selectedNode.thumbnailUrl}
+                        alt={selectedNode.label}
+                        className="w-5 h-5 sm:w-8 sm:h-8 rounded-lg object-cover border border-nous-border shrink-0"
+                      />
+                    )}
+                    <div className="font-serif italic text-xs sm:text-base text-nous-text leading-tight truncate">
+                      {selectedNode.label}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom Node Quick-Select Strip */}
+              <div className="absolute bottom-2 left-2 right-2 sm:bottom-3 sm:left-3 sm:right-3 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl bg-nous-surface/90 backdrop-blur-md border border-nous-border flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+                {filteredNodes.map((n) => {
+                  const active = n.id === selectedNode?.id;
+                  return (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => setSelectedNodeId(n.id)}
+                      className={`px-2.5 py-1 rounded-xl font-serif italic text-[11px] sm:text-xs whitespace-nowrap shrink-0 transition-all border flex items-center gap-1.5 cursor-pointer ${
+                        active
+                          ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                          : 'bg-nous-base text-nous-text border-nous-border hover:border-nous-text'
+                      }`}
+                    >
+                      {n.thumbnailUrl && (
+                        <img
+                          src={n.thumbnailUrl}
+                          alt=""
+                          className="w-3.5 h-3.5 rounded-xs object-cover"
+                        />
+                      )}
+                      <span>{n.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {viewMode === '2d' && (
+            <div className="rounded-3xl border border-nous-border/80 p-2 sm:p-4 h-[320px] xs:h-[380px] sm:h-[520px] relative overflow-hidden bg-nous-surface paper-card shadow-xs">
+              <svg viewBox="0 0 840 520" className="w-full h-full" preserveAspectRatio="xMidYMid meet">
+                {/* Semantic Domain Concentric Rings */}
+                {(Object.keys(SEMANTIC_RING_META) as TasteSemanticRing[]).map(
+                  (ringKey) => {
+                    const r = SEMANTIC_RING_META[ringKey].radius2d;
+                    return (
+                      <g key={ringKey}>
+                        <ellipse
+                          cx={420}
+                          cy={260}
+                          rx={r * 1.25}
+                          ry={r * 0.92}
+                          fill="none"
+                          stroke={
+                            ringKey === 'boundary'
+                              ? '#DC2626'
+                              : ringKey === 'core'
+                              ? '#109E6C'
+                              : isDark
+                              ? '#3F3F46'
+                              : '#D6CEBE'
+                          }
+                          strokeWidth={1}
+                          strokeDasharray="4 4"
+                          opacity={0.55}
+                        />
+                      </g>
+                    );
+                  }
+                )}
+
+                {/* Edges */}
+                {filteredEdges.map((edge) => {
+                  const p1 = nodePositions2D.get(edge.sourceNodeId);
+                  const p2 = nodePositions2D.get(edge.targetNodeId);
+                  if (!p1 || !p2) return null;
+                  return (
+                    <line
+                      key={edge.id}
+                      x1={p1.x}
+                      y1={p1.y}
+                      x2={p2.x}
+                      y2={p2.y}
+                      stroke={
+                        edge.approvalState === 'rejected'
+                          ? '#DC2626'
+                          : edge.approvalState === 'approved'
+                          ? '#109E6C'
+                          : isDark
+                          ? '#71717A'
+                          : '#A8A29E'
+                      }
+                      strokeWidth={1.5}
+                      strokeDasharray={
+                        edge.approvalState === 'proposed' ? '4 4' : undefined
+                      }
+                      opacity={0.7}
+                    />
+                  );
+                })}
+
+                {/* Nodes */}
+                {filteredNodes.map((node) => {
+                  const pos = nodePositions2D.get(node.id);
+                  if (!pos) return null;
+                  const isSelected = node.id === selectedNode?.id;
+                  const isRejected =
+                    node.nodeType === 'rejected_characteristic' ||
+                    node.approvalState === 'rejected';
+                  const isProposed = node.approvalState === 'proposed';
+                  const fill = isRejected
+                    ? '#DC2626'
+                    : isProposed
+                    ? '#D97706'
+                    : isSelected ||
+                      node.approvalState === 'approved' ||
+                      node.approvalState === 'applied'
+                    ? '#109E6C'
+                    : isDark
+                    ? '#F5F5F7'
+                    : '#141413';
+                  return (
+                    <g
+                      key={node.id}
+                      onClick={() => setSelectedNodeId(node.id)}
+                      className="cursor-pointer"
+                    >
+                      <circle
+                        cx={pos.x}
+                        cy={pos.y}
+                        r={isSelected ? 16 : 11}
+                        fill={fill}
+                        stroke={isDark ? '#0D0C0D' : '#FFFFFF'}
+                        strokeWidth={2.5}
+                      />
+                      <text
+                        x={pos.x}
+                        y={pos.y + (isSelected ? 26 : 22)}
+                        textAnchor="middle"
+                        fill={isDark ? '#F5F5F7' : '#141413'}
+                        fontSize="10.5"
+                        fontFamily="Georgia, serif"
+                        fontStyle="italic"
+                      >
+                        {node.label.slice(0, 18)}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+          )}
+
+          {viewMode === 'list' && (
+            <div className="space-y-2.5 max-h-[480px] sm:max-h-[540px] overflow-y-auto pr-1">
+              {filteredNodes.map((node) => {
+                const active = node.id === selectedNode?.id;
+                const isRejected =
+                  node.nodeType === 'rejected_characteristic' ||
+                  node.approvalState === 'rejected';
+                const ring = resolveSemanticRing(node);
+                return (
+                  <button
+                    key={node.id}
+                    type="button"
+                    onClick={() => setSelectedNodeId(node.id)}
+                    className={`w-full text-left rounded-2xl border bg-nous-surface p-3.5 sm:p-4 flex items-center justify-between gap-3 sm:gap-4 transition-all cursor-pointer ${
+                      active
+                        ? 'border-[#109E6C] ring-1 ring-[#109E6C]'
+                        : 'border-nous-border hover:border-nous-text'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {node.thumbnailUrl && (
+                        <img
+                          src={node.thumbnailUrl}
+                          alt={node.label}
+                          className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl object-cover border border-nous-border shrink-0"
+                        />
+                      )}
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[8.5px] sm:text-[9px] uppercase tracking-wider text-nous-subtle">
+                          <span>{NODE_TYPE_LABELS[node.nodeType]}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{SEMANTIC_RING_META[ring].label.split('·')[0]}</span>
+                        </div>
+                        <h3 className="font-serif italic text-lg sm:text-xl text-nous-text truncate">
+                          {node.label}
+                        </h3>
+                        <p className="font-sans text-[11px] sm:text-xs text-nous-subtle line-clamp-1">
+                          {node.description}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 font-mono text-xs text-nous-text font-semibold">
+                      {node.weightBreakdown?.total ?? (node.weight || 5) * 10}%
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Add New Node & Relationship Card */}
+          <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-xs p-4 sm:p-5 space-y-3">
+            <span className="block font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.2em] sm:tracking-[0.22em] text-nous-subtle">
+              ADD CURATORIAL NODE TO GRAPH
+            </span>
+            <div className="flex flex-col sm:grid sm:grid-cols-3 gap-2 sm:gap-2.5">
+              <input
+                type="text"
+                value={newNodeLabel}
+                onChange={(e) => setNewNodeLabel(e.target.value)}
+                placeholder="Node label (e.g. Donald Judd)..."
+                className="rounded-xl bg-nous-base border border-nous-border px-3.5 py-2 sm:py-2.5 text-xs font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+              />
+              <select
+                aria-label="New Node Type"
+                value={newNodeType}
+                onChange={(e) => setNewNodeType(e.target.value as TasteNodeType)}
+                className="rounded-xl bg-nous-base border border-nous-border px-3 py-2 sm:py-2.5 text-[9.5px] sm:text-[10px] font-mono uppercase text-nous-text focus:outline-none focus:border-[#109E6C] cursor-pointer"
+              >
+                {Object.entries(NODE_TYPE_LABELS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleAddManualNode}
+                className="px-4 py-2.5 sm:py-3 rounded-xl bg-[#109E6C] text-white font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-1.5 shadow-sm cursor-pointer hover:opacity-95 transition-opacity"
+              >
+                <Plus size={12} />
+                <span>ANCHOR NODE</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Right 5 Columns (Desktop) / Below Canvas (Mobile): Selected Node Inspector, Provenance, Breakdown & Relationships */}
+        <div className="lg:col-span-5 space-y-6">
+          {selectedNode && (
+            <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-xs p-4 sm:p-7 space-y-5 sm:space-y-6">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.18em] text-nous-subtle">
+                    <span>{NODE_TYPE_LABELS[selectedNode.nodeType]}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {CHAMBER_LABELS[selectedNode.sourceChamber || ''] ||
+                        selectedNode.source.toUpperCase()}
+                    </span>
+                  </div>
+                  <h2 className="font-serif italic text-2xl sm:text-3xl text-nous-text truncate">
+                    {selectedNode.label}
+                  </h2>
+                </div>
+
+                <span
+                  className={`px-2.5 py-1 rounded-lg font-mono text-[8.5px] sm:text-[9px] font-semibold uppercase tracking-wider shrink-0 ${
+                    selectedNode.nodeType === 'rejected_characteristic' ||
+                    selectedNode.approvalState === 'rejected'
+                      ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30'
+                      : selectedNode.approvalState === 'approved' ||
+                        selectedNode.approvalState === 'applied'
+                      ? 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/40'
+                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                  }`}
+                >
+                  {selectedNode.approvalState}
+                </span>
+              </div>
+
+              {/* Live Artifact Receipt Card */}
+              <div className="p-3.5 sm:p-4 rounded-2xl bg-nous-base border border-nous-border space-y-2.5">
+                <div className="flex items-center justify-between font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.18em] text-nous-subtle">
+                  <span>ARTIFACT PROVENANCE RECEIPT</span>
+                  <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold truncate ml-2">
+                    {selectedNode.accessionCode ||
+                      SEMANTIC_RING_META[resolveSemanticRing(selectedNode)].label.split('·')[0]}
+                  </span>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  {selectedNode.thumbnailUrl && (
+                    <img
+                      src={selectedNode.thumbnailUrl}
+                      alt={selectedNode.label}
+                      className="w-14 h-16 sm:w-16 sm:h-20 rounded-xl object-cover border border-nous-border shrink-0"
+                    />
+                  )}
+                  <div className="space-y-1 min-w-0">
+                    <p className="font-serif italic text-sm sm:text-base text-nous-text leading-snug">
+                      “{selectedNode.description}”
+                    </p>
+                    <p className="font-sans text-[11px] sm:text-xs text-nous-subtle">
+                      {selectedNode.provenanceNote}
+                    </p>
+                  </div>
+                </div>
+
+                {(selectedNode.nodeType === 'rejected_characteristic' ||
+                  selectedNode.approvalState === 'rejected') && (
+                  <p className="font-mono text-[9.5px] text-red-600 dark:text-red-400 flex items-center gap-1.5 pt-1">
+                    <ShieldAlert size={12} className="shrink-0" />
+                    <span>
+                      Excluded Boundary: Never used as a positive generation influence.
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              {/* Node Weight & Influence Breakdown */}
+              {selectedBreakdown && (
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-nous-base border border-nous-border space-y-2.5">
+                  <div className="flex items-center justify-between font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.18em]">
+                    <span className="text-nous-subtle flex items-center gap-1.5">
+                      <Layers size={11} className="text-[#109E6C]" />
+                      <span>INFLUENCE WEIGHT BREAKDOWN</span>
+                    </span>
+                    <span className="font-bold text-nous-text">
+                      {selectedBreakdown.total} / 100
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="space-y-1">
+                      <div className="flex justify-between font-mono text-[8.5px] sm:text-[9px] text-nous-subtle">
+                        <span>Explicit Curatorial Approval (Max 40)</span>
+                        <span className="text-nous-text font-semibold">
+                          {selectedBreakdown.explicitApproval}/40
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-nous-surface overflow-hidden">
+                        <div
+                          className="h-full bg-[#109E6C]"
+                          style={{
+                            width: `${(selectedBreakdown.explicitApproval / 40) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between font-mono text-[8.5px] sm:text-[9px] text-nous-subtle">
+                        <span>Cross-Chamber Recurrence & Edges (Max 35)</span>
+                        <span className="text-nous-text font-semibold">
+                          {selectedBreakdown.crossChamberRecurrence}/35
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-nous-surface overflow-hidden">
+                        <div
+                          className="h-full bg-[#109E6C]"
+                          style={{
+                            width: `${(selectedBreakdown.crossChamberRecurrence / 35) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between font-mono text-[8.5px] sm:text-[9px] text-nous-subtle">
+                        <span>Aesthetic Dossier Alignment (Max 25)</span>
+                        <span className="text-nous-text font-semibold">
+                          {selectedBreakdown.dossierAlignment}/25
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-nous-surface overflow-hidden">
+                        <div
+                          className="h-full bg-[#109E6C]"
+                          style={{
+                            width: `${(selectedBreakdown.dossierAlignment / 25) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Approve / Reject Decision Controls */}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => handleNodeDecision(selectedNode.id, 'approved')}
+                  className={`py-2.5 px-3 sm:px-4 rounded-xl font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] sm:tracking-[0.18em] flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    selectedNode.approvalState === 'approved' ||
+                    selectedNode.approvalState === 'applied'
+                      ? 'bg-[#109E6C] text-white'
+                      : 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]'
+                  }`}
+                >
+                  <Check size={13} />
+                  <span>APPROVE NODE</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleNodeDecision(selectedNode.id, 'rejected')}
+                  className="py-2.5 px-3 sm:px-4 rounded-xl border border-red-400/50 text-red-600 dark:text-red-400 hover:bg-red-500/10 font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] sm:tracking-[0.18em] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                >
+                  <X size={13} />
+                  <span>MARK EXCLUDED</span>
+                </button>
+              </div>
+
+              {/* Connected Edges */}
+              <div className="space-y-2.5 pt-3.5 border-t border-nous-border">
+                <span className="block font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.2em] text-nous-subtle font-semibold">
+                  TYPED RELATIONSHIPS ({connectedEdges.length})
+                </span>
+                <div className="space-y-1.5 max-h-40 sm:max-h-48 overflow-y-auto pr-1 no-scrollbar">
+                  {connectedEdges.map((edge) => {
+                    const otherId =
+                      edge.sourceNodeId === selectedNode.id
+                        ? edge.targetNodeId
+                        : edge.sourceNodeId;
+                    const otherNode = graph.nodes.find((n) => n.id === otherId);
+                    return (
+                      <div
+                        key={edge.id}
+                        onClick={() => otherNode && setSelectedNodeId(otherNode.id)}
+                        className="p-2.5 sm:p-3 rounded-2xl bg-nous-base border border-nous-border space-y-0.5 cursor-pointer hover:border-[#109E6C] transition-colors"
+                      >
+                        <div className="flex items-center justify-between text-[9.5px] sm:text-[10px] font-mono uppercase">
+                          <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold truncate mr-2">
+                            {edge.relation.replace('_', ' ')} → {otherNode?.label}
+                          </span>
+                          <span className="text-nous-subtle shrink-0">{edge.approvalState}</span>
+                        </div>
+                        <p className="font-serif italic text-xs text-nous-subtle truncate">
+                          {edge.rationale}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Add Edge from Selected Node */}
+                <div className="pt-2 flex flex-col sm:flex-row gap-2">
+                  <select
+                    aria-label="Relationship Type"
+                    value={newEdgeRelation}
+                    onChange={(e) =>
+                      setNewEdgeRelation(e.target.value as TasteEdgeRelation)
+                    }
+                    className="rounded-xl bg-nous-base border border-nous-border px-3 py-1.5 text-[9.5px] font-mono uppercase text-nous-text cursor-pointer"
+                  >
+                    <option value="references">references</option>
+                    <option value="resembles">resembles</option>
+                    <option value="contrasts">contrasts</option>
+                    <option value="influenced">influenced</option>
+                    <option value="appears_in">appears_in</option>
+                    <option value="derived_from">derived_from</option>
+                  </select>
+
+                  <select
+                    aria-label="Target Node"
+                    value={newEdgeTargetId}
+                    onChange={(e) => setNewEdgeTargetId(e.target.value)}
+                    className="flex-1 rounded-xl bg-nous-base border border-nous-border px-3 py-1.5 text-[9.5px] font-mono text-nous-text cursor-pointer truncate"
+                  >
+                    <option value="">Select target node...</option>
+                    {graph.nodes
+                      .filter((n) => n.id !== selectedNode.id)
+                      .map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.label}
+                        </option>
+                      ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={handleLinkToTarget}
+                    className="px-3.5 py-1.5 rounded-xl bg-[#109E6C] text-white font-mono text-[9px] uppercase tracking-wider font-semibold cursor-pointer shrink-0"
+                  >
+                    Link
+                  </button>
+                </div>
+              </div>
+
+              {/* Launch Scry Discovery from Selected Node */}
+              <button
+                type="button"
+                onClick={() => onExploreInScry?.(selectedNode.label)}
+                className="w-full py-2.5 sm:py-3 px-4 sm:px-5 rounded-xl bg-nous-text text-nous-base font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.18em] sm:tracking-[0.22em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <Compass size={13} />
+                <span className="truncate">SCRY LINEAGE FOR “{selectedNode.label.slice(0, 18)}”</span>
+                <Sparkles size={12} />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* MIO CONSENT & APPROVAL GATEWAY MODAL */}
+      <MioApprovalGatewayModal
+        isOpen={isMioGatewayOpen}
+        onClose={() => setIsMioGatewayOpen(false)}
+      />
+    </div>
+  );
+};

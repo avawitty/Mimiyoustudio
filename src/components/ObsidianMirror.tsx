@@ -1,0 +1,1058 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  RefreshCw,
+  Bookmark,
+  Check,
+  Loader2,
+  Compass,
+  Sparkles,
+  Shield,
+  Copy,
+  Code2,
+  ChevronDown,
+  ChevronUp,
+  BookOpen,
+  ArrowUpRight,
+} from 'lucide-react';
+import { addToPocket } from '../services/firebase';
+import { generateContemplativeMirrorReading } from '../services/geminiService';
+import {
+  getLocalTasteVersions,
+  getLocalAnchors,
+  getLocalMirrorReadings,
+  saveLocalMirrorReading,
+} from '../services/localArchive';
+import { useUser } from '../contexts/UserContext';
+import { MirrorReading } from '../types';
+import {
+  buildMirrorReadingJsonLd,
+  CANONICAL_SITE_JSONLD_FALLBACK,
+  DETERMINISTIC_MIRROR_EPIGRAPH,
+  inspectSilveredSchema,
+  resolveSiteGraphEntityGuide,
+  SilveredSchemaReport,
+  SiteGraphChamberTarget,
+  SiteGraphEntityLink,
+} from '../utils/silveredSchema';
+import { proposeLexiconTerm } from '../utils/unratifiedLexicon';
+
+interface ObsidianMirrorProps {
+  onExploreInScry?: (seed: string) => void;
+  onOpenArticle?: (slug: string) => void;
+  onNavigateChamber?: (chamber: SiteGraphChamberTarget) => void;
+}
+
+type MirrorChamberMode = 'obsidian-reading' | 'site-graph';
+
+export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
+  onExploreInScry,
+  onOpenArticle,
+  onNavigateChamber,
+}) => {
+  const { user, profile } = useUser();
+  const uid = user?.uid || 'ghost_user';
+
+  // Primary view: Obsidian Reading (first); Secondary view: Site Graph (expandable entities & definitions)
+  const [chamberMode, setChamberMode] = useState<MirrorChamberMode>('obsidian-reading');
+  const [expandedEntityId, setExpandedEntityId] = useState<string | null>(null);
+  const [showDeclaredJsonLd, setShowDeclaredJsonLd] = useState(false);
+  const [showReadingJsonLd, setShowReadingJsonLd] = useState(false);
+
+  const [siteJsonLdRaw, setSiteJsonLdRaw] = useState<string | null>(null);
+  const [siteLoadStatus, setSiteLoadStatus] = useState<'loaded-live' | 'loaded-fallback'>(
+    'loaded-fallback'
+  );
+  const [copiedSiteJsonLd, setCopiedSiteJsonLd] = useState(false);
+  const [copiedReadingJsonLd, setCopiedReadingJsonLd] = useState(false);
+
+  // Obsidian Contemplative Reading state (opt-in synthesis — never runs AI on Site Graph open)
+  const [personalizationEnabled, setPersonalizationEnabled] = useState(true);
+  const [reading, setReading] = useState<MirrorReading | null>(null);
+  const [history, setHistory] = useState<MirrorReading[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [isArchiving, setIsArchiving] = useState(false);
+  const [isArchived, setIsArchived] = useState(false);
+  const [isProposedToLexicon, setIsProposedToLexicon] = useState(false);
+
+  // Load real public/mimi-you.jsonld artifact deterministically
+  useEffect(() => {
+    let active = true;
+    if (typeof fetch === 'function') {
+      fetch('/mimi-you.jsonld', { headers: { Accept: 'application/ld+json, application/json' } })
+        .then(async (res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const text = await res.text();
+          JSON.parse(text);
+          if (active) {
+            setSiteJsonLdRaw(text);
+            setSiteLoadStatus('loaded-live');
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setSiteJsonLdRaw(JSON.stringify(CANONICAL_SITE_JSONLD_FALLBACK, null, 2));
+            setSiteLoadStatus('loaded-fallback');
+          }
+        });
+    } else {
+      setSiteJsonLdRaw(JSON.stringify(CANONICAL_SITE_JSONLD_FALLBACK, null, 2));
+      setSiteLoadStatus('loaded-fallback');
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Load cached contemplative history locally (zero automatic AI calls on mount)
+  useEffect(() => {
+    const existing = getLocalMirrorReadings(uid);
+    setHistory(existing);
+    setReading(existing[0] || null);
+  }, [uid]);
+
+  const siteSchemaReport: SilveredSchemaReport = useMemo(
+    () =>
+      inspectSilveredSchema(siteJsonLdRaw || CANONICAL_SITE_JSONLD_FALLBACK, {
+        sourceLabel:
+          siteLoadStatus === 'loaded-live'
+            ? '/mimi-you.jsonld'
+            : 'mimi-you.jsonld (canonical)',
+        sourceKind: 'site-graph',
+      }),
+    [siteJsonLdRaw, siteLoadStatus]
+  );
+
+  const readingJsonLdString = useMemo(() => {
+    if (!reading) return '';
+    return JSON.stringify(buildMirrorReadingJsonLd(reading), null, 2);
+  }, [reading]);
+
+  const invokeContemplativeReading = async () => {
+    setLoading(true);
+    setIsArchived(false);
+    setIsProposedToLexicon(false);
+    try {
+      const versions = getLocalTasteVersions(uid);
+      const latestApproved = versions.find(
+        (v) => v.approvalState === 'approved' || v.approvalState === 'applied'
+      );
+      const anchors = getLocalAnchors(uid)
+        .filter((a) => a.approvalState === 'approved')
+        .map((a) => a.label);
+
+      const generated = await generateContemplativeMirrorReading({
+        ownerId: uid,
+        personalizationEnabled,
+        approvedSummary: latestApproved?.styleDna.summaryStatement,
+        recentTitles: anchors,
+      });
+
+      const updatedHistory = saveLocalMirrorReading(uid, generated);
+      setReading(generated);
+      setHistory(updatedHistory);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleArchiveReading = async () => {
+    if (!reading || isArchiving || isArchived) return;
+    setIsArchiving(true);
+    try {
+      await addToPocket(uid, 'mirror_reading', {
+        omenText: `${reading.todaysMotif.title} — ${reading.reflectiveInterpretation}`,
+        mirrorReading: reading,
+        userHandle: profile?.handle || 'subject_01',
+        colors: profile?.tasteProfile?.primary_palette || ['#141413', '#FBF9F5'],
+      });
+      setIsArchived(true);
+    } finally {
+      setIsArchiving(false);
+    }
+  };
+
+  const handleCopyText = async (text: string, which: 'site' | 'reading') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (which === 'site') {
+        setCopiedSiteJsonLd(true);
+        setTimeout(() => setCopiedSiteJsonLd(false), 2000);
+      } else {
+        setCopiedReadingJsonLd(true);
+        setTimeout(() => setCopiedReadingJsonLd(false), 2000);
+      }
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleEntityLinkClick = (link: SiteGraphEntityLink) => {
+    if (link.kind === 'article' && link.articleSlug) {
+      if (onOpenArticle) {
+        onOpenArticle(link.articleSlug);
+      } else if (typeof window !== 'undefined') {
+        window.history.pushState({}, '', `/z/${link.articleSlug}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }
+      return;
+    }
+    if (link.kind === 'chamber' && link.chamber && onNavigateChamber) {
+      onNavigateChamber(link.chamber);
+    }
+  };
+
+  const toggleEntityExpansion = (entityId: string) => {
+    setExpandedEntityId((prev) => (prev === entityId ? null : entityId));
+  };
+
+  const focusAndExpandEntity = (entityId: string) => {
+    setExpandedEntityId(entityId);
+    if (typeof document !== 'undefined') {
+      const target = document.getElementById(`site-graph-entity-${encodeURIComponent(entityId)}`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+  };
+
+  return (
+    <div
+      data-testid="obsidian-mirror-observatory"
+      className="bg-black text-white min-h-[88vh] rounded-3xl border border-neutral-800/90 p-5 sm:p-10 md:p-12 max-w-6xl mx-auto my-6 space-y-10 shadow-lg relative overflow-hidden"
+    >
+      {/* Subtle Top Monochromatic Glow */}
+      <div className="pointer-events-none absolute inset-0 opacity-15 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-neutral-700 via-black to-black" />
+
+      {/* Clean Minimal Header */}
+      <header className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-neutral-800 pb-7">
+        <div className="space-y-2">
+          <span className="block text-[10px] font-mono uppercase tracking-[0.26em] text-neutral-400">
+            CHAMBER 06 · {chamberMode === 'obsidian-reading' ? 'CONTEMPLATIVE DAILY SYNTHESIS' : 'THE SILVERED SCHEMA'}
+          </span>
+          <h1 className="font-serif text-4xl sm:text-5xl md:text-6xl italic text-white tracking-tight">
+            The Obsidian Mirror
+          </h1>
+        </div>
+
+        {/* Focused Two-Mode Switch: Obsidian Reading (First) & Site Graph */}
+        <div className="flex flex-wrap items-center gap-2.5" role="tablist" aria-label="Obsidian Mirror mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={chamberMode === 'obsidian-reading'}
+            data-testid="mirror-mode-reading"
+            onClick={() => setChamberMode('obsidian-reading')}
+            className={`px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] transition-all whitespace-nowrap cursor-pointer ${
+              chamberMode === 'obsidian-reading'
+                ? 'bg-neutral-900 text-emerald-400 border-emerald-500/40 shadow-xs'
+                : 'bg-black text-neutral-400 border-neutral-800 hover:text-neutral-200'
+            }`}
+          >
+            Obsidian Reading
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={chamberMode === 'site-graph'}
+            data-testid="mirror-mode-site-graph"
+            onClick={() => setChamberMode('site-graph')}
+            className={`px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] transition-all whitespace-nowrap cursor-pointer ${
+              chamberMode === 'site-graph'
+                ? 'bg-neutral-900 text-emerald-400 border-emerald-500/40 shadow-xs'
+                : 'bg-black text-neutral-400 border-neutral-800 hover:text-neutral-200'
+            }`}
+          >
+            Site Graph
+          </button>
+        </div>
+      </header>
+
+      {/* ===================================================================== */}
+      {/* PRIMARY VIEW: SITE GRAPH (mimi-you.jsonld)                            */}
+      {/* ===================================================================== */}
+      {chamberMode === 'site-graph' && (
+        <section
+          data-testid="silvered-reading-reflection"
+          className="relative z-10 space-y-10"
+          aria-label="Site Graph Reflection"
+        >
+          {/* Classic Split Mirror Card */}
+          <div className="bg-neutral-950 border border-neutral-800/90 rounded-3xl p-6 sm:p-10 md:p-12 grid lg:grid-cols-12 gap-10 md:gap-12 items-center shadow-md">
+            {/* Left 5 Columns: Signature Circular Obsidian Emblem */}
+            <div className="lg:col-span-5 flex flex-col items-center space-y-5 min-w-0">
+              <div className="w-64 h-64 sm:w-80 sm:h-80 rounded-full bg-black border border-neutral-800 shadow-lg flex flex-col items-center justify-center p-7 sm:p-8 text-center relative overflow-hidden">
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-25"
+                  style={{
+                    backgroundImage:
+                      'radial-gradient(circle at 50% 35%, rgba(16,158,108,0.4), transparent 70%)',
+                  }}
+                />
+                <span className="font-mono text-[8px] uppercase tracking-[0.2em] text-neutral-400 mb-3 relative z-10 whitespace-nowrap">
+                  SITE GRAPH · {siteSchemaReport.sourceLabel}
+                </span>
+                <p
+                  data-testid="mirror-deterministic-epigraph"
+                  className="font-serif italic text-xl sm:text-2xl text-white leading-snug relative z-10 text-balance"
+                >
+                  “{DETERMINISTIC_MIRROR_EPIGRAPH}”
+                </p>
+                <p className="mt-3 font-mono text-[9.5px] uppercase tracking-[0.18em] text-neutral-300 relative z-10 tabular-nums">
+                  {siteSchemaReport.reflection.extractedNodeCount} ENTITIES ·{' '}
+                  {siteSchemaReport.reflection.relationships.length} RELATIONS
+                </p>
+                <span className="mt-4 inline-block px-3.5 py-1 rounded-full border border-neutral-700 font-mono text-[8.5px] uppercase tracking-[0.22em] text-emerald-400 relative z-10 bg-black/70">
+                  {siteSchemaReport.reflection.errorCount === 0
+                    ? 'SCHEMA VERIFIED'
+                    : `${siteSchemaReport.reflection.errorCount} ERRORS`}
+                </span>
+              </div>
+
+              <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 text-center text-balance max-w-xs">
+                DETERMINISTIC REFLECTION · ZERO GENERATIVE AI
+              </span>
+            </div>
+
+            {/* Right 7 Columns: Clean Numbered Site Graph Breakdown */}
+            <div className="lg:col-span-7 space-y-6 min-w-0">
+              {/* 01 · Principal Site Entities (clickable to expand full entry) */}
+              <div className="space-y-3 border-b border-neutral-800 pb-5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.24em] text-emerald-400">
+                    01 · PRINCIPAL SITE ENTITIES
+                  </span>
+                  <span className="font-mono text-[9px] text-neutral-400 tabular-nums shrink-0">
+                    {siteSchemaReport.reflection.graphDigest}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-neutral-800/80">
+                  {siteSchemaReport.reflection.principalEntities.map((entity) => {
+                    const entityKey = entity.id || entity.primaryType;
+                    return (
+                      <button
+                        key={entityKey}
+                        type="button"
+                        data-testid={`principal-entity-${entity.primaryType}`}
+                        onClick={() => focusAndExpandEntity(entityKey)}
+                        className="w-full text-left py-3 first:pt-1 last:pb-0 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1.5 group cursor-pointer"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-baseline gap-2.5">
+                            <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-emerald-400">
+                              {entity.primaryType}
+                            </span>
+                            <span className="font-serif italic text-xl text-white group-hover:text-emerald-300 transition-colors">
+                              {entity.name}
+                            </span>
+                          </div>
+                          {entity.description && (
+                            <p className="font-sans text-xs text-neutral-400 leading-relaxed max-w-xl">
+                              {entity.description}
+                            </p>
+                          )}
+                        </div>
+                        <span className="font-mono text-[9.5px] text-neutral-500 group-hover:text-emerald-400 transition-colors shrink-0">
+                          {entity.id?.replace('https://www.mimi.you', '')}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 02 · Extracted Relationships */}
+              <div className="space-y-2.5 border-b border-neutral-800 pb-5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.22em] text-neutral-400">
+                    02 · EXTRACTED RELATIONSHIPS
+                  </span>
+                  <span className="font-mono text-[9px] text-neutral-500 tabular-nums shrink-0">
+                    {siteSchemaReport.reflection.relationships.length} RESOLVED EDGES
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  {siteSchemaReport.reflection.relationships.map((rel, idx) => (
+                    <div
+                      key={`${rel.sourceId}-${rel.predicate}-${rel.targetId}-${idx}`}
+                      className="flex flex-wrap items-baseline justify-between gap-2 text-xs py-1"
+                    >
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        <button
+                          type="button"
+                          onClick={() => focusAndExpandEntity(rel.sourceId)}
+                          className="font-serif italic text-base text-white hover:text-emerald-300 transition-colors cursor-pointer"
+                        >
+                          {rel.sourceLabel}
+                        </button>
+                        <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-emerald-400">
+                          {rel.predicate}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => focusAndExpandEntity(rel.targetId)}
+                          className="font-serif italic text-base text-neutral-300 hover:text-emerald-300 transition-colors cursor-pointer"
+                        >
+                          {rel.targetLabel || rel.targetId}
+                        </button>
+                      </div>
+                      <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-neutral-500">
+                        {rel.targetResolved ? 'Resolved' : 'External'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 03 · Validation Summary + Declared JSON-LD Actions */}
+              <div className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] font-semibold uppercase tracking-[0.24em]">
+                  <span className="text-emerald-400">03 · STRUCTURAL VALIDATION</span>
+                  <span className="text-neutral-400 tabular-nums">
+                    {siteSchemaReport.reflection.errorCount} ERRORS ·{' '}
+                    {siteSchemaReport.reflection.warningCount} WARNINGS
+                  </span>
+                </div>
+                {siteSchemaReport.reflection.findings.length === 0 ? (
+                  <p className="font-serif italic text-base text-neutral-200 leading-relaxed">
+                    All declared site entities carry canonical @id URIs, supported Schema.org
+                    types, and resolved internal graph references.
+                  </p>
+                ) : (
+                  <ul className="space-y-1 text-xs text-neutral-300">
+                    {siteSchemaReport.reflection.findings.map((f) => (
+                      <li key={f.id}>
+                        <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-amber-400 mr-2">
+                          {f.code}
+                        </span>
+                        {f.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Action Bar: Inspect / Copy Declared JSON-LD */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  data-testid="toggle-site-jsonld"
+                  onClick={() => setShowDeclaredJsonLd((v) => !v)}
+                  className="px-5 py-2.5 rounded-full border border-neutral-700 bg-neutral-900 text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-neutral-800 transition-colors cursor-pointer"
+                >
+                  <Code2 size={13} className="text-emerald-400" />
+                  <span>{showDeclaredJsonLd ? 'Hide Declared JSON-LD' : 'Inspect Declared JSON-LD'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyText(siteSchemaReport.declaration.rawJson, 'site')}
+                  className="px-5 py-2.5 rounded-full bg-white text-black hover:bg-neutral-200 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  {copiedSiteJsonLd ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{copiedSiteJsonLd ? 'Copied JSON-LD' : 'Copy Site JSON-LD'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Collapsible Declared Site JSON-LD Drawer */}
+          {showDeclaredJsonLd && (
+            <div
+              data-testid="silvered-reading-declaration"
+              className="rounded-3xl border border-neutral-800 bg-neutral-950 p-6 sm:p-8 space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-emerald-400">
+                  DECLARED JSON-LD · {siteSchemaReport.sourceLabel}
+                </span>
+                <span className="font-mono text-[9.5px] text-neutral-500 tabular-nums">
+                  {siteSchemaReport.declaration.declaredNodeCount} NODES
+                </span>
+              </div>
+              <pre className="rounded-2xl border border-neutral-800 bg-black p-5 overflow-x-auto font-mono text-xs leading-relaxed text-neutral-200 max-h-[440px]">
+                <code>{siteSchemaReport.declaration.rawJson}</code>
+              </pre>
+            </div>
+          )}
+
+          {/* Expandable Site Graph Entities & Definitions Directory */}
+          <section className="space-y-4 pt-2 border-t border-neutral-800">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="block font-mono text-[10px] uppercase tracking-[0.24em] text-neutral-400">
+                SITE GRAPH ENTITIES ({siteSchemaReport.reflection.entities.length})
+              </span>
+              <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">
+                SELECT ANY ENTRY FOR DEFINITION & LINKED ARTICLES
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+              {siteSchemaReport.reflection.entities.map((entity, idx) => {
+                const entityKey = entity.id || `entity_${idx}`;
+                const guide = resolveSiteGraphEntityGuide(
+                  entity,
+                  siteSchemaReport.reflection.relationships
+                );
+                const isExpanded = expandedEntityId === entityKey;
+                const slugId = guide.shortFragment.replace(/^#/, '');
+
+                return (
+                  <article
+                    key={entityKey}
+                    id={`site-graph-entity-${encodeURIComponent(entityKey)}`}
+                    data-testid={`site-graph-entity-${slugId || idx}`}
+                    className={`rounded-2xl border transition-colors min-w-0 overflow-hidden ${
+                      isExpanded
+                        ? 'border-emerald-500/50 bg-neutral-950 md:col-span-2'
+                        : 'border-neutral-800 bg-neutral-950 hover:border-neutral-700'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() => toggleEntityExpansion(entityKey)}
+                      className="w-full text-left p-5 space-y-2 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-widest text-neutral-400">
+                        <span className="text-emerald-400">{entity.types.join(', ')}</span>
+                        <span className="inline-flex items-center gap-2 shrink-0">
+                          <span className="tabular-nums">{entity.properties.length} props</span>
+                          {isExpanded ? (
+                            <ChevronUp size={13} className="text-emerald-400" />
+                          ) : (
+                            <ChevronDown size={13} className="text-neutral-500" />
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <p className="font-serif italic text-xl sm:text-2xl text-white">
+                          {entity.name}
+                        </p>
+                        <span className="font-mono text-[10px] text-neutral-500 truncate max-w-full">
+                          {guide.shortFragment}
+                        </span>
+                      </div>
+
+                      {!isExpanded && (
+                        <p className="font-sans text-xs text-neutral-400 line-clamp-2 leading-relaxed">
+                          {guide.definition}
+                        </p>
+                      )}
+                    </button>
+
+                    {isExpanded && (
+                      <div
+                        data-testid={`site-graph-entity-panel-${slugId || idx}`}
+                        className="px-5 pb-6 pt-1 border-t border-neutral-800/80 space-y-5"
+                      >
+                        {/* Definition Block */}
+                        <div className="pt-4 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.22em]">
+                            <span className="text-emerald-400">DEFINITION</span>
+                            <span className="text-neutral-500">
+                              {guide.definitionSource === 'declared-jsonld'
+                                ? 'DECLARED IN MIMI-YOU.JSONLD'
+                                : 'EDITORIAL GLOSSARY'}
+                            </span>
+                          </div>
+                          <p className="font-serif italic text-lg sm:text-xl text-white leading-relaxed">
+                            {guide.definition}
+                          </p>
+                          {guide.editorialNote && (
+                            <p className="font-sans text-xs sm:text-sm text-neutral-400 leading-relaxed">
+                              {guide.editorialNote}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Associated Articles & Chambers */}
+                        {guide.links.length > 0 && (
+                          <div className="space-y-2.5 pt-3 border-t border-neutral-800/80">
+                            <span className="block font-mono text-[9px] uppercase tracking-[0.22em] text-neutral-400">
+                              ASSOCIATED ARTICLES & CHAMBERS
+                            </span>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              {guide.links.map((link) =>
+                                link.kind === 'external' && link.href ? (
+                                  <a
+                                    key={`${link.kind}-${link.label}`}
+                                    href={link.href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="p-3.5 rounded-xl border border-neutral-800 bg-black hover:border-emerald-500/50 transition-colors flex items-center justify-between gap-3 group min-w-0"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className="block font-serif italic text-base text-white group-hover:text-emerald-300 truncate">
+                                        {link.label}
+                                      </span>
+                                      <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-neutral-500 truncate">
+                                        {link.subtitle}
+                                      </span>
+                                    </div>
+                                    <ArrowUpRight
+                                      size={14}
+                                      className="text-neutral-500 group-hover:text-emerald-400 shrink-0"
+                                    />
+                                  </a>
+                                ) : (
+                                  <button
+                                    key={`${link.kind}-${link.label}`}
+                                    type="button"
+                                    data-testid={
+                                      link.articleSlug
+                                        ? `entity-link-article-${link.articleSlug}`
+                                        : link.chamber
+                                        ? `entity-link-chamber-${link.chamber}`
+                                        : undefined
+                                    }
+                                    onClick={() => handleEntityLinkClick(link)}
+                                    className="p-3.5 rounded-xl border border-neutral-800 bg-black hover:border-emerald-500/50 transition-colors flex items-center justify-between gap-3 text-left group min-w-0 cursor-pointer"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className="flex items-center gap-1.5 font-serif italic text-base text-white group-hover:text-emerald-300 truncate">
+                                        {link.kind === 'article' && (
+                                          <BookOpen size={13} className="text-emerald-400 shrink-0" />
+                                        )}
+                                        <span className="truncate">{link.label}</span>
+                                      </span>
+                                      <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-neutral-500 truncate">
+                                        {link.subtitle}
+                                      </span>
+                                    </div>
+                                    <ArrowUpRight
+                                      size={14}
+                                      className="text-neutral-500 group-hover:text-emerald-400 shrink-0"
+                                    />
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Declared Properties & Connected Graph Edges */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3 border-t border-neutral-800/80">
+                          <div className="space-y-2 min-w-0">
+                            <span className="block font-mono text-[9px] uppercase tracking-[0.22em] text-neutral-400">
+                              DECLARED PROPERTIES ({entity.properties.length})
+                            </span>
+                            <dl className="divide-y divide-neutral-800/70 rounded-xl border border-neutral-800/80 bg-black px-3.5">
+                              {entity.properties.map((prop) => (
+                                <div
+                                  key={`${prop.key}-${prop.value}`}
+                                  className="py-2 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 text-xs min-w-0"
+                                >
+                                  <dt className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-neutral-500 shrink-0">
+                                    {prop.key}
+                                  </dt>
+                                  <dd className="font-mono text-[10.5px] text-neutral-200 break-words sm:text-right min-w-0">
+                                    {prop.value}
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </div>
+
+                          <div className="space-y-2 min-w-0">
+                            <span className="block font-mono text-[9px] uppercase tracking-[0.22em] text-neutral-400">
+                              GRAPH CONNECTIONS ({guide.outgoing.length + guide.incoming.length})
+                            </span>
+                            {guide.outgoing.length + guide.incoming.length === 0 ? (
+                              <p className="font-sans text-xs text-neutral-500">
+                                No internal graph references declared for this node.
+                              </p>
+                            ) : (
+                              <div className="space-y-1.5 rounded-xl border border-neutral-800/80 bg-black p-3.5">
+                                {guide.outgoing.map((rel, rIdx) => (
+                                  <div
+                                    key={`out-${rel.predicate}-${rel.targetId}-${rIdx}`}
+                                    className="flex flex-wrap items-baseline gap-x-2 text-xs"
+                                  >
+                                    <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-emerald-400">
+                                      {rel.predicate} →
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => focusAndExpandEntity(rel.targetId)}
+                                      className="font-serif italic text-sm text-neutral-200 hover:text-emerald-300 transition-colors cursor-pointer"
+                                    >
+                                      {rel.targetLabel || rel.targetId}
+                                    </button>
+                                  </div>
+                                ))}
+                                {guide.incoming.map((rel, rIdx) => (
+                                  <div
+                                    key={`in-${rel.sourceId}-${rel.predicate}-${rIdx}`}
+                                    className="flex flex-wrap items-baseline gap-x-2 text-xs"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => focusAndExpandEntity(rel.sourceId)}
+                                      className="font-serif italic text-sm text-neutral-200 hover:text-emerald-300 transition-colors cursor-pointer"
+                                    >
+                                      {rel.sourceLabel}
+                                    </button>
+                                    <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-neutral-500">
+                                      {rel.predicate} → this
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="font-mono text-[9.5px] text-neutral-500 break-all pt-1">
+                          @id: {entity.id || 'Missing @id'}
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        </section>
+      )}
+
+      {/* ===================================================================== */}
+      {/* SECONDARY VIEW: OBSIDIAN READING + RETURN JSON-LD                     */}
+      {/* ===================================================================== */}
+      {chamberMode === 'obsidian-reading' && (
+        <section
+          data-testid="silvered-reading-interpretation"
+          className="relative z-10 space-y-8"
+          aria-label="Obsidian Contemplative Reading"
+        >
+          {/* Personalization & Alignment Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <p className="font-serif italic text-base sm:text-lg text-neutral-300">
+              Mimi is an instrument of interpretation. Not an authority on the interpreted.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPersonalizationEnabled(!personalizationEnabled)}
+                className={`px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-all cursor-pointer ${
+                  personalizationEnabled
+                    ? 'bg-neutral-900 text-emerald-400 border-emerald-500/40 shadow-xs'
+                    : 'bg-black text-neutral-400 border-neutral-800'
+                }`}
+              >
+                <Shield size={12} />
+                <span>
+                  {personalizationEnabled
+                    ? 'PERSONALIZATION: ENABLED'
+                    : 'PERSONALIZATION: NEUTRAL'}
+                </span>
+              </button>
+
+              {reading && (
+                <span className="px-4 py-2 rounded-full bg-neutral-900 border border-neutral-800 font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-300">
+                  ALIGNMENT: {(reading.qualitativeAlignment || 'CALIBRATED').toUpperCase()}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {!reading ? (
+            <div className="bg-neutral-950 border border-neutral-800/90 rounded-3xl p-8 sm:p-12 flex flex-col items-center text-center space-y-6 shadow-md">
+              <div className="w-56 h-56 rounded-full bg-black border border-neutral-800 shadow-lg flex flex-col items-center justify-center p-7 text-center relative overflow-hidden">
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-25"
+                  style={{
+                    backgroundImage:
+                      'radial-gradient(circle at 50% 35%, rgba(16,158,108,0.4), transparent 70%)',
+                  }}
+                />
+                <span className="font-mono text-[8px] uppercase tracking-[0.26em] text-neutral-400 mb-2 relative z-10">
+                  OBSIDIAN SPECIMEN · STANDBY
+                </span>
+                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-200 leading-relaxed relative z-10">
+                  A SINGLE, OBSIDIAN-BLACK LEAF RESTING ON A BLOCK OF POROUS WHITE TRAVERTINE
+                  STONE.
+                </p>
+              </div>
+
+              <div className="space-y-2 max-w-md">
+                <h2 className="font-serif italic text-3xl text-white">
+                  Generate Today’s Reading
+                </h2>
+                <p className="font-sans text-xs sm:text-sm text-neutral-400 leading-relaxed">
+                  Invoke a contemplative mirror reading from your approved Taste Profile and
+                  anchors, with a structured JSON-LD return payload ready to inspect or copy.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={invokeContemplativeReading}
+                disabled={loading}
+                className="px-6 py-3 rounded-full bg-white text-black hover:bg-neutral-200 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {loading ? (
+                  <Loader2 size={13} className="animate-spin text-black" />
+                ) : (
+                  <Sparkles size={13} />
+                )}
+                <span>{loading ? 'Synthesizing…' : 'Invoke Obsidian Reading'}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="bg-neutral-950 border border-neutral-800/90 rounded-3xl p-6 sm:p-10 md:p-12 grid lg:grid-cols-12 gap-10 md:gap-12 items-center shadow-md">
+                {/* Left 5 Columns: Circular Obsidian Botanical Emblem */}
+                <div className="lg:col-span-5 flex flex-col items-center space-y-5">
+                  <div className="w-64 h-64 sm:w-80 sm:h-80 rounded-full bg-black border border-neutral-800 shadow-lg flex flex-col items-center justify-center p-8 text-center relative overflow-hidden">
+                    <div
+                      className="pointer-events-none absolute inset-0 opacity-25"
+                      style={{
+                        backgroundImage:
+                          'radial-gradient(circle at 50% 35%, rgba(16,158,108,0.4), transparent 70%)',
+                      }}
+                    />
+                    <span className="font-mono text-[8px] uppercase tracking-[0.28em] text-neutral-400 mb-3 relative z-10">
+                      OBSIDIAN SPECIMEN · {reading.dateKey}
+                    </span>
+                    <p className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.18em] text-neutral-200 leading-relaxed relative z-10">
+                      A SINGLE, OBSIDIAN-BLACK LEAF RESTING ON A BLOCK OF POROUS WHITE TRAVERTINE
+                      STONE. A SHARP DIAGONAL SHADOW CUTS ACROSS THE FRAME.
+                    </p>
+                    <span className="mt-4 inline-block px-3 py-1 rounded-full border border-neutral-700 font-mono text-[8px] uppercase tracking-[0.24em] text-emerald-400 relative z-10 bg-black/60">
+                      {reading.todaysMotif.title}
+                    </span>
+                  </div>
+
+                  <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-neutral-500 text-center">
+                    SYMBOLIC EDITORIAL REFLECTION · NON-DIAGNOSTIC
+                  </span>
+                </div>
+
+                {/* Right 7 Columns: 5-Part Contemplative Reading */}
+                <div className="lg:col-span-7 space-y-6">
+                  <div className="space-y-1.5 border-b border-neutral-800 pb-5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.24em] text-emerald-400">
+                        01 · TODAY’S MOTIF
+                      </span>
+                      <span className="font-mono text-[9px] text-neutral-400">
+                        {reading.todaysMotif.attributedTo}
+                      </span>
+                    </div>
+                    <h2 className="font-serif italic text-3xl sm:text-5xl text-white leading-tight">
+                      “{reading.todaysMotif.title}”
+                    </h2>
+                    <p className="font-serif italic text-base text-neutral-400">
+                      {reading.todaysMotif.summary}
+                    </p>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-6 border-b border-neutral-800 pb-5">
+                    <div className="space-y-1.5">
+                      <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.22em] text-neutral-400">
+                        02 · RECURRING CREATIVE TENSION ({reading.recurringCreativeTension.poles[0]}{' '}
+                        ↔ {reading.recurringCreativeTension.poles[1]})
+                      </span>
+                      <p className="font-serif italic text-lg text-neutral-200 leading-relaxed">
+                        {reading.recurringCreativeTension.description}
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.22em] text-neutral-400">
+                        03 · ASSOCIATED REFERENCE ({reading.associatedReference.sourceType})
+                      </span>
+                      <p className="font-serif italic text-lg text-neutral-200 leading-relaxed">
+                        {reading.associatedReference.title} —{' '}
+                        {reading.associatedReference.context}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 border-b border-neutral-800 pb-5">
+                    <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.22em] text-neutral-400">
+                      04 · REFLECTIVE INTERPRETATION
+                    </span>
+                    <p className="font-serif italic text-xl sm:text-2xl text-white leading-relaxed">
+                      {reading.reflectiveInterpretation}
+                    </p>
+                  </div>
+
+                  <div className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-1.5">
+                    <div className="flex items-center gap-2 font-mono text-[9px] font-semibold uppercase tracking-[0.24em] text-emerald-400">
+                      <Sparkles size={12} />
+                      <span>05 · OPTIONAL CREATIVE EXERCISE</span>
+                    </div>
+                    <p className="font-serif italic text-lg text-neutral-200 leading-relaxed">
+                      {reading.optionalCreativeExercise}
+                    </p>
+                  </div>
+
+                  {/* Action Controls including Return JSON-LD */}
+                  <div className="flex flex-wrap items-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={invokeContemplativeReading}
+                      disabled={loading}
+                      className="px-5 py-3 rounded-full border border-neutral-700 bg-neutral-900 text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-neutral-800 transition-colors cursor-pointer"
+                    >
+                      {loading ? (
+                        <Loader2 size={13} className="animate-spin text-emerald-400" />
+                      ) : (
+                        <RefreshCw size={13} />
+                      )}
+                      <span>Regenerate Reading</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleArchiveReading}
+                      disabled={isArchived || isArchiving}
+                      className={`px-6 py-3 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-all cursor-pointer ${
+                        isArchived
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-white text-black hover:bg-neutral-200'
+                      }`}
+                    >
+                      {isArchiving ? (
+                        <Loader2 size={13} className="animate-spin text-black" />
+                      ) : isArchived ? (
+                        <Check size={13} />
+                      ) : (
+                        <Bookmark size={13} />
+                      )}
+                      <span>{isArchived ? 'Saved in Pocket' : 'Save to Pocket'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="toggle-reading-jsonld"
+                      onClick={() => setShowReadingJsonLd((v) => !v)}
+                      className="px-5 py-3 rounded-full border border-neutral-700 bg-black text-neutral-200 hover:border-emerald-500/50 hover:text-emerald-300 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Code2 size={13} />
+                      <span>{showReadingJsonLd ? 'Hide Reading JSON-LD' : 'Return JSON-LD'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="propose-reading-to-lexicon-btn"
+                      onClick={() => {
+                        if (!reading) return;
+                        proposeLexiconTerm(uid, {
+                          term: reading.todaysMotif.title,
+                          externalDefinition: `${reading.associatedReference.title} — ${reading.associatedReference.context}`,
+                          studioMeaning: reading.reflectiveInterpretation,
+                          sourceRef: {
+                            label: `Obsidian Mirror Reading (${reading.todaysMotif.title})`,
+                            chamber: 'Obsidian Mirror',
+                          },
+                        });
+                        setIsProposedToLexicon(true);
+                      }}
+                      disabled={isProposedToLexicon}
+                      className={`px-5 py-3 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer ${
+                        isProposedToLexicon
+                          ? 'bg-emerald-900/60 border-emerald-500/60 text-emerald-200'
+                          : 'border-neutral-700 bg-neutral-900 text-neutral-200 hover:border-emerald-500/60 hover:text-emerald-300'
+                      }`}
+                    >
+                      {isProposedToLexicon ? <Check size={13} /> : <BookOpen size={13} />}
+                      <span>{isProposedToLexicon ? 'Proposed to Lexicon' : 'Propose to Lexicon'}</span>
+                    </button>
+
+                    {onExploreInScry && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onExploreInScry(
+                            `${reading.todaysMotif.title} — ${reading.associatedReference.title}`
+                          )
+                        }
+                        className="px-5 py-3 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-700/50 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-emerald-900 transition-all cursor-pointer"
+                      >
+                        <Compass size={13} />
+                        <span>Explore in Scry</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Collapsible Return JSON-LD Payload for the Active Obsidian Reading */}
+              {showReadingJsonLd && (
+                <div
+                  data-testid="reading-jsonld-panel"
+                  className="rounded-3xl border border-neutral-800 bg-neutral-950 p-6 sm:p-8 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 pb-3">
+                    <div>
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-emerald-400 block">
+                        OBSIDIAN READING · RETURN JSON-LD
+                      </span>
+                      <span className="font-mono text-[9.5px] text-neutral-500">
+                        Linked to #website, #application, and #organization · epistemicRole: non-authoritative-interpretation
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText(readingJsonLdString, 'reading')}
+                      className="px-4 py-2 rounded-full border border-neutral-700 bg-neutral-900 text-white font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center gap-2 hover:bg-neutral-800 transition-colors cursor-pointer"
+                    >
+                      {copiedReadingJsonLd ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                      <span>{copiedReadingJsonLd ? 'Copied' : 'Copy Reading JSON-LD'}</span>
+                    </button>
+                  </div>
+
+                  <pre className="rounded-2xl border border-neutral-800 bg-black p-5 overflow-x-auto font-mono text-xs leading-relaxed text-neutral-200 max-h-[420px]">
+                    <code>{readingJsonLdString}</code>
+                  </pre>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Previous Readings History Strip */}
+          {history.length > 1 && (
+            <section className="space-y-4 pt-4 border-t border-neutral-800">
+              <span className="block font-mono text-[10px] uppercase tracking-[0.24em] text-neutral-400">
+                RECENT CONTEMPLATIVE READINGS
+              </span>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {history.slice(0, 3).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setReading(item)}
+                    className={`p-5 rounded-2xl border text-left transition-all space-y-2 cursor-pointer ${
+                      reading?.id === item.id
+                        ? 'border-emerald-500 bg-emerald-950/40 text-white'
+                        : 'border-neutral-800 bg-neutral-950 text-neutral-300 hover:border-neutral-600'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-widest text-neutral-400">
+                      <span>{item.dateKey}</span>
+                      <span>{item.personalizationEnabled ? 'PERSONALIZED' : 'NEUTRAL'}</span>
+                    </div>
+                    <p className="font-serif italic text-xl text-white line-clamp-1">
+                      “{item.todaysMotif.title}”
+                    </p>
+                    <p className="font-sans text-xs text-neutral-400 line-clamp-2">
+                      {item.associatedReference.title}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </section>
+      )}
+    </div>
+  );
+};

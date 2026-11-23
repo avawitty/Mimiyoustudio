@@ -1,0 +1,2921 @@
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  AestheticDossierRecord,
+  DossierBoundaryCategory,
+  DossierBoundaryItem,
+  DossierDialecticItem,
+  DossierDriftAlert,
+  DossierJsonLdSource,
+  DossierMotifItem,
+  DossierCulturalLineageItem,
+  DossierPortraitSource,
+  DossierReusableDirectiveItem,
+  LinguisticSignatureRecord,
+  LinguisticCorpusSample,
+  IdiolectObservation,
+  LinguisticRefractionItem,
+  LexicalRecord,
+  LexiconAdoptionState,
+} from '../types';
+import { useUser } from '../contexts/UserContext';
+import {
+  saveLocalDossier,
+  getLocalDossierSnapshots,
+  saveLocalDossierSnapshot,
+  reconcileAccountAestheticDossier,
+  getLocalLinguisticSignature,
+  saveLocalLinguisticSignature,
+  getLocalZines,
+} from '../services/localArchive';
+import {
+  synthesizeLinguisticSignature,
+  computeDeterministicStylometry,
+  extractStructuralAnnotations,
+} from '../services/idiolectService';
+import { buildAccountDossierJsonLd } from '../utils/dossierIntelligence';
+import {
+  getUnratifiedLexicon,
+  partitionLexiconForDossier,
+  proposeLexiconTerm,
+  removeLexiconRecordInStore,
+  updateLexiconRecordInStore,
+} from '../utils/unratifiedLexicon';
+import {
+  getTierDisplayMeta,
+  isFounderCuratorEmail,
+  resolveEffectivePlanTier,
+} from '../utils/founderAndTierDiscernment';
+import { DossierBentoDashboard } from './DossierBentoDashboard';
+import { DossierJsonLdModal } from './DossierJsonLdModal';
+import { DialecticEvolutionChart } from './DialecticEvolutionChart';
+import { UnratifiedLexiconPanel } from './UnratifiedLexiconPanel';
+import {
+  Sliders,
+  Sparkles,
+  History,
+  Check,
+  Copy,
+  Download,
+  FileJson,
+  Trash2,
+  Compass,
+  Edit3,
+  Camera,
+  Printer,
+  CheckCircle2,
+  RefreshCw,
+  FolderOpen,
+  ShieldCheck,
+  AlertTriangle,
+  BookOpen,
+  MessageSquare,
+  Mic,
+  Layers,
+  Activity,
+  Plus,
+  Upload,
+  X,
+  ChevronRight,
+  ArrowRight,
+  Quote,
+} from 'lucide-react';
+
+interface AestheticDossierProps {
+  onApplyToStudio?: (directiveBlock: string) => void;
+  onExploreInScry?: (seed: string) => void;
+  onOpenTailor?: () => void;
+  onOpenPocket?: () => void;
+}
+
+export const AestheticDossier: React.FC<AestheticDossierProps> = ({
+  onApplyToStudio,
+  onExploreInScry,
+  onOpenTailor,
+  onOpenPocket,
+}) => {
+  const { user, profile, updateProfile } = useUser();
+  const uid = user?.uid || profile?.uid || 'ghost_user';
+
+  // Active working dossier reconciled with live account data
+  const [dossier, setDossier] = useState<AestheticDossierRecord>(() =>
+    reconcileAccountAestheticDossier(uid, profile, { userEmail: user?.email })
+  );
+
+  // Snapshot ledger & live zines for temporal synthesis evolution
+  const [snapshots, setSnapshots] = useState<AestheticDossierRecord[]>(() =>
+    getLocalDossierSnapshots(uid)
+  );
+  const accountZines = useMemo(() => getLocalZines(), [uid, dossier.updatedAt]);
+
+  // The Unratified Lexicon state (researched vs adopted personal terms)
+  const [lexiconRecords, setLexiconRecords] = useState<LexicalRecord[]>(() =>
+    getUnratifiedLexicon(uid)
+  );
+  const lexiconPartition = useMemo(
+    () => partitionLexiconForDossier(lexiconRecords),
+    [lexiconRecords]
+  );
+
+  // UI state — defaults to the new Bento Dashboard
+  const [activeTab, setActiveTab] = useState<
+    | 'bento'
+    | 'audit'
+    | 'formal'
+    | 'atmospheric'
+    | 'cultural'
+    | 'symbolic'
+    | 'dialectics'
+    | 'boundaries'
+    | 'provenance'
+    | 'idiolect'
+    | 'jsonld'
+    | 'lexicon'
+  >('bento');
+  const [showJsonLdModal, setShowJsonLdModal] = useState(false);
+  const [copiedDirectiveId, setCopiedDirectiveId] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isEditingStatement, setIsEditingStatement] = useState(false);
+  const [statementDraft, setStatementDraft] = useState(dossier.statement);
+
+  // Idiolect & Linguistic Signature state
+  const [linguisticSignature, setLinguisticSignature] = useState<LinguisticSignatureRecord>(() =>
+    getLocalLinguisticSignature(uid)
+  );
+  const [isSynthesizingIdiolect, setIsSynthesizingIdiolect] = useState(false);
+  const [activeEvidenceModal, setActiveEvidenceModal] = useState<IdiolectObservation | null>(null);
+  const [showCalibrationModal, setShowCalibrationModal] = useState(false);
+  const [calibrationDraft, setCalibrationDraft] = useState({
+    imageDesc:
+      'Classical sculpted marble limbs in raking light establishing chiaroscuro—not to idealize form, but to record how stone captures afternoon stillness.',
+    conceptExplain:
+      'Negative space is not empty void; it is the silent substrate that gives adjacent typography weight and allows the reader to breathe between paragraphs.',
+    audienceCatalog:
+      'The limestone facade embodies mid-century rationalist restraint, where unpolished travertine absorbs ambient illumination rather than deflecting it.',
+    audienceInformal:
+      'I love how raw this wall feels—it doesn’t feel shiny or staged like modern stuff, just quiet and worn in.',
+  });
+  const [showAddSampleDrawer, setShowAddSampleDrawer] = useState(false);
+  const [newSampleTitle, setNewSampleTitle] = useState('');
+  const [newSampleText, setNewSampleText] = useState('');
+  const [newSampleModality, setNewSampleModality] = useState<'writing' | 'speech'>('writing');
+  const [newSampleIsVerbatim, setNewSampleIsVerbatim] = useState(true);
+  const [selectedRefractionId, setSelectedRefractionId] = useState<string | null>(null);
+
+  // Boundary modal/input
+  const [newBoundaryRule, setNewBoundaryRule] = useState('');
+  const [newBoundaryRationale, setNewBoundaryRationale] = useState('');
+  const [newBoundaryCategory, setNewBoundaryCategory] =
+    useState<DossierBoundaryCategory>('not_me');
+
+  // Dialectic input
+  const [newPoleA, setNewPoleA] = useState('');
+  const [newPoleB, setNewPoleB] = useState('');
+  const [newPoleNotes, setNewPoleNotes] = useState('');
+
+  // Motif input
+  const [newMotifName, setNewMotifName] = useState('');
+  const [newMotifSignificance, setNewMotifSignificance] = useState('');
+
+  // Lineage input
+  const [newLineageName, setNewLineageName] = useState('');
+  const [newLineageAttr, setNewLineageAttr] = useState('');
+  const [newLineageEra, setNewLineageEra] = useState('');
+  const [newLineageWhy, setNewLineageWhy] = useState('');
+
+  // Resolve accurate user tier discernment (Swan 🦢 Founder / Patron vs Ghost 👻 Entry)
+  const isSignedInCloudAccount = Boolean(user && !user.isAnonymous && !uid.startsWith('ghost_'));
+  const isFounderAccount = Boolean(
+    isSignedInCloudAccount && isFounderCuratorEmail(user?.email, user?.emailVerified)
+  );
+  const effectiveActiveTier = resolveEffectivePlanTier(
+    profile?.isSwan ? 'patron' : 'free_reader',
+    isSignedInCloudAccount ? user?.email : null,
+    isSignedInCloudAccount ? user?.emailVerified : null
+  );
+  const activeTierMeta = getTierDisplayMeta(effectiveActiveTier, {
+    isGhost: !isSignedInCloudAccount,
+    isFounder: isFounderAccount,
+  });
+
+  // Reactive sync whenever uid, user email, or profile updates
+  useEffect(() => {
+    const reconciled = reconcileAccountAestheticDossier(uid, profile, {
+      userEmail: user?.email,
+    });
+    setDossier(reconciled);
+    setStatementDraft(reconciled.statement);
+    setSnapshots(getLocalDossierSnapshots(uid));
+    setLinguisticSignature(getLocalLinguisticSignature(uid));
+    setLexiconRecords(getUnratifiedLexicon(uid));
+  }, [uid, profile, user?.email]);
+
+  const triggerToast = (msg: string) => {
+    setStatusMessage(msg);
+    setTimeout(() => setStatusMessage(null), 3800);
+  };
+
+  const persistDossier = (updated: AestheticDossierRecord) => {
+    saveLocalDossier(updated, uid);
+    const refreshed = reconcileAccountAestheticDossier(uid, profile, {
+      userEmail: user?.email,
+      jsonLdSources: updated.jsonLdSources,
+    });
+    setDossier(refreshed);
+  };
+
+  const handleManualReconcile = () => {
+    const reconciled = reconcileAccountAestheticDossier(uid, profile, {
+      userEmail: user?.email,
+    });
+    setDossier(reconciled);
+    triggerToast(
+      `Reconciled Dossier with ${reconciled.accountAudit?.totalArtifactsAnalyzed || 0} account artifacts (${reconciled.accountAudit?.coverageScore || 100}% coverage).`
+    );
+  };
+
+  const handleImportJsonLdSources = (incoming: DossierJsonLdSource[]) => {
+    if (!incoming.length) return;
+    const existing = dossier.jsonLdSources || [];
+    const mergedSources = [...incoming, ...existing];
+    const reconciled = reconcileAccountAestheticDossier(uid, profile, {
+      userEmail: user?.email,
+      jsonLdSources: mergedSources,
+    });
+    setDossier(reconciled);
+    setStatementDraft(reconciled.statement);
+    triggerToast(
+      `Merged ${incoming.length} JSON-LD ${incoming.length === 1 ? 'document' : 'documents'} into Account Dossier.`
+    );
+  };
+
+  const handleRemoveJsonLdSource = (sourceId: string) => {
+    const remaining = (dossier.jsonLdSources || []).filter((s) => s.id !== sourceId);
+    const reconciled = reconcileAccountAestheticDossier(uid, profile, {
+      userEmail: user?.email,
+      jsonLdSources: remaining,
+    });
+    setDossier(reconciled);
+    triggerToast('Removed JSON-LD source and reconciled Account Dossier.');
+  };
+
+  const exportedJsonLdText = useMemo(
+    () =>
+      JSON.stringify(
+        buildAccountDossierJsonLd({
+          dossier,
+          profile,
+          linguisticSignature,
+        }),
+        null,
+        2
+      ),
+    [dossier, profile, linguisticSignature]
+  );
+
+  const handleExportDossierJsonLd = () => {
+    const handle = (profile?.handle || uid.slice(0, 10)).toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+    const blob = new Blob([exportedJsonLdText], {
+      type: 'application/ld+json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mimi_account_dossier_${handle}.jsonld`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    triggerToast(`Exported mimi_account_dossier_${handle}.jsonld`);
+  };
+
+  const handleSelectPortraitSource = (source: DossierPortraitSource) => {
+    const option = dossier.availablePortraits?.find((p) => p.source === source);
+    if (!option) return;
+    const updated: AestheticDossierRecord = {
+      ...dossier,
+      portraitSource: source,
+      portraitUrl: option.url,
+    };
+    persistDossier(updated);
+    triggerToast(`Bound Living Visual Portrait to ${option.label}.`);
+  };
+
+  const handleUpdateCoordinate = (
+    coord: 'contrast' | 'tension' | 'theatricality' | 'warmth',
+    value: number
+  ) => {
+    const nextContrast =
+      coord === 'contrast' ? value : dossier.dimensions.formal.contrast;
+    const nextWarmth =
+      coord === 'warmth' ? value : dossier.dimensions.formal.warmth;
+    const nextTension =
+      coord === 'tension' ? value : dossier.dimensions.atmospheric.tension;
+    const nextTheatricality =
+      coord === 'theatricality'
+        ? value
+        : dossier.dimensions.atmospheric.theatricality;
+
+    const updated: AestheticDossierRecord = {
+      ...dossier,
+      dimensions: {
+        ...dossier.dimensions,
+        formal: {
+          ...dossier.dimensions.formal,
+          contrast: nextContrast,
+          warmth: nextWarmth,
+        },
+        atmospheric: {
+          ...dossier.dimensions.atmospheric,
+          tension: nextTension,
+          theatricality: nextTheatricality,
+        },
+      },
+    };
+    persistDossier(updated);
+
+    // Live-sync with UserProfile Tailor frequency
+    if (profile) {
+      updateProfile({
+        ...profile,
+        aestheticFrequency: {
+          restraint: nextContrast,
+          granularity: nextWarmth,
+          chiaroscuro: nextTension,
+          temporalDrift: nextTheatricality,
+        },
+        frequencyProfile: {
+          ...(profile.frequencyProfile || {}),
+          restraint: nextContrast,
+          granularity: nextWarmth,
+          chiaroscuro: nextTension,
+          temporalDrift: nextTheatricality,
+        } as any,
+      });
+    }
+  };
+
+  const handleResolveDriftAlert = (
+    alert: DossierDriftAlert,
+    action: 'promote_to_core' | 'mark_project_only' | 'mark_not_me'
+  ) => {
+    let nextMotifs = [...dossier.dimensions.symbolic.motifs];
+    let nextBoundaries = [...dossier.boundaries];
+
+    if (action === 'promote_to_core') {
+      nextMotifs = [
+        {
+          motif: alert.title,
+          significance: `Promoted from ${alert.sourceChamber}: ${alert.detail}`,
+          count: 3,
+          status: 'approved',
+        },
+        ...nextMotifs,
+      ];
+    } else {
+      const category: DossierBoundaryCategory =
+        action === 'mark_project_only' ? 'project_only' : 'not_me';
+      nextBoundaries = [
+        {
+          id: `bnd_drift_${Date.now()}`,
+          category,
+          rule: `${alert.title} (${alert.sourceChamber})`,
+          rationale: alert.detail,
+          createdAt: Date.now(),
+        },
+        ...nextBoundaries,
+      ];
+    }
+
+    const nextAlerts = (dossier.accountAudit?.driftAlerts || []).map((a) =>
+      a.id === alert.id ? { ...a, resolved: true } : a
+    );
+
+    const updated: AestheticDossierRecord = {
+      ...dossier,
+      dimensions: {
+        ...dossier.dimensions,
+        symbolic: {
+          ...dossier.dimensions.symbolic,
+          motifs: nextMotifs,
+        },
+      },
+      boundaries: nextBoundaries,
+      accountAudit: dossier.accountAudit
+        ? {
+            ...dossier.accountAudit,
+            driftAlerts: nextAlerts,
+          }
+        : undefined,
+    };
+
+    persistDossier(updated);
+    triggerToast(
+      action === 'promote_to_core'
+        ? `Promoted "${alert.title}" to Approved Motifs.`
+        : `Registered "${alert.title}" under ${action === 'mark_project_only' ? 'Project-Only Sandbox' : 'Not-Me Boundary'}.`
+    );
+  };
+
+  const handleCreateSnapshot = () => {
+    const updatedSnaps = saveLocalDossierSnapshot(dossier, uid);
+    setSnapshots(updatedSnaps);
+    triggerToast(`Archived snapshot ${updatedSnaps[0].versionLabel}. Provenance preserved.`);
+  };
+
+  const handleRollbackSnapshot = (snap: AestheticDossierRecord) => {
+    persistDossier({
+      ...snap,
+      versionLabel: `${snap.versionLabel} (Restored)`,
+      updatedAt: Date.now(),
+    });
+    setStatementDraft(snap.statement);
+    triggerToast(`Restored living dossier state from ${snap.versionLabel}.`);
+  };
+
+  const handleSaveStatement = () => {
+    const updated = { ...dossier, statement: statementDraft };
+    persistDossier(updated);
+    setIsEditingStatement(false);
+    triggerToast('Updated aesthetic core thesis.');
+  };
+
+  const handleAddBoundary = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newBoundaryRule.trim()) return;
+
+    const newBound: DossierBoundaryItem = {
+      id: `bnd_${Date.now()}`,
+      category: newBoundaryCategory,
+      rule: newBoundaryRule.trim(),
+      rationale: newBoundaryRationale.trim() || undefined,
+      createdAt: Date.now(),
+    };
+
+    const updated = {
+      ...dossier,
+      boundaries: [newBound, ...dossier.boundaries],
+    };
+    persistDossier(updated);
+    setNewBoundaryRule('');
+    setNewBoundaryRationale('');
+    triggerToast('Boundary registered. Mimi will strictly filter future interpretations.');
+  };
+
+  const handleDeleteBoundary = (id: string) => {
+    const updated = {
+      ...dossier,
+      boundaries: dossier.boundaries.filter((b) => b.id !== id),
+    };
+    persistDossier(updated);
+    triggerToast('Boundary removed.');
+  };
+
+  const handleAddDialectic = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPoleA.trim() || !newPoleB.trim()) return;
+
+    const newDia: DossierDialecticItem = {
+      id: `dia_${Date.now()}`,
+      poleA: newPoleA.trim(),
+      poleB: newPoleB.trim(),
+      balance: 50,
+      notes: newPoleNotes.trim() || 'Emergent creative tension awaiting editorial synthesis.',
+      status: 'active',
+    };
+
+    const updated = {
+      ...dossier,
+      dialectics: [newDia, ...dossier.dialectics],
+    };
+    persistDossier(updated);
+    setNewPoleA('');
+    setNewPoleB('');
+    setNewPoleNotes('');
+    triggerToast('Dialectic registered. Tension mapped into stylistic balance.');
+  };
+
+  const handleUpdateDialecticBalance = (id: string, balance: number) => {
+    const updated = {
+      ...dossier,
+      dialectics: dossier.dialectics.map((d) => (d.id === id ? { ...d, balance } : d)),
+    };
+    persistDossier(updated);
+  };
+
+  const handleDeleteDialectic = (id: string) => {
+    const updated = {
+      ...dossier,
+      dialectics: dossier.dialectics.filter((d) => d.id !== id),
+    };
+    persistDossier(updated);
+    triggerToast('Dialectic removed.');
+  };
+
+  const handleAddMotif = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMotifName.trim()) return;
+
+    const newM: DossierMotifItem = {
+      motif: newMotifName.trim(),
+      significance: newMotifSignificance.trim() || 'Approved recurring visual motif.',
+      count: 1,
+      status: 'approved',
+    };
+
+    const updated = {
+      ...dossier,
+      dimensions: {
+        ...dossier.dimensions,
+        symbolic: {
+          ...dossier.dimensions.symbolic,
+          motifs: [newM, ...dossier.dimensions.symbolic.motifs],
+        },
+      },
+    };
+    persistDossier(updated);
+    setNewMotifName('');
+    setNewMotifSignificance('');
+    triggerToast('Symbolic motif added to permanent dictionary.');
+  };
+
+  const handleDeleteMotif = (motifName: string) => {
+    const updated = {
+      ...dossier,
+      dimensions: {
+        ...dossier.dimensions,
+        symbolic: {
+          ...dossier.dimensions.symbolic,
+          motifs: dossier.dimensions.symbolic.motifs.filter((m) => m.motif !== motifName),
+        },
+      },
+    };
+    persistDossier(updated);
+  };
+
+  const handleAddLineage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newLineageName.trim()) return;
+
+    const newLin: DossierCulturalLineageItem = {
+      name: newLineageName.trim(),
+      attribution: newLineageAttr.trim() || 'Historical movement',
+      era: newLineageEra.trim() || 'Modernist era',
+      whyItMatters: newLineageWhy.trim() || 'Conceptual reference for compositional structure.',
+    };
+
+    const updated = {
+      ...dossier,
+      dimensions: {
+        ...dossier.dimensions,
+        cultural: {
+          ...dossier.dimensions.cultural,
+          lineages: [newLin, ...dossier.dimensions.cultural.lineages],
+        },
+      },
+    };
+    persistDossier(updated);
+    setNewLineageName('');
+    setNewLineageAttr('');
+    setNewLineageEra('');
+    setNewLineageWhy('');
+    triggerToast('Cultural lineage attached with provenance.');
+  };
+
+  const handleDeleteLineage = (name: string) => {
+    const updated = {
+      ...dossier,
+      dimensions: {
+        ...dossier.dimensions,
+        cultural: {
+          ...dossier.dimensions.cultural,
+          lineages: dossier.dimensions.cultural.lineages.filter((l) => l.name !== name),
+        },
+      },
+    };
+    persistDossier(updated);
+  };
+
+  const handleCopyDirective = (directive: DossierReusableDirectiveItem) => {
+    navigator.clipboard.writeText(directive.promptBlock);
+    setCopiedDirectiveId(directive.id);
+    triggerToast(`Copied ${directive.title} to clipboard.`);
+    setTimeout(() => setCopiedDirectiveId(null), 2500);
+  };
+
+  const handleApplyDirectiveToStudio = (directive: DossierReusableDirectiveItem) => {
+    if (onApplyToStudio) {
+      onApplyToStudio(directive.promptBlock);
+      triggerToast(`Applied ${directive.title} to Studio prompt dock.`);
+    }
+  };
+
+  const handlePrintDossier = () => {
+    window.print();
+  };
+
+  const activePortraitOption = useMemo(() => {
+    const list = dossier.availablePortraits || [];
+    return (
+      list.find((p) => p.source === dossier.portraitSource) ||
+      list[0] || {
+        id: 'default',
+        source: 'identity_vault' as const,
+        label: 'Mimi_001 Vault Avatar',
+        url: dossier.portraitUrl || '/assets/aistudio/IMG_1857_42cc1508.jpeg',
+        provenance: 'Identity Vault · Passport 001',
+      }
+    );
+  }, [dossier.availablePortraits, dossier.portraitSource, dossier.portraitUrl]);
+
+  const unresolvedDriftAlerts = useMemo(
+    () =>
+      (dossier.accountAudit?.driftAlerts || []).filter((a) => !a.resolved),
+    [dossier.accountAudit]
+  );
+
+  // Compile active system prompt injection summary
+  const compiledSystemPromptBlock = useMemo(() => {
+    const palettes = dossier.dimensions.formal.palette
+      .map((p) => `${p.name} (${p.hex})`)
+      .join(', ');
+    const textures = dossier.dimensions.formal.textures.join(', ');
+    const motifs = dossier.dimensions.symbolic.motifs.map((m) => m.motif).join(', ');
+    const strictExclusions = dossier.boundaries
+      .filter((b) => b.category === 'strict_exclusion')
+      .map((b) => b.rule)
+      .join('; ');
+    const notMe = dossier.boundaries
+      .filter((b) => b.category === 'not_me')
+      .map((b) => b.rule)
+      .join('; ');
+
+    return `// MIMI AESTHETIC DOSSIER [${dossier.versionLabel}] · ACCOUNT @${profile?.handle || uid.slice(0, 8)}
+STATEMENT: ${dossier.statement}
+COORDINATES: Contrast ${dossier.dimensions.formal.contrast}% · Tension ${dossier.dimensions.atmospheric.tension}% · Theatricality ${dossier.dimensions.atmospheric.theatricality}% · Warmth ${dossier.dimensions.formal.warmth}%
+FORMAL CHROMATICS: ${palettes}
+MATERIALITIES: ${textures}
+COMPOSITION: ${dossier.dimensions.formal.composition.rule}
+ATMOSPHERE: ${dossier.dimensions.atmospheric.keywords.join(', ')} (Temperature: ${dossier.dimensions.atmospheric.temperature})
+RECURRING MOTIFS: ${motifs}
+NON-IDENTITY BOUNDARIES: ${notMe || 'None recorded'}
+STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
+  }, [dossier, profile?.handle, uid]);
+
+  // Listen for cross-chamber Idiolect signature updates
+  useEffect(() => {
+    const handleSigChanged = (e: Event) => {
+      const custom = e as CustomEvent<{ signature: LinguisticSignatureRecord | null; uid: string }>;
+      if (custom.detail?.signature) {
+        setLinguisticSignature(custom.detail.signature);
+      }
+    };
+    window.addEventListener('mimi_idiolect_signature_changed', handleSigChanged);
+    return () => window.removeEventListener('mimi_idiolect_signature_changed', handleSigChanged);
+  }, []);
+
+  const handleToggleSampleConsent = (sampleId: string) => {
+    const currentSamples = linguisticSignature.corpus.samples || [];
+    const updatedSamples = currentSamples.map((s) =>
+      s.id === sampleId ? { ...s, consented: !s.consented } : s
+    );
+    const consented = updatedSamples.filter((s) => s.consented);
+    const newMetrics = computeDeterministicStylometry(consented.map((s) => s.text));
+    const nextSig: LinguisticSignatureRecord = {
+      ...linguisticSignature,
+      updatedAt: Date.now(),
+      corpus: {
+        ...linguisticSignature.corpus,
+        sampleCount: consented.length,
+        totalTokens: newMetrics.totalTokens,
+        modalities: Array.from(new Set(consented.map((s) => s.modality))),
+        sampleIds: consented.map((s) => s.id),
+        samples: updatedSamples,
+      },
+      metrics: newMetrics,
+    };
+    setLinguisticSignature(nextSig);
+    saveLocalLinguisticSignature(nextSig, uid);
+    setStatusMessage('Sample consent updated.');
+    setTimeout(() => setStatusMessage(null), 2500);
+  };
+
+  const handleAddNewSample = () => {
+    if (!newSampleText.trim()) return;
+    const title = newSampleTitle.trim() || `Language Excerpt ${Date.now().toString().slice(-4)}`;
+    const wordCount = newSampleText.trim().split(/\s+/).length;
+    const sample: LinguisticCorpusSample = {
+      id: `sample-${Date.now()}`,
+      title,
+      text: newSampleText.trim(),
+      modality: newSampleModality,
+      source: 'pasted',
+      createdAt: Date.now(),
+      wordCount,
+      consented: true,
+      transcriptionType: newSampleModality === 'speech' ? (newSampleIsVerbatim ? 'verbatim' : 'editorial') : 'none',
+    };
+    const currentSamples = linguisticSignature.corpus.samples || [];
+    const updatedSamples = [sample, ...currentSamples];
+    const consented = updatedSamples.filter((s) => s.consented);
+    const newMetrics = computeDeterministicStylometry(consented.map((s) => s.text));
+    const nextSig: LinguisticSignatureRecord = {
+      ...linguisticSignature,
+      updatedAt: Date.now(),
+      corpus: {
+        ...linguisticSignature.corpus,
+        sampleCount: consented.length,
+        totalTokens: newMetrics.totalTokens,
+        modalities: Array.from(new Set(consented.map((s) => s.modality))),
+        sampleIds: consented.map((s) => s.id),
+        samples: updatedSamples,
+      },
+      metrics: newMetrics,
+    };
+    setLinguisticSignature(nextSig);
+    saveLocalLinguisticSignature(nextSig, uid);
+    setNewSampleTitle('');
+    setNewSampleText('');
+    setShowAddSampleDrawer(false);
+    setStatusMessage(`Added "${title}" to Idiolect corpus.`);
+    setTimeout(() => setStatusMessage(null), 2500);
+  };
+
+  const handleSaveCalibration = async () => {
+    const c1: LinguisticCorpusSample = {
+      id: `calibration-img-${Date.now()}`,
+      title: 'Calibration 01: Image & Specimen Description',
+      text: calibrationDraft.imageDesc.trim(),
+      modality: 'writing',
+      source: 'calibration',
+      createdAt: Date.now(),
+      wordCount: calibrationDraft.imageDesc.trim().split(/\s+/).length,
+      consented: true,
+    };
+    const c2: LinguisticCorpusSample = {
+      id: `calibration-concept-${Date.now()}`,
+      title: 'Calibration 02: Abstract Concept Synthesis',
+      text: calibrationDraft.conceptExplain.trim(),
+      modality: 'writing',
+      source: 'calibration',
+      createdAt: Date.now(),
+      wordCount: calibrationDraft.conceptExplain.trim().split(/\s+/).length,
+      consented: true,
+    };
+    const c3: LinguisticCorpusSample = {
+      id: `calibration-audience-${Date.now()}`,
+      title: 'Calibration 03: Dual-Audience Recast',
+      text: `${calibrationDraft.audienceCatalog.trim()}\n\n[Informal register]: ${calibrationDraft.audienceInformal.trim()}`,
+      modality: 'writing',
+      source: 'calibration',
+      createdAt: Date.now(),
+      wordCount: (calibrationDraft.audienceCatalog + ' ' + calibrationDraft.audienceInformal).trim().split(/\s+/).length,
+      consented: true,
+    };
+
+    const currentSamples = linguisticSignature.corpus.samples || [];
+    const updatedSamples = [c1, c2, c3, ...currentSamples];
+    setShowCalibrationModal(false);
+    setIsSynthesizingIdiolect(true);
+    setStatusMessage('Analyzing calibration corpus with Idiolect engine...');
+
+    const nextSig = await synthesizeLinguisticSignature(updatedSamples, uid);
+    setLinguisticSignature(nextSig);
+    saveLocalLinguisticSignature(nextSig, uid);
+    setIsSynthesizingIdiolect(false);
+    setStatusMessage('Calibration completed. Linguistic Signature updated.');
+    setTimeout(() => setStatusMessage(null), 3000);
+  };
+
+  const handleRunFullSynthesis = async () => {
+    const currentSamples = (linguisticSignature.corpus.samples || []).filter((s) => s.consented);
+    if (currentSamples.length === 0) {
+      setStatusMessage('Please consent at least one language sample first.');
+      setTimeout(() => setStatusMessage(null), 2500);
+      return;
+    }
+    setIsSynthesizingIdiolect(true);
+    setStatusMessage('Synthesizing evidence-backed linguistic signature...');
+    try {
+      const nextSig = await synthesizeLinguisticSignature(currentSamples, uid);
+      setLinguisticSignature(nextSig);
+      saveLocalLinguisticSignature(nextSig, uid);
+      setStatusMessage('Linguistic Signature successfully synthesized.');
+    } catch (err) {
+      console.error(err);
+      setStatusMessage('Linguistic synthesis completed locally.');
+    } finally {
+      setIsSynthesizingIdiolect(false);
+      setTimeout(() => setStatusMessage(null), 3000);
+    }
+  };
+
+  const handleToggleObservationApproval = (obsId: string) => {
+    const updated = linguisticSignature.observations.map((obs) =>
+      obs.id === obsId ? { ...obs, userApproved: !obs.userApproved } : obs
+    );
+    const nextSig = { ...linguisticSignature, observations: updated, updatedAt: Date.now() };
+    setLinguisticSignature(nextSig);
+    saveLocalLinguisticSignature(nextSig, uid);
+  };
+
+  const handleApplyLinguisticDirective = (directive: string) => {
+    if (onApplyToStudio) {
+      onApplyToStudio(`[IDIOLECT CADENCE DIRECTIVE]: ${directive}`);
+      setStatusMessage(`Applied directive to Studio: "${directive}"`);
+      setTimeout(() => setStatusMessage(null), 2500);
+    }
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-8 pb-32 space-y-10 animate-in fade-in duration-200">
+      {/* Toast Notification Banner */}
+      {statusMessage && (
+        <div className="fixed bottom-6 right-6 z-50 p-4 rounded-2xl bg-[#109E6C] text-white shadow-2xl font-mono text-xs uppercase tracking-wider flex items-center gap-3 animate-in slide-in-from-bottom-2">
+          <CheckCircle2 size={16} />
+          <span>{statusMessage}</span>
+        </div>
+      )}
+
+      {/* Institutional Dossier Masthead */}
+      <header className="border-b border-nous-border pb-8 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle">
+              <span className="text-[#0D7A53] dark:text-emerald-300 font-bold">
+                CHAMBER 00 · TASTE INTELLIGENCE SPECIFICATION
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>ACCOUNT: @{profile?.handle || uid.slice(0, 8)}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                COVERAGE: {dossier.accountAudit?.coverageScore ?? 100}% ({dossier.accountAudit?.totalArtifactsAnalyzed ?? 12} ARTIFACTS)
+              </span>
+            </div>
+            <h1 className="font-serif italic text-4xl sm:text-6xl text-nous-text tracking-tight">
+              The Aesthetic Dossier.
+            </h1>
+            <p className="font-sans text-xs sm:text-sm text-nous-subtle max-w-3xl leading-relaxed">
+              A living, multidimensional editorial document synchronized with your Identity Vault, Tailor frequency, Celestial profile, Wardrobe, Zines, Specimens, Anchors, and Darkroom—separating what you admire from what you personally identify with.
+            </p>
+          </div>
+
+          {/* Quick Header Actions */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="dossier-header-jsonld-btn"
+              onClick={() => setShowJsonLdModal(true)}
+              className="px-3.5 py-2 rounded-xl border border-[#109E6C]/50 bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-mono text-[10px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FileJson size={13} />
+              <span>
+                JSON-LD{dossier.jsonLdSources?.length ? ` (${dossier.jsonLdSources.length})` : ''}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleManualReconcile}
+              className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-mono text-[10px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw size={13} className="text-[#109E6C]" />
+              <span>Reconcile</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCreateSnapshot}
+              className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[10px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <History size={13} className="text-[#109E6C]" />
+              <span>Snapshot</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePrintDossier}
+              className="p-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text transition-colors cursor-pointer"
+              title="Print / Export Dossier Folio"
+              aria-label="Print dossier folio"
+            >
+              <Printer size={15} />
+            </button>
+
+            {onOpenTailor && (
+              <button
+                type="button"
+                onClick={onOpenTailor}
+                className="px-3.5 py-2 rounded-xl bg-[#109E6C] text-white hover:bg-[#0D7A53] font-mono text-[10px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Sliders size={13} />
+                <span>Tailor</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Living Core Thesis Block */}
+        <div className="p-5 sm:p-6 rounded-3xl border border-nous-border/80 bg-nous-surface paper-card space-y-3 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+              01. LIVING CORE THESIS & ORIENTATION
+            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[9px] text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                ACTIVE: {dossier.versionLabel.toUpperCase()}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsEditingStatement(!isEditingStatement)}
+                className="p-1 rounded-md text-nous-subtle hover:text-nous-text"
+                title="Edit thesis statement"
+              >
+                <Edit3 size={13} />
+              </button>
+            </div>
+          </div>
+
+          {isEditingStatement ? (
+            <div className="space-y-3">
+              <textarea
+                value={statementDraft}
+                onChange={(e) => setStatementDraft(e.target.value)}
+                rows={3}
+                className="w-full p-3 rounded-2xl border border-nous-border bg-nous-base font-serif italic text-base text-nous-text focus:outline-none focus:border-[#109E6C]"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingStatement(false)}
+                  className="px-3 py-1.5 rounded-xl border border-nous-border font-mono text-[10px] uppercase text-nous-subtle"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveStatement}
+                  className="px-4 py-1.5 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-bold uppercase"
+                >
+                  Save Thesis
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="font-serif italic text-lg sm:text-xl text-nous-text leading-relaxed">
+              “{dossier.statement}”
+            </p>
+          )}
+
+          {/* Snapshot History Drawer if snapshots exist */}
+          {snapshots.length > 0 && (
+            <div className="pt-2 border-t border-nous-border/60 flex items-center gap-2 overflow-x-auto no-scrollbar">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle shrink-0">
+                HISTORY LEDGER:
+              </span>
+              {snapshots.map((snap) => (
+                <button
+                  key={snap.versionLabel}
+                  type="button"
+                  onClick={() => handleRollbackSnapshot(snap)}
+                  className="px-2.5 py-1 rounded-xl border border-nous-border bg-nous-base hover:border-[#109E6C] font-mono text-[9px] uppercase text-nous-subtle hover:text-nous-text shrink-0 flex items-center gap-1.5"
+                >
+                  <span>{snap.versionLabel}</span>
+                  <History size={10} className="text-[#109E6C]" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Dossier Room Navigator Tabs */}
+      <nav
+        aria-label="Aesthetic Dossier Sections"
+        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 border-b border-nous-border/80"
+      >
+        {[
+          { id: 'bento', label: '00. Bento Dashboard' },
+          {
+            id: 'audit',
+            label: `01. Evidence Audit (${dossier.accountAudit?.coverageScore ?? 100}%)`,
+          },
+          { id: 'formal', label: '02. Formal' },
+          { id: 'atmospheric', label: '03. Atmosphere' },
+          { id: 'cultural', label: '04. Lineages' },
+          { id: 'symbolic', label: '05. Motifs' },
+          { id: 'dialectics', label: '06. Dialectics' },
+          { id: 'boundaries', label: '07. Boundaries' },
+          { id: 'provenance', label: '08. Provenance' },
+          { id: 'idiolect', label: '09. Idiolect' },
+          {
+            id: 'jsonld',
+            label: `10. JSON-LD Graph${dossier.jsonLdSources?.length ? ` (${dossier.jsonLdSources.length})` : ''}`,
+          },
+          {
+            id: 'lexicon',
+            label: `11. Unratified Lexicon (${lexiconRecords.length})`,
+          },
+        ].map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
+              className={`px-3.5 py-2 rounded-xl font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
+                active
+                  ? 'bg-[#109E6C] text-white font-semibold'
+                  : 'bg-nous-surface border border-nous-border text-nous-subtle hover:text-nous-text hover:border-nous-text'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* TAB 00: Editorial Bento Dashboard */}
+      {activeTab === 'bento' && (
+        <DossierBentoDashboard
+          dossier={dossier}
+          snapshots={snapshots}
+          zines={accountZines}
+          lexiconCounts={{
+            researched: lexiconPartition.researched.length,
+            adopted: lexiconPartition.adopted.length,
+          }}
+          profile={profile}
+          tierMeta={activeTierMeta}
+          linguisticSignature={linguisticSignature}
+          activePortraitOption={activePortraitOption}
+          onSelectPortraitSource={handleSelectPortraitSource}
+          onUpdateCoordinate={handleUpdateCoordinate}
+          onUpdateDialecticBalance={handleUpdateDialecticBalance}
+          onNavigateTab={setActiveTab}
+          onOpenJsonLdModal={() => setShowJsonLdModal(true)}
+          onExportJsonLd={handleExportDossierJsonLd}
+          onApplyToStudio={onApplyToStudio}
+          onExploreInScry={onExploreInScry}
+          onOpenTailor={onOpenTailor}
+        />
+      )}
+
+      {/* TAB 11: The Unratified Lexicon */}
+      {activeTab === 'lexicon' && (
+        <UnratifiedLexiconPanel
+          records={lexiconRecords}
+          onProposeTerm={(input) => {
+            const { records } = proposeLexiconTerm(uid, {
+              term: input.term,
+              partOfSpeech: input.partOfSpeech,
+              externalDefinition: input.externalDefinition,
+              studioMeaning: input.studioMeaning,
+              sourceRef: {
+                label: input.sourceLabel,
+                chamber: 'Aesthetic Dossier',
+              },
+            });
+            setLexiconRecords(records);
+            triggerToast(`Added "${input.term}" to The Unratified Lexicon.`);
+          }}
+          onTransitionState={(id: string, nextState: LexiconAdoptionState, updates) => {
+            const next = updateLexiconRecordInStore(uid, id, nextState, updates);
+            setLexiconRecords(next);
+            triggerToast(`Updated lexical entry state to ${nextState}.`);
+          }}
+          onRemoveTerm={(id: string) => {
+            const next = removeLexiconRecordInStore(uid, id);
+            setLexiconRecords(next);
+            triggerToast('Removed term from Unratified Lexicon.');
+          }}
+          onApplyToStudio={onApplyToStudio}
+        />
+      )}
+
+      {/* TAB 10: Semantic JSON-LD Graph Inspector & Source Ledger */}
+      {activeTab === 'jsonld' && (
+        <section
+          data-testid="dossier-jsonld-tab"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-5"
+        >
+          <div className="lg:col-span-5 rounded-2xl border border-nous-border bg-nous-surface p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-nous-border/70 pb-3">
+              <div>
+                <h2 className="text-xs font-medium text-nous-subtle">Imported JSON-LD Sources</h2>
+                <p className="text-[11.5px] text-nous-subtle mt-0.5">
+                  Paste or upload personal JSON-LD files to enrich identity, inferences, and idiomatic syntheses.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowJsonLdModal(true)}
+                className="px-3 py-1.5 rounded-lg bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Upload size={12} />
+                <span>Add JSON-LD</span>
+              </button>
+            </div>
+
+            {(dossier.jsonLdSources || []).length > 0 ? (
+              <div className="divide-y divide-nous-border/60">
+                {(dossier.jsonLdSources || []).map((src) => (
+                  <div key={src.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-sm font-medium text-nous-text truncate">{src.label}</div>
+                      <div className="font-mono text-[10px] text-nous-subtle">
+                        {src.nodeCount} nodes · {src.extractedSummary}
+                      </div>
+                      {src.entityTypes.length > 0 && (
+                        <div className="font-mono text-[9.5px] text-[#0D7A53] dark:text-emerald-300">
+                          {src.entityTypes.slice(0, 5).join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveJsonLdSource(src.id)}
+                      aria-label={`Remove ${src.label}`}
+                      className="p-1.5 rounded-lg text-nous-subtle hover:text-red-500 transition-colors cursor-pointer shrink-0"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="py-8 text-center space-y-3">
+                <p className="text-xs text-nous-subtle">
+                  No external JSON-LD sources connected yet. You can upload <span className="font-mono">.jsonld</span> files or paste JSON-LD directly.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowJsonLdModal(true)}
+                  className="px-4 py-2 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-semibold cursor-pointer"
+                >
+                  Import First JSON-LD
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-7 rounded-2xl border border-nous-border bg-nous-surface p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/70 pb-3">
+              <div>
+                <h2 className="text-xs font-medium text-nous-subtle">
+                  Canonical Account Dossier JSON-LD
+                </h2>
+                <p className="text-[11.5px] text-nous-subtle mt-0.5">
+                  Live Schema.org + Mimi graph reflecting your current identity, idiomatic dialectical syntheses, and inferences.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(exportedJsonLdText);
+                    triggerToast('Copied Account Dossier JSON-LD to clipboard.');
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-nous-border bg-nous-panel text-nous-text hover:border-[#109E6C] font-mono text-[10px] flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Copy size={12} />
+                  <span>Copy</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportDossierJsonLd}
+                  className="px-3 py-1.5 rounded-lg bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download size={12} />
+                  <span>Download .jsonld</span>
+                </button>
+              </div>
+            </div>
+            <pre className="max-h-[540px] overflow-auto p-4 rounded-xl border border-nous-border bg-nous-base font-mono text-[10.5px] text-nous-text leading-relaxed">
+              {exportedJsonLdText}
+            </pre>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 01: Evidence-Backed Dossier Audit & Stylistic Drift */}
+      {activeTab === 'audit' && dossier.accountAudit && (
+        <section className="space-y-6">
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-nous-border pb-4">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  01.1 · MULTI-CHAMBER ACCOUNT COVERAGE MATRIX
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Verified Account Signal Ingestion
+                </h3>
+              </div>
+              <div className="font-mono text-xs text-[#0D7A53] dark:text-emerald-300 font-bold">
+                {dossier.accountAudit.totalArtifactsAnalyzed} TOTAL ACCOUNT ARTIFACTS ·{' '}
+                {dossier.accountAudit.coverageScore}% COVERAGE
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {Object.entries(dossier.accountAudit.chamberCounts).map(
+                ([chamber, count]) => (
+                  <div
+                    key={chamber}
+                    className="p-4 rounded-2xl border border-nous-border bg-nous-base space-y-2"
+                  >
+                    <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider">
+                      <span className="text-nous-subtle">{chamber}</span>
+                      <span className="text-[#109E6C] font-bold">
+                        {count} {count === 1 ? 'Record' : 'Records'}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-nous-surface overflow-hidden">
+                      <div
+                        className="h-full bg-[#109E6C]"
+                        style={{ width: `${Math.min(100, count * 25)}%` }}
+                      />
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
+          </div>
+
+          {/* Stylistic Drift & Boundary Reconciliation Queue */}
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  01.2 · STYLISTIC DRIFT & EMERGENT TENSIONS
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Account Drift Reconciliation
+                </h3>
+              </div>
+              <span className="font-mono text-[9.5px] uppercase text-amber-600 dark:text-amber-400 font-semibold">
+                {unresolvedDriftAlerts.length} Active Signals
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {dossier.accountAudit.driftAlerts.map((alert) => (
+                <div
+                  key={alert.id}
+                  className={`p-5 rounded-2xl border transition-all space-y-3 ${
+                    alert.resolved
+                      ? 'border-nous-border bg-nous-base/60 opacity-65'
+                      : 'border-amber-500/40 bg-nous-base'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                      <AlertTriangle
+                        size={13}
+                        className={
+                          alert.resolved ? 'text-[#109E6C]' : 'text-amber-500'
+                        }
+                      />
+                      <span>SOURCE: {alert.sourceChamber}</span>
+                    </div>
+                    <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                      {alert.resolved ? 'RESOLVED IN DOSSIER' : 'AWAITING DECISION'}
+                    </span>
+                  </div>
+
+                  <h4 className="font-serif italic text-xl text-nous-text">
+                    {alert.title}
+                  </h4>
+                  <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                    {alert.detail}
+                  </p>
+
+                  {!alert.resolved && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleResolveDriftAlert(alert, 'promote_to_core')
+                        }
+                        className="px-3.5 py-1.5 rounded-xl bg-[#109E6C] text-white font-mono text-[9.5px] font-bold uppercase tracking-wider"
+                      >
+                        Promote to Core Motif
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleResolveDriftAlert(alert, 'mark_project_only')
+                        }
+                        className="px-3.5 py-1.5 rounded-xl border border-amber-500/50 text-amber-700 dark:text-amber-300 font-mono text-[9.5px] uppercase tracking-wider"
+                      >
+                        Sandbox as Project-Only
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleResolveDriftAlert(alert, 'mark_not_me')
+                        }
+                        className="px-3.5 py-1.5 rounded-xl border border-red-400/50 text-red-600 dark:text-red-400 font-mono text-[9.5px] uppercase tracking-wider"
+                      >
+                        Quarantine as Not-Me
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 02: Formal Dimension (Palette, Textures, Grid & Materiality) */}
+      {activeTab === 'formal' && (
+        <section className="space-y-6">
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  02.1 · APPROVED CHROMATIC REPERTOIRE
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Color Archetypes
+                </h3>
+              </div>
+              <span className="font-mono text-[9.5px] uppercase text-[#0D7A53] dark:text-emerald-300">
+                {dossier.dimensions.formal.palette.length} Registered Swatches
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {dossier.dimensions.formal.palette.map((swatch) => (
+                <div
+                  key={swatch.hex}
+                  className="p-3 rounded-2xl border border-nous-border bg-nous-base space-y-2.5 shadow-2xs group"
+                >
+                  <div
+                    className="w-full h-16 rounded-xl border border-black/10 shadow-inner flex items-end p-2"
+                    style={{ backgroundColor: swatch.hex }}
+                  >
+                    <span className="px-2 py-0.5 rounded bg-black/40 text-white font-mono text-[9px] tracking-wider">
+                      {swatch.hex}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block font-serif italic text-sm text-nous-text font-medium truncate">
+                      {swatch.name}
+                    </span>
+                    <span className="block font-sans text-[10px] text-nous-subtle line-clamp-2">
+                      {swatch.role}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+              <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                02.2 · APPROVED TEXTURAL MATERIALITIES
+              </span>
+              <ul className="space-y-2">
+                {dossier.dimensions.formal.textures.map((tex, idx) => (
+                  <li
+                    key={tex}
+                    className="p-3 rounded-2xl border border-nous-border bg-nous-base flex items-center justify-between font-serif italic text-sm text-nous-text"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-mono text-[10px] text-nous-subtle">
+                        0{idx + 1}
+                      </span>
+                      <span>{tex}</span>
+                    </div>
+                    <Check size={13} className="text-[#109E6C]" />
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+              <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                02.3 · COMPOSITIONAL STRUCTURE & RATIO
+              </span>
+              <div className="space-y-3 font-sans text-xs">
+                <div className="p-3.5 rounded-2xl border border-nous-border bg-nous-base space-y-1">
+                  <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    GOVERNING GRID RULE
+                  </span>
+                  <p className="font-serif italic text-sm text-nous-text">
+                    {dossier.dimensions.formal.composition.rule}
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl border border-nous-border bg-nous-base space-y-1">
+                  <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    IMAGE-TO-TEXT REGISTER
+                  </span>
+                  <p className="font-serif italic text-sm text-nous-text">
+                    {dossier.dimensions.formal.composition.ratio}
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl border border-nous-border bg-nous-base space-y-1">
+                  <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    TYPOGRAPHIC CADENCE
+                  </span>
+                  <p className="font-serif italic text-sm text-nous-text">
+                    {dossier.dimensions.formal.composition.typography}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 03: Atmospheric Dimension */}
+      {activeTab === 'atmospheric' && (
+        <section className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-6">
+          <div className="flex items-center justify-between border-b border-nous-border pb-3">
+            <div>
+              <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                03 · ATMOSPHERIC TEMPERATURE & AFFECT
+              </span>
+              <h3 className="font-serif italic text-2xl text-nous-text">
+                Emotional Temperature
+              </h3>
+            </div>
+            <span className="px-3 py-1 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase tracking-wider">
+              REGISTER: {dossier.dimensions.atmospheric.temperature.toUpperCase()}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="p-5 rounded-2xl border border-nous-border bg-nous-base space-y-2">
+              <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                TENSION INDEX
+              </span>
+              <div className="font-serif italic text-3xl text-nous-text">
+                {dossier.dimensions.atmospheric.tension}/100
+              </div>
+              <p className="font-sans text-[11px] text-nous-subtle leading-normal">
+                Controlled architectural suspense without sensationalism or anxiety.
+              </p>
+            </div>
+
+            <div className="p-5 rounded-2xl border border-nous-border bg-nous-base space-y-2">
+              <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                THEATRICAL PROSCENIUM
+              </span>
+              <div className="font-serif italic text-3xl text-amber-600 dark:text-amber-400">
+                {dossier.dimensions.atmospheric.theatricality}/100
+              </div>
+              <p className="font-sans text-[11px] text-nous-subtle leading-normal">
+                Shadowplay and dramatic chiaroscuro kept strictly within monastic restraint.
+              </p>
+            </div>
+
+            <div className="p-5 rounded-2xl border border-nous-border bg-nous-base space-y-2">
+              <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                TACTILE SOFTNESS
+              </span>
+              <div className="font-serif italic text-3xl text-[#109E6C]">
+                {dossier.dimensions.atmospheric.softness}/100
+              </div>
+              <p className="font-sans text-[11px] text-nous-subtle leading-normal">
+                Frosted glass, raw silk, and uncoated cotton rag softening hard stone apertures.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 pt-2">
+            <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+              ATMOSPHERIC SIGNALS
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {dossier.dimensions.atmospheric.keywords.map((kw) => (
+                <span
+                  key={kw}
+                  className="px-3.5 py-1.5 rounded-xl border border-nous-border bg-nous-base font-serif italic text-sm text-nous-text"
+                >
+                  {kw}
+                </span>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 04: Cultural Lineages & References with Attribution */}
+      {activeTab === 'cultural' && (
+        <section className="space-y-6">
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  04.1 · CULTURAL LINEAGES & HISTORICAL ANCHORING
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Aesthetic Provenance
+                </h3>
+              </div>
+              <span className="font-mono text-[9px] text-[#0D7A53] dark:text-emerald-300">
+                {dossier.dimensions.cultural.lineages.length} Lineages Registered
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {dossier.dimensions.cultural.lineages.map((lin) => (
+                <div
+                  key={lin.name}
+                  className="p-5 rounded-2xl border border-nous-border bg-nous-base space-y-2.5 relative group shadow-2xs"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 className="font-serif italic text-xl text-nous-text">
+                        {lin.name}
+                      </h4>
+                      <span className="font-mono text-[10px] text-nous-subtle uppercase tracking-wider">
+                        {lin.attribution} · {lin.era}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteLineage(lin.name)}
+                      className="opacity-0 group-hover:opacity-100 p-1.5 rounded-full hover:bg-black/5 text-nous-subtle transition-opacity"
+                      title="Remove lineage"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+
+                  {lin.whyItMatters && (
+                    <p className="font-sans text-xs text-nous-subtle leading-relaxed pt-1 border-t border-nous-border/60">
+                      <strong className="font-mono text-[9px] uppercase tracking-wider text-nous-text block">
+                        WHY IT MATTERS:
+                      </strong>
+                      {lin.whyItMatters}
+                    </p>
+                  )}
+
+                  {onExploreInScry && (
+                    <button
+                      type="button"
+                      onClick={() => onExploreInScry(lin.name)}
+                      className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider text-[#109E6C] hover:underline pt-1"
+                    >
+                      <Compass size={11} />
+                      <span>Scry Lineage References</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={handleAddLineage}
+              className="p-4 rounded-2xl border border-dashed border-nous-border bg-nous-base space-y-3"
+            >
+              <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle font-bold">
+                ATTACH NEW CULTURAL LINEAGE
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  placeholder="Movement / Tradition (e.g. Arte Povera)"
+                  value={newLineageName}
+                  onChange={(e) => setNewLineageName(e.target.value)}
+                  className="p-2.5 rounded-xl border border-nous-border bg-nous-surface font-serif italic text-xs text-nous-text focus:outline-none"
+                />
+                <input
+                  type="text"
+                  placeholder="Attribution (e.g. Jannis Kounellis)"
+                  value={newLineageAttr}
+                  onChange={(e) => setNewLineageAttr(e.target.value)}
+                  className="p-2.5 rounded-xl border border-nous-border bg-nous-surface font-mono text-xs text-nous-text focus:outline-none"
+                />
+                <input
+                  type="text"
+                  placeholder="Era (e.g. Late 1960s)"
+                  value={newLineageEra}
+                  onChange={(e) => setNewLineageEra(e.target.value)}
+                  className="p-2.5 rounded-xl border border-nous-border bg-nous-surface font-mono text-xs text-nous-text focus:outline-none"
+                />
+              </div>
+              <input
+                type="text"
+                placeholder="Why it matters to your work..."
+                value={newLineageWhy}
+                onChange={(e) => setNewLineageWhy(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-nous-border bg-nous-surface font-sans text-xs text-nous-text focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!newLineageName.trim()}
+                className="px-4 py-2 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-bold uppercase tracking-wider disabled:opacity-40"
+              >
+                Register Lineage
+              </button>
+            </form>
+          </div>
+
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-3">
+            <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+              04.2 · CINEMA & SONIC GROUNDINGS
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {dossier.dimensions.cultural.cinemaMusicCitations.map((cite) => (
+                <button
+                  key={cite}
+                  type="button"
+                  onClick={() => onExploreInScry?.(cite)}
+                  className="px-3.5 py-1.5 rounded-xl border border-nous-border bg-nous-base font-serif italic text-sm text-nous-text hover:border-[#109E6C] transition-colors flex items-center gap-1.5"
+                >
+                  <Compass size={11} className="text-[#109E6C]" />
+                  <span>{cite}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 05: Symbolic Motifs & Metaphors */}
+      {activeTab === 'symbolic' && (
+        <section className="space-y-6">
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  05.1 · RECURRING VISUAL MOTIFS
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Approved Motif Dictionary
+                </h3>
+              </div>
+              <span className="font-mono text-[9px] text-[#0D7A53] dark:text-emerald-300">
+                {dossier.dimensions.symbolic.motifs.length} Motifs
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {dossier.dimensions.symbolic.motifs.map((m) => (
+                <div
+                  key={m.motif}
+                  className="p-5 rounded-2xl border border-nous-border bg-nous-base space-y-2 relative group"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="font-serif italic text-xl text-nous-text">
+                          {m.motif}
+                        </h4>
+                        <span className="font-mono text-[8.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
+                          · {m.status}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[9px] text-nous-subtle uppercase">
+                        Accession Frequency: {m.count} Editions
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMotif(m.motif)}
+                      className="opacity-0 group-hover:opacity-100 p-1.5 rounded-full hover:bg-black/5 text-nous-subtle"
+                      title="Remove motif"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+
+                  <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                    {m.significance}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={handleAddMotif}
+              className="p-4 rounded-2xl border border-dashed border-nous-border bg-nous-base space-y-3"
+            >
+              <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle font-bold">
+                ENSHRINE RECURRING MOTIF
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Motif Name (e.g. Lead weight on ribbon)"
+                  value={newMotifName}
+                  onChange={(e) => setNewMotifName(e.target.value)}
+                  className="p-2.5 rounded-xl border border-nous-border bg-nous-surface font-serif italic text-xs text-nous-text focus:outline-none"
+                />
+                <input
+                  type="text"
+                  placeholder="Significance / Symbolic Metaphor"
+                  value={newMotifSignificance}
+                  onChange={(e) => setNewMotifSignificance(e.target.value)}
+                  className="p-2.5 rounded-xl border border-nous-border bg-nous-surface font-sans text-xs text-nous-text focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={!newMotifName.trim()}
+                className="px-4 py-2 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-bold uppercase tracking-wider disabled:opacity-40"
+              >
+                Save Motif
+              </button>
+            </form>
+          </div>
+
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-3">
+            <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+              05.2 · GOVERNING METAPHORS
+            </span>
+            <div className="space-y-2">
+              {dossier.dimensions.symbolic.metaphors.map((meta) => (
+                <div
+                  key={meta}
+                  className="p-3.5 rounded-2xl border border-nous-border bg-nous-base font-serif italic text-sm text-nous-text"
+                >
+                  “{meta}”
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 06: Dialectics & Productive Contradictions */}
+      {activeTab === 'dialectics' && (
+        <section className="space-y-6">
+          {/* D3.js Evolution of Idiomatic Dialectical Synthesis Over Time */}
+          <DialecticEvolutionChart
+            dossier={dossier}
+            snapshots={snapshots}
+            linguisticSignature={linguisticSignature}
+            zines={accountZines}
+            onExploreInScry={onExploreInScry}
+            onApplyToStudio={onApplyToStudio}
+          />
+
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  06 · DIALECTICS & PRODUCTIVE CONTRADICTIONS
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Taste Tensions
+                </h3>
+              </div>
+              <p className="font-sans text-xs text-nous-subtle hidden sm:block max-w-md text-right">
+                Taste lives in productive contradictions, not single labels. Mimi balances opposing poles
+                to keep your work complex and alive.
+              </p>
+            </div>
+
+            <div className="space-y-4">
+              {dossier.dialectics.map((dia) => (
+                <div
+                  key={dia.id}
+                  className="p-5 rounded-2xl border border-nous-border bg-nous-base space-y-3 relative group shadow-2xs"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle font-bold">
+                      STATUS: {dia.status.toUpperCase()}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDialectic(dia.id)}
+                      className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-black/5 text-nous-subtle"
+                      title="Delete dialectic"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex justify-between font-serif italic text-base sm:text-lg text-nous-text">
+                      <span className="font-medium">{dia.poleA}</span>
+                      <span className="font-medium text-right">{dia.poleB}</span>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        value={dia.balance}
+                        onChange={(e) =>
+                          handleUpdateDialecticBalance(dia.id, Number(e.target.value))
+                        }
+                        className="w-full accent-[#109E6C] cursor-pointer"
+                      />
+                      <span className="font-mono text-[10px] text-nous-subtle w-12 text-right">
+                        {dia.balance}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="font-sans text-xs text-nous-subtle leading-relaxed pt-1 border-t border-nous-border/60">
+                    {dia.notes}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={handleAddDialectic}
+              className="p-4 rounded-2xl border border-dashed border-nous-border bg-nous-base space-y-3"
+            >
+              <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle font-bold">
+                REGISTER NEW DIALECTICAL TENSION
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Pole A (e.g. Raw Brutalism)"
+                  value={newPoleA}
+                  onChange={(e) => setNewPoleA(e.target.value)}
+                  className="p-2.5 rounded-xl border border-nous-border bg-nous-surface font-serif italic text-xs text-nous-text focus:outline-none"
+                />
+                <input
+                  type="text"
+                  placeholder="Pole B (e.g. Intimate Domesticity)"
+                  value={newPoleB}
+                  onChange={(e) => setNewPoleB(e.target.value)}
+                  className="p-2.5 rounded-xl border border-nous-border bg-nous-surface font-serif italic text-xs text-nous-text focus:outline-none"
+                />
+              </div>
+              <input
+                type="text"
+                placeholder="Interpretive notes on how this tension produces meaningful work..."
+                value={newPoleNotes}
+                onChange={(e) => setNewPoleNotes(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-nous-border bg-nous-surface font-sans text-xs text-nous-text focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!newPoleA.trim() || !newPoleB.trim()}
+                className="px-4 py-2 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-bold uppercase tracking-wider disabled:opacity-40"
+              >
+                Add Dialectic Pair
+              </button>
+            </form>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 07: User-Written Corrections & Boundaries */}
+      {activeTab === 'boundaries' && (
+        <section className="space-y-6">
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  07 · FIRST-CLASS CORRECTIONS & AESTHETIC BOUNDARIES
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Editorial Exclusions
+                </h3>
+              </div>
+              <span className="font-mono text-[9px] text-amber-600 dark:text-amber-400 font-bold">
+                {dossier.boundaries.length} Active Filters
+              </span>
+            </div>
+
+            <p className="font-sans text-xs text-nous-subtle">
+              The fundamental promise of Mimi: You decide your aesthetic identity. These first-class rules
+              distinguish genuine selfhood from mere curiosity or project-specific sandboxes.
+            </p>
+
+            <div className="space-y-3">
+              {dossier.boundaries.map((bnd) => {
+                const categoryBadge = {
+                  not_me: {
+                    label: "THIS ISN'T ME (NON-IDENTITY)",
+                    className: 'text-purple-700 dark:text-purple-300',
+                  },
+                  strict_exclusion: {
+                    label: 'STRICT NEGATIVE CONSTRAINT',
+                    className: 'text-red-700 dark:text-red-300',
+                  },
+                  project_only: {
+                    label: 'PROJECT-SPECIFIC SANDBOX',
+                    className: 'text-amber-700 dark:text-amber-300',
+                  },
+                  core_identity: {
+                    label: 'CORE IDENTITY ANCHOR',
+                    className: 'text-[#0D7A53] dark:text-emerald-300',
+                  },
+                }[bnd.category];
+
+                return (
+                  <div
+                    key={bnd.id}
+                    className="p-4 rounded-2xl border border-nous-border bg-nous-base space-y-2 relative group shadow-2xs"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <span
+                        className={`font-mono text-[9px] uppercase tracking-wider font-bold ${categoryBadge.className}`}
+                      >
+                        {categoryBadge.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteBoundary(bnd.id)}
+                        className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-black/5 text-nous-subtle"
+                        title="Delete rule"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+
+                    <p className="font-serif italic text-base text-nous-text">
+                      {bnd.rule}
+                    </p>
+
+                    {bnd.rationale && (
+                      <p className="font-sans text-xs text-nous-subtle">
+                        <strong className="font-mono text-[8.5px] uppercase tracking-wider text-nous-text mr-1">
+                          RATIONALE:
+                        </strong>
+                        {bnd.rationale}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <form
+              onSubmit={handleAddBoundary}
+              className="p-5 rounded-2xl border border-dashed border-nous-border bg-nous-base space-y-3"
+            >
+              <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle font-bold">
+                ENACT NEW BOUNDARY OR CORRECTION
+              </span>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { id: 'not_me', label: "This Isn't Me" },
+                  { id: 'strict_exclusion', label: 'Strict Exclusion' },
+                  { id: 'project_only', label: 'Project Only' },
+                  { id: 'core_identity', label: 'Core Identity' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setNewBoundaryCategory(opt.id as any)}
+                    className={`py-2 px-3 rounded-xl border font-mono text-[9px] uppercase tracking-wider transition-colors ${
+                      newBoundaryCategory === opt.id
+                        ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                        : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <input
+                type="text"
+                placeholder="Boundary rule (e.g. 'Never generate neon anime graphics')"
+                value={newBoundaryRule}
+                onChange={(e) => setNewBoundaryRule(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-nous-border bg-nous-surface font-serif italic text-xs text-nous-text focus:outline-none"
+              />
+
+              <input
+                type="text"
+                placeholder="Why this boundary matters to your aesthetic coherence..."
+                value={newBoundaryRationale}
+                onChange={(e) => setNewBoundaryRationale(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-nous-border bg-nous-surface font-sans text-xs text-nous-text focus:outline-none"
+              />
+
+              <button
+                type="submit"
+                disabled={!newBoundaryRule.trim()}
+                className="px-4 py-2 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-bold uppercase tracking-wider disabled:opacity-40"
+              >
+                Enforce Boundary
+              </button>
+            </form>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 08: Provenance Links & Reusable Creative Directives */}
+      {activeTab === 'provenance' && (
+        <section className="space-y-6">
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  08.1 · LIVE ACCOUNT PROVENANCE RECEIPTS
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Cross-Chamber Artifact Anchors ({dossier.provenanceLinks.length})
+                </h3>
+              </div>
+              {onOpenPocket && (
+                <button
+                  type="button"
+                  onClick={onOpenPocket}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-nous-border text-[9.5px] font-mono uppercase tracking-wider hover:border-nous-text"
+                >
+                  <FolderOpen size={11} className="text-[#109E6C]" />
+                  <span>Inspect Pocket Cabinet</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {dossier.provenanceLinks.map((link) => (
+                <div
+                  key={link.sourceId}
+                  className="p-4 rounded-2xl border border-nous-border bg-nous-base flex items-start gap-3.5 shadow-2xs"
+                >
+                  {link.thumbnailUrl && (
+                    <img
+                      src={link.thumbnailUrl}
+                      alt={link.title}
+                      className="w-16 h-20 rounded-xl object-cover border border-nous-border shrink-0"
+                    />
+                  )}
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[8.5px] uppercase tracking-wider">
+                      <span className="text-nous-subtle">
+                        {link.sourceChamber || link.type.toUpperCase()}
+                        {link.accessionCode ? ` · ${link.accessionCode}` : ''}
+                      </span>
+                      <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                        INTENT: {link.intent.toUpperCase()}
+                      </span>
+                    </div>
+
+                    <h4 className="font-serif italic text-lg text-nous-text truncate">
+                      {link.title}
+                    </h4>
+                    <p className="font-sans text-xs text-nous-subtle leading-relaxed line-clamp-2">
+                      {link.note}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  08.2 · REUSABLE CREATIVE DIRECTIONS
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Exportable System Prompts
+                </h3>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {dossier.reusableDirectives.map((dir) => (
+                <div
+                  key={dir.id}
+                  className="p-5 rounded-2xl border border-nous-border bg-nous-base space-y-3 shadow-2xs"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
+                        {dir.medium.toUpperCase()} ·
+                      </span>
+                      <h4 className="font-serif italic text-base text-nous-text font-medium">
+                        {dir.title}
+                      </h4>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyDirective(dir)}
+                        className="px-3 py-1.5 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[9px] uppercase tracking-wider flex items-center gap-1.5 text-nous-text transition-colors"
+                      >
+                        {copiedDirectiveId === dir.id ? (
+                          <>
+                            <Check size={11} className="text-[#109E6C]" />
+                            <span>COPIED</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={11} />
+                            <span>COPY BLOCK</span>
+                          </>
+                        )}
+                      </button>
+
+                      {onApplyToStudio && (
+                        <button
+                          type="button"
+                          onClick={() => handleApplyDirectiveToStudio(dir)}
+                          className="px-3 py-1.5 rounded-xl bg-[#109E6C] text-white hover:bg-[#0D7A53] font-mono text-[9px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors"
+                        >
+                          <Sparkles size={11} />
+                          <span>APPLY TO STUDIO</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <p className="p-3 rounded-xl bg-nous-surface border border-nous-border font-mono text-[11px] text-nous-subtle leading-relaxed whitespace-pre-wrap">
+                    {dir.promptBlock}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 09: Idiolect (Linguistic Signature & Refraction Engine) */}
+      {activeTab === 'idiolect' && (
+        <section className="space-y-8 animate-in fade-in duration-200">
+          {/* Masthead Banner */}
+          <div className="p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-surface space-y-4 shadow-sm">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-nous-border pb-4">
+              <div className="space-y-1.5">
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-[#0D7A53] dark:text-emerald-300 font-bold">
+                  INSTRUMENT 01 · COMPUTATIONAL LINGUISTICS & IDIOLECT
+                </span>
+                <h2 className="font-serif italic text-3xl sm:text-4xl text-nous-text">
+                  The Linguistic Signature.
+                </h2>
+                <p className="font-sans text-xs sm:text-sm text-nous-subtle max-w-2xl leading-relaxed">
+                  How you construct meaning through language. An empirical and interpretive synthesis of your syntax, cadence, and discursive habits—not an intelligence score or personality test.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowCalibrationModal(true)}
+                  className="px-3.5 py-2 rounded-2xl border border-nous-border bg-nous-base hover:border-[#109E6C] font-mono text-[10px] font-bold uppercase tracking-wider text-nous-text flex items-center gap-1.5 transition-colors shadow-2xs"
+                >
+                  <BookOpen size={12} className="text-[#109E6C]" />
+                  <span>CALIBRATION (ROUTE B)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAddSampleDrawer(true)}
+                  className="px-3.5 py-2 rounded-2xl border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] font-bold uppercase tracking-wider text-nous-text flex items-center gap-1.5 transition-colors shadow-2xs"
+                >
+                  <Plus size={12} />
+                  <span>ADD SAMPLE</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleRunFullSynthesis}
+                  disabled={isSynthesizingIdiolect}
+                  className="px-4 py-2 rounded-2xl bg-[#109E6C] text-white hover:bg-[#0D7A53] font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors disabled:opacity-50 shadow-2xs"
+                >
+                  <RefreshCw
+                    size={12}
+                    className={isSynthesizingIdiolect ? 'animate-spin' : ''}
+                  />
+                  <span>{isSynthesizingIdiolect ? 'SYNTHESIZING...' : 'RE-SYNTHESIZE'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-2 text-nous-subtle font-mono text-[10px]">
+              <span>CORPUS: {linguisticSignature.corpus.sampleCount} SAMPLES</span>
+              <span aria-hidden="true">·</span>
+              <span>TOKENS: {linguisticSignature.corpus.totalTokens.toLocaleString()} WORDS</span>
+              <span aria-hidden="true">·</span>
+              <span>MODALITIES: {linguisticSignature.corpus.modalities.join(' & ').toUpperCase()}</span>
+              <span aria-hidden="true">·</span>
+              <span>STATUS: {linguisticSignature.status.toUpperCase()} (v{linguisticSignature.version})</span>
+            </div>
+          </div>
+
+          {/* Section 09.1: Corpus Intake & Consent Matrix */}
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  09.1 · CONSENTED LANGUAGE CORPUS
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Source Samples & Modal Registry
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-nous-subtle">
+                Only consented user-authored text enters the stylometric engine.
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {(linguisticSignature.corpus.samples || []).map((sample) => (
+                <div
+                  key={sample.id}
+                  className={`p-4 rounded-2xl border transition-all ${
+                    sample.consented
+                      ? 'border-nous-border bg-nous-base shadow-2xs'
+                      : 'border-dashed border-nous-border/60 bg-nous-surface/40 opacity-60'
+                  } space-y-3 flex flex-col justify-between`}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
+                        {sample.modality === 'speech' ? '🎙️ SPOKEN' : '✍️ WRITING'} · {sample.source.toUpperCase()}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSampleConsent(sample.id)}
+                        className={`px-2 py-0.5 rounded-lg font-mono text-[9px] uppercase tracking-wider transition-colors ${
+                          sample.consented
+                            ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/30 font-bold'
+                            : 'bg-nous-surface text-nous-subtle border border-nous-border'
+                        }`}
+                      >
+                        {sample.consented ? 'CONSENTED' : 'EXCLUDED'}
+                      </button>
+                    </div>
+
+                    <h4 className="font-serif italic text-sm text-nous-text font-medium line-clamp-1">
+                      {sample.title}
+                    </h4>
+
+                    <p className="font-sans text-xs text-nous-subtle leading-relaxed line-clamp-3 italic">
+                      "{sample.text}"
+                    </p>
+                  </div>
+
+                  <div className="pt-2 border-t border-nous-border/60 flex items-center justify-between font-mono text-[9px] text-nous-subtle">
+                    <span>{sample.wordCount} words</span>
+                    <span>
+                      {sample.transcriptionType === 'verbatim' ? 'Verbatim fidelity' : 'Authored text'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Section 09.2: Deterministic Stylometric Matrix */}
+          <div className="space-y-4">
+            <div>
+              <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                09.2 · DETERMINISTIC COMPUTATIONAL MEASUREMENTS
+              </span>
+              <h3 className="font-serif italic text-2xl text-nous-text">
+                Stylometric Signature
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {/* Metric 1 */}
+              <div className="p-5 rounded-2xl border border-nous-border bg-nous-surface space-y-2 shadow-2xs">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                  LEXICAL DIVERSITY (TYPE-TOKEN RATIO)
+                </span>
+                <div className="flex items-baseline gap-2">
+                  <span className="font-serif italic text-3xl sm:text-4xl text-nous-text font-medium tabular-nums">
+                    {(linguisticSignature.metrics.typeTokenRatio * 100).toFixed(0)}%
+                  </span>
+                  <span className="font-mono text-[10px] text-nous-subtle">
+                    {linguisticSignature.metrics.uniqueTokens} unique / {linguisticSignature.metrics.totalTokens} words
+                  </span>
+                </div>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  High lexical range. You introduce distinct vocabulary rather than cycling repetitive idioms.
+                </p>
+              </div>
+
+              {/* Metric 2 */}
+              <div className="p-5 rounded-2xl border border-nous-border bg-nous-surface space-y-2 shadow-2xs">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                  SENTENCE CADENCE & VOLATILITY
+                </span>
+                <div className="flex items-baseline gap-2">
+                  <span className="font-serif italic text-3xl sm:text-4xl text-nous-text font-medium tabular-nums">
+                    {linguisticSignature.metrics.averageSentenceLength}
+                  </span>
+                  <span className="font-mono text-[10px] text-nous-subtle">
+                    words/sentence (±{linguisticSignature.metrics.sentenceLengthVariance})
+                  </span>
+                </div>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  Periodic cadence rhythm. Alternates concise aphorisms with sprawling, qualified dependent clauses.
+                </p>
+              </div>
+
+              {/* Metric 3 */}
+              <div className="p-5 rounded-2xl border border-nous-border bg-nous-surface space-y-2 shadow-2xs">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                  SUBORDINATION CLAUSE INDEX
+                </span>
+                <div className="flex items-baseline gap-2">
+                  <span className="font-serif italic text-3xl sm:text-4xl text-nous-text font-medium tabular-nums">
+                    {linguisticSignature.metrics.subordinationIndex}%
+                  </span>
+                  <span className="font-mono text-[10px] text-nous-subtle">
+                    conditionals & clauses
+                  </span>
+                </div>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  Frequent dialectical framing ("insofar as", "although", "whereas") opening conditional boundaries.
+                </p>
+              </div>
+
+              {/* Metric 4 */}
+              <div className="p-5 rounded-2xl border border-nous-border bg-nous-surface space-y-2 shadow-2xs">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                  PUNCTUATION CADENCE (PER 1K WORDS)
+                </span>
+                <div className="flex items-baseline gap-3">
+                  <span className="font-mono text-sm text-nous-text font-bold tabular-nums">
+                    — {linguisticSignature.metrics.punctuationCadence.dashesPer1k}
+                  </span>
+                  <span className="font-mono text-sm text-nous-text font-bold tabular-nums">
+                    ; {linguisticSignature.metrics.punctuationCadence.semicolonsPer1k}
+                  </span>
+                  <span className="font-mono text-sm text-nous-text font-bold tabular-nums">
+                    () {linguisticSignature.metrics.punctuationCadence.parenthesesPer1k}
+                  </span>
+                </div>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  Marked reliance on em-dashes for mid-sentence self-correction and parenthetical asides.
+                </p>
+              </div>
+
+              {/* Metric 5 */}
+              <div className="p-5 rounded-2xl border border-nous-border bg-nous-surface space-y-2 shadow-2xs">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                  EPISTEMIC HEDGING DENSITY
+                </span>
+                <div className="flex items-baseline gap-2">
+                  <span className="font-serif italic text-3xl sm:text-4xl text-nous-text font-medium tabular-nums">
+                    {linguisticSignature.metrics.hedgingDensity}%
+                  </span>
+                  <span className="font-mono text-[10px] text-nous-subtle">
+                    qualifiers ("perhaps", "somewhat")
+                  </span>
+                </div>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  Non-dogmatic stance. Softens claims with speculative qualifiers before concluding assertions.
+                </p>
+              </div>
+
+              {/* Metric 6 */}
+              <div className="p-5 rounded-2xl border border-nous-border bg-nous-surface space-y-2 shadow-2xs">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                  INFORMATIONAL STANCE (NOMINAL RATIO)
+                </span>
+                <div className="flex items-baseline gap-2">
+                  <span className="font-serif italic text-3xl sm:text-4xl text-nous-text font-medium tabular-nums">
+                    {linguisticSignature.metrics.nominalRatio}
+                  </span>
+                  <span className="font-mono text-[10px] text-nous-subtle">
+                    content / function word ratio
+                  </span>
+                </div>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  Substantive conceptual weight. Favors nouns and sensory materials over kinetic action verbs.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 09.3: Evidence-Linked Discursive Observations */}
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  09.3 · GROUNDED QUALITATIVE CLAIMS
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Discursive Observations & Rhetorical Habits
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-nous-subtle">
+                Every claim references inspectable source excerpts. No ungrounded psychometrics.
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {linguisticSignature.observations.map((obs) => (
+                <div
+                  key={obs.id}
+                  className="p-5 rounded-2xl border border-nous-border bg-nous-base space-y-3 shadow-2xs flex flex-col justify-between"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
+                        {obs.category.toUpperCase()} · {(obs.confidence * 100).toFixed(0)}% CONFIDENCE
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleObservationApproval(obs.id)}
+                        className={`px-2 py-0.5 rounded-lg font-mono text-[9px] uppercase tracking-wider transition-colors ${
+                          obs.userApproved
+                            ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/30 font-bold'
+                            : 'bg-nous-surface text-nous-subtle border border-nous-border'
+                        }`}
+                      >
+                        {obs.userApproved ? 'APPROVED CLAIM' : 'UNCONFIRMED'}
+                      </button>
+                    </div>
+
+                    <h4 className="font-serif italic text-lg text-nous-text font-medium">
+                      {obs.claim}
+                    </h4>
+
+                    <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                      {obs.explanation}
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-nous-border/60 flex items-center justify-between">
+                    <span className="font-mono text-[9px] text-nous-subtle">
+                      {obs.evidenceQuotes.length} cited excerpt{obs.evidenceQuotes.length === 1 ? '' : 's'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveEvidenceModal(obs)}
+                      className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:underline flex items-center gap-1 font-bold"
+                    >
+                      <span>INSPECT EVIDENCE</span>
+                      <ChevronRight size={10} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Section 09.4: Semantic Clusters & Metaphor Lineages */}
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="border-b border-nous-border pb-3">
+              <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                09.4 · SEMANTIC EMBEDDING & CONCEPTUAL CLUSTERING
+              </span>
+              <h3 className="font-serif italic text-2xl text-nous-text">
+                Recurring Metaphor Lineages
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {linguisticSignature.semanticClusters.map((cluster, idx) => (
+                <div
+                  key={idx}
+                  className="p-5 rounded-2xl border border-nous-border bg-nous-base space-y-3 shadow-2xs"
+                >
+                  <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
+                    CLUSTER 0{idx + 1}
+                  </span>
+                  <h4 className="font-serif italic text-lg text-nous-text font-medium">
+                    {cluster.theme}
+                  </h4>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {cluster.sampleExcerpts.map((excerpt, eIdx) => (
+                      <span
+                        key={eIdx}
+                        className="px-2 py-0.5 rounded-lg border border-nous-border bg-nous-surface font-mono text-[10px] text-nous-subtle"
+                      >
+                        "{excerpt}"
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Section 09.5: Linguistic Refraction Matrix */}
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-[#0D7A53] dark:text-emerald-300 font-bold">
+                  09.5 · THE SIGNATURE EXPERIENCE
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Linguistic Refraction Matrix
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-nous-subtle">
+                Original Expression · Stated Intent · Refracted Translation
+              </span>
+            </div>
+
+            <div className="space-y-6">
+              {linguisticSignature.refractions.map((refract) => (
+                <div
+                  key={refract.id}
+                  className="p-6 rounded-2xl border border-nous-border bg-nous-base space-y-5 shadow-2xs"
+                >
+                  <div className="flex items-center justify-between border-b border-nous-border/60 pb-3">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle font-bold">
+                      REFRACTION TARGET: {refract.intendedAudience}
+                    </span>
+                    <span className="font-mono text-[9px] text-[#0D7A53] dark:text-emerald-300">
+                      IDENTIFIED DISCURSIVE PATTERN
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    {/* View 1: Original Expression with Annotations */}
+                    <div className="space-y-2">
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle font-bold">
+                        01. ORIGINAL EXPRESSION (AS PRODUCED)
+                      </span>
+                      <div className="p-4 rounded-xl border border-nous-border bg-nous-surface font-sans text-xs text-nous-text leading-relaxed italic space-y-2">
+                        <p>"{refract.originalText}"</p>
+                      </div>
+
+                      <div className="space-y-1.5 pt-1">
+                        <span className="font-mono text-[8px] uppercase tracking-wider text-nous-subtle">
+                          STRUCTURAL MARKERS:
+                        </span>
+                        {refract.structuralAnnotations.map((anno, aIdx) => (
+                          <div
+                            key={aIdx}
+                            className="p-2 rounded-lg bg-nous-surface border border-nous-border font-mono text-[9px] text-nous-subtle space-y-0.5"
+                          >
+                            <span className="text-[#0D7A53] dark:text-emerald-300 font-bold">
+                              [{anno.annotationType.toUpperCase()}] "{anno.term}"
+                            </span>
+                            <p className="font-sans text-[10px] text-nous-subtle">{anno.explanation}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* View 2: Stated Intent */}
+                    <div className="space-y-2">
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle font-bold">
+                        02. STATED CONCEPTUAL INTENT
+                      </span>
+                      <div className="p-4 rounded-xl border border-nous-border bg-nous-surface font-sans text-xs text-nous-text leading-relaxed space-y-2">
+                        <p>{refract.statedIntent}</p>
+                      </div>
+                      <p className="font-mono text-[9px] text-nous-subtle leading-relaxed">
+                        Evaluates the communication delta between what the author intended to convey and the linguistic framing chosen.
+                      </p>
+                    </div>
+
+                    {/* View 3: Refracted Translation */}
+                    <div className="space-y-2">
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
+                        03. REFRACTED TRANSLATION (VOICE PRESERVED)
+                      </span>
+                      <div className="p-4 rounded-xl border border-[#109E6C]/30 bg-[#109E6C]/5 font-serif italic text-xs text-nous-text leading-relaxed space-y-2 shadow-2xs">
+                        <p>"{refract.refractedTranslation}"</p>
+                      </div>
+                      <p className="font-mono text-[9px] text-nous-subtle leading-relaxed">
+                        Does not replace the original. Demonstrates alternative formulation for {refract.intendedAudience} while retaining personal cadence.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Section 09.6: Approved Directives & Studio Export */}
+          <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
+                  09.6 · STUDIO VOICE GOVERNANCE
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Approved Linguistic Directives
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-nous-subtle">
+                Synchronized with Studio prompts & Zine generation
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {linguisticSignature.approvedDirectives.map((directive, idx) => (
+                <div
+                  key={idx}
+                  className="p-4 rounded-2xl border border-nous-border bg-nous-base flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-xs text-[#0D7A53] dark:text-emerald-300 font-bold">
+                      0{idx + 1}
+                    </span>
+                    <p className="font-sans text-xs text-nous-text font-medium">
+                      {directive}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleApplyLinguisticDirective(directive)}
+                    className="px-3 py-1.5 rounded-xl bg-[#109E6C] text-white hover:bg-[#0D7A53] font-mono text-[9px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors shrink-0"
+                  >
+                    <Sparkles size={11} />
+                    <span>APPLY TO STUDIO</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Modal: Evidence Inspection Drawer */}
+      {activeEvidenceModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="max-w-2xl w-full p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-base shadow-2xl space-y-6">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
+                  VERIFIABLE CITATION EVIDENCE
+                </span>
+                <h3 className="font-serif italic text-xl text-nous-text">
+                  {activeEvidenceModal.claim}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveEvidenceModal(null)}
+                className="p-2 text-nous-subtle hover:text-nous-text"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-4 max-h-96 overflow-y-auto pr-1">
+              {activeEvidenceModal.evidenceQuotes.map((q, qIdx) => (
+                <div
+                  key={qIdx}
+                  className="p-4 rounded-2xl border border-nous-border bg-nous-surface space-y-2"
+                >
+                  <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    EXCERPT {qIdx + 1} · {q.sourceTitle || q.sampleId} ({q.modality || 'writing'})
+                  </span>
+                  <p className="font-serif italic text-sm text-nous-text leading-relaxed">
+                    "{q.excerpt}"
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-2 border-t border-nous-border flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActiveEvidenceModal(null)}
+                className="px-4 py-2 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs uppercase tracking-wider text-nous-text hover:border-nous-text"
+              >
+                CLOSE
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Guided Calibration (Route B) */}
+      {showCalibrationModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in overflow-y-auto">
+          <div className="max-w-3xl w-full my-8 p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-base shadow-2xl space-y-6">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
+                  GUIDED CALIBRATION (ROUTE B)
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Three-Prompt Linguistic Diagnostic
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCalibrationModal(false)}
+                className="p-2 text-nous-subtle hover:text-nous-text"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-5">
+              {/* Exercise 1 */}
+              <div className="space-y-2">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle font-bold block">
+                  01. DESCRIBE AN IMAGE OR PHYSICAL SPECIMEN
+                </label>
+                <p className="font-sans text-xs text-nous-subtle">
+                  Observe a sculpted fragment, texture, or photograph. Write 2–3 sentences describing its presence.
+                </p>
+                <textarea
+                  rows={3}
+                  value={calibrationDraft.imageDesc}
+                  onChange={(e) => setCalibrationDraft({ ...calibrationDraft, imageDesc: e.target.value })}
+                  className="w-full p-3 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-serif italic text-xs leading-relaxed focus:outline-hidden focus:border-[#109E6C]"
+                />
+              </div>
+
+              {/* Exercise 2 */}
+              <div className="space-y-2">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle font-bold block">
+                  02. EXPLAIN AN ABSTRACT CONCEPT
+                </label>
+                <p className="font-sans text-xs text-nous-subtle">
+                  Explain a theoretical or psychological idea (e.g., negative space, quiet authority, or solitude).
+                </p>
+                <textarea
+                  rows={3}
+                  value={calibrationDraft.conceptExplain}
+                  onChange={(e) => setCalibrationDraft({ ...calibrationDraft, conceptExplain: e.target.value })}
+                  className="w-full p-3 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-serif italic text-xs leading-relaxed focus:outline-hidden focus:border-[#109E6C]"
+                />
+              </div>
+
+              {/* Exercise 3 */}
+              <div className="space-y-2">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle font-bold block">
+                  03. DUAL-AUDIENCE RECAST
+                </label>
+                <p className="font-sans text-xs text-nous-subtle">
+                  Communicate the same aesthetic thought for a curatorial monograph vs. an informal conversation.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <span className="font-mono text-[9px] uppercase text-nous-subtle">CURATORIAL CATALOG:</span>
+                    <textarea
+                      rows={3}
+                      value={calibrationDraft.audienceCatalog}
+                      onChange={(e) => setCalibrationDraft({ ...calibrationDraft, audienceCatalog: e.target.value })}
+                      className="w-full mt-1 p-3 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-serif italic text-xs leading-relaxed focus:outline-hidden focus:border-[#109E6C]"
+                    />
+                  </div>
+                  <div>
+                    <span className="font-mono text-[9px] uppercase text-nous-subtle">INFORMAL STUDIO NOTE:</span>
+                    <textarea
+                      rows={3}
+                      value={calibrationDraft.audienceInformal}
+                      onChange={(e) => setCalibrationDraft({ ...calibrationDraft, audienceInformal: e.target.value })}
+                      className="w-full mt-1 p-3 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-sans text-xs leading-relaxed focus:outline-hidden focus:border-[#109E6C]"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-nous-border flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setShowCalibrationModal(false)}
+                className="px-4 py-2 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs uppercase tracking-wider text-nous-subtle hover:text-nous-text"
+              >
+                CANCEL
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSaveCalibration}
+                className="px-5 py-2.5 rounded-xl bg-[#109E6C] text-white hover:bg-[#0D7A53] font-mono text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-2xs"
+              >
+                <CheckCircle2 size={13} />
+                <span>SAVE & RUN CALIBRATION</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Drawer: Add Language Sample */}
+      {showAddSampleDrawer && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="max-w-xl w-full p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-base shadow-2xl space-y-5">
+            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
+                  CORPUS INGESTION
+                </span>
+                <h3 className="font-serif italic text-xl text-nous-text">
+                  Add Language Sample
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddSampleDrawer(false)}
+                className="p-2 text-nous-subtle hover:text-nous-text"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle block mb-1">
+                  SAMPLE TITLE
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Journal Reflection on Travertine"
+                  value={newSampleTitle}
+                  onChange={(e) => setNewSampleTitle(e.target.value)}
+                  className="w-full p-2.5 rounded-xl border border-nous-border bg-nous-surface text-nous-text text-xs focus:outline-hidden focus:border-[#109E6C]"
+                />
+              </div>
+
+              <div className="flex items-center gap-4">
+                <label className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                  MODALITY:
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNewSampleModality('writing')}
+                    className={`px-3 py-1 rounded-lg font-mono text-[9px] uppercase tracking-wider ${
+                      newSampleModality === 'writing'
+                        ? 'bg-[#109E6C] text-white'
+                        : 'bg-nous-surface text-nous-subtle border border-nous-border'
+                    }`}
+                  >
+                    Writing
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewSampleModality('speech')}
+                    className={`px-3 py-1 rounded-lg font-mono text-[9px] uppercase tracking-wider ${
+                      newSampleModality === 'speech'
+                        ? 'bg-[#109E6C] text-white'
+                        : 'bg-nous-surface text-nous-subtle border border-nous-border'
+                    }`}
+                  >
+                    Spoken Transcript
+                  </button>
+                </div>
+              </div>
+
+              {newSampleModality === 'speech' && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="verbatimToggle"
+                    checked={newSampleIsVerbatim}
+                    onChange={(e) => setNewSampleIsVerbatim(e.target.checked)}
+                    className="accent-[#109E6C]"
+                  />
+                  <label htmlFor="verbatimToggle" className="font-mono text-[10px] text-nous-subtle">
+                    Verbatim fidelity (preserves exact pauses, repairs, and fillers)
+                  </label>
+                </div>
+              )}
+
+              <div>
+                <label className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle block mb-1">
+                  TEXT CONTENT
+                </label>
+                <textarea
+                  rows={5}
+                  placeholder="Paste or write language sample here..."
+                  value={newSampleText}
+                  onChange={(e) => setNewSampleText(e.target.value)}
+                  className="w-full p-3 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-serif italic text-xs leading-relaxed focus:outline-hidden focus:border-[#109E6C]"
+                />
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-nous-border flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setShowAddSampleDrawer(false)}
+                className="px-4 py-2 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs uppercase tracking-wider text-nous-subtle hover:text-nous-text"
+              >
+                CANCEL
+              </button>
+
+              <button
+                type="button"
+                onClick={handleAddNewSample}
+                disabled={!newSampleText.trim()}
+                className="px-5 py-2.5 rounded-xl bg-[#109E6C] text-white hover:bg-[#0D7A53] font-mono text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 disabled:opacity-50 shadow-2xs"
+              >
+                <Plus size={13} />
+                <span>ADD SAMPLE</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* JSON-LD Import / Export Modal */}
+      <DossierJsonLdModal
+        isOpen={showJsonLdModal}
+        onClose={() => setShowJsonLdModal(false)}
+        handleLabel={profile?.handle || uid.slice(0, 10)}
+        existingSources={dossier.jsonLdSources || []}
+        exportedJsonLdText={exportedJsonLdText}
+        onImportSources={handleImportJsonLdSources}
+        onRemoveSource={handleRemoveJsonLdSource}
+      />
+    </div>
+  );
+};

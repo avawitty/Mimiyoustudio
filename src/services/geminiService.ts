@@ -1,0 +1,2224 @@
+import { GoogleGenAI } from '@google/genai';
+import {
+  AspectRatio,
+  ClinicalAuditReport,
+  RefractionAnalyticalLens,
+  RefractionScope,
+  MirrorReading,
+  ImageReadingReport,
+  ExtractedAesthetic,
+  SonicDecouplingResult,
+  ScryDiscoveryMode,
+  ResearchFinding,
+  VisualDirective,
+  TaskIntelligenceItem,
+  ChatMessage,
+  ImageSize,
+  PocketItem,
+  SeasonReport,
+  ToneTag,
+  UserProfile,
+  ZineContent,
+  ZineMetadata,
+  CommencerAnalysisResult,
+  CommencerGridSlot,
+  TailorCalibrationInput,
+  TailorStudioGuideConfig,
+  BrandDossierResult,
+  StudioOutputType,
+  StudioSessionConfig,
+  StudioSessionProvenance,
+  TreatmentRecipe,
+  TreatmentMachineSpec,
+  TreatmentExecutionMode,
+  TreatmentStudioScope,
+  MaterialIndexEntry,
+  MaterialReference,
+} from '../types';
+import { reconcileMaterialIndexWithZineOutput } from '../utils/materialReferenceResolver';
+import {
+  calibrationFromExtractedAesthetic,
+  compileTreatmentSpecFromCalibration,
+  normalizeTreatmentCalibration,
+  assessTreatmentBatchCoherence,
+  BatchCoherenceReport,
+} from '../utils/treatmentCompiler';
+import { stripHeavyMediaFromRequestOptions } from '../utils/studioSubmissionCompiler';
+import {
+  buildDefaultMirrorReading,
+  generateDynamicRefractionAudit,
+  buildFallbackZine,
+  createEditorialSvgDataUri,
+  stripEditorialContextBundle,
+  toEditorialTitleCase,
+  synthesizeCommencerBaselineDeterministically,
+  compileTailorGuidePromptBlocks,
+} from '../utils/zineLogic';
+import {
+  computeDeterministicSemanticVector,
+  createScryFindingSvgPlate,
+  synthesizeDialecticalScryBundle,
+} from '../utils/scryTelemetryAndVectors';
+import { OMNI_LOOP_DEFAULTS, getDefaultAssetForChamber, getDefaultIntentionContract } from '../utils/omniLoopDefaults';
+import {
+  enforceAccessionAndFacadeIntegrity,
+  buildDefaultAccessions,
+  buildDefaultSemioticTouchpoints,
+  buildDefaultCommentaryBlocks,
+} from '../utils/editorialIntelligence';
+import {
+  Accession,
+  CommentaryBlock,
+  EditorialPosition,
+  PalimpsestDirectiveProvenance,
+  SemioticTouchpoint,
+} from '../types';
+import {
+  bindImmutableDirectiveToPlates,
+  createImmutableDirectiveProvenance,
+  loadPersistedEdictPalimpsest,
+} from '../utils/livingConstitutionAndPalimpsest';
+import {
+  recordSovereignApiInvocation,
+  isMimiSovereignToken,
+  LEGACY_GEMINI_BYOK_KEY,
+  migrateLegacySovereignTokenCollision,
+} from '../utils/sovereignApiVault';
+import {
+  resolveZineTimeoutMs,
+  ZineGenerationError,
+} from '../utils/generationConfig';
+
+export { ZineGenerationError };
+
+export function redactGeminiSecrets(input: string): string {
+  if (!input) return '';
+  return input
+    .replace(/AIza[A-Za-z0-9_-]{8,}/g, 'AIza***REDACTED***')
+    .replace(/mimi_sov_[A-Za-z0-9_-]{6,}/g, 'mimi_sov_***REDACTED***')
+    .replace(/Bearer\s+[A-Za-z0-9._-]{12,}/gi, 'Bearer ***REDACTED***');
+}
+
+/**
+ * Reads an optional user-supplied Gemini BYOK credential from sessionStorage first
+ * (preferred volatile storage) with fallback to legacy localStorage slot.
+ * Guarantees Mimi Sovereign identity keys (`mimi_sov_*`) are migrated out of the
+ * legacy key slot and never sent to Gemini AI routes.
+ */
+export function readIsolatedGeminiByokKey(): string {
+  try {
+    const sess =
+      typeof sessionStorage !== 'undefined'
+        ? sessionStorage
+        : typeof window !== 'undefined' && window?.sessionStorage
+        ? window.sessionStorage
+        : null;
+    const local =
+      typeof localStorage !== 'undefined'
+        ? localStorage
+        : typeof window !== 'undefined' && window?.localStorage
+        ? window.localStorage
+        : null;
+    if (!sess && !local) {
+      return '';
+    }
+    if (local) {
+      migrateLegacySovereignTokenCollision();
+    }
+    const rawSessionVal = sess?.getItem?.(LEGACY_GEMINI_BYOK_KEY);
+    const rawSession = typeof rawSessionVal === 'string' ? rawSessionVal.trim() : '';
+    if (rawSession) {
+      if (isMimiSovereignToken(rawSession)) {
+        sess?.removeItem?.(LEGACY_GEMINI_BYOK_KEY);
+      } else {
+        return rawSession;
+      }
+    }
+    const rawLocalVal = local?.getItem?.(LEGACY_GEMINI_BYOK_KEY);
+    const rawLocal = typeof rawLocalVal === 'string' ? rawLocalVal.trim() : '';
+    if (!rawLocal || isMimiSovereignToken(rawLocal)) {
+      if (isMimiSovereignToken(rawLocal)) {
+        local?.removeItem?.(LEGACY_GEMINI_BYOK_KEY);
+      }
+      return '';
+    }
+    return rawLocal;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Writes an optional Gemini BYOK key to volatile sessionStorage by default so
+ * raw provider credentials do not persist unnecessarily across browser sessions.
+ */
+export function writeIsolatedGeminiByokKey(rawKey: string): void {
+  try {
+    const clean = (rawKey || '').trim();
+    if (isMimiSovereignToken(clean)) {
+      return;
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      if (clean) {
+        sessionStorage.setItem(LEGACY_GEMINI_BYOK_KEY, clean);
+      } else {
+        sessionStorage.removeItem(LEGACY_GEMINI_BYOK_KEY);
+      }
+    }
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LEGACY_GEMINI_BYOK_KEY);
+    }
+  } catch {
+    // Ignore storage unavailable in non-browser tests
+  }
+}
+
+function createClientRequestId(): string {
+  try {
+    if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {
+      return `req_${globalThis.crypto.randomUUID()}`;
+    }
+  } catch {
+    // Fallback below
+  }
+  return `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function buildAiRequestHeaders(
+  explicitCustomKey?: string,
+  options?: { forceRefreshAuth?: boolean }
+): Promise<Record<string, string>> {
+  const customKey = (explicitCustomKey !== undefined ? explicitCustomKey : readIsolatedGeminiByokKey()).trim();
+  const baseHeaders: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'x-mimi-funding-mode': customKey ? 'byok' : 'managed',
+    'x-mimi-request-id': createClientRequestId(),
+    ...(customKey ? { 'x-gemini-api-key': customKey } : {}),
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      const { getAuthenticatedBearerHeaders } = await import('./commerceClient');
+      const authHeaders = await getAuthenticatedBearerHeaders({
+        forceRefresh: options?.forceRefreshAuth,
+      });
+      if (authHeaders) {
+        Object.assign(baseHeaders, authHeaders);
+      }
+    } catch {
+      // Safe fallback in unit tests or offline shell
+    }
+  }
+  return baseHeaders;
+}
+
+async function canRetryWithFreshFirebaseToken(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  try {
+    const { hasSignedInFirebaseSession } = await import('./commerceClient');
+    return hasSignedInFirebaseSession();
+  } catch {
+    return false;
+  }
+}
+
+function isUnauthenticatedAiResponse(status: number, errCode: string, message: string): boolean {
+  if (status === 401) return true;
+  if (['missing_token', 'UNAUTHENTICATED', 'token_expired', 'invalid_signature'].includes(errCode)) {
+    return true;
+  }
+  return /missing firebase id token|authentication required|firebase id token/i.test(message);
+}
+
+export interface MediaFile {
+  contextSourceVersionId?: string;
+  id?: string;
+  isFacade?: boolean;
+  type: 'image' | 'video' | 'audio';
+  url: string;
+  data?: string;
+  mimeType?: string;
+  name?: string;
+  analysis?: string;
+  accessionId?: string;
+  accessionCode?: string;
+  targetPlateNumber?: number;
+  targetSection?: 'cover' | 'act' | 'carousel' | 'semiotic' | 'conclusion';
+  permissions?: {
+    analyze: boolean;
+    publish: boolean;
+    transform: boolean;
+  };
+}
+
+export const createZine = async (
+  text: string,
+  mediaFiles: MediaFile[],
+  tone: ToneTag,
+  userProfile: UserProfile | null,
+  options: {
+    editorialBaton?: import('../utils/editorialBaton').EditorialBatonPacket;
+    useSearch?: boolean;
+    useMaps?: boolean;
+    deepThinking?: boolean;
+    liteMode?: boolean;
+    driftLevel?: number;
+    compositionMode?: string;
+    activeAnchors?: any[];
+    linkedContinuumTitles?: string[];
+    activeReferenceBindings?: any[];
+    materialReferences?: MaterialReference[];
+    materialIndex?: MaterialIndexEntry[];
+    entropySeed?: number;
+    facadeUrl?: string | null;
+    accessions?: Accession[];
+    touchpoints?: SemioticTouchpoint[];
+    commentary?: CommentaryBlock[];
+    position?: EditorialPosition;
+    activeTreatmentId?: string | null;
+    activeTreatment?: TreatmentRecipe | null;
+    treatmentNegative?: import('../types').TreatmentNegativeStamp | null;
+    sonicSignature?: import('../types/sonicSignature').SonicColophonSpec | null;
+    treatmentIntensity?: number;
+    treatmentExecutionMode?: TreatmentExecutionMode;
+    treatmentScope?: TreatmentStudioScope;
+    treatmentSelectedPlates?: number[];
+    worktableTitle?: string;
+    worktableSubtitle?: string;
+    tailorGuide?: TailorStudioGuideConfig | null;
+    brandLikeness?: boolean;
+    brandLikenessOverlay?: import('../types').BrandLikenessOverlayConfig | null;
+    rawModeActive?: boolean;
+    directiveProvenance?: PalimpsestDirectiveProvenance;
+    studioConfig?: StudioSessionConfig;
+    sessionProvenance?: StudioSessionProvenance;
+    outputType?: StudioOutputType;
+    timeoutMsOverride?: number;
+    allowFallbackDraft?: boolean;
+  } = {}
+): Promise<ZineContent> => {
+  const entropySeed = options.entropySeed ?? Date.now();
+  const palimpsestState = loadPersistedEdictPalimpsest();
+  const resolvedDirectiveProvenance =
+    options.directiveProvenance ||
+    createImmutableDirectiveProvenance(
+      palimpsestState.currentDirective,
+      palimpsestState.originalDirective,
+      entropySeed
+    );
+  const explicitFacade =
+    options.facadeUrl ||
+    mediaFiles.find((f) => f.isFacade || f.targetSection === 'cover')?.url ||
+    null;
+  const nonFacadeFiles = mediaFiles.filter(
+    (f) => !f.isFacade && f.targetSection !== 'cover'
+  );
+  const analyzableFiles = nonFacadeFiles.filter(
+    (f) => f.permissions?.analyze !== false
+  );
+  const publishableFiles = nonFacadeFiles.filter(
+    (f) => f.permissions?.publish !== false
+  );
+
+  const cleanInputThought = stripEditorialContextBundle(text);
+  const resolvedPosition: EditorialPosition = options.position
+    ? {
+        ...options.position,
+        thesis:
+          stripEditorialContextBundle(options.position.thesis) ||
+          cleanInputThought ||
+          'A study in material, desire, and the things we choose to keep.',
+      }
+    : {
+        subject: options.worktableTitle || 'Objects of Affection',
+        thesis:
+          cleanInputThought.slice(0, 240) ||
+          'A study in material, desire, and the things we choose to keep.',
+        perspective: 'critical',
+        intent: 'critique',
+        editorialDepth: options.deepThinking ? 'deep_think' : 'commentary',
+      };
+
+  const hasMedia = analyzableFiles.length > 0;
+  const { mode, timeoutMs } = resolveZineTimeoutMs({
+    compositionMode: options.compositionMode,
+    deepThinking: options.deepThinking,
+    liteMode: options.liteMode,
+    hasMedia,
+    useSearch: options.useSearch,
+    timeoutMsOverride: options.timeoutMsOverride,
+  });
+
+  const customApiKey = readIsolatedGeminiByokKey();
+  const requestBodyString = JSON.stringify({
+    text,
+    mediaFiles: analyzableFiles.map((f) => ({
+      contextSourceVersionId: f.contextSourceVersionId,
+      permissions: f.permissions,
+      type: f.type,
+      data: f.data,
+      mimeType: f.mimeType,
+      url: f.url && !f.url.startsWith('blob:') ? f.url : undefined,
+      name: f.name,
+      analysis: f.analysis,
+    })),
+    tone,
+    userProfile,
+    preferredLanguage: userProfile?.preferredLanguage || 'en',
+    options: stripHeavyMediaFromRequestOptions({ ...options, entropySeed }),
+    brandLikeness: Boolean(
+      !options.rawModeActive &&
+        (options.brandLikeness ??
+          options.brandLikenessOverlay?.enabled ??
+          options.tailorGuide?.applyBrandLikeness ??
+          options.studioConfig?.studio?.intelligence?.brandLikeness)
+    ),
+    brandLikenessOverlay: !options.rawModeActive ? options.brandLikenessOverlay ?? null : null,
+    activeAnchors: options.activeAnchors ?? [],
+    linkedContinuumTitles: options.linkedContinuumTitles ?? [],
+    activeReferenceBindings: options.activeReferenceBindings ?? [],
+    entropySeed,
+    allowFallbackDraft: Boolean(options.allowFallbackDraft),
+    customApiKey,
+    fundingMode: customApiKey ? 'byok' : 'managed',
+  });
+  const requestHeaders = await buildAiRequestHeaders(customApiKey);
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    response = await fetch('/api/gemini/zine', {
+      method: 'POST',
+      headers: requestHeaders,
+      signal: controller.signal,
+      body: requestBodyString,
+    });
+    if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+      const refreshedHeaders = await buildAiRequestHeaders(customApiKey, {
+        forceRefreshAuth: true,
+      });
+      response = await fetch('/api/gemini/zine', {
+        method: 'POST',
+        headers: refreshedHeaders,
+        signal: controller.signal,
+        body: requestBodyString,
+      });
+    }
+  } catch (fetchErr: any) {
+    clearTimeout(timeoutId);
+    const elapsedMs = Date.now() - startedAt;
+    if (fetchErr?.name === 'AbortError') {
+      throw new ZineGenerationError(
+        `AI generation (${mode} mode) exceeded the ${Math.round(timeoutMs / 1000)}s limit. Your prompt, media, and settings are preserved — retry or increase timeout.`,
+        {
+          code: 'TIMEOUT',
+          mode,
+          timeoutMs,
+          elapsedMs,
+          retryable: true,
+          causeMessage: fetchErr?.message,
+        }
+      );
+    }
+    throw new ZineGenerationError(
+      `Network connection interrupted while generating issue (${mode} mode). Your work is preserved.`,
+      {
+        code: 'NETWORK_ERROR',
+        mode,
+        timeoutMs,
+        elapsedMs,
+        retryable: true,
+        causeMessage: fetchErr?.message,
+      }
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  const elapsedMs = Date.now() - startedAt;
+
+  if (!response.ok) {
+    let errPayload: any = null;
+    try {
+      errPayload = await response.json();
+    } catch {
+      errPayload = null;
+    }
+    const serverMsg = redactGeminiSecrets(
+      String(errPayload?.error || `Generation request failed with status ${response.status}.`)
+    );
+    const errCode = String(errPayload?.code || '');
+    const isExplicitAccessOrByokError =
+      Boolean(customApiKey) ||
+      [
+        'INTRO_ALLOWANCE_EXHAUSTED',
+        'DAILY_BUDGET_EXHAUSTED',
+        'MONTHLY_BUDGET_EXHAUSTED',
+        'PLATFORM_SPEND_CAP_REACHED',
+        'AI_QUOTA_STORE_UNAVAILABLE',
+        'AI_EMERGENCY_SHUTDOWN',
+        'AI_ENDPOINT_PAUSED',
+        'AI_MODEL_PAUSED',
+        'DUPLICATE_REQUEST_IN_FLIGHT',
+        'DUPLICATE_REQUEST_REPLAYED',
+        'PLATFORM_TIER_REQUIRED',
+        'TIER_UPGRADE_OR_BYOK_REQUIRED',
+        'DEEP_MODE_REQUIRES_ATELIER_OR_BYOK',
+        'INVALID_BYOK_KEY',
+        'BYOK_PROVIDER_REJECTED',
+        'EMAIL_VERIFICATION_REQUIRED',
+        'BILLING_ACTION_REQUIRED',
+        'SHARED_CREDENTIAL_REJECTED',
+      ].includes(errCode);
+
+    if (
+      !isExplicitAccessOrByokError &&
+      (errCode === 'credits_depleted' ||
+        (response.status === 402 && /RESOURCE_EXHAUSTED|prepayment credits/i.test(serverMsg)))
+    ) {
+      console.warn('[Mimi Engine] AI Studio prepayment credits depleted (402). Gracefully falling back to local deterministic template draft.');
+      const fallbackDraft = buildFallbackZine(text, tone, userProfile?.handle || 'Subject', {
+        ...options,
+        entropySeed,
+      });
+      fallbackDraft.generationMode = 'local-template';
+      fallbackDraft.fallbackReason = 'AI Studio prepayment credits depleted (402 Resource Exhausted). Local synthesis engaged.';
+      return fallbackDraft;
+    }
+
+    const isAuthRequired = isUnauthenticatedAiResponse(response.status, errCode, serverMsg);
+    const isNotConfigured =
+      response.status === 503 && /not configured/i.test(String(serverMsg));
+    const detailSafe = errPayload?.detail ? redactGeminiSecrets(String(errPayload.detail)) : undefined;
+    throw new ZineGenerationError(
+      isAuthRequired
+        ? 'Sign in with Google to generate with Mimi AI. Your prompt, media, and settings are preserved.'
+        : detailSafe
+        ? `${serverMsg} (${detailSafe})`
+        : serverMsg,
+      {
+        code: isAuthRequired
+          ? 'AUTH_REQUIRED'
+          : isNotConfigured
+          ? 'NOT_CONFIGURED'
+          : errCode === 'TIMEOUT'
+          ? 'TIMEOUT'
+          : 'AI_FAILED',
+        statusCode: response.status,
+        mode,
+        timeoutMs,
+        elapsedMs,
+        retryable: errPayload?.retryable ?? (!isNotConfigured && response.status !== 403),
+        attemptedModels: errPayload?.attemptedModels,
+        causeMessage: isAuthRequired ? undefined : detailSafe,
+      }
+    );
+  }
+
+  const result: ZineContent = await response.json();
+  if (!result.title || !Array.isArray(result.pages) || result.pages.length === 0) {
+    throw new ZineGenerationError(
+      'AI returned an incomplete issue without pages or title.',
+      {
+        code: 'INCOMPLETE_RESPONSE',
+        mode,
+        timeoutMs,
+        elapsedMs,
+        retryable: true,
+      }
+    );
+  }
+
+  if (result.generationMode === 'local-template' && !options.allowFallbackDraft) {
+    throw new ZineGenerationError(
+      result.fallbackReason || 'AI models were unavailable; generation did not complete.',
+      {
+        code: 'AI_FAILED',
+        mode,
+        timeoutMs,
+        elapsedMs,
+        retryable: true,
+      }
+    );
+  }
+
+  result.generationMode = result.generationMode === 'local-template' ? 'local-template' : 'ai';
+  if (result.generationMode === 'ai') {
+    result.generationMetrics = {
+      mode,
+      latencyMs: result.generationMetrics?.latencyMs ?? elapsedMs,
+      timeoutMs,
+      modelUsed: result.generationMetrics?.modelUsed,
+      attemptedModels: result.generationMetrics?.attemptedModels,
+      searchGroundingCount: result.generationMetrics?.searchGroundingCount,
+    };
+  }
+
+  const palette =
+    Array.isArray(result.analysis?.visualPalette) && result.analysis.visualPalette.length >= 3
+      ? result.analysis.visualPalette
+      : ['#FBF9F5', '#18181B', '#27272A', '#109E6C', '#141413'];
+
+  result.title = toEditorialTitleCase(result.title);
+  result.seedPrompt = cleanInputThought || stripEditorialContextBundle(result.seedPrompt || '');
+  if (explicitFacade) {
+    result.coverMediaUrl = explicitFacade;
+  } else if (!result.coverMediaUrl) {
+    result.coverMediaUrl = createEditorialSvgDataUri(
+      result.title,
+      result.oracular_mirror || `${tone} · Cover Plate`,
+      palette[0],
+      palette[1],
+      palette[2]
+    );
+  }
+
+  if (Array.isArray(result.pages)) {
+    const hasExplicitAccessions = Array.isArray(options.accessions) && options.accessions.length > 0;
+    if (!hasExplicitAccessions) {
+      const assignedIndices = new Set<number>();
+      publishableFiles.forEach((file) => {
+        if (
+          file.targetSection !== 'cover' &&
+          file.targetSection !== 'semiotic' &&
+          file.targetSection !== 'conclusion' &&
+          file.targetSection !== 'carousel' &&
+          typeof file.targetPlateNumber === 'number' &&
+          result.pages[file.targetPlateNumber - 1]
+        ) {
+          const targetIdx = file.targetPlateNumber - 1;
+          result.pages[targetIdx].originalMediaUrl = file.url;
+          result.pages[targetIdx].mediaType = file.type;
+          assignedIndices.add(targetIdx);
+        }
+      });
+      let fallbackCursor = 0;
+      const unassignedFiles = publishableFiles.filter(
+        (f) =>
+          f.targetSection !== 'cover' &&
+          f.targetSection !== 'semiotic' &&
+          f.targetSection !== 'conclusion' &&
+          f.targetSection !== 'carousel' &&
+          typeof f.targetPlateNumber !== 'number'
+      );
+      result.pages.forEach((page, idx) => {
+        if (!assignedIndices.has(idx) && fallbackCursor < unassignedFiles.length) {
+          const uploaded = unassignedFiles[fallbackCursor++];
+          page.originalMediaUrl = uploaded.url;
+          page.mediaType = uploaded.type;
+        }
+      });
+      const semioticFile = publishableFiles.find((f) => f.targetSection === 'semiotic');
+      if (semioticFile?.url && result.semioticTouchpoints?.object) {
+        result.semioticTouchpoints = {
+          ...result.semioticTouchpoints,
+          object: {
+            ...result.semioticTouchpoints.object,
+            imageUrl: semioticFile.url,
+          },
+        };
+      }
+      const conclusionFile = publishableFiles.find((f) => f.targetSection === 'conclusion');
+      if (conclusionFile?.url && result.conclusionPlate) {
+        result.conclusionPlate = {
+          ...result.conclusionPlate,
+          imageUrl: conclusionFile.url,
+        };
+      }
+    }
+    result.pages.forEach((page, idx) => {
+      if (!page.originalMediaUrl) {
+        page.originalMediaUrl = createEditorialSvgDataUri(
+          page.headline || `Act 0${idx + 1}`,
+          page.subhead || result.title,
+          palette[idx % palette.length] || '#FBF9F5',
+          palette[(idx + 1) % palette.length] || '#18181B',
+          palette[(idx + 2) % palette.length] || '#6E1E24'
+        );
+      }
+    });
+    result.pages = bindImmutableDirectiveToPlates(
+      result.pages,
+      palimpsestState.currentDirective,
+      palimpsestState.originalDirective,
+      entropySeed
+    );
+  }
+  result.directiveProvenance = { ...resolvedDirectiveProvenance };
+  if (options.studioConfig) {
+    result.studioConfig = options.studioConfig;
+  }
+  if (options.sessionProvenance) {
+    result.sessionProvenance = options.sessionProvenance;
+  }
+
+  const finalZine = enforceAccessionAndFacadeIntegrity({
+    zine: result,
+    facadeUrl: explicitFacade,
+    accessions: options.accessions ?? [],
+    touchpoints: options.touchpoints ?? [],
+    commentary: options.commentary ?? [],
+    position: resolvedPosition,
+    activeTreatmentId: options.activeTreatmentId || options.activeTreatment?.id || null,
+    treatmentIntensity: options.treatmentIntensity,
+    worktableTitle: options.worktableTitle || result.title,
+    worktableSubtitle: options.worktableSubtitle || result.oracular_mirror,
+    authorId: userProfile?.handle || 'subject_01',
+  });
+  if (options.activeTreatment) {
+    finalZine.activeTreatment = options.activeTreatment;
+  }
+  if (options.treatmentNegative !== undefined) {
+    finalZine.treatmentNegative = options.treatmentNegative;
+  }
+  if (options.sonicSignature !== undefined) {
+    finalZine.sonicSignature = options.sonicSignature;
+  }
+  if (Array.isArray(options.materialReferences) && options.materialReferences.length > 0) {
+    finalZine.materialReferences = options.materialReferences.map((r) => ({ ...r }));
+  }
+  if (Array.isArray(options.materialIndex) && options.materialIndex.length > 0) {
+    finalZine.materialIndex = reconcileMaterialIndexWithZineOutput(
+      options.materialIndex,
+      finalZine
+    );
+  }
+  if (typeof options.treatmentIntensity === 'number') {
+    finalZine.treatmentIntensity = options.treatmentIntensity;
+  }
+  if (!(Array.isArray(options.accessions) && options.accessions.length > 0)) {
+    publishableFiles
+      .filter((f) => f.targetSection === 'carousel' && typeof f.targetPlateNumber === 'number')
+      .forEach((f) => {
+        const slot = finalZine.editorialDocument?.plates?.[f.targetPlateNumber! - 1];
+        if (slot && f.url) {
+          slot.imageUrl = f.url;
+        }
+      });
+  }
+  return finalZine;
+};
+
+export const createExplicitFallbackDraft = (
+  text: string,
+  mediaFiles: MediaFile[],
+  tone: ToneTag,
+  userProfile: UserProfile | null,
+  options: Parameters<typeof createZine>[4] & { fallbackReason?: string } = {}
+): ZineContent => {
+  const entropySeed = options.entropySeed ?? Date.now();
+  const palimpsestState = loadPersistedEdictPalimpsest();
+  const resolvedDirectiveProvenance =
+    options.directiveProvenance ||
+    createImmutableDirectiveProvenance(
+      palimpsestState.currentDirective,
+      palimpsestState.originalDirective,
+      entropySeed
+    );
+  const explicitFacade =
+    options.facadeUrl ||
+    mediaFiles.find((f) => f.isFacade || f.targetSection === 'cover')?.url ||
+    null;
+  const nonFacadeFiles = mediaFiles.filter(
+    (f) => !f.isFacade && f.targetSection !== 'cover'
+  );
+  const publishableFiles = nonFacadeFiles.filter(
+    (f) => f.permissions?.publish !== false
+  );
+  const cleanInputThought = stripEditorialContextBundle(text);
+  const resolvedPosition: EditorialPosition = options.position
+    ? {
+        ...options.position,
+        thesis:
+          stripEditorialContextBundle(options.position.thesis) ||
+          cleanInputThought ||
+          'A study in material, desire, and the things we choose to keep.',
+      }
+    : {
+        subject: options.worktableTitle || 'Objects of Affection',
+        thesis:
+          cleanInputThought.slice(0, 240) ||
+          'A study in material, desire, and the things we choose to keep.',
+        perspective: 'critical',
+        intent: 'critique',
+        editorialDepth: options.deepThinking ? 'deep_think' : 'commentary',
+      };
+
+  const draft = buildFallbackZine(text, tone, userProfile?.handle || 'Subject', {
+    ...options,
+    entropySeed,
+  });
+  draft.generationMode = 'local-template';
+  draft.fallbackReason = options.fallbackReason || 'User requested explicit local template draft';
+  if (explicitFacade) {
+    draft.coverMediaUrl = explicitFacade;
+  }
+  if (publishableFiles.length > 0 && Array.isArray(draft.pages) && !(options.accessions && options.accessions.length > 0)) {
+    const assigned = new Set<number>();
+    publishableFiles.forEach((file) => {
+      if (
+        file.targetSection !== 'cover' &&
+        file.targetSection !== 'semiotic' &&
+        file.targetSection !== 'conclusion' &&
+        file.targetSection !== 'carousel' &&
+        typeof file.targetPlateNumber === 'number' &&
+        draft.pages[file.targetPlateNumber - 1]
+      ) {
+        const idx = file.targetPlateNumber - 1;
+        draft.pages[idx].originalMediaUrl = file.url;
+        draft.pages[idx].mediaType = file.type;
+        assigned.add(idx);
+      }
+    });
+    let cursor = 0;
+    const unassigned = publishableFiles.filter(
+      (f) =>
+        f.targetSection !== 'cover' &&
+        f.targetSection !== 'semiotic' &&
+        f.targetSection !== 'conclusion' &&
+        f.targetSection !== 'carousel' &&
+        typeof f.targetPlateNumber !== 'number'
+    );
+    draft.pages.forEach((page, idx) => {
+      if (!assigned.has(idx) && cursor < unassigned.length) {
+        const file = unassigned[cursor++];
+        page.originalMediaUrl = file.url;
+        page.mediaType = file.type;
+      }
+    });
+    const semioticFile = publishableFiles.find((f) => f.targetSection === 'semiotic');
+    if (semioticFile?.url && draft.semioticTouchpoints?.object) {
+      draft.semioticTouchpoints = {
+        ...draft.semioticTouchpoints,
+        object: {
+          ...draft.semioticTouchpoints.object,
+          imageUrl: semioticFile.url,
+        },
+      };
+    }
+    const conclusionFile = publishableFiles.find((f) => f.targetSection === 'conclusion');
+    if (conclusionFile?.url && draft.conclusionPlate) {
+      draft.conclusionPlate = {
+        ...draft.conclusionPlate,
+        imageUrl: conclusionFile.url,
+      };
+    }
+  }
+  if (Array.isArray(draft.pages)) {
+    draft.pages = bindImmutableDirectiveToPlates(
+      draft.pages,
+      palimpsestState.currentDirective,
+      palimpsestState.originalDirective,
+      entropySeed
+    );
+  }
+  draft.directiveProvenance = { ...resolvedDirectiveProvenance };
+  if (options.studioConfig) {
+    draft.studioConfig = options.studioConfig;
+  }
+  if (options.sessionProvenance) {
+    draft.sessionProvenance = options.sessionProvenance;
+  }
+
+  const finalDraft = enforceAccessionAndFacadeIntegrity({
+    zine: draft,
+    facadeUrl: explicitFacade,
+    accessions: options.accessions ?? [],
+    touchpoints: options.touchpoints ?? [],
+    commentary: options.commentary ?? [],
+    position: resolvedPosition,
+    activeTreatmentId: options.activeTreatmentId || options.activeTreatment?.id || null,
+    treatmentIntensity: options.treatmentIntensity,
+    worktableTitle: options.worktableTitle || draft.title,
+    worktableSubtitle: options.worktableSubtitle || draft.oracular_mirror,
+    authorId: userProfile?.handle || 'subject_01',
+  });
+  if (options.activeTreatment) {
+    finalDraft.activeTreatment = options.activeTreatment;
+  }
+  if (options.treatmentNegative !== undefined) {
+    finalDraft.treatmentNegative = options.treatmentNegative;
+  }
+  if (options.sonicSignature !== undefined) {
+    finalDraft.sonicSignature = options.sonicSignature;
+  }
+  if (Array.isArray(options.materialReferences) && options.materialReferences.length > 0) {
+    finalDraft.materialReferences = options.materialReferences.map((r) => ({ ...r }));
+  }
+  if (Array.isArray(options.materialIndex) && options.materialIndex.length > 0) {
+    finalDraft.materialIndex = reconcileMaterialIndexWithZineOutput(
+      options.materialIndex,
+      finalDraft
+    );
+  }
+  if (typeof options.treatmentIntensity === 'number') {
+    finalDraft.treatmentIntensity = options.treatmentIntensity;
+  }
+  if (options.treatmentExecutionMode) {
+    finalDraft.treatmentExecutionMode = options.treatmentExecutionMode;
+  }
+  if (options.treatmentScope) {
+    finalDraft.treatmentScope = options.treatmentScope;
+  }
+  if (Array.isArray(options.treatmentSelectedPlates)) {
+    finalDraft.treatmentSelectedPlates = options.treatmentSelectedPlates;
+  }
+  if (!(options.accessions && options.accessions.length > 0)) {
+    publishableFiles
+      .filter((f) => f.targetSection === 'carousel' && typeof f.targetPlateNumber === 'number')
+      .forEach((f) => {
+        const slot = finalDraft.editorialDocument?.plates?.[f.targetPlateNumber! - 1];
+        if (slot && f.url) {
+          slot.imageUrl = f.url;
+        }
+      });
+  }
+  return finalDraft;
+};
+
+export const enrichSpecializedPlates = async (
+  text: string,
+  mediaFiles: MediaFile[],
+  tone: ToneTag,
+  zineTitle: string,
+  userProfile?: UserProfile | null,
+  options?: any
+): Promise<any> => {
+  try {
+    const customApiKey = readIsolatedGeminiByokKey();
+    const analyzableFiles = mediaFiles.filter((f) => f.permissions?.analyze !== false);
+    const response = await fetch('/api/gemini/enrich-specialized-plates', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey),
+      body: JSON.stringify({
+        text,
+        mediaFiles: analyzableFiles.map((f) => ({
+          type: f.type,
+          data: f.data,
+          mimeType: f.mimeType,
+        })),
+        tone,
+        zineTitle,
+        userProfile,
+        options,
+        activeAnchors: options?.activeAnchors || [],
+        customApiKey,
+      }),
+    });
+    if (!response.ok) {
+      throw new Error(`Server returned ${response.status}`);
+    }
+    return await response.json();
+  } catch (err) {
+    console.warn('Specialized plates enrichment failed:', err);
+    return null;
+  }
+};
+
+export const generateFastSpark = async (
+  text: string,
+  tone: ToneTag,
+  tailorGuide?: TailorStudioGuideConfig | null,
+  brandLikenessOverlay?: import('../types').BrandLikenessOverlayConfig | null
+): Promise<string> => {
+  try {
+    const customApiKey = readIsolatedGeminiByokKey();
+    const brandLikeness = Boolean(
+      brandLikenessOverlay?.enabled ?? tailorGuide?.applyBrandLikeness
+    );
+    const response = await fetch('/api/gemini/fast-spark', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey),
+      body: JSON.stringify({
+        text,
+        tone,
+        tailorGuide,
+        brandLikeness,
+        brandLikenessOverlay: brandLikeness ? brandLikenessOverlay ?? null : null,
+        customApiKey,
+      }),
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      console.warn('Fast spark response error:', err);
+      const cleanRaw = String(text || 'The silence of an empty gallery at dusk.').trim().slice(0, 100);
+      return `The surface tension of "${cleanRaw}" reveals an architectural void where desire and observation meet. A study in calculated restraint, stripping away performance until only physical reality remains.`;
+    }
+    const data = await response.json();
+    return data.spark || '';
+  } catch (err) {
+    console.warn('Fast spark network fallback:', err);
+    const cleanRaw = String(text || 'The silence of an empty gallery at dusk.').trim().slice(0, 100);
+    return `The surface tension of "${cleanRaw}" reveals an architectural void where desire and observation meet. A study in calculated restraint, stripping away performance until only physical reality remains.`;
+  }
+};
+
+/**
+ * Extracts a representative dominant hex color from an image data URL or object URL using an offscreen Canvas.
+ */
+export const extractImageDominantHex = (imageUrl: string): Promise<string> => {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !imageUrl) {
+      resolve('#1C1917');
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        const size = 24;
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve('#1C1917');
+          return;
+        }
+        ctx.drawImage(img, 0, 0, size, size);
+        const { data } = ctx.getImageData(0, 0, size, size);
+        let rSum = 0;
+        let gSum = 0;
+        let bSum = 0;
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const alpha = data[i + 3];
+          if (alpha < 128) continue;
+          rSum += data[i];
+          gSum += data[i + 1];
+          bSum += data[i + 2];
+          count += 1;
+        }
+        if (count === 0) {
+          resolve('#1C1917');
+          return;
+        }
+        const r = Math.round(rSum / count);
+        const g = Math.round(gSum / count);
+        const b = Math.round(bSum / count);
+        const hex = `#${[r, g, b]
+          .map((c) => Math.max(0, Math.min(255, c)).toString(16).padStart(2, '0'))
+          .join('')}`.toUpperCase();
+        resolve(hex);
+      } catch {
+        resolve('#1C1917');
+      }
+    };
+    img.onerror = () => resolve('#1C1917');
+    img.src = imageUrl;
+  });
+};
+
+/**
+ * Analyzes the 3x3 Commencer contact-sheet grid using multimodal vision on /api/gemini/tailor-commencer,
+ * falling back to deterministic synthesis when offline or if the API call fails.
+ */
+export const analyzeCommencerGrid = async (
+  slots: CommencerGridSlot[],
+  currentCalibration?: TailorCalibrationInput
+): Promise<CommencerAnalysisResult> => {
+  const populated = slots.filter((s) => Boolean(s.imageUrl));
+  if (populated.length === 0) {
+    return synthesizeCommencerBaselineDeterministically(slots, currentCalibration);
+  }
+
+  try {
+    const customApiKey = readIsolatedGeminiByokKey();
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 14000);
+    let response: Response;
+    try {
+      response = await fetch('/api/gemini/tailor-commencer', {
+        method: 'POST',
+        headers: await buildAiRequestHeaders(customApiKey),
+        signal: controller.signal,
+        body: JSON.stringify({
+          slots: populated.map((s) => ({
+            slotIndex: s.slotIndex,
+            roleTag: s.roleTag,
+            fileName: s.fileName,
+            dominantHex: s.dominantHex,
+            visionNote: s.visionNote,
+            data: s.data,
+            mimeType: s.mimeType,
+          })),
+          currentCalibration,
+          customApiKey,
+        }),
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (!response.ok) {
+      throw new Error(`Commencer endpoint returned ${response.status}`);
+    }
+
+    const result: CommencerAnalysisResult = await response.json();
+    if (!result.collectiveSummary || !result.proposedCalibration) {
+      throw new Error('Incomplete Commencer analysis payload');
+    }
+    return {
+      ...result,
+      analyzedAt: Date.now(),
+      slotCount: populated.length,
+      proposedCalibration: {
+        ...result.proposedCalibration,
+        commencerSlots: slots,
+      },
+    };
+  } catch (err) {
+    console.warn('Using deterministic Commencer vision synthesis fallback:', err);
+    return synthesizeCommencerBaselineDeterministically(slots, currentCalibration);
+  }
+};
+
+export const analyzeUploadedMedia = async (
+  file: MediaFile,
+  customPrompt?: string
+): Promise<string> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const response = await fetch('/api/gemini/analyze-media', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify({
+      data: file.data,
+      mimeType: file.mimeType,
+      mediaType: file.type,
+      prompt: customPrompt,
+      customApiKey,
+    }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(redactGeminiSecrets(err.error || 'Media analysis failed'));
+  }
+  const data = await response.json();
+  return data.analysis;
+};
+
+export interface AudioTranscriptionProvenanceResult {
+  text: string;
+  mode: 'verbatim' | 'editorial';
+  model: string;
+  transcriptionStatus: 'verified_model';
+}
+
+export const transcribeAudioWithProvenance = async (
+  dataUrl: string,
+  mimeType: string,
+  mode: 'verbatim' | 'editorial' = 'editorial'
+): Promise<AudioTranscriptionProvenanceResult> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const response = await fetch('/api/gemini/transcribe', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify({ data: dataUrl, mimeType, mode, customApiKey }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(redactGeminiSecrets(err.error || 'Audio transcription failed'));
+  }
+  const data = await response.json();
+  return {
+    text: data.text || data.transcript || '',
+    mode: data.mode === 'verbatim' ? 'verbatim' : 'editorial',
+    model: typeof data.model === 'string' ? data.model : 'gemini-3.5-transcribe',
+    transcriptionStatus: 'verified_model',
+  };
+};
+
+export const transcribeAudio = async (
+  dataUrl: string,
+  mimeType: string,
+  mode: 'verbatim' | 'editorial' = 'editorial'
+): Promise<string> => {
+  const result = await transcribeAudioWithProvenance(dataUrl, mimeType, mode);
+  return result.text;
+};
+
+export const transcribeAudioMemo = transcribeAudio;
+
+export const generateZineImage = async (
+  prompt: string,
+  aspectRatio: AspectRatio,
+  size: ImageSize,
+  studioQuality: boolean = false
+): Promise<string> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  try {
+    const response = await fetch('/api/gemini/generate-image', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey),
+      body: JSON.stringify({ prompt, aspectRatio, size, studioQuality, customApiKey }),
+    });
+    if (!response.ok) {
+      const errPayload = await response.json().catch(() => ({}));
+      if (customApiKey && (response.status === 400 || response.status === 401 || response.status === 402 || response.status === 403)) {
+        throw new Error(redactGeminiSecrets(errPayload?.error || `BYOK image generation rejected (${response.status})`));
+      }
+      throw new Error('Image generation failed');
+    }
+    const data = await response.json();
+    return data.imageUrl;
+  } catch (err) {
+    if (customApiKey) {
+      throw err;
+    }
+    return createEditorialSvgDataUri(
+      prompt.slice(0, 32),
+      `${aspectRatio} // ${size} · ${prompt.slice(32, 64)}`,
+      '#18181B',
+      '#FAF8F5',
+      '#109E6C'
+    );
+  }
+};
+
+export const editZineImage = async (base64Image: string, prompt: string): Promise<string> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const response = await fetch('/api/gemini/edit-image', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify({ base64Image, prompt, customApiKey }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(redactGeminiSecrets(err.error || 'Image refraction failed'));
+  }
+  const data = await response.json();
+  return data.imageUrl;
+};
+
+export const generateEditorialVideo = async (params: {
+  prompt: string;
+  imageBase64?: string;
+  mimeType?: string;
+  aspectRatio: '16:9' | '9:16';
+}): Promise<string> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const response = await fetch('/api/gemini/generate-video', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify({ ...params, customApiKey }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(redactGeminiSecrets(err.error || 'Video generation failed'));
+  }
+  const data = await response.json();
+  return data.videoUrl;
+};
+
+export const generateSpeechAudioUrl = async (text: string, voiceName = 'Kore'): Promise<string> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  try {
+    const response = await fetch('/api/gemini/tts', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey),
+      body: JSON.stringify({ text, voiceName: voiceName === 'Mimi' ? 'Kore' : voiceName, customApiKey }),
+    });
+
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      if (!customApiKey && (err.code === 'credits_depleted' || (response.status === 402 && /RESOURCE_EXHAUSTED|prepayment credits/i.test(String(err.error || ''))))) {
+        // Fallback to local browser synthesis if available
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          console.warn('Gemini TTS credits depleted. Using browser speech synthesis.');
+          return new Promise((resolve) => {
+            const utterance = new SpeechSynthesisUtterance(text);
+            const voices = window.speechSynthesis.getVoices();
+            const preferred = voices.find(v => v.name.includes('Female') || v.name.includes('Google UK English Female'));
+            if (preferred) utterance.voice = preferred;
+            utterance.rate = 0.9;
+            utterance.pitch = 1.0;
+            window.speechSynthesis.speak(utterance);
+            resolve('local_synthesis_triggered');
+          });
+        }
+      }
+      throw new Error(redactGeminiSecrets(err.message || err.error || 'TTS generation failed'));
+    }
+    const data = await response.json();
+    return data.audioDataUrl;
+  } catch (err) {
+    console.error('TTS service error:', err);
+    throw err;
+  }
+};
+
+export const generateAmbientMusic = async (params: {
+  prompt: string;
+  durationType: 'clip' | 'full';
+  imageBase64?: string;
+}): Promise<{ audioDataUrl: string; lyrics: string; model: string }> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const payload = JSON.stringify({ ...params, customApiKey });
+  let response = await fetch('/api/gemini/music', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: payload,
+  });
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch('/api/gemini/music', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+      body: payload,
+    });
+  }
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    const errMsg = redactGeminiSecrets(err.error || '');
+    const errCode = String(err.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+      const authError = new Error('Sign in with Google to generate an optional AI soundtrack.');
+      (authError as Error & { code?: string }).code = 'AUTH_REQUIRED';
+      throw authError;
+    }
+    if (!customApiKey && (err.code === 'credits_depleted' || (response.status === 402 && /RESOURCE_EXHAUSTED|prepayment credits/i.test(String(errMsg))))) {
+      console.warn('[Mimi Engine] Music generation credits depleted (402). Engaging local fallback ambient soundscape.');
+      const silentWavBase64 = "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+      return {
+        audioDataUrl: `data:audio/wav;base64,${silentWavBase64}`,
+        lyrics: "♪ [Ambient Soundtrack generated locally via fallback synthesizer — AI credits depleted]",
+        model: "lyria-fallback-local",
+      };
+    }
+    throw new Error(errMsg || 'Music generation failed');
+  }
+  return response.json();
+};
+
+export const sendSalonChatMessage = async (params: {
+  messages: ChatMessage[];
+  mode: 'fast' | 'general' | 'deep';
+  useSearch?: boolean;
+  useMaps?: boolean;
+}): Promise<{
+  reply: string;
+  model: string;
+  groundingSources: { title: string; uri: string }[];
+}> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const response = await fetch('/api/gemini/chat', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify({ ...params, customApiKey }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(redactGeminiSecrets(err.error || 'Salon response failed'));
+  }
+  return response.json();
+};
+
+export const generateSeasonReport = async (zines: ZineMetadata[]): Promise<SeasonReport> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  try {
+    const response = await fetch('/api/gemini/season-report', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey),
+      body: JSON.stringify({ titles: zines.map((z) => z.title), customApiKey }),
+    });
+    if (!response.ok) throw new Error('Season report request failed');
+    return await response.json();
+  } catch {
+    return {
+      currentVibe: 'Architectural Restraint & Warm Limestone',
+      topScandal: {
+        headline: 'The Over-Captioned Exhibition',
+        summary: 'Three contributors used excessive adjectives in a monochrome spread.',
+        structuralRisk: 'Low',
+      },
+      cliqueLogic: 'Say less; let the paper margin carry the implication.',
+      timestamp: Date.now(),
+    };
+  }
+};
+
+export const fetchObsidianOmen = async (params: {
+  titles: string[];
+  inspirations?: string;
+  palette?: string[];
+}): Promise<{ omen: string; dissonance: number; manifestationUrl: string | null }> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  try {
+    const response = await fetch('/api/gemini/omen', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey),
+      body: JSON.stringify({ ...params, customApiKey }),
+    });
+    if (!response.ok) throw new Error('Omen request failed');
+    return await response.json();
+  } catch {
+    return {
+      omen: 'Silence is the only architecture that never requires renovation.',
+      dissonance: 34,
+      manifestationUrl: createEditorialSvgDataUri(
+        'Obsidian Omen',
+        '34% Phase Dissonance',
+        '#161412',
+        '#F5F5F4',
+        '#D6CEBE'
+      ),
+    };
+  }
+};
+
+export const analyzePocketTaste = async (items: PocketItem[]): Promise<string> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  try {
+    const response = await fetch('/api/gemini/taste-manifesto', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey),
+      body: JSON.stringify({ items, customApiKey }),
+    });
+    if (!response.ok) throw new Error('Taste analysis failed');
+    const data = await response.json();
+    return data.manifesto;
+  } catch {
+    return 'The subject gravitates toward architectural quietude, warm travertine surfaces, and unhurried typographic margins. Primary archetype detected: The Silent Archivist.';
+  }
+};
+
+async function requestEditorial<T>(route: string, body: unknown): Promise<T> {
+  const startedAt = Date.now();
+  const customApiKey = readIsolatedGeminiByokKey();
+  const payloadObj =
+    body && typeof body === 'object' && !Array.isArray(body)
+      ? { ...(body as Record<string, unknown>), customApiKey }
+      : body;
+  const response = await fetch(`/api/gemini/${route}`, {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify(payloadObj),
+  });
+  const latencyMs = Math.max(8, Date.now() - startedAt);
+  const ownerId =
+    (body && typeof body === 'object' && ('ownerId' in body || 'userId' in body)
+      ? String((body as any).ownerId || (body as any).userId || 'ghost_user')
+      : 'ghost_user');
+  recordSovereignApiInvocation({
+    userId: ownerId,
+    endpoint: `/api/gemini/${route}`,
+    latencyMs,
+    status: response.ok ? 'ok' : 'fallback',
+  });
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({}));
+    throw new Error(redactGeminiSecrets(errBody?.error || `${route} returned ${response.status}`));
+  }
+  return response.json();
+}
+
+export const extractTaskIntelligence = async (
+  prompt: string, tone: ToneTag,
+): Promise<TaskIntelligenceItem[]> => {
+  const data = await requestEditorial<{ tasks: Omit<TaskIntelligenceItem, 'completed'>[] }>(
+    'task-intelligence', { text: prompt, tone },
+  );
+  return (data.tasks || []).map(task => ({ ...task, completed: false }));
+};
+
+export const generateContemplativeMirrorReading = async (params: {
+  ownerId: string;
+  personalizationEnabled: boolean;
+  approvedSummary?: string;
+  recentTitles: string[];
+}): Promise<MirrorReading> => {
+  const fallback = buildDefaultMirrorReading(params.ownerId, params.personalizationEnabled);
+  try {
+    type ReadingResponse = Omit<Partial<MirrorReading>, 'recurringCreativeTension'> & {
+      recurringCreativeTension?: { poleA?: string; poleB?: string; poles?: string[]; description: string; attributedTo: string };
+    };
+    const data = await requestEditorial<ReadingResponse>('mirror-reading', params);
+    const tension = data.recurringCreativeTension;
+    return {
+      ...fallback,
+      ...data,
+      recurringCreativeTension: tension ? {
+        ...tension,
+        poles: tension.poles || [tension.poleA, tension.poleB].filter((pole): pole is string => Boolean(pole)),
+      } : fallback.recurringCreativeTension,
+    };
+  } catch {
+    return { ...fallback, source: 'local-template' };
+  }
+};
+
+export const performSonicDecoupling = async (
+  audioFile: MediaFile | null,
+): Promise<SonicDecouplingResult> => {
+  if (!audioFile) throw new Error('Attach audio or video before running sonic decoupling.');
+  const data = await requestEditorial<Pick<SonicDecouplingResult, 'transcript' | 'tacticalManual'>>(
+    'sonic-decouple', { data: audioFile.data, mimeType: audioFile.mimeType, mediaType: audioFile.type, sourceName: audioFile.name },
+  );
+  return { ...data, sourceName: audioFile.name || 'Uploaded media', timestamp: Date.now() };
+};
+
+export const performDarkroomImageReading = async (
+  imageFile: MediaFile | null, prompt?: string,
+): Promise<ImageReadingReport> => {
+  if (!imageFile) throw new Error('Attach an image before running a Darkroom reading.');
+  return requestEditorial<ImageReadingReport>('darkroom-read', {
+    data: imageFile.data, mimeType: imageFile.mimeType, prompt,
+  });
+};
+
+export const extractAestheticFromImage = async (
+  imageFile: MediaFile | null,
+  customPrompt?: string
+): Promise<ExtractedAesthetic> => {
+  if (!imageFile) throw new Error('Attach an image before extracting aesthetic characteristics.');
+  let payloadData = imageFile.data || '';
+  if (!payloadData && imageFile.url) {
+    if (imageFile.url.startsWith('data:') || imageFile.url.startsWith('/assets/')) {
+      payloadData = imageFile.url;
+    } else {
+      try {
+        payloadData = await imageUrlToBase64(imageFile.url);
+      } catch {
+        payloadData = imageFile.url;
+      }
+    }
+  }
+  try {
+    const report = await performDarkroomImageReading(
+      { ...imageFile, data: payloadData },
+      customPrompt
+    );
+    if (report.extractedAesthetic) {
+      const ext: ExtractedAesthetic = {
+        ...report.extractedAesthetic,
+        sourceAssetId: imageFile.name || `asset_${Date.now()}`,
+        sourceImageUrl: imageFile.url,
+      };
+      const cal = calibrationFromExtractedAesthetic(ext);
+      const commentary =
+        ext.editorialCommentary ||
+        (ext.inferred?.stylisticHypotheses?.length
+          ? `${ext.observed?.lighting || 'Diffused directional lighting'}. ${ext.inferred.stylisticHypotheses.join(' ')}`
+          : 'Restrained editorial grading preserving subject identity while unifying palette, shadow depth, and surface grain.');
+      const spec = compileTreatmentSpecFromCalibration({
+        title: ext.editableRecipe?.suggestedName || 'Extracted Treatment',
+        editorialCommentary: commentary,
+        calibration: cal,
+        positiveInstructions:
+          ext.machineEditSpec?.positiveInstructions || ext.editableRecipe?.generativeDirective,
+        preservationConstraints:
+          ext.machineEditSpec?.preservationConstraints || ext.editableRecipe?.preservationRules,
+        negativeConstraints:
+          ext.machineEditSpec?.negativeConstraints ||
+          (ext.editableRecipe?.negativeDirective ? [ext.editableRecipe.negativeDirective] : undefined),
+      });
+      return {
+        ...ext,
+        editorialCommentary: commentary,
+        calibration: cal,
+        machineEditSpec: spec,
+      };
+    }
+  } catch {
+    // Soft fallback on network failure
+  }
+
+  const fallbackCal = normalizeTreatmentCalibration({
+    grain: 42,
+    contrast: 48,
+    brightness: 52,
+    saturation: 30,
+    temperature: 36,
+    highlightSoftness: 72,
+    hsl: {
+      hueShift: -6,
+      saturationShift: 34,
+      luminanceShift: 48,
+      shadowDepth: 58,
+      highlightRollOff: 74,
+      shadowTint: 'cold blue charcoal',
+      highlightTint: 'pale silver mist',
+    },
+  });
+  const fallbackCommentary =
+    'Diffused, low-key illumination cools shadows toward blue-charcoal slate while keeping highlights velvety and restrained. Fine 35mm silver-halide grain unifies midtones under muted chromatic saturation for cohesive editorial storytelling.';
+  const fallbackSpec = compileTreatmentSpecFromCalibration({
+    title: 'Vapor Monolith',
+    editorialCommentary: fallbackCommentary,
+    calibration: fallbackCal,
+    positiveInstructions:
+      'Apply cold diffused low-key silver-halide grading, muted chromatic saturation, soft highlight roll-off, and fine 35mm emulsion grain.',
+    preservationConstraints: [
+      'Preserve the target subject, likeness, pose, and composition boundaries',
+      'Never duplicate literal figures, garments, or scenery from the inspiration reference',
+    ],
+    negativeConstraints: [
+      'Warm neon saturation',
+      'Harsh clipped highlights',
+      'Plastic HDR oversharpening',
+    ],
+  });
+
+  return {
+    sourceAssetId: imageFile.name || `asset_${Date.now()}`,
+    sourceImageUrl: imageFile.url,
+    editorialCommentary: fallbackCommentary,
+    calibration: fallbackCal,
+    machineEditSpec: fallbackSpec,
+    observed: {
+      palette: ['#0B1317', '#1E323B', '#7A9A9E', '#EAF5F8'],
+      contrast: 48,
+      grain: 42,
+      exposureBias: 4,
+      colorTemperature: -28,
+      composition: 'Transferable visual balance and quiet margin weight',
+      lighting: 'Cold diffused low-key backlighting with restrained highlight roll-off',
+      texture: ['Silver-halide fine grain', 'Velvety matte tonal curve'],
+    },
+    inferred: {
+      atmosphere: ['Quiet, cinematic, archival', 'Cold spectral diffusion'],
+      aestheticLineage: ['Helmut Newton tonal contrast', 'Nordic noir cinema', 'Monolith minimalism'],
+      stylisticHypotheses: [
+        'Low-key exposure with cool shadows unifies diverse subjects under a single archival mood',
+        'Restrained highlight roll-off prevents harsh digital clipping across plates',
+      ],
+    },
+    editableRecipe: {
+      photographicOperations: [
+        { type: 'grain', value: 42, label: 'Fine silver-halide grain' },
+        { type: 'contrast', value: 48, label: 'Balanced soft contrast' },
+        { type: 'highlightSoftness', value: 72, label: 'Highlight roll-off' },
+      ],
+      generativeDirective: fallbackSpec.positiveInstructions,
+      negativeDirective: fallbackSpec.negativeConstraints.join('; '),
+      preservationRules: fallbackSpec.preservationConstraints,
+      suggestedName: 'Vapor Monolith',
+      suggestedMode: 'hybrid',
+    },
+  };
+};
+
+export const imageUrlToBase64 = async (url: string): Promise<string> => {
+  if (!url) throw new Error('Empty image URL');
+  if (url.startsWith('data:')) return url;
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Unable to read image asset (${response.status})`);
+  }
+  const blob = await response.blob();
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed converting image blob to base64'));
+    reader.readAsDataURL(blob);
+  });
+};
+
+export const editImageWithTreatmentSpec = async (params: {
+  imageUrl: string;
+  treatment: TreatmentRecipe;
+  intensity?: number;
+  customAdjustment?: string;
+  aspectRatio?: AspectRatio;
+  preferredModel?: 'gemini-nano-banana-2.1' | 'gemini-3.1-flash-lite-image';
+}): Promise<{
+  imageUrl: string;
+  model: string;
+  latencyMs: number;
+  resolvedSpec: TreatmentMachineSpec;
+}> => {
+  const cal =
+    params.treatment.calibration ||
+    normalizeTreatmentCalibration(params.treatment.parameters);
+  const compiledSpec = compileTreatmentSpecFromCalibration({
+    title: params.treatment.name,
+    editorialCommentary:
+      params.treatment.editorialCommentary || params.treatment.description,
+    calibration: cal,
+    positiveInstructions:
+      params.treatment.machineEditSpec?.positiveInstructions ||
+      params.treatment.generativePrompt ||
+      params.treatment.modelTransformPrompt,
+    preservationConstraints: params.treatment.machineEditSpec?.preservationConstraints,
+    negativeConstraints: params.treatment.machineEditSpec?.negativeConstraints,
+    intensity: params.intensity ?? 80,
+    targetModel: params.preferredModel || params.treatment.machineEditSpec?.targetModel,
+  });
+
+  const promptText = params.customAdjustment?.trim()
+    ? `${compiledSpec.compiledPrompt}\nAdditional Plate Direction: ${params.customAdjustment.trim()}`
+    : compiledSpec.compiledPrompt;
+
+  // Allow server to read /assets/... directly, otherwise convert blob/remote url to data URI
+  let base64Input = params.imageUrl;
+  if (!base64Input.startsWith('data:') && !base64Input.startsWith('/assets/')) {
+    base64Input = await imageUrlToBase64(base64Input);
+  }
+
+  const customApiKey = readIsolatedGeminiByokKey();
+
+  const response = await fetch('/api/gemini/edit-image', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify({
+      base64Image: base64Input,
+      prompt: promptText,
+      aspectRatio: params.aspectRatio,
+      preferredModel: compiledSpec.targetModel,
+      customApiKey,
+    }),
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.imageUrl) {
+    throw new Error(
+      redactGeminiSecrets(payload?.error || `Nano Banana edit pass failed (${response.status})`)
+    );
+  }
+
+  return {
+    imageUrl: payload.imageUrl,
+    model: payload.model || compiledSpec.targetModel || 'gemini-nano-banana-2.1',
+    latencyMs: Number(payload.latencyMs) || 0,
+    resolvedSpec: compiledSpec,
+  };
+};
+
+export const generateAndTreatZineImage = async (params: {
+  prompt: string;
+  aspectRatio: AspectRatio;
+  size: ImageSize;
+  studioQuality?: boolean;
+  treatment?: TreatmentRecipe | null;
+  intensity?: number;
+  executionMode?: TreatmentExecutionMode;
+}): Promise<{
+  imageUrl: string;
+  baseImageUrl: string;
+  treatedApplied: boolean;
+  model?: string;
+  latencyMs?: number;
+  treatmentError?: string;
+  resolvedSpec?: TreatmentMachineSpec | null;
+}> => {
+  const { prompt, aspectRatio, size, studioQuality = false, treatment, intensity = 80 } = params;
+  const mode: TreatmentExecutionMode =
+    params.executionMode || treatment?.generationBehavior || 'generate_then_treat';
+
+  if (!treatment) {
+    const generated = await generateZineImage(prompt, aspectRatio, size, studioQuality);
+    return {
+      imageUrl: generated,
+      baseImageUrl: generated,
+      treatedApplied: false,
+      resolvedSpec: null,
+    };
+  }
+
+  const cal = treatment.calibration || normalizeTreatmentCalibration(treatment.parameters);
+  const resolvedSpec = compileTreatmentSpecFromCalibration({
+    title: treatment.name,
+    editorialCommentary: treatment.editorialCommentary || treatment.description,
+    calibration: cal,
+    positiveInstructions:
+      treatment.machineEditSpec?.positiveInstructions ||
+      treatment.generativePrompt ||
+      treatment.modelTransformPrompt,
+    preservationConstraints: treatment.machineEditSpec?.preservationConstraints,
+    negativeConstraints: treatment.machineEditSpec?.negativeConstraints,
+    intensity,
+    targetModel: treatment.machineEditSpec?.targetModel,
+  });
+
+  if (mode === 'art_direction') {
+    const directedPrompt = `${prompt}\n\n[ART DIRECTION TREATMENT: "${treatment.name}" (${intensity}%)]\n${resolvedSpec.positiveInstructions}\nTone & Grain Targets: Grain ${cal.grain}/100, Contrast ${cal.contrast}/100, Brightness ${cal.brightness}/100, Saturation ${cal.saturation}/100, Temperature ${cal.temperature}/100, Highlight Softness ${cal.highlightSoftness}/100.`;
+    const generated = await generateZineImage(directedPrompt, aspectRatio, size, studioQuality);
+    return {
+      imageUrl: generated,
+      baseImageUrl: generated,
+      treatedApplied: true,
+      model: 'art-direction-prompt-guided',
+      resolvedSpec,
+    };
+  }
+
+  // Preferred default: Generate base composition first, then run Nano Banana treatment pass
+  const baseImageUrl = await generateZineImage(prompt, aspectRatio, size, studioQuality);
+  try {
+    const edited = await editImageWithTreatmentSpec({
+      imageUrl: baseImageUrl,
+      treatment,
+      intensity,
+      aspectRatio,
+    });
+    return {
+      imageUrl: edited.imageUrl,
+      baseImageUrl,
+      treatedApplied: true,
+      model: edited.model,
+      latencyMs: edited.latencyMs,
+      resolvedSpec: edited.resolvedSpec,
+    };
+  } catch (err: any) {
+    return {
+      imageUrl: baseImageUrl,
+      baseImageUrl,
+      treatedApplied: false,
+      treatmentError: err?.message || 'Nano Banana treatment pass failed; base plate preserved.',
+      resolvedSpec,
+    };
+  }
+};
+
+export const analyzeTreatmentBatchCoherence = async (params: {
+  treatmentTitle: string;
+  treatmentSpec: string;
+  items: Array<{
+    id: string;
+    name: string;
+    imageUrl?: string;
+    status: 'queued' | 'processing' | 'completed' | 'failed';
+    model?: string;
+    latencyMs?: number;
+    error?: string;
+  }>;
+}): Promise<BatchCoherenceReport> => {
+  const completedWithImg = params.items.filter(
+    (i) => i.status === 'completed' && Boolean(i.imageUrl)
+  );
+  if (completedWithImg.length > 0) {
+    const customApiKey = readIsolatedGeminiByokKey();
+    try {
+      const response = await fetch('/api/gemini/treatment-coherence', {
+        method: 'POST',
+        headers: await buildAiRequestHeaders(customApiKey),
+        body: JSON.stringify({
+          treatmentTitle: params.treatmentTitle,
+          treatmentSpec: params.treatmentSpec,
+          items: completedWithImg.map((i) => ({
+            id: i.id,
+            name: i.name,
+            imageUrl: i.imageUrl,
+          })),
+          customApiKey,
+        }),
+      });
+      if (response.ok) {
+        return await response.json();
+      }
+    } catch {
+      // Fallback to deterministic contact sheet audit
+    }
+  }
+  return assessTreatmentBatchCoherence(params.items, params.treatmentTitle);
+};
+
+export const discoverWithScry = async (params: {
+  ownerId: string;
+  query: string;
+  mode: ScryDiscoveryMode;
+  approvedContext?: string;
+}): Promise<{ findings: ResearchFinding[]; directives: VisualDirective[] }> => {
+  try {
+    const data = await requestEditorial<{
+      findings: Omit<ResearchFinding, 'id' | 'createdAt' | 'mode' | 'query'>[];
+      directives: VisualDirective[];
+    }>('scry-discover', params);
+    const now = Date.now();
+    const rawFindings = data.findings || [];
+    if (rawFindings.length === 0) {
+      const localBundle = synthesizeDialecticalScryBundle({
+        ownerId: params.ownerId,
+        query: params.query,
+        mode: params.mode,
+        searchTarget: 'web',
+      });
+      return { findings: localBundle.findings, directives: localBundle.directives };
+    }
+    return {
+      findings: rawFindings.map((finding, i) => ({
+        ...finding,
+        id: `scry_${now}_${i}`,
+        ownerId: params.ownerId,
+        createdAt: now,
+        updatedAt: now,
+        schemaVersion: 1,
+        source: 'ai_inferred',
+        approvalState: 'proposed',
+        visibility: 'private',
+        mode: params.mode,
+        query: params.query,
+        creatorOrEra: finding.creatorOrEra || `${params.mode} · Archival Provenance`,
+        category: finding.category || 'Cultural Lineage',
+        whyItConnects:
+          finding.whyItConnects ||
+          `Connects to “${params.query}” via ${params.mode}.`,
+        sourceTitle: finding.sourceTitle || 'Verified Cultural Index',
+        sourceUri:
+          finding.sourceUri ||
+          `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(
+            finding.title || params.query
+          )}`,
+        visualPreviewUrl:
+          finding.visualPreviewUrl ||
+          createScryFindingSvgPlate({
+            title: finding.title || params.query,
+            creatorOrEra: finding.creatorOrEra || params.mode,
+            category: finding.category || 'Archival Study',
+            mode: params.mode,
+            query: params.query,
+            index: i,
+          }),
+        proposedNodeLabel:
+          finding.proposedNodeLabel || (finding.title || params.query).slice(0, 26),
+        proposedRelation: finding.proposedRelation || 'Lineage Precursor',
+      })),
+      directives: data.directives || [],
+    };
+  } catch {
+    const localBundle = synthesizeDialecticalScryBundle({
+      ownerId: params.ownerId,
+      query: params.query,
+      mode: params.mode,
+      searchTarget: 'web',
+    });
+    return { findings: localBundle.findings, directives: localBundle.directives };
+  }
+};
+
+export const generateClinicalAudit = async (
+  items: PocketItem[],
+  scope?: RefractionScope,
+  options?: {
+    analyticalLens?: RefractionAnalyticalLens;
+    curatorFocusPrompt?: string;
+    curatorAnnotation?: string;
+  }
+): Promise<ClinicalAuditReport> => {
+  const fallback = generateDynamicRefractionAudit(items, scope, options);
+  try {
+    const data = await requestEditorial<Partial<ClinicalAuditReport>>('clinical-audit', {
+      items,
+      scope,
+      analyticalLens: options?.analyticalLens || 'comprehensive',
+      curatorFocusPrompt: options?.curatorFocusPrompt || '',
+    });
+    return {
+      ...fallback,
+      ...data,
+      analyticalLens: options?.analyticalLens || fallback.analyticalLens || 'comprehensive',
+      curatorFocusPrompt: options?.curatorFocusPrompt || fallback.curatorFocusPrompt,
+      curatorAnnotation: options?.curatorAnnotation || fallback.curatorAnnotation,
+      sourceItemIds: items.map((item) => item.id),
+    };
+  } catch {
+    return fallback;
+  }
+};
+
+const EMBEDDING_CACHE_KEY = 'mimi_semantic_embeddings_cache_v1';
+
+export const generateSemanticEmbeddings = async (
+  texts: string[]
+): Promise<{ vectors: Record<string, number[]>; fromServer: boolean }> => {
+  const cleanTexts = Array.from(
+    new Set(texts.map((t) => (t || '').trim()).filter(Boolean))
+  ).slice(0, 24);
+
+  let cache: Record<string, number[]> = {};
+  try {
+    const raw = localStorage.getItem(EMBEDDING_CACHE_KEY);
+    if (raw) cache = JSON.parse(raw);
+  } catch {}
+
+  const missing = cleanTexts.filter((t) => !cache[t.toLowerCase()]);
+  if (missing.length === 0) {
+    return { vectors: cache, fromServer: true };
+  }
+
+  try {
+    const data = await requestEditorial<{
+      embeddings: { text: string; values: number[] }[];
+      model: string;
+    }>('embeddings', { texts: missing });
+
+    for (const item of data.embeddings || []) {
+      if (item.text && Array.isArray(item.values) && item.values.length > 0) {
+        // Fold/pool to 64 dimensions for compact local storage & fast cosine math
+        const targetDim = 64;
+        const out = new Array(targetDim).fill(0);
+        const counts = new Array(targetDim).fill(0);
+        for (let i = 0; i < item.values.length; i++) {
+          const slot = i % targetDim;
+          out[slot] += Number(item.values[i]) || 0;
+          counts[slot] += 1;
+        }
+        let sumSq = 0;
+        for (let j = 0; j < targetDim; j++) {
+          if (counts[j] > 0) out[j] /= counts[j];
+          sumSq += out[j] * out[j];
+        }
+        const mag = Math.sqrt(sumSq) || 1;
+        cache[item.text.trim().toLowerCase()] = out.map((v) =>
+          Number((v / mag).toFixed(5))
+        );
+      }
+    }
+
+    for (const txt of missing) {
+      const key = txt.toLowerCase();
+      if (!cache[key]) {
+        cache[key] = computeDeterministicSemanticVector(txt, 64);
+      }
+    }
+
+    try {
+      const keys = Object.keys(cache);
+      if (keys.length > 120) {
+        const trimmed: Record<string, number[]> = {};
+        for (const k of keys.slice(-100)) trimmed[k] = cache[k];
+        cache = trimmed;
+      }
+      localStorage.setItem(EMBEDDING_CACHE_KEY, JSON.stringify(cache));
+    } catch {}
+
+    return { vectors: cache, fromServer: true };
+  } catch {
+    for (const txt of missing) {
+      const key = txt.toLowerCase();
+      if (!cache[key]) {
+        cache[key] = computeDeterministicSemanticVector(txt, 64);
+      }
+    }
+    return { vectors: cache, fromServer: false };
+  }
+};
+
+export const compileBrandDossier = async (
+  payload: {
+    houseName?: string;
+    thesis?: string;
+    typographySystem?: string;
+    primarySwatch?: string;
+    accentSwatch?: string;
+    detailing?: any;
+    scryDirectives?: string[];
+  }
+): Promise<BrandDossierResult> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  try {
+    const response = await fetch('/api/gemini/brand-dossier', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey),
+      body: JSON.stringify({ ...payload, customApiKey }),
+    });
+    if (!response.ok) {
+      throw new Error(`Server returned ${response.status}`);
+    }
+    return await response.json();
+  } catch (err) {
+    console.warn('Brand dossier fallback synthesis:', err);
+    return {
+      compiledAt: Date.now(),
+      houseName: payload.houseName || 'STUDIO NOUS',
+      thesis: payload.thesis || 'Architectural quietude, warm travertine, and unhurried edit',
+      curatorialSummary: `The Apparatus of ${payload.houseName || 'STUDIO NOUS'} operates as an architectural mechanism of restraint. Founded upon ${payload.thesis || 'quietude and material presence'}, the house privileges structural proportion over ephemeral novelty.`,
+      typographicDirectives: [
+        `Primary Type Pairing: ${payload.typographySystem || 'Editorial Serif & Indexical Mono'}`,
+        'Title hierarchy mandates Title-Case serif display with relaxed leading.',
+        'Colophon, accession stamps, and technical marginalia rendered in subdued monospaced capitals.',
+      ],
+      materialAndSubstrateRules: [
+        `Substrate: ${payload.detailing?.printFinishing?.paperStock || '300gsm Uncoated Cotton Rag'}`,
+        `Framing: ${payload.detailing?.printFinishing?.borderRule || 'Hairline 0.5pt Rule'}`,
+        `Texture: ${payload.detailing?.printFinishing?.grainIntensity ?? 38}% tactile surface grain density`,
+      ],
+      cameraAndOpticalDirectives: [
+        `Focal Signature: ${payload.detailing?.opticalSignature?.lensCharacter || '35mm Photojournalistic'}`,
+        `Illumination: ${payload.detailing?.opticalSignature?.lightingKey || 'Chiaroscuro Gallery'}`,
+        `Substrate Emulsion: ${payload.detailing?.opticalSignature?.filmEmulsion || 'Silver Gelatin Tri-X'}`,
+      ],
+      proseBehaviors: [
+        `Cadence: ${payload.detailing?.proseMechanics?.sentenceCadence || 'Measured Literary'}`,
+        `Register: ${payload.detailing?.proseMechanics?.citationRegister || 'Curatorial Tombstone'}`,
+        `Marginalia: ${payload.detailing?.proseMechanics?.marginaliaStyle || 'Footnotes & Catalog Codes'}`,
+      ],
+      brandBehaviors: [
+        'Say less; let spatial omission convey high-status aesthetic sovereignty.',
+        `Primary ink anchored to ${payload.primarySwatch || '#1C1917'}; active focal highlights restrained to ${payload.accentSwatch || '#109E6C'}.`,
+        'No unprompted explanation; every plate stands as an authenticated specimen.',
+      ],
+      manifestText: `--- [MIMI APPARATUS // BRAND MANIFEST] ---\nHOUSE: ${payload.houseName || 'STUDIO NOUS'}\nTHESIS: ${payload.thesis || 'Architectural quietude'}\nTYPOGRAPHY: ${payload.typographySystem || 'Editorial Serif'}\nSTATUS: APPARATUS ACTIVE & VERIFIED`,
+    };
+  }
+};
+
+export interface OpenGraphScrapedResult {
+  imageUrl?: string;
+  base64Data?: string;
+  mimeType?: string;
+  title?: string;
+  description?: string;
+  domain?: string;
+  resolvedUrl?: string;
+  sourceUrl?: string;
+  hasImage?: boolean;
+  error?: string;
+}
+
+export const scrapeOpenGraphLink = async (url: string): Promise<OpenGraphScrapedResult> => {
+  const trimmed = url.trim();
+  const normalizedUrl = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const payload = JSON.stringify({ url: normalizedUrl });
+
+  let response = await fetch('/api/scrape/opengraph', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(''),
+    body: payload,
+  });
+
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch('/api/scrape/opengraph', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders('', { forceRefreshAuth: true }),
+      body: payload,
+    });
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const errMsg = redactGeminiSecrets(data.error || `Scrape failed with status ${response.status}`);
+    const errCode = String(data.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+      const authError = new Error('Sign in with Google to extract live OpenGraph link previews.');
+      (authError as Error & { code?: string }).code = 'AUTH_REQUIRED';
+      throw authError;
+    }
+    throw new Error(errMsg);
+  }
+  return data;
+};
+
+// ---------------------------------------------------------------------------
+// Server-side SDK Client Configuration & API Key Validation Utilities
+// ---------------------------------------------------------------------------
+
+/**
+ * Read an explicitly configured Gemini credential, never a Mimi identity credential.
+ * Legacy installations may contain a Mimi key prefix in the old override slot.
+ */
+function getBrowserGeminiApiKey(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const stored = window.localStorage.getItem('mimi_custom_gemini_api_key')?.trim() || '';
+    return stored.startsWith('mimi_sov_') ? '' : stored;
+  } catch {
+    return '';
+  }
+}
+
+export interface GeminiKeyValidationResult {
+  isValid: boolean;
+  error?: string;
+  key?: string;
+}
+
+/**
+ * Validates the GEMINI_API_KEY from environment variables or custom overrides.
+ * Ensures the key is non-empty, sanitized, and not an accidental placeholder.
+ */
+export function validateGeminiApiKey(
+  customKey?: string,
+  options?: { allowPlatformFallback?: boolean }
+): GeminiKeyValidationResult {
+  const allowFallback = options?.allowPlatformFallback !== false;
+  const trimmedCustom = typeof customKey === 'string' ? customKey.trim() : '';
+
+  if (trimmedCustom && isMimiSovereignToken(trimmedCustom)) {
+    return {
+      isValid: false,
+      error: 'Invalid token: a Mimi Key (mimi_sov_...) cannot be used as a Google Gemini BYOK provider key.',
+    };
+  }
+
+  const candidateKey = trimmedCustom
+    ? trimmedCustom
+    : allowFallback && typeof process !== 'undefined' && process.env?.GEMINI_API_KEY
+    ? process.env.GEMINI_API_KEY.trim()
+    : '';
+
+  if (!candidateKey) {
+    return {
+      isValid: false,
+      error: allowFallback
+        ? 'GEMINI_API_KEY is not defined. Please configure it in your environment variables or Settings > Secrets.'
+        : 'BYOK Gemini API key is required and platform-funded fallback is disabled.',
+    };
+  }
+
+  // Reject placeholder or corrupted tokens
+  const placeholderPatterns = [
+    /^YOUR_API_KEY$/i,
+    /^UNDEFINED$/i,
+    /^NULL$/i,
+    /^PLACEHOLDER$/i,
+    /^CHANGE_ME$/i,
+    /^MOCK_/i,
+  ];
+
+  if (candidateKey.startsWith('mimi_sov_') || placeholderPatterns.some((p) => p.test(candidateKey)) || candidateKey.length < 8) {
+    return {
+      isValid: false,
+      error: 'GEMINI_API_KEY appears to be an unconfigured placeholder or invalid token.',
+    };
+  }
+
+  return {
+    isValid: true,
+    key: candidateKey,
+  };
+}
+
+/**
+ * Checks whether a valid Gemini API key is available in the current environment.
+ */
+export function isGeminiConfigured(
+  customKey?: string,
+  options?: { allowPlatformFallback?: boolean }
+): boolean {
+  return validateGeminiApiKey(customKey, options).isValid;
+}
+
+/**
+ * Securely configures and returns the @google/genai GoogleGenAI SDK client on the server side.
+ * When `allowPlatformFallback: false` is passed (BYOK execution), rejects empty/invalid keys
+ * without ever falling back to `process.env.GEMINI_API_KEY`.
+ */
+export function configureServerGeminiClient(
+  customKey?: string,
+  options?: { userAgent?: string; allowPlatformFallback?: boolean }
+): GoogleGenAI {
+  const validation = validateGeminiApiKey(customKey, {
+    allowPlatformFallback: options?.allowPlatformFallback,
+  });
+  if (!validation.isValid || !validation.key) {
+    throw new Error(
+      `Failed to initialize Gemini SDK client: ${validation.error || 'Invalid API Key'}`
+    );
+  }
+
+  return new GoogleGenAI({
+    apiKey: validation.key,
+    httpOptions: {
+      headers: {
+        'User-Agent': options?.userAgent || 'aistudio-build',
+      },
+    },
+  });
+}
+
+/**
+ * Alias helper for retrieving a validated Gemini SDK client instance.
+ */
+export const getValidatedGeminiClient = configureServerGeminiClient;
+
+

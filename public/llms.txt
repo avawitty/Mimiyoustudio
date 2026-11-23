@@ -1,0 +1,21 @@
+# Mimi::you
+
+> Pretentiously minimalist AI editor and sovereign folio for zines, curation, taste identity, and style DNA.
+
+## Overview
+
+Mimi::you is an editorial sovereign publishing engine that transforms raw stream-of-consciousness, prose, and creative fragments into publication-grade zines, style sheets, and Axis 10 brand identity systems.
+
+## Key Chambers & Features
+
+- **Aesthetic Dossier (00)**: Living taste identity, cultural lineages, dialectics, and provenance.
+- **The Studio (01)**: Structural reading, creative direction, and issue binding with 9-tool dock.
+- **The Tailor (02)**: Taste calibration, style DNA, Axis 10 custom brand identity stylesheet.
+- **Scry Engine (03)**: Discovery modes, visual directives, and hypothesis generation.
+- **Taste Graph (04)**: 3D spatial constellation, 2D semantic radar, and node provenance control.
+- **The Edit (10)**: Publishing, zine layout editor, and Shopify/Embed integration.
+
+## Documentation & Spec
+
+- [Axis 10 Brand Identity & Style Sheet](https://www.mimi.you)
+- [Sovereign Folio Index](https://www.mimi.you)

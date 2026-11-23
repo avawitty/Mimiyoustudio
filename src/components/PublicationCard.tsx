@@ -1,0 +1,264 @@
+import React, { useState } from 'react';
+import { ZineMetadata } from '../types';
+import { createEditorialSvgDataUri } from '../utils/zineLogic';
+import { Bookmark, Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building } from 'lucide-react';
+import { addToPocket } from '../services/firebase';
+import { buildCanonicalZineUrl } from '../services/localArchive';
+import { useUser } from '../contexts/UserContext';
+
+interface PublicationCardProps {
+  zine: ZineMetadata;
+  onOpen: () => void;
+  isFeatured?: boolean;
+  audience?: 'private' | 'clique' | 'maison' | 'proscenium';
+}
+
+export const PublicationCard: React.FC<PublicationCardProps> = ({
+  zine,
+  onOpen,
+  isFeatured = false,
+  audience = 'proscenium',
+}) => {
+  const { user } = useUser();
+  const uid = user?.uid || 'ghost_user';
+  const [isSaved, setIsSaved] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [likesCount, setLikesCount] = useState(zine.likes || 12);
+  const [hasLiked, setHasLiked] = useState(false);
+
+  const coverUrl =
+    zine.coverImageUrl ||
+    zine.content?.pages?.[0]?.originalMediaUrl ||
+    createEditorialSvgDataUri(zine.title || 'Untitled Publication', zine.tone || 'Editorial');
+
+  const handleSaveToPocket = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (isSaved) return;
+    try {
+      await addToPocket(uid, 'zine_card', {
+        zineId: zine.id,
+        zineTitle: zine.title,
+        imageUrl: coverUrl,
+        zineTone: zine.tone,
+      });
+      setIsSaved(true);
+    } catch {
+      setIsSaved(true);
+    }
+  };
+
+  const handleShareLink = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const shareUrl = buildCanonicalZineUrl(zine);
+    navigator.clipboard.writeText(shareUrl);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleLike = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!hasLiked) {
+      setHasLiked(true);
+      setLikesCount((prev) => prev + 1);
+    }
+  };
+
+  const audienceBadge = {
+    private: { label: 'POCKET PRIVATE', icon: Lock, bg: 'bg-zinc-800/80 text-zinc-300' },
+    clique: { label: 'CLIQUE EXCLUSIVE', icon: Users, bg: 'bg-[#6E1E24]/90 text-rose-100 border border-[#6E1E24]' },
+    maison: { label: 'MAISON ENSEMBLE', icon: Building, bg: 'bg-amber-950/80 text-amber-200 border border-amber-800/40' },
+    proscenium: { label: 'PROSCENIUM STAGE', icon: Globe, bg: 'bg-black/60 text-zinc-200 border border-white/20' },
+  }[audience];
+
+  const AudienceIcon = audienceBadge.icon;
+
+  if (isFeatured) {
+    return (
+      <article
+        onClick={onOpen}
+        className="group relative cursor-pointer overflow-hidden rounded-[28px] border border-white/15 bg-black/60 shadow-2xl transition-all duration-300 hover:border-[#6E1E24]/80 hover:shadow-[0_20px_60px_-15px_rgba(110,30,36,0.35)]"
+      >
+        <div className="grid lg:grid-cols-12 items-stretch min-h-[480px]">
+          {/* Edge-to-edge High Fidelity Cover */}
+          <div className="lg:col-span-7 relative overflow-hidden bg-zinc-950 min-h-[320px] lg:min-h-full">
+            <img
+              src={coverUrl}
+              alt={zine.title}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent lg:hidden" />
+            <div className="absolute top-5 left-5 flex items-center gap-2">
+              <span className={`px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-[0.2em] flex items-center gap-1.5 backdrop-blur-md ${audienceBadge.bg}`}>
+                <AudienceIcon size={11} />
+                <span>{audienceBadge.label}</span>
+              </span>
+              <span className="px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-widest bg-black/70 text-zinc-300 backdrop-blur-md border border-white/10">
+                FEATURED MONOGRAPH
+              </span>
+            </div>
+          </div>
+
+          {/* Editorial Monograph Details */}
+          <div className="lg:col-span-5 p-8 sm:p-10 flex flex-col justify-between space-y-6 bg-gradient-to-br from-zinc-900/90 to-black text-white">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between text-xs font-mono text-zinc-400">
+                <span className="tracking-[0.24em] uppercase text-[#C48B92]">
+                  EXHIBITION STAGE · TIER 01
+                </span>
+                <span className="tabular-nums">
+                  {zine.content?.pages?.length || 8} PLATES
+                </span>
+              </div>
+
+              <h2 className="font-serif italic text-3xl sm:text-4xl lg:text-5xl tracking-tight leading-[1.08] text-zinc-100 group-hover:text-rose-100 transition-colors">
+                {zine.title}
+              </h2>
+
+              <p className="font-serif italic text-base sm:text-lg text-zinc-300 leading-relaxed line-clamp-3">
+                {zine.content?.oracular_mirror ||
+                  zine.content?.tombstone?.accession_note ||
+                  'A curated exhibition of visual silence, brutalist travertine structures, and optical apertures.'}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <span className="px-2.5 py-1 rounded-full bg-white/5 border border-white/10 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
+                  @{zine.userHandle || 'curator'}
+                </span>
+                {zine.tone && (
+                  <span className="px-2.5 py-1 rounded-full bg-[#6E1E24]/20 border border-[#6E1E24]/40 font-mono text-[9px] uppercase tracking-wider text-rose-200">
+                    {zine.tone}
+                  </span>
+                )}
+                {zine.visualAnchor && (
+                  <span className="px-2.5 py-1 rounded-full bg-white/5 border border-white/10 font-mono text-[9px] text-zinc-400 truncate max-w-[200px]">
+                    {zine.visualAnchor}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Action Bar */}
+            <div className="flex items-center justify-between pt-6 border-t border-white/10">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleLike}
+                  className={`px-3 py-2 rounded-full border text-xs font-mono flex items-center gap-1.5 transition-colors ${
+                    hasLiked
+                      ? 'border-[#6E1E24] bg-[#6E1E24] text-white'
+                      : 'border-white/15 bg-white/5 text-zinc-300 hover:border-white/30 hover:text-white'
+                  }`}
+                >
+                  <Heart size={13} className={hasLiked ? 'fill-current' : ''} />
+                  <span className="tabular-nums">{likesCount}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSaveToPocket}
+                  className={`p-2 rounded-full border transition-colors ${
+                    isSaved
+                      ? 'border-emerald-500 bg-emerald-500/20 text-emerald-400'
+                      : 'border-white/15 bg-white/5 text-zinc-300 hover:border-white/30 hover:text-white'
+                  }`}
+                  title={isSaved ? 'Saved to Pocket' : 'Save to Pocket'}
+                >
+                  {isSaved ? <Check size={14} /> : <Bookmark size={14} />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleShareLink}
+                  className="p-2 rounded-full border border-white/15 bg-white/5 text-zinc-300 hover:border-white/30 hover:text-white transition-colors"
+                  title="Copy Public Stage Link"
+                >
+                  {copiedLink ? <Check size={14} className="text-rose-400" /> : <Share2 size={14} />}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={onOpen}
+                className="px-5 py-2.5 rounded-full bg-white text-black font-mono text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-rose-100 hover:text-[#6E1E24] transition-all"
+              >
+                <span>OPEN ISSUE</span>
+                <ArrowUpRight size={13} />
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
+    );
+  }
+
+  // Secondary Rounded Editorial Card (24px radius)
+  return (
+    <article
+      onClick={onOpen}
+      className="group relative cursor-pointer overflow-hidden rounded-[24px] border border-white/10 bg-black/50 shadow-xl transition-all duration-300 hover:border-[#6E1E24]/70 hover:-translate-y-1 hover:shadow-[0_15px_40px_-10px_rgba(110,30,36,0.3)] flex flex-col justify-between"
+    >
+      <div>
+        <div className="relative aspect-[4/3] w-full overflow-hidden bg-zinc-950">
+          <img
+            src={coverUrl}
+            alt={zine.title}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20" />
+          <div className="absolute top-3.5 left-3.5 flex items-center gap-2">
+            <span className={`px-2.5 py-0.5 rounded-full font-mono text-[8.5px] uppercase tracking-wider backdrop-blur-md ${audienceBadge.bg}`}>
+              {audienceBadge.label}
+            </span>
+          </div>
+          <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-[10px] font-mono text-zinc-300">
+            <span>@{zine.userHandle || 'curator'}</span>
+            <span className="tabular-nums">{zine.content?.pages?.length || 4}p</span>
+          </div>
+        </div>
+
+        <div className="p-5 space-y-2.5">
+          <h3 className="font-serif italic text-2xl text-zinc-100 leading-snug group-hover:text-rose-100 transition-colors line-clamp-2">
+            {zine.title}
+          </h3>
+          <p className="font-serif italic text-sm text-zinc-400 line-clamp-2">
+            {zine.content?.oracular_mirror || zine.tone || 'Curated collective specimen'}
+          </p>
+        </div>
+      </div>
+
+      <div className="p-5 pt-0 flex items-center justify-between border-t border-white/5 mt-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleLike}
+            className={`p-1.5 rounded-full text-zinc-400 hover:text-rose-300 transition-colors ${hasLiked ? 'text-rose-400' : ''}`}
+          >
+            <Heart size={13} className={hasLiked ? 'fill-current' : ''} />
+          </button>
+          <span className="font-mono text-[10px] text-zinc-500 tabular-nums">{likesCount}</span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSaveToPocket}
+            className="p-1.5 rounded-full text-zinc-400 hover:text-white transition-colors"
+            title="Save to Pocket"
+          >
+            {isSaved ? <Check size={13} className="text-emerald-400" /> : <Bookmark size={13} />}
+          </button>
+          <button
+            type="button"
+            onClick={onOpen}
+            className="px-3.5 py-1.5 rounded-full border border-white/15 bg-white/5 font-mono text-[9px] uppercase tracking-widest text-zinc-200 group-hover:bg-[#6E1E24] group-hover:border-[#6E1E24] group-hover:text-white transition-all flex items-center gap-1"
+          >
+            <span>VIEW</span>
+            <ArrowUpRight size={11} />
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+};

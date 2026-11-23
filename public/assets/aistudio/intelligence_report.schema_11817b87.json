@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mimi.you/schemas/intelligence_report.schema.json",
+  "title": "Intelligence Report",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "document_id",
+    "document_type",
+    "intelligence_ref",
+    "publication",
+    "report",
+    "research_questions",
+    "methodology",
+    "findings",
+    "metrics",
+    "comparisons",
+    "recommendations",
+    "citation_index"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string"
+    },
+    "document_id": {
+      "type": "string"
+    },
+    "document_type": {
+      "type": "string"
+    },
+    "intelligence_ref": {
+      "type": "string"
+    },
+    "publication": {
+      "type": "object"
+    },
+    "report": {
+      "type": "object"
+    },
+    "research_questions": {
+      "type": "array"
+    },
+    "methodology": {
+      "type": "object"
+    },
+    "findings": {
+      "type": "array"
+    },
+    "metrics": {
+      "type": "array"
+    },
+    "comparisons": {
+      "type": "array"
+    },
+    "recommendations": {
+      "type": "array"
+    },
+    "citation_index": {
+      "type": "array"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Top-level contract v1.0.0. Nested contracts should be strengthened after mapping actual application storage."
+}

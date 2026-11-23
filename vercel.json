@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "git": { "deploymentEnabled": { "codex/sovereign-editorial-baton": false } },
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/server.ts": { "maxDuration": 300 }
+  },
+  "routes": [
+    { "src": "/api/(.*)", "dest": "/api/server" },
+    { "src": "/live", "dest": "/api/server" },
+    { "handle": "filesystem" },
+    { "src": "/(.*)", "dest": "/index.html" }
+  ]
+}

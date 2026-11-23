@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mimi.you/schemas/shared_intelligence.schema.json",
+  "title": "Mimi Shared Intelligence Core",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "document_id",
+    "identity",
+    "sources",
+    "claims",
+    "entities",
+    "relations",
+    "taxonomies",
+    "clocks",
+    "assets",
+    "governance",
+    "lineage"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "enum": ["0.1.0"] },
+    "document_id": { "type": "string" },
+    "identity": {
+      "type": "object",
+      "required": ["subject_id", "handle", "calibration_id"],
+      "properties": {
+        "subject_id": { "type": "string" },
+        "handle": { "type": "string" },
+        "calibration_id": { "type": "string" }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "title", "locator", "verification"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": { "type": "string", "enum": ["uploaded_document", "search_grounded", "historical_archive", "studio_specimen"] },
+          "title": { "type": "string" },
+          "url": { "type": "string" },
+          "locator": {
+            "type": "object",
+            "properties": {
+              "kind": { "type": "string" },
+              "page": { "type": "integer" },
+              "section": { "type": "string" }
+            }
+          },
+          "verification": { "type": "string", "enum": ["verified_published", "user_supplied_unverified", "peer_reviewed"] }
+        }
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "statement", "kind", "evidence", "confidence"],
+        "properties": {
+          "id": { "type": "string" },
+          "statement": { "type": "string" },
+          "kind": { "type": "string", "enum": ["empirical_metric", "source_summary", "critical_dialectic", "aesthetic_hypothesis"] },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["source_id", "relation"],
+              "properties": {
+                "source_id": { "type": "string" },
+                "locator": { "type": "object" },
+                "relation": { "type": "string", "enum": ["supports", "qualifies", "contradicts"] },
+                "verbatim_quote": { "type": "string" }
+              }
+            }
+          },
+          "confidence": { "type": "string", "enum": ["verified_consensus", "source_attributed", "speculative_theory"] }
+        }
+      }
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "label"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": { "type": "string", "enum": ["cultural_cluster", "brand_anchor", "material_specimen", "aesthetic_lineage"] },
+          "label": { "type": "string" },
+          "aliases": { "type": "array", "items": { "type": "string" } },
+          "attributes": { "type": "object" },
+          "claim_ids": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "from", "to", "predicate"],
+        "properties": {
+          "id": { "type": "string" },
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "predicate": { "type": "string" },
+          "evidence_claim_ids": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "taxonomies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "dimensions", "members"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "dimensions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key", "type", "labels"],
+              "properties": {
+                "key": { "type": "string" },
+                "type": { "type": "string", "enum": ["ordinal", "continuous", "categorical"] },
+                "labels": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          },
+          "members": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "clocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "granularity", "states", "methodology"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "granularity": { "type": "string", "enum": ["day", "week", "era", "season"] },
+          "states": { "type": "array", "items": { "type": "string" } },
+          "observations": { "type": "array", "items": { "type": "object" } },
+          "methodology": { "type": "string" }
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "role"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": { "type": "string", "enum": ["image", "audio_score", "svg_plate", "document"] },
+          "role": { "type": "string", "enum": ["cover", "act_still", "specimen_pedestal", "ambient_tone"] },
+          "uri": { "type": ["string", "null"] },
+          "prompt": { "type": "string" },
+          "dimensions": { "type": "string" }
+        }
+      }
+    },
+    "governance": {
+      "type": "object",
+      "required": ["requires_review", "sensitive_source_policy", "third_party_identity_policy", "fiction_separation"],
+      "properties": {
+        "requires_review": { "type": "boolean" },
+        "sensitive_source_policy": { "type": "string" },
+        "third_party_identity_policy": { "type": "string" },
+        "fiction_separation": { "type": "boolean" }
+      }
+    },
+    "lineage": {
+      "type": "object",
+      "required": ["seed_trace", "directive_ids", "parent_issue_id"],
+      "properties": {
+        "seed_trace": { "type": "string" },
+        "directive_ids": { "type": "array", "items": { "type": "string" } },
+        "parent_issue_id": { "type": ["string", "null"] },
+        "derived_from": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

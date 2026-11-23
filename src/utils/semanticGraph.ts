@@ -1,0 +1,442 @@
+import type {
+  EditReport,
+  PublicationEditionManifest,
+  PublicationVisibility,
+  ZineMetadata,
+} from '../types';
+import { projectPublicAperture } from './publicAperture';
+
+/**
+ * Canonical Mimi::you Semantic Graph Builder (MIMI-02 & MIMI-03)
+ * Single source of truth for:
+ * 1. Canonical site-level JSON-LD identifiers on https://www.mimi.you
+ * 2. Public Proscenium PublicationIssue JSON-LD (/z/{slug}#publication) linked to #periodical, #organization, and #application
+ * 3. Export Chamber Semantic Edition (.jsonld) with strict public + persisted eligibility gating
+ * 4. Embed Preview Simulator JSON-LD snippet (no duplicate schema generators)
+ */
+
+export const CANONICAL_MIMI_ORIGIN = 'https://www.mimi.you';
+
+export const CANONICAL_SITE_IDS = {
+  website: `${CANONICAL_MIMI_ORIGIN}/#website`,
+  application: `${CANONICAL_MIMI_ORIGIN}/#application`,
+  organization: `${CANONICAL_MIMI_ORIGIN}/#organization`,
+  periodical: `${CANONICAL_MIMI_ORIGIN}/#periodical`,
+  webpage: `${CANONICAL_MIMI_ORIGIN}/#webpage`,
+  aestheticIntelligence: `${CANONICAL_MIMI_ORIGIN}/#aesthetic-intelligence`,
+} as const;
+
+export interface SemanticEditionEligibilityInput {
+  visibility?: PublicationVisibility | string | null;
+  slug?: string | null;
+  isPersisted?: boolean;
+  publishedUrl?: string | null;
+  title?: string | null;
+}
+
+export interface SemanticEditionEligibilityResult {
+  eligible: boolean;
+  reasons: string[];
+  canonicalSlug: string | null;
+  canonicalUrl: string | null;
+  publicationId: string | null;
+}
+
+export function normalizeCanonicalPublicationSlug(raw?: string | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const cleaned = raw
+    .trim()
+    .replace(/^https?:\/\/[^/]+/i, '')
+    .replace(/^\/?(z|s)\//i, '')
+    .replace(/#.*$/, '')
+    .replace(/\?.*$/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/(^-|-$)/g, '');
+  if (!cleaned || cleaned.length < 2) return null;
+  return cleaned;
+}
+
+export function buildCanonicalPublicationUrl(slug: string): string {
+  const normalized = normalizeCanonicalPublicationSlug(slug) || 'edition';
+  return `${CANONICAL_MIMI_ORIGIN}/z/${normalized}`;
+}
+
+export function buildCanonicalPublicationId(slug: string): string {
+  return `${buildCanonicalPublicationUrl(slug)}#publication`;
+}
+
+/**
+ * Strict privacy and persistence eligibility gate for Semantic Edition (.jsonld)
+ * and public page publication graphs.
+ * Only explicitly `public`, persisted Proscenium editions with a valid canonical `/z/{slug}` qualify.
+ */
+export function evaluateSemanticEditionEligibility(
+  input: SemanticEditionEligibilityInput
+): SemanticEditionEligibilityResult {
+  const reasons: string[] = [];
+  const vis = String(input.visibility || '').trim().toLowerCase();
+
+  if (vis !== 'public') {
+    reasons.push(
+      vis
+        ? `Edition visibility is "${vis}". Only explicitly public Proscenium editions may emit public semantic JSON-LD.`
+        : 'Edition visibility is unset or draft. Publish publicly to Proscenium before generating a Semantic Edition (.jsonld).'
+    );
+  }
+
+  if (input.isPersisted !== true) {
+    reasons.push(
+      'Edition must be persisted to the Proscenium publication registry before exporting a canonical Semantic Edition (.jsonld).'
+    );
+  }
+
+  const canonicalSlug = normalizeCanonicalPublicationSlug(input.slug || input.publishedUrl);
+  if (!canonicalSlug) {
+    reasons.push('A valid canonical publication slug (/z/{slug}) is required.');
+  }
+
+  if (
+    typeof input.publishedUrl === 'string' &&
+    /\/s\/shr_/i.test(input.publishedUrl)
+  ) {
+    reasons.push('Unlisted share-token URLs (/s/shr_*) are excluded from public semantic JSON-LD.');
+  }
+
+  if (!input.title || !String(input.title).trim()) {
+    reasons.push('Edition title is required for semantic publication metadata.');
+  }
+
+  const eligible = reasons.length === 0 && Boolean(canonicalSlug);
+  return {
+    eligible,
+    reasons,
+    canonicalSlug: eligible ? canonicalSlug : null,
+    canonicalUrl: eligible && canonicalSlug ? buildCanonicalPublicationUrl(canonicalSlug) : null,
+    publicationId: eligible && canonicalSlug ? buildCanonicalPublicationId(canonicalSlug) : null,
+  };
+}
+
+export interface PublicationSemanticSource {
+  zine?: ZineMetadata | null;
+  manifest?: PublicationEditionManifest | null;
+  visibility?: PublicationVisibility | string | null;
+  isPersisted?: boolean;
+  publishedAt?: string | number | null;
+  slug?: string | null;
+}
+
+export interface CanonicalPublicationJsonLd {
+  '@context': 'https://schema.org';
+  '@graph': Array<Record<string, unknown>>;
+}
+
+function toIsoDate(value?: string | number | null): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const date = typeof value === 'number' ? new Date(value) : new Date(String(value));
+  if (Number.isNaN(date.getTime())) return undefined;
+  return date.toISOString();
+}
+
+function collectApprovedPublicKeywords(
+  zine?: ZineMetadata | null,
+  manifest?: PublicationEditionManifest | null
+): string[] {
+  const candidates: string[] = [];
+  if (Array.isArray(manifest?.disciplines)) candidates.push(...manifest.disciplines);
+  if (Array.isArray(zine?.disciplines)) candidates.push(...zine.disciplines);
+  if (Array.isArray(zine?.tags)) candidates.push(...zine.tags);
+  if (Array.isArray(zine?.content?.researchIntelligence?.knowledgeDomains)) {
+    candidates.push(...zine.content.researchIntelligence.knowledgeDomains);
+  }
+  if (manifest?.tone) candidates.push(String(manifest.tone));
+  else if (zine?.tone) candidates.push(String(zine.tone));
+
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const raw of candidates) {
+    const val = String(raw || '').trim();
+    if (!val || val.length > 64) continue;
+    const lower = val.toLowerCase();
+    // Never leak private/internal prefixes
+    if (lower.startsWith('private') || lower.startsWith('draft') || lower.includes('@')) continue;
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      cleaned.push(val);
+    }
+    if (cleaned.length >= 12) break;
+  }
+  return cleaned;
+}
+
+function isPublicHttpImageUrl(url?: string | null): string | undefined {
+  if (!url || typeof url !== 'string') return undefined;
+  const trimmed = url.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/assets/') || trimmed.startsWith('/images/')) {
+    return `${CANONICAL_MIMI_ORIGIN}${trimmed}`;
+  }
+  // Never bloat or leak inline data URIs in semantic JSON-LD
+  return undefined;
+}
+
+/**
+ * Single canonical publication-to-JSON-LD builder shared by:
+ * - Server-side `/z/:slug` HTML head metadata
+ * - Client-side PublishedZineReader head sync
+ * - Export Chamber Semantic Edition (.jsonld)
+ *
+ * Emits a `PublicationIssue` node at `https://www.mimi.you/z/{slug}#publication`
+ * linked to Mimi's `Periodical` (`#periodical`), `Organization` (`#organization`),
+ * and `WebApplication` (`#application`).
+ *
+ * Throws if the edition fails strict public + persisted eligibility checks.
+ */
+export function buildPublicPublicationJsonLd(
+  source: PublicationSemanticSource
+): CanonicalPublicationJsonLd {
+  const rawZine = source.zine || null;
+  const manifest = source.manifest || null;
+
+  const effectiveVisibility =
+    source.visibility ?? manifest?.visibility ?? rawZine?.visibility ?? (rawZine?.isPublic ? 'public' : 'private');
+  const rawSlug = source.slug ?? manifest?.slug ?? rawZine?.slug ?? null;
+  const rawTitle = manifest?.title ?? rawZine?.title ?? '';
+
+  const eligibility = evaluateSemanticEditionEligibility({
+    visibility: effectiveVisibility,
+    slug: rawSlug,
+    isPersisted: source.isPersisted,
+    publishedUrl: manifest?.publishedUrl,
+    title: rawTitle,
+  });
+
+  if (!eligibility.eligible || !eligibility.canonicalSlug || !eligibility.canonicalUrl || !eligibility.publicationId) {
+    throw new Error(eligibility.reasons[0] || 'Edition is not eligible for public semantic JSON-LD export.');
+  }
+
+  // Always pass through Public Aperture before projecting any zine fields
+  const safeZine = rawZine
+    ? projectPublicAperture(rawZine, { visibility: 'public' }).zine
+    : null;
+
+  const title = String(manifest?.title || safeZine?.title || rawTitle).trim();
+  const subtitle = String(manifest?.subtitle || safeZine?.subtitle || '').trim() || undefined;
+  const abstractText = String(
+    manifest?.abstract ||
+      safeZine?.abstract ||
+      manifest?.description ||
+      safeZine?.content?.expanded_reflection ||
+      safeZine?.content?.oracular_mirror ||
+      ''
+  ).trim() || undefined;
+
+  const genre = String(
+    manifest?.tone || safeZine?.tone || (manifest?.edition ? `${manifest.edition} monograph` : 'Editorial Zine')
+  ).trim();
+  const keywords = collectApprovedPublicKeywords(safeZine, manifest);
+  const datePublished = toIsoDate(
+    source.publishedAt ??
+      manifest?.publicationDate ??
+      safeZine?.publicationDate ??
+      manifest?.publishedAt ??
+      safeZine?.timestamp
+  );
+  const dateModified = toIsoDate(manifest?.publishedAt ?? safeZine?.timestamp);
+  const revisionNumber =
+    typeof manifest?.revisionNumber === 'number'
+      ? manifest.revisionNumber
+      : typeof safeZine?.revisionNumber === 'number'
+      ? safeZine.revisionNumber
+      : 1;
+
+  const publicCoverImage = isPublicHttpImageUrl(
+    manifest?.coverMediaUrl || safeZine?.coverImageUrl || safeZine?.content?.coverMediaUrl
+  );
+
+  const authorCredit = String(
+    manifest?.authorCredit || safeZine?.authorCredit || ''
+  ).trim();
+  const authorHandle = String(
+    manifest?.authorHandle || safeZine?.userHandle || ''
+  ).trim();
+  const safeAuthorName =
+    authorCredit ||
+    (authorHandle && authorHandle !== 'subject_01' && authorHandle !== 'ghost_user'
+      ? authorHandle.startsWith('@')
+        ? authorHandle
+        : `@${authorHandle}`
+      : undefined);
+
+  const publicationNode: Record<string, unknown> = {
+    '@type': 'PublicationIssue',
+    '@id': eligibility.publicationId,
+    url: eligibility.canonicalUrl,
+    mainEntityOfPage: eligibility.canonicalUrl,
+    name: title,
+    headline: title,
+    ...(subtitle ? { alternativeHeadline: subtitle } : {}),
+    ...(abstractText ? { abstract: abstractText, description: abstractText } : {}),
+    genre,
+    ...(keywords.length > 0 ? { keywords } : {}),
+    inLanguage: 'en',
+    issueNumber: String(revisionNumber),
+    version: `rev-${revisionNumber}`,
+    ...(datePublished ? { datePublished } : {}),
+    ...(dateModified ? { dateModified } : {}),
+    ...(publicCoverImage ? { image: publicCoverImage } : {}),
+    ...(safeAuthorName
+      ? {
+          author: {
+            '@type': 'Person',
+            name: safeAuthorName,
+          },
+        }
+      : {}),
+    isPartOf: {
+      '@id': CANONICAL_SITE_IDS.periodical,
+    },
+    publisher: {
+      '@id': CANONICAL_SITE_IDS.organization,
+    },
+    isAccessibleForFree: true,
+    sdPublisher: {
+      '@id': CANONICAL_SITE_IDS.application,
+    },
+  };
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      publicationNode,
+      {
+        '@type': 'Periodical',
+        '@id': CANONICAL_SITE_IDS.periodical,
+        name: 'mimi::you Proscenium',
+        url: `${CANONICAL_MIMI_ORIGIN}/`,
+        inLanguage: 'en',
+        isPartOf: {
+          '@id': CANONICAL_SITE_IDS.website,
+        },
+        publisher: {
+          '@id': CANONICAL_SITE_IDS.organization,
+        },
+      },
+      {
+        '@type': 'WebApplication',
+        '@id': CANONICAL_SITE_IDS.application,
+        name: 'mimi::you',
+        url: `${CANONICAL_MIMI_ORIGIN}/`,
+        applicationCategory: 'DesignApplication',
+        operatingSystem: 'Web',
+        publisher: {
+          '@id': CANONICAL_SITE_IDS.organization,
+        },
+      },
+      {
+        '@type': 'Organization',
+        '@id': CANONICAL_SITE_IDS.organization,
+        name: 'Mimi Studio',
+        url: `${CANONICAL_MIMI_ORIGIN}/`,
+      },
+    ],
+  };
+}
+
+/**
+ * Canonical Edit Report JSON-LD projection so EmbedPreviewModal does NOT maintain
+ * a separate ad-hoc JSON-LD generator. Shares canonical origin, publisher, and escaping.
+ */
+export function buildEditReportJsonLd(report: EditReport): Record<string, unknown> {
+  const tokenSlug = normalizeCanonicalPublicationSlug(report.embedToken || report.id || report.title) || 'edit';
+  const canonicalUrl = `${CANONICAL_MIMI_ORIGIN}/embed/edit/${tokenSlug}`;
+  const mentions = Array.isArray(report.productMentions) ? report.productMentions : [];
+
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Review',
+    '@id': `${canonicalUrl}#review`,
+    url: canonicalUrl,
+    name: report.title,
+    headline: report.subtitle || report.title,
+    reviewBody: report.editorialThesis,
+    ...(toIsoDate(report.createdAt) ? { datePublished: toIsoDate(report.createdAt) } : {}),
+    publisher: {
+      '@id': CANONICAL_SITE_IDS.organization,
+      '@type': 'Organization',
+      name: 'Mimi Studio',
+      url: `${CANONICAL_MIMI_ORIGIN}/`,
+    },
+    isPartOf: {
+      '@id': CANONICAL_SITE_IDS.periodical,
+      '@type': 'Periodical',
+      name: 'mimi::you Proscenium',
+      url: `${CANONICAL_MIMI_ORIGIN}/`,
+    },
+    itemReviewed:
+      mentions.length > 1
+        ? {
+            '@type': 'ItemList',
+            name: report.title,
+            itemListElement: mentions.map((p, idx) => ({
+              '@type': 'ListItem',
+              position: idx + 1,
+              item: {
+                '@type': 'Product',
+                name: p.productTitle,
+                brand: { '@type': 'Brand', name: p.brandOrMaker },
+                description: p.curatorialOpinion,
+                ...(p.sourceUrl ? { url: p.sourceUrl } : {}),
+              },
+            })),
+          }
+        : {
+            '@type': 'Product',
+            name: mentions[0]?.productTitle || 'Curated Editorial Object',
+            brand: {
+              '@type': 'Brand',
+              name: mentions[0]?.brandOrMaker || 'Atelier',
+            },
+            ...(mentions[0]?.curatorialOpinion
+              ? { description: mentions[0].curatorialOpinion }
+              : {}),
+          },
+  };
+}
+
+/**
+ * Safely serializes JSON-LD for embedding inside HTML `<script type="application/ld+json">`,
+ * preventing `</script>` or HTML comment breakout.
+ */
+export function serializeJsonLdForScript(payload: unknown, pretty = false): string {
+  const raw = pretty ? JSON.stringify(payload, null, 2) : JSON.stringify(payload);
+  return raw.replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+}
+
+export function buildPublicationScriptTag(payload: CanonicalPublicationJsonLd): string {
+  return `<script id="mimi-publication-schema" type="application/ld+json">${serializeJsonLdForScript(payload, false)}</script>`;
+}
+
+/**
+ * Client-side head synchronizer for PublishedZineReader.
+ * Ensures exactly one `<script id="mimi-publication-schema">` exists for eligible public routes
+ * and cleans it up cleanly when navigating away or viewing non-public editions.
+ */
+export function syncPublicationJsonLdInDocumentHead(
+  payload: CanonicalPublicationJsonLd | null
+): void {
+  if (typeof document === 'undefined') return;
+  const existing = document.getElementById('mimi-publication-schema');
+  if (!payload) {
+    existing?.remove();
+    return;
+  }
+  const script = existing || document.createElement('script');
+  script.id = 'mimi-publication-schema';
+  script.setAttribute('type', 'application/ld+json');
+  script.textContent = serializeJsonLdForScript(payload, false);
+  if (!existing && document.head) {
+    document.head.appendChild(script);
+  }
+}

@@ -1,0 +1,54 @@
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { defineConfig } from 'vite';
+import type { Plugin } from 'vite';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+function siteStructuredData(): Plugin {
+  let schemaFile: string;
+
+  return {
+    name: 'mimi-site-structured-data',
+    configResolved(config) {
+      schemaFile = path.join(config.publicDir, 'mimi-you.jsonld');
+    },
+    transformIndexHtml() {
+      // The public artifact is the only source; invalid JSON must fail the build.
+      const graph = JSON.parse(readFileSync(schemaFile, 'utf8'));
+      return [{
+        tag: 'script',
+        attrs: { id: 'mimi-site-schema', type: 'application/ld+json' },
+        // Prevent schema text from terminating the HTML script element.
+        children: JSON.stringify(graph).replace(/</g, '\\u003c'),
+        injectTo: 'head',
+      }];
+    },
+  };
+}
+
+export default defineConfig(() => {
+  return {
+    plugins: [react(), tailwindcss(), siteStructuredData()],
+    resolve: {
+      dedupe: ['react', 'react-dom'],
+      alias: {
+        '@/src': path.resolve(__dirname, 'src'),
+        '@': path.resolve(__dirname, 'src'),
+      },
+    },
+    optimizeDeps: {
+      include: ['react', 'react-dom'],
+    },
+    server: {
+      // HMR is disabled in AI Studio via DISABLE_HMR env var.
+      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      hmr: process.env.DISABLE_HMR !== 'true',
+      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
+      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+  };
+});

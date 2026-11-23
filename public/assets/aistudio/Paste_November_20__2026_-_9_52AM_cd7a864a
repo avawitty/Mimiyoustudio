@@ -1,0 +1,456 @@
+Mimi::you — Living System Architecture
+
+Repository: avawitty/mimiyou
+Baseline: v1.0 · 9 November 2026
+Type: Repo-specific architecture baseline + decision ledger
+Status: Read-only source inspection; runtime behavior unverified
+Lineage: Separate from the avawitty/Nousmimi v0.97 living architecture; conceptual continuity preserved, implementation claims re-grounded in mimiyou.
+
+────────
+
+Executive identity
+
+Mimi::you is an AI-native editorial and aesthetic-intelligence application. The repository README describes Studio, Tailor, Scry, Taste Graph, Stands & Pocket, Obsidian Mirror, Darkroom, Curatorial Salon, The Clique, The Edit, Wardrobe, and Identity Vault. This is a repository-specific baseline, not a claim that every advertised feature has passed runtime acceptance testing.
+
+Primary repository: avawitty/mimiyou (private), default branch main. Scope: this repository’s current source and design specifications. The separate avawitty/Nousmimi living document v0.97 is historical/product-context reference only.
+
+Evidence classes: SOURCE-OBSERVED means a file or directory was read; SPEC-DESCRIBED means the repository’s own documentation makes a claim; PROPOSED means an architectural recommendation; RUNTIME-UNVERIFIED means behavior was not exercised in a running environment.
+
+Architecture layers
+
+Presentation: React 19 + TypeScript + Vite 8; components under src/components, design tokens/palettes under src/design-system, and app composition under src/App.tsx.
+
+Interaction: Chamber Contract, attachment intake, voice recording, reference tray, generation command bar, modal inspectors, mobile navigation.
+
+Intelligence: Gemini integration, Mimi intelligence service, editorial intelligence, Scry telemetry/vectors, Tailor conditioning, biosemiotic interpretation.
+
+Domain: zines/plates, specimens, references, Taste Graph, profiles, Pocket, Wardrobe, editions, publications, social relationships.
+
+Persistence and identity: Firebase configuration, Firestore rules/indexes, user context, local archive, zine persistence utility, Ghost Mode browser drafts.
+
+Server/integrations: Node/Express server and API entry points, Vercel routing, Firebase Auth/Firestore, Gemini, Stripe, optional publishing/embedding surfaces.
+
+Trust: provenance, scoped reference selection, candidate approval, authenticated access, evidence-versus-inference, verified-versus-demonstrated outputs.
+
+Canonical product loop
+
+COLLECT → READ → PROPOSE → APPROVE → APPLY → COMPOSE → REVIEW → SAVE → CIRCULATE.
+
+Collect occurs in Studio/Worktable, Pocket, Scry and direct upload. Read is performed by evidence/analysis services. Approval must be creator-authoritative and scoped. Tailor supplies contextual constraints; generation produces candidate plate revisions; publication is a distinct explicit transition.
+
+A blank personal account must remain able to create an issue without seeded personal specimens or inferred taste. A library item being available does not mean it is selected, authorized or actually used.
+
+Chamber and module register
+
+Studio / Worktable — authoring, editorial prompts, media attachment, plate composition and revision. Evidence: src/components/InputStudio.tsx, StudioCommandBar.tsx, StudioReferenceTray.tsx; docs/specs/01-studio.md.
+
+Tailor — authored Taste Profile, creative boundaries, style constraints and user-reviewed calibration. Evidence: TailorChamber.tsx; docs/specs/02-tailor.md.
+
+Scry — research, external references, thematic evidence and citation candidates. Evidence: ScryChamber.tsx.
+
+Taste Graph / Signature — relationship mapping, aesthetic patterns and findings; not automatic creator identity inference. Evidence: TasteGraphChamber.tsx, AestheticDossier.tsx; docs/specs/07-taste-graph.md.
+
+Pocket / Shelf / Archive — personal custody, reference collections and artifact retrieval. Evidence: Pocket.tsx, Shelf.tsx, ArchiveView.tsx, localArchive.ts.
+
+Darkroom — image analysis, optical treatment, media preparation and treatment reuse. Evidence: DarkroomView.tsx; docs/specs/04-darkroom.md.
+
+Wardrobe / Thimble — garment evidence, ownership and sourcing intent; distinguish owned from considered. Evidence: WardrobeChamber.tsx, wardrobeIntelligence.ts; docs/specs/05-wardrobe.md and 08-thimble.md.
+
+The Edit — editorial reviews, commerce-facing content and selective publication. Evidence: TheEditChamber.tsx; docs/specs/10-the-edit.md.
+
+Proscenium / Clique / Curatorial Salon — public editions, selective circulation, editorial gathering and social interactions; permissions must be distinct. Evidence: ProsceniumView.tsx, CliqueRadar.tsx, CuratorialSalon.tsx, friendSystem.ts.
+
+Identity Vault / User Profile — account-level identity and privacy controls. Evidence: UserProfileView.tsx, UserContext.tsx, identityManifests.ts.
+
+Obsidian Mirror / Muse — reflective/editorial direction and analysis, separate from authoritative source storage. Evidence: ObsidianMirror.tsx.
+
+Dolls / character pipeline — character/reference manifestation and generation. Evidence: characterPipeline.ts, MirrorSpecimenPlateComponent.tsx.
+
+Export / Press / Reader — approved issue projection into reader, embed, PDF/share flows. Evidence: ExportChamber.tsx, PublishedZineReader.tsx, PublicEmbedCard.tsx, ShareSheet.tsx, publication.ts.
+
+Shared interaction and reference contracts
+
+The source file src/utils/chamberContract.ts defines five shared action meanings for Studio, Pocket and Darkroom: Attachments, Treatments, Anchors, Protocol and Pre-flight. This is SOURCE-OBSERVED; extending enforcement to every Chamber is a proposal.
+
+The repository’s specification 11 defines candidate-first plate editing: Save Prompt Only → Generate Candidate → Compare & Approve. It also describes @ specimen and # Scry bindings, usage types (text/image/style), influence strength and a four-tier context priority. Status “Approved & Implemented” is a SPEC-DESCRIBED claim, not independent end-to-end verification.
+
+Recommended invariant: available ≠ attached ≠ authorized ≠ used. The prompt compiler should produce a reference manifest and actual execution receipt; UI selection and runtime context must agree. Explicit exclusion must win over inherited defaults.
+
+Audio and multimodal contract
+
+Source paths include src/components/AudioSessionController.tsx, VoiceRecorderModal.tsx, SonicDecouplingPlayer.tsx, src/hooks/useRecorder.ts and src/utils/audioSessionController.ts with tests. This indicates dedicated audio-session logic exists in source, but does not prove system-wide exclusive microphone ownership.
+
+Recommended: one logical app-controlled capture session, separate playback and transcription state, no simulated transcription presented as speech, and transcript source receipts. Audio, image, video, link and text intake should converge into typed references while retaining modality-specific provenance.
+
+Data and deployment architecture
+
+README identifies Node.js 24, a Vite frontend, Node HTTP server, production Vercel project mimiyou serving www.mimi.you, main as production branch, and /api/health as a post-deploy readiness check. This is documentation evidence, not a live deployment check.
+
+Firebase configuration, firestore.rules, firestore.indexes.json and storage.rules are present. The README says cloud issues are private and Ghost Mode drafts remain in the browser. Browser-local storage and blob: media URLs are not cross-device durable. Vercel deployment does not itself publish Firestore rules.
+
+package.json contains @google/genai, firebase, stripe, three, ws, express and React. The presence of a dependency does not prove the associated end-user workflow is active.
+
+security_spec.md and docs/sovereign_tier_architecture.md exist. The latter describes Stripe webhooks, API keys and Firestore structures as a specification; actual billing, entitlements and key issuance require implementation verification.
+
+Knowledge and provenance governance
+
+Preserve separate dimensions: origin (user/demo/AI/import), evidence source, verification status, approval status, ownership scope, actual usage, revision, and disclosure permission.
+
+Reference resolver review: src/services/referenceResolver.ts derives some titles from URL paths and uses a fixed Unsplash thumbnail fallback. Such metadata should be labeled derived or placeholder rather than verified site metadata. The function validateMediaLink checks file extensions, not actual remote media contents.
+
+Explicitly approved Taste Signals may inform Tailor; merely viewed references, demo content, research suggestions and repeated AI interpretations must not become durable identity. Approval does not transform an unsupported claim into verified evidence.
+
+Generation should record inputs, selected references, exclusions, model/provider execution mode, outputs, and approvals. Publication must use a separately approved versioned artifact.
+
+Module relationships
+
+Worktable → Source intake → Scry/Evidence → creator review → Tailor/Context Resolver → Studio generation → plate candidates → approval → zine persistence → Pocket/Archive → Proscenium or Clique.
+
+Darkroom → treated media revisions → Pocket or selected Studio references.
+
+Wardrobe → documented garment records → Taste evidence / The Edit (only when authorized).
+
+Taste Graph → Signature findings; Tailor selects scoped relevant signals for generation, not wholesale profile injection.
+
+Identity Vault → ownership and consent policy for all domain objects; publication/embedding must not inherit private account permissions.
+
+AudioSessionController → recorder/transcript/playback views; no UI surface owns canonical audio truth merely by displaying status.
+
+Decision register
+
+D-01 [ADOPT AS PRODUCT INTENT] Treat mimiyou as independent implementation authority; Nousmimi documents are design lineage, not implementation proof.
+
+D-02 [SOURCE-OBSERVED] Preserve Chamber Contract’s five action meanings and expand coverage incrementally.
+
+D-03 [SPEC-DESCRIBED] Candidate-first plate editing, @/# reference semantics and scoped influence are intended behavior; verify integration tests.
+
+D-04 [RECOMMENDED] Default to no implicit personal specimen selection for a new account or new issue.
+
+D-05 [RECOMMENDED] Keep demo content separate from user-owned canonical records and AI retrieval.
+
+D-06 [RECOMMENDED] Keep publication approval, visibility and sharing authorization separate.
+
+D-07 [RECOMMENDED] Treat external metadata fallbacks and simulated outputs as unverified.
+
+D-08 [RECOMMENDED] Maintain one shared artifact ID across chambers and revision history.
+
+D-09 [RECOMMENDED] Audit Firebase rules against real ownership paths and deployment database.
+
+D-10 [RECOMMENDED] Keep a source-level architecture registry and automated contract tests before adding new Chambers.
+
+Priority implementation and verification plan
+
+P0 — Reproduce blank-account and prompt-only issue creation; verify no sample references or Taste Signal defaults enter generation payloads.
+
+P0 — Trace @ specimen / # Scry resolution through referenceCompiler, zineLogic, Gemini service, API server and persistence. Compare selected references with model inputs and Used Context.
+
+P0 — Validate Firebase user ownership, published/private boundaries, and the actual deployed rules.
+
+P1 — Test candidate plate approval/rejection and revision-safe reopen/export.
+
+P1 — Audit all audio capture entry points and verify interruption/cleanup behavior.
+
+P1 — Verify media upload durability: browser blob URLs versus cloud storage.
+
+P1 — Verify publication reader, embed and selective sharing against a single approved edition revision.
+
+P2 — Reconcile specs with source, build a CANON_MODULES registry, and expose implementation status with evidence links.
+
+P2 — Test provider fallbacks, billing boundaries and reference metadata truth labels.
+
+Open questions
+
+1. Which named Chambers are fully reachable and functional in the current production deployment?
+2. Does @/# resolution always require explicit selection, or can context tiers include unselected Cabinet items?
+3. Where is the authoritative issue revision stored, and do exports preserve that revision?
+4. Are demo specimens seeded into private collections, displayed only as previews, or both?
+5. Does the Tailor profile apply by default to every generation, or can the creator explicitly exclude it?
+6. Are Firebase rules deployed to the intended custom Firestore database?
+7. Are private edition assets durably uploaded or referenced with temporary blob URLs?
+8. Is microphone session ownership enforced across every recorder and dictation pathway?
+9. Which parts of Specification 11 are covered by integration tests?
+10. What is the canonical distinction between Signature findings and Tailor directives?
+11. What are the exact permission transitions for Clique, Proscenium and embeds?
+12. Which server-side Stripe/entitlement routes are actually deployed and tested?
+13. Are metadata previews and external research results labeled as inferred when not fetched?
+14. How should reference and treatment revisions be retracted without altering past published editions?
+15. Does the repository’s implementation canon supersede or selectively inherit earlier Nousmimi architecture?
+
+Evidence index and audit limitations
+
+Reviewed via connected GitHub on 9 November 2026: repository metadata; recursive main tree; README.md; package.json; docs/specs/01-studio.md, 02-tailor.md, 04-darkroom.md, 07-taste-graph.md, 11-unified-plate-generation-and-references.md; docs/sovereign_tier_architecture.md; src/utils/chamberContract.ts; src/services/referenceResolver.ts. Additional modules were identified by source-tree paths but not all their contents were inspected.
+
+Evidence links: https://github.com/avawitty/mimiyou ; https://github.com/avawitty/mimiyou/blob/main/README.md ; https://github.com/avawitty/mimiyou/tree/main/docs/specs ; https://github.com/avawitty/mimiyou/blob/main/src/utils/chamberContract.ts ; https://github.com/avawitty/mimiyou/blob/main/src/services/referenceResolver.ts .
+
+This is a read-only static architecture baseline. No tests, builds, authenticated application flows, deployment checks or production data migrations were executed. Do not interpret a documented “In Production” status as independently verified runtime functionality.
+
+────────
+
+9 November 2026 — Maintenance checkpoint: Cross-repository authority
+
+The separate cumulative Nousmimi living architecture now records Update 98. This Mimi::you baseline remains v1.0 because no new mimiyou implementation was verified beyond its original same-day source inspection. Cross-repository rule: avawitty/mimiyou code and tests govern implementation claims; Nousmimi governs historical product rationale. Candidate-first plate editing, scoped reference selection, audio-session ownership and private publication remain validation priorities, not automatically verified features. Next update should compare a concrete commit or tested runtime behavior before incrementing this repository-specific baseline.
+
+────────
+
+Maintenance checkpoint — 10 November 2026 (source inspection; baseline remains v1.0)
+
+Observed main HEAD: 8b7113fce0817fd14cda3b34f883e0f13b87d7b2 (committed 9 November 2026 23:02 UTC). The independent cumulative Mimi architecture now contains Update 99. This repository document retains its v1.0 baseline and records new source-observed deltas here rather than silently rewriting its initial evidence.
+
+New code relationships: livingConstitutionAndPalimpsest.ts implements blank-account (§1.1), explicit reference authorization (§1.2), and directive provenance (§2.1) helpers; InputStudio, geminiService, AnalysisDisplay and DailyTransmission connect them to Studio and plate presentation. ScryChamber and scryTelemetryAndVectors add dialectical inquiry, finding plates and # tag handoff to Studio. sovereignApiVault.ts adds browser-local key metadata, revocation state and usage telemetry, with profile/dashboard integration. New unit test files cover both groups of utilities; tests were not run for this checkpoint.
+
+Trust gaps: server-side enforcement of Sovereign credentials/scopes/revocation remains unverified; local counts and inferred model/latency values are not billing evidence. Scry fallback may be synthesized rather than sourced; mark it accordingly. Edict persistence is browser-local in the inspected helper; cross-user and cross-device behavior remains to be validated. For decision entries, acceptance tests and open questions see cumulative Update 99.
+
+────────
+
+Update 100 — 11 November 2026: Linguistic Signature, Edition Packaging & Account-Scope Integrity
+
+Evidence and status: User-directed product architecture discussions on 10–11 November 2026, plus connected GitHub read-only inspection of avawitty/mimiyou main at 8b7113fce0817fd14cda3b34f883e0f13b87d7b2 (last commit 9 November 2026 23:02:14 UTC; checked 11 November). No newer commit appeared in the checked history. SOURCE-OBSERVED is not RUNTIME-VERIFIED. This update is cumulative and does not replace Updates 1–99.
+
+41.1 Linguistic Signature — proposed Aesthetic Dossier submodule, not a new Chamber
+
+Purpose: A creator-reviewable, descriptive profile of expressive patterns in writing and opt-in speech transcripts: lexical preferences, syntax cadence, rhetorical structure, recurring metaphors, register shifts, and changes across contexts. It is not a psychological diagnosis, cognitive ranking, authenticity detector, or stable identity score.
+
+Inputs: Author-submitted text, explicitly approved Scribe/transcript segments, optional consented language-feature aggregates, and selected contextual Taste Graph relationships. Separate text produced by the creator from AI-rewritten drafts, quoted material, and transcriptions with uncertain speaker attribution. Existing embeddings may support thematic retrieval but cannot, by themselves, prove stylometric features or authorship. Compute surface-level linguistic measures from consented text, retaining corpus size, dates, genre, sampling method, and uncertainty.
+
+Workflow: Scribe or typed composition → source/author attribution → opt-in inclusion → linguistic feature extraction → evidence-backed proposed observations → creator correction/approval → versioned LinguisticSignatureReport → Aesthetic Dossier → optional Tailor/Studio style guidance. No automatic public profile, publishing, or personality inference.
+
+Reuse: AestheticDossier.tsx already provides an account-aware dossier UI, snapshot ledger, and handoffs to Studio, Tailor, Scry, and Pocket. mimiIntelligenceService.ts defines source, interpretation, approval, provenance and memory concepts; its current localStorage service calls seedDefaults() when empty, which requires a blank-account and owner-isolation audit before any personal linguistic observations are stored or auto-applied. scryTelemetryAndVectors.ts defines a 64-dimensional deterministic semantic ontology; this is not equivalent to a personal language embedding or stylometry model. No syncEmbeddings implementation was established by this review.
+
+Minimal data contract (PROPOSED): LinguisticSignatureReport {id, ownerId, version, status, corpusManifest:[{sourceId,kind,authorRole,consentScope,createdAt,wordCount}], featureSet:{lexical,syntactic,rhetorical,register}, observations:[{claim,evidenceIds,confidence,limitations}], approvedUses, excludedSources, generatedAt, updatedAt}. Derive aggregates where possible; avoid copying full private conversations into the report.
+
+41.2 Edition Package — multiple outputs from one approved issue manifest
+
+Purpose: The latest zine discussions distinguish editorial zine, cultural atlas, intelligence support, and digital exposition as output views of a shared researched issue, rather than four independent sources of truth. Proposed EditionPackage has an issueManifest, source/evidence and rights ledger, editorial thesis, ordered plates, semiotic/biosemiotic findings, celestial context if authorized, conclusion, circulation settings, and renditions (editorial_zine, cultural_atlas, intelligence_brief, digital_exposition, carousel, json, pdf, html). Preserve the authored plate roles including cover, continuum, screenwrite, acts, semiotics, biosemiotics, celestial and conclusion when present; absence of a plate must be explicit, not silently fabricated.
+
+Authority and lineage: Approved issue/plate revisions and source IDs remain stable across renditions. Exports receive a packageVersion, schemaVersion, renderedAt, and provenance manifest. A template fallback is labeled TEMPLATE / AI-UNAVAILABLE and must not imply model-generated analysis. Source rights and privacy are checked for each distribution target; a private Pocket reference is not implicitly exportable to a public atlas or exposition.
+
+Existing code bridge: src/utils/zinePersistence.ts prepares stable issue IDs and revision metadata, preserves private-by-default visibility (isPublic defaults false), and checks author ownership for existing issues. This is source-level evidence of an issue-save contract, not proof that all rendering/export surfaces obey the same permissions. The existing unified plate-generation spec describes candidate-first approval; end-to-end behavior remains unverified.
+
+41.3 Marketplace and editorial commerce: preserve intent versus evidence
+
+Wardrobe, Thimble, The Edit and Ascension/cover materials should share an annotated reference record rather than create disconnected product clones. A proposed CommerceTouchpoint records referenceId, role (owned, wishlist, editorial_reference, recommended, affiliate), attribution, product/creator identity, observed vs inferred details, link freshness, price/availability observation timestamp if known, disclosure and user authorization. Editorial recommendation is not proof of ownership, endorsement, stock, or sponsorship. This is an integration proposal, not a verified marketplace checkout.
+
+41.4 New architectural decisions
+
+• D100.1 [PROPOSED]: Linguistic Signature belongs in Aesthetic Dossier as a consented, versioned interpretation, with no separate top-level Chamber.
+• D100.2 [PROPOSED]: Embeddings retrieve semantic context; stylometry requires source-attributed language features and a sufficiently representative corpus.
+• D100.3 [SOURCE-OBSERVED / AUDIT REQUIRED]: Existing Mimi Intelligence defaults are seeded in local storage when the map is empty; validate account isolation, demo separation, and blank-account constitutional guarantees before connecting new personal data.
+• D100.4 [PROPOSED]: One approved IssueManifest drives multiple output renditions and a downloadable, versioned EditionPackage.
+• D100.5 [PROPOSED]: All renditions preserve source, approval, rights, publication visibility, and template-fallback state.
+• D100.6 [PROPOSED]: Commerce references distinguish ownership, intention, editorial citation, recommendation and affiliate relationships.
+• D100.7 [VERIFICATION CHECKPOINT]: No new main commits were found beyond 8b7113f in the checked GitHub history; do not claim these proposals were implemented.
+
+41.5 Acceptance tests / verification backlog
+
+1. Inventory real Scribe, transcript and embedding collection paths, including whether syncEmbeddings exists under another name or service.
+2. Verify no AI-generated, quoted or third-party text is silently attributed to the creator’s Linguistic Signature.
+3. Test explicit inclusion, exclusion, revocation and deletion of each corpus source and derived report.
+4. Confirm seeded MIO examples cannot appear as a real new user’s approved memories or personal style evidence.
+5. Check mimiIntelligenceService storage keys, owner checks, logout switching and Ghost Mode boundaries.
+6. Confirm report statements link to representative examples and uncertainty, without assigning medical or identity labels.
+7. Round-trip one issue through editorial zine, cultural atlas, intelligence brief and digital exposition; compare plate IDs, references, approvals and revision history.
+8. Verify AI-unavailable template mode survives exports as an explicit provenance state.
+9. Reject publication of private or unlicensed source assets in public renditions, regardless of whether a preview can render.
+10. Verify commerce touchpoints preserve owned vs desired vs recommended vs sponsored classifications across Wardrobe, Thimble and The Edit.
+
+41.6 Open questions
+
+What exactly is Scribe’s current persistence and embedding pipeline? Is Linguistic Signature passive only after explicit opt-in, or always user-initiated? Which text genres and minimum evidence coverage are acceptable? Where should consent and report revocation be stored? Which EditionPackage schema version should become canonical, and how are render-specific plate omissions represented? Does a cultural atlas need separate verified geolocation evidence? Which product data is authoritative for live marketplace availability? How should archived demo MIOs be migrated without polluting real accounts?
+
+Update 100 principle: Interpret only attributed and authorized language; publish only approved, traceable editions; distinguish an editorial commercial reference from a verified transaction.
+
+────────
+
+Maintenance checkpoint — 12 November 2026
+
+Connected GitHub avawitty/mimiyou main still reports 8b7113fce081 (9 November 2026 23:02:14 UTC) as its latest commit. No new source implementation was verified. The overlapping microphone/transcription discussion maps to existing AudioSessionController, Soundcheck, and Common Aperture concerns; keep one authoritative session owner and separate OS-level dictation from app capture. Pending tests: duplicate stream ownership, event deduplication, playback isolation, stop/unmount cleanup, and explicit transcript provenance. Version remains v1.2.
+
+────────
+
+Maintenance checkpoint — 13 November 2026
+
+Connected GitHub search still identifies 8b7113fce081 (9 November) as the latest commit on avawitty/mimiyou. No newly verified implementation or approved module warrants a version increment. Maintain v1.1 and the existing implementation/proposal distinction. Prioritize Scribe provenance, demo-data/account isolation, audio capture ownership, reference and publication authorization, and server-side Sovereign key validation. No tests or deployment checks were run.
+
+────────
+
+Maintenance checkpoint — 14 November 2026 (no version increment)
+
+• Repository authority and freshness: Read-only GitHub inspection of private avawitty/mimiyou, branch main, on 14 November 2026. Latest commit remains 8b7113fce081, committed 9 November 2026 at 23:02:14 UTC. No new source commit was found.
+• Repository architecture canon located: docs/specs/00-living-system-architecture.md exists on main. It explicitly separates SOURCE-OBSERVED, SPEC-DESCRIBED, PROPOSED, and RUNTIME-VERIFIED assertions and maps Studio, Tailor, Scry, Taste Graph, Pocket, Darkroom, Wardrobe, The Edit, Proscenium, Identity Vault, Obsidian Mirror, and shared services. This is a useful canonical cross-reference, not a replacement for the cumulative design lineage.
+• Verification caution: The repository document asserts that 19 test suites and runtime contracts were verified; this review read the file and repository tree but did not execute tests or inspect production runtime. Record the claim as REPOSITORY-DOCUMENTED, not independently verified. In particular, source-level regression tests cannot by themselves prove live Firestore rules, deployed authorization, or audio hardware behavior.
+• Conversation-to-system review: Recent discussions of scientific uncertainty, consent, subjective experiences, and information provenance reinforce the existing boundaries: Mimi must not infer access to private thoughts, treat voice commentary as external evidence, or incorporate personal experiences into public outputs without explicit user-directed collection and approval. No new product module or approval decision is established by these conversations.
+• Priorities retained: (1) Scribe and syncEmbeddings provenance trace; (2) account-isolated blank-state and seeded-demo audits; (3) microphone session ownership and OS dictation separation; (4) reference-use and plate candidate approval end-to-end; (5) edition export/publication permissions; (6) server-side Sovereign key and subscription enforcement.
+• Decision: Keep cumulative version v1.00 and repository-specific v1.1. No application code, deployment, or user data was modified.
+
+────────
+
+Repository-specific delta — 15 November 2026 (v1.2)
+
+15 November 2026: Structural Exemplars, Query-Relevant Cultural Intelligence & Foundational Editions
+
+Evidence: Creator discussions on 14–15 November 2026; read-only connected GitHub avawitty/mimiyou main inspection on 15 November. Latest returned commit: 8b7113fce081, committed 9 November 2026 23:02:14 UTC. No new commit, deployed behavior, or test execution was established. The defect descriptions below are creator-provided audit findings, not independently reproduced in this review.
+
+42.1 Structural exemplar is not a factual source
+
+An uploaded aesthetic-intelligence write-up was intended as an example of analytical structure (cluster identification, cultural lineage, citation depth, evidence stacks, editorial maturity), not a default source of fashion/beauty facts or prose. Creator-reported audit findings identify zineResponseSchema omitting culturalAtlas, unconditional generateCulturalAtlasData(parsed.title) in /api/gemini/zine, and hardcoded CULTURAL_CLUSTERS_2026 / AESTHETIC_CLOCK_2026 in plate intelligence. These may cause unrelated zines to inherit illustrative clusters, calendars, and language. Status: reported defects, code paths requiring independent verification.
+
+Proposed correction: register examples as methodology_reference with contentAuthority: false by default. Separate analysisSchema, retrievalPlan, sourceEvidence, querySpecificClusters, and editorialRendering. Never treat a supplied example’s claims, category, citations, or vocabulary as a universal dataset. The cultural atlas should be generated only when the issue calls for one, from topic-relevant research and traceable evidence; absent evidence should produce a clearly labeled limitation, not invented clusters.
+
+42.2 Cultural Atlas and editorial evidence contracts
+
+Proposed CulturalAtlas output fields: issueId, queryScope, researchWindow, clusterClaims[] (name, definition, relevance, supporting source IDs, confidence/limitations), lineages[], counterSignals[], sourceLedger[], and generatedAt. Source citations must resolve to actual retrieved or creator-authorized material. Distinguish observed cultural signals from speculative forecasts and stylistic metaphors. The generator must accept topic-neutral inputs, including those unrelated to fashion, without injecting example content.
+
+42.3 Foundational public editions and conceptual ontology
+
+Creator proposed Mimi::you, Solitairia, and Psyche and the Feed as curated foundational/field-guide publications, analogous to the existing Velvet Gag base-zine role. Treat them as authored public edition candidates, not automatic personal memory or universal prompt instructions. Proposed FoundationalEditionManifest includes stable slug/ID, title, concept thesis, ontology/JSON-LD pointer, authorship, canonical issue, approved plates, source lineage, publication status, and revision chain. Their conceptual frameworks can be linked in the Field Guide/Proscenium without silently influencing unrelated users’ generated issues. Solitairia’s diegeticoid and agentic-selfhood concepts are speculative creative/philosophical constructs, not scientific claims about AI consciousness.
+
+42.4 Updated zine deliverable topology
+
+The creator’s current editorial issue structure names Continuum, Cover, Poster/Monograph, Cultural Atlas, Screenwriter, Acts 1–4, Semiotics, Celestial, Conclusion, 5-Plate Carousel, Export, and Revisions. Treat this as a product-level desired deliverable inventory, not evidence each plate is currently wired end-to-end. Each section should have a distinct function, source requirements, fallback behavior, and review/approval state. Preserve candidate-first edits and per-plate source attribution; prevent the same generic analysis from appearing in multiple sections.
+
+Decisions and verification
+
+• D101.1 [CREATOR INTENT / PROPOSED]: Reference documents may prescribe analytical form without granting factual authority.
+• D101.2 [REPORTED DEFECT / VERIFY]: Audit unconditional atlas injection, schema omission, and static cluster/calendar defaults in zine generation.
+• D101.3 [PROPOSED]: Cultural clusters are derived per query from attributable evidence, not seeded globally from example reports.
+• D101.4 [PROPOSED]: Foundational editions are explicit, versioned, creator-approved publications with optional ontology JSON-LD, not hidden system context.
+• D101.5 [PROPOSED]: Each zine instrument has a unique editorial purpose and independent provenance/approval requirements.
+
+Acceptance tests: (1) unrelated query produces zero borrowed fashion/beauty clusters; (2) atlas omitted or marked unavailable when no relevant evidence exists; (3) every cluster has resolvable citations and explicit time scope; (4) a methodology-only example changes analytical shape but not subject matter; (5) section-by-section zine audit verifies distinctive content and no repeated filler; (6) all foundational editions remain drafts until creator publication approval; (7) JSON-LD validates and never asserts unsupported scientific status; (8) revision/export preserves source IDs, plate approvals, and publication permissions.
+
+Open questions: Where are exemplar roles stored and who can promote one to factual evidence? Which atlas schema version should be canonical? Should the Field Guide be a dedicated surface or a Proscenium collection? Which foundational editions are approved for public release? How are source freshness, research costs, and evidence gaps surfaced? What is the authoritative mapping from the issue manifest to all requested plates?
+
+Update 101 principle: Borrow the methodology, not the example’s conclusions; research the user’s actual question; publish only creator-approved editions.
+
+────────
+
+Update 102 — 16 November 2026: Sonic Signature, Tailor Plates, Colophon & Distribution
+
+Evidence and authority: Read-only connected GitHub inspection of avawitty/mimiyou, main, 16 November 2026. Latest returned commit 1fe0871c1d97e75dd19dad481e8bebf439c97960, committed 16 November 2026 at 06:16:31 UTC (15 November Pacific). Repository tree and selected source files inspected; tests and deployed behavior not independently verified. Preserves all earlier architecture sections.
+
+43.1 Sonic Signature — taste-to-sound configuration and recipient refraction
+
+SOURCE-OBSERVED: src/components/SonicSignatureTailorControl.tsx, src/services/sonicSignatureService.ts, and src/types/sonicSignature.ts establish a user-scoped default style prompt, per-zine overrides, generation parameters, audio asset references, and sharing permissions. The UI offers generation from an optional cover image; service calls generateAmbientMusic via Gemini service. refractZineSoundtrackForRecipient generates recipient-specific audio while returning creator attribution and an original-audio pointer. Relationship: Tailor sonic preferences → Studio/zine audio generation → publication/share → optional recipient-specific refraction. This is distinct from Soundcheck’s microphone/session ownership and from Cover Composer’s visual composition.
+
+LIMITATION: Current service persists configuration and generated data URLs to browser localStorage; this does not establish durable cross-device synchronization or rights-aware publication storage. allowRefraction is visible in UI, but its enforcement throughout recipient access was not verified. The default generation configuration uses a Gemini model; calling this a verified Lyria pipeline would overstate inspected code.
+
+PROPOSED CONTRACT: SonicAssetManifest should bind creator UID, issue/cover ID, creator-approved original, prompt provenance, audio model, permission flags, durable asset URI, attribution, recipient derivative ID, and revocation policy. A recipient derivative must never replace the original publication asset.
+
+43.2 Tailor as individually anchored plates
+
+COMMIT-OBSERVED: Commits 540c8b8, 6eb68b8, and 1fe0871 describe Tailor’s saveable plates, per-plate Anchor actions, enhanced plate headers, and Wardrobe archive prompt. Relationship: Tailor authored identity → plate-level approved anchor → Studio/zine direction; Wardrobe archive prompts → Tailor interpretation. Treat commit descriptions as implementation evidence, not proof that every save/translation path functions in production.
+
+43.3 Colophon — public system manual and editorial imprint
+
+SOURCE-OBSERVED: src/components/ColophonChamber.tsx provides a long-form imprint/reader’s guide, chamber directory with phase filters/search, practice cycle, and patronage/key guide. This is a public explanation and navigation surface, not a source of automatic private user-profile facts. Relationship: Colophon ↔ chamber taxonomy, Field Guide, product governance, and subscription education. Legal privacy/TOS pages still require separately maintained, accurate policies; an editorial colophon is not a substitute.
+
+43.4 Source Registry and commerce provenance
+
+SOURCE-OBSERVED: src/components/SourceRegistryModal.tsx filters objects from Wardrobe, Pocket, Ascension Pile, Cover Materials, zines, and external references. It supports creator-added external objects and records ownership status, evidence, commerce offers, disclosure, and verification status. Relationship: source ecosystems → object dossier / The Edit → curated publications and commerce embeds. Manual entries are explicitly marked unverified; recording a source URL is not verification of availability, price, authenticity, or rights.
+
+43.5 Embeds and publication portability
+
+SOURCE-OBSERVED: src/components/EmbedPreviewModal.tsx produces iframe, Shopify Liquid, and JSON-LD snippets, offers layout templates and previews, and exports a PNG via html2canvas. Recent commit cafb9a3 adds a published-reader iframe generator. Relationship: approved issue / Edit report → embed token and layout → external site or social export. Public-token authorization, revocation, attribution accuracy, and safe structured-data claims require runtime testing; demo token fallback must never become a production public identifier.
+
+43.6 Decision register, acceptance criteria, and open questions
+
+• D102.1 [SOURCE-OBSERVED]: Sonic Signature is an account-level preference with per-zine overrides; it is not the microphone controller.
+• D102.2 [PROPOSED]: Publication carries an immutable creator audio original; recipient refraction is an opt-in, attributed derivative.
+• D102.3 [SOURCE/COMMIT-OBSERVED]: Tailor has moved toward independently saveable and anchorable plates; verify the complete persistence/Studio handoff.
+• D102.4 [SOURCE-OBSERVED]: Colophon is the editorial system guide, separate from legally required policies.
+• D102.5 [SOURCE-OBSERVED]: The Edit’s source registry unifies provenance across owned, desired, and external objects while preserving verification status.
+• D102.6 [PROPOSED]: Embed distribution must enforce publication permissions, revocable tokens, attribution, and validated JSON-LD.
+
+Acceptance checks: (1) per-zine sonic override never mutates global default; (2) disabled refraction blocks recipient generation server-side; (3) creator audio persists across devices without browser data URLs; (4) recipient derivative preserves original credit; (5) Tailor plate anchor survives reload and affects only authorized generation scope; (6) manual commerce objects remain unverified until checked; (7) revoked/unpublished embeds stop resolving; (8) JSON-LD only describes approved, supported claims; (9) Colophon navigation and patronage links resolve; (10) all new source paths pass tests and privacy review.
+
+Open questions: Which durable media storage service is canonical? Should sonic prompts be part of a versioned Taste Profile snapshot or a separate sound profile? Is recipient refraction opt-in per creator, per issue, or per asset? How are audio generation costs and licensing recorded? What guarantees source registry deduplication? Which embed token rotation/revocation model is authoritative? Which Tailor plates are eligible as Studio anchors? What is the canonical relationship between Colophon and the legal Codex?
+
+Update 102 principle: Taste can direct sound, but published originals, source evidence, and creator permissions must survive every transformation and distribution channel.
+
+────────
+
+Update 103 — November 17, 2026: Launch Readiness, Treatment Recipe Pipeline, and Capability Boundaries
+
+Repository authority: avawitty/mimiyou, main. GitHub check (17 November 2026): latest returned commit 1fe0871c1d97e75dd19dad481e8bebf439c97960, already covered by Update 102. No subsequent source change was established by this check. The following additions are conversation-derived requirements and proposals, not newly verified implementation.
+
+44.1 Launch-readiness operating model — [NEW PRIORITY / PROPOSED]
+
+Mimi’s near-term priority shifts from adding capabilities toward proving the existing product loop is reliable, maintainable, and understandable to first-time visitors. The proposed release contract is Discover → Understand → Onboard → Create → Review → Save → Return / Share. Every public chamber should have an explicit purpose, supported inputs, observable success state, recovery path, and persistence guarantee. This is a release-readiness layer across existing chambers, not a new Chamber.
+
+Launch gates: (1) landing proposition and first-run onboarding; (2) a clear home-screen installation prompt, presented only when supported and dismissible; (3) authenticated and guest/Ghost Mode behavior; (4) one successful end-to-end issue creation, revision, save, reopen, export, and share; (5) user-visible failure/retry states for external APIs; (6) key handling, quotas, and safe degraded-mode behavior; (7) responsive mobile/desktop interaction and accessibility; (8) documentation and reproducible release checks. Inspect the live www.mimi.you experience separately before claiming these gates pass.
+
+44.2 Visual Treatments — image-to-recipe workflow [REFINED / PROPOSED]
+
+The requested Treatments panel is a reusable image-editing specification system, not merely a preset selector. Proposed workflow: reference image upload → visual analysis → editable natural-language edit specification → user-assigned recipe title → save recipe → apply to an authorized target image → preview candidate → approve or discard → reuse in Studio, Darkroom, or Pocket. The analysis should distinguish visible characteristics (composition, lighting, texture, palette, framing) from speculative stylistic interpretation. Keep the source reference, edit recipe, target asset, generated candidate, and approved output as separate records.
+
+Proposed TreatmentRecipe fields: recipeId, ownerUid, title, sourceAssetId, analysisVersion, observations, editInstructions, negativeConstraints, providerCapabilities, createdAt, updatedAt, visibility, approvedVersion, and provenance. A TreatmentApplication should separately record targetAssetId, recipeVersion, candidateAssetId, approvalStatus, and the editing model actually used. Relationship: Darkroom analyzes/calibrates; Pocket preserves the reference and recipe; Studio invokes the recipe for scoped plate/image editing; Press/Export uses only approved assets. Nano Banana editing is a desired provider capability, not a verified integration in this review.
+
+44.3 API credentials and generation cost boundary [PRIORITY / PROPOSED]
+
+The launch discussion raised optional bring-your-own-key support. Distinguish platform-managed server credentials, creator-supplied credentials, and Sovereign customer API keys; they have different threat models. No key should appear in public client bundles, share payloads, exported zines, logs, or analytics. Before introducing BYO keys, decide on server-side forwarding, encryption/retention policy, revocation, provider-specific error handling, and quota attribution. A functional UI is not proof of secure secret handling.
+
+44.4 Voice persona scope [DEFERRED / PROPOSED]
+
+A user-voice writing mode remains an optional future layer over Linguistic Signature and Tailor, not a launch dependency. Prioritize explicit consent, editable output, provenance, and low-maintenance defaults over a high-overhead personal voice-cloning system. Distinguish written style adaptation from synthetic audio voice reproduction and obtain separate permissions if the latter is ever pursued.
+
+44.5 Decisions, acceptance tests, and open questions
+
+Decisions: D103.1 [PRIORITY] Reliability and onboarding precede speculative new chambers. D103.2 [PROPOSED] Treatments are named, versioned editing recipes with candidate approval. D103.3 [PROPOSED] Source images and edit targets remain distinct. D103.4 [PROPOSED] BYO credentials require a separate security architecture. D103.5 [DEFERRED] Personal voice imitation is not required for launch. D103.6 [PROPOSED] Every chamber publishes an observable capability contract.
+
+Acceptance tests: Fresh visitor can understand Mimi and create a first issue; dismissing install messaging persists; guest mode never claims cloud sync; reference analysis does not mutate original media; recipe save/reopen preserves its title and instructions; applying a recipe creates a candidate rather than silently replacing approved imagery; failed image-edit calls leave originals intact; API keys never reach browser bundles or logs; export includes only approved outputs; production smoke tests exercise all launch-critical chamber routes.
+
+Open questions: Which three launch journeys are mandatory? Which image-editing provider/model is actually supported server-side? Should recipes be private by default and shareable individually? Is cloud object storage ready for originals and candidates? Should BYO credentials be ephemeral or encrypted and persisted? Which browsers/devices receive install instructions? What is the canonical launch health dashboard and error budget? What minimum test coverage is required before announcing launch?
+
+Update 103 principle: Ship a trustworthy creative loop before expanding its surface area; preserve the source, the recipe, and the approved artifact as separate, traceable things.
+
+────────
+
+Update 104 — November 18, 2026: Commercial Access Control, Distributed Quotas, and Deployment Boundaries
+
+Repository authority: avawitty/mimiyou, branch main. GitHub check (November 18, 2026): latest commit returned was 1fe0871c1d97e75dd19dad481e8bebf439c97960 (November 16 UTC), previously documented. No new commit was established by this review. The security and commerce developments below come from implementation reports and user discussions, not independent inspection of their claimed source changes. Treat their deployment and runtime state as unverified until a matching commit and tests are available.
+
+45.1 Subscription and entitlement architecture — [NEW REQUIREMENT / REPORTED IMPLEMENTATION]
+
+A proposed $5 Entry subscription tier must be represented as an entitlement mapping rather than a UI-only price label. Separate Stripe Product/Price IDs, Checkout Sessions, Stripe Customer and Subscription records, webhook reconciliation, Firebase UID binding, tier entitlements, and actual AI usage authorization. Existing legacy tier prices must not be migrated or overwritten implicitly. A price identifier is not proof that a live product, checkout flow, or entitlement has been activated.
+
+Canonical proposed flow: authenticated creator → server creates checkout for approved Stripe price → Stripe webhook signature verified → idempotent subscription state reconciliation → server computes effective entitlement → AI execution authorization checks tier + quota → usage committed/reconciled. Client tier labels are display-only. Webhook events should be replay-safe and resilient to out-of-order delivery.
+
+45.2 Mandatory authenticated AI gateway — [REPORTED IMPLEMENTATION / UNVERIFIED]
+
+Recent implementation reports describe verified Firebase ID Bearer tokens and verified-email enforcement for Gemini, scraping, character generation, editing, zine plate regeneration, and Live WebSocket upgrades. The reported response boundaries are 401 for missing/invalid credentials and 403 EMAIL_VERIFICATION_REQUIRED for unverified email. This is an important cross-cutting gateway contract, but no new source commit or runtime test was observed in this review. Authorization must be enforced server-side for every billable/privileged execution route, not only in the UI.
+
+45.3 Distributed AI usage ledger — [REPORTED IMPLEMENTATION / UNVERIFIED]
+
+Reports describe a Firestore-backed distributed quota store with atomic reservations, concurrency leases, reconciliation, conflict retries, and a fail-closed production policy when trusted credentials or the configured store are unavailable. The named target is Firebase project mimiyou and Firestore database memeindex; this pairing must be checked against deployed configuration. Shared-memory/file-backed backends are appropriate only for explicitly isolated development or tests, never as authoritative production quota state across Vercel instances.
+
+Proposed execution lifecycle: validate identity → resolve entitlement → reserve usage atomically → invoke provider → reconcile actual cost/usage → release lease / record failure. Use idempotency keys to avoid double billing on retries; expire abandoned reservations safely. Keep sensitive service credentials server-side and restrict IAM to the intended project/database. Reject cross-project credentials.
+
+45.4 Vercel/Firebase/Stripe release boundary — [DECISION / OPEN DEPLOYMENT]
+
+A Vercel source deployment does not deploy Firestore security rules, activate Stripe products, register webhook endpoints, or prove production secrets are correct. Separate controlled release gates are required for (a) repository code and Vercel environment, (b) Firebase rules and indexes in the intended database, (c) Stripe price and webhook configuration, and (d) entitlement and quota integration tests. Never copy secret values into architecture documentation.
+
+45.5 Relationships to existing modules
+
+Studio, Darkroom, Scry, Sonic Signature, zine generation, and Sovereign API access all consume a single server entitlement/usage gateway; none should maintain an independent authoritative balance. Identity Vault surfaces subscription state and usage history but cannot grant entitlements. The Edit and Proscenium remain subject to publication and access permissions independently of payment. Sovereign API keys remain distinct from Stripe secret keys and creator BYO provider keys.
+
+45.6 Decisions, acceptance checks, and open questions
+
+Decisions: D104.1 [PROPOSED] $5 Entry is an additive tier, not a legacy migration. D104.2 [REPORTED] Verified identity and email are required for privileged generation routes. D104.3 [REPORTED] Production AI quota accounting is distributed and fail-closed. D104.4 [PROPOSED] Stripe webhook state, not client display state, governs paid entitlement. D104.5 [PROPOSED] Vercel, Firebase rules, and Stripe changes require independent release verification. D104.6 [PROPOSED] A single gateway governs all billable AI modalities.
+
+Acceptance checks: Missing/forged tokens fail before provider calls; unverified email is rejected consistently; concurrent requests cannot exceed tier limits across separate instances; provider failure releases or reconciles reservations; retrying a webhook does not double-grant credits; a missing Firestore quota backend fails closed in production; cross-project credentials are rejected; $5 checkout resolves only to the intended price and tier; existing subscriber prices remain untouched; Vercel health and Firebase rules are separately verified; all secrets stay out of browser bundles/logs; real billing is not activated without explicit approval.
+
+Open questions: Has the $5 Stripe Product/Price been created in test or live mode? Which Price ID and currency/interval are authoritative? What credits and concurrency belong to Entry? Which Stripe webhook event ordering and reconciliation strategy is implemented? Is memeindex deployed with the expected rules and indexes? Which Vercel environments hold trusted service credentials? Are all streaming/WebSocket and background routes covered? How are reservation refunds, idempotency, and billing disputes handled? Which commit contains the reported security changes?
+
+Update 104 principle: Payment, identity, quota, and AI execution must share a verifiable server-side contract; a UI price or a successful code build is not a production entitlement.
+
+────────
+
+November 19, 2026 — Architecture checkpoint (Update 105)
+
+Evidence: Conversation-derived requirements only; no new repository-head check or runtime test performed in this checkpoint. Prior source observations retain their original dates.
+
+Soundcheck / Scribe: Specify one authoritative app recording session per surface, idempotent start/stop, cleanup, event de-duplication, and separate provenance for raw versus corrected transcripts. OS dictation is not an app-controlled stream. Sonic Signature remains an output-audio subsystem.
+
+MediaSynthesisExport: Proposed versioned, consent-scoped JSON/JSON-LD derivative of authorized media, preserving source manifest, theme provenance, creator approval, and actual character-limit validation. Relationships: Pocket / Library → synthesis → Taste Graph or Studio → Press/Export. Not a new Chamber.
+
+Verification backlog: inspect microphone listeners and audio stream lifecycle; test duplicate transcription callbacks; verify Scribe sample consent and deletion; audit JSON-LD serializer, provenance, and external-tool format compatibility. No source implementation or production deployment is asserted.

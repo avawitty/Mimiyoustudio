@@ -1,0 +1,567 @@
+import type { ViewMode } from '../components/NavigationMenu';
+
+export type ColophonPhaseId =
+  | 'all'
+  | 'foundation'
+  | 'composition'
+  | 'discovery'
+  | 'circulation';
+
+export interface ColophonEssayBlock {
+  id: string;
+  kind: 'paragraph' | 'proposition' | 'coda';
+  text: string;
+}
+
+export interface ColophonChamberGuide {
+  id: ViewMode;
+  code: string;
+  title: string;
+  phase: Exclude<ColophonPhaseId, 'all'>;
+  phaseLabel: string;
+  purpose: string;
+  intention: string;
+  howToUtilize: string[];
+  connectedTo: { view: ViewMode; label: string }[];
+}
+
+export interface ColophonPracticeStep {
+  step: string;
+  verb: string;
+  title: string;
+  summary: string;
+  primaryChamber: ViewMode;
+  primaryChamberLabel: string;
+}
+
+export const COLOPHON_ESSAY = {
+  kicker: 'Chapter 13 · Colophon & Curatorial Methodology',
+  heading: 'Mimi, in Several Senses',
+  rawHeading: 'MIMI, IN SEVERAL SENSES',
+  subtitle: 'An origin, a methodology, a small study in cultural transmission.',
+  blocks: [
+    {
+      id: 'p1',
+      kind: 'paragraph',
+      text: 'In cultural theory, a meme describes an element of culture that circulates through imitation, adaptation, and transmission. Images, gestures, expressions, ideas, and aesthetic conventions acquire meaning as they travel between people and contexts.',
+    },
+    {
+      id: 'p2',
+      kind: 'paragraph',
+      text: 'Mimi is an affectionate reinterpretation of that concept.',
+    },
+    {
+      id: 'p3',
+      kind: 'paragraph',
+      text: 'And .you introduces the individual into the equation.',
+    },
+    {
+      id: 'p4',
+      kind: 'paragraph',
+      text: 'Not merely a recipient of cultural influence, but an interpreter, a participant, and a maker of meaning.',
+    },
+    {
+      id: 'p5',
+      kind: 'paragraph',
+      text: 'Every person encounters culture through a distinct constellation of references: the images they collect, the language they favor, the objects they preserve, the histories they investigate, and the creative possibilities they imagine.',
+    },
+    {
+      id: 'p6',
+      kind: 'paragraph',
+      text: 'Mimi.you exists to make those relationships more legible.',
+    },
+    {
+      id: 'p7',
+      kind: 'paragraph',
+      text: 'Part field guide, part creative studio, part evolving archive, Mimi offers instruments for examining cultural references, researching their lineages, identifying meaningful relationships, and composing something original from what one discovers.',
+    },
+    {
+      id: 'p8',
+      kind: 'paragraph',
+      text: 'Its methodology is rooted in a simple proposition:',
+    },
+    {
+      id: 'p9',
+      kind: 'proposition',
+      text: 'Taste is neither arbitrary nor fixed. It can be observed, articulated, questioned, cultivated, and transformed.',
+    },
+    {
+      id: 'p10',
+      kind: 'paragraph',
+      text: 'My background in social media and creative direction informs this perspective. Digital culture is not simply a procession of trends. It is an ongoing exchange of symbols, narratives, behaviors, and interpretations.',
+    },
+    {
+      id: 'p11',
+      kind: 'paragraph',
+      text: 'Mimi extends that observation into a creative practice.',
+    },
+    {
+      id: 'p12',
+      kind: 'paragraph',
+      text: 'Here, a reference is not a verdict. A pattern is not a prescription. An interpretation is not automatically a fact.',
+    },
+    {
+      id: 'p13',
+      kind: 'paragraph',
+      text: 'Creative propositions are welcomed as material for inquiry, while research, attribution, context, and thoughtful disagreement remain essential to their development.',
+    },
+    {
+      id: 'p14',
+      kind: 'paragraph',
+      text: 'The intention is not to tell anyone who they are, but to give them more ways to express what they notice, imagine, and wish to make.',
+    },
+    {
+      id: 'p15',
+      kind: 'paragraph',
+      text: 'Art can offer a means of reflection, connection, experimentation, and renewal. Mimi is built around that possibility, without claiming to replace the human relationships or forms of care that exist beyond the screen.',
+    },
+    {
+      id: 'p16',
+      kind: 'paragraph',
+      text: 'An inquiry into the circulation of culture. An instrument for the individual who encounters, interprets, and transforms it.',
+    },
+    {
+      id: 'p17',
+      kind: 'coda',
+      text: 'Mimi, and you.',
+    },
+  ] as ColophonEssayBlock[],
+  dedication: 'With all love and aesthetic guidance from my feline companions.',
+} as const;
+
+export const COLOPHON_PHASES: { id: ColophonPhaseId; label: string }[] = [
+  { id: 'all', label: 'All Chambers' },
+  { id: 'foundation', label: 'Identity & Calibration' },
+  { id: 'discovery', label: 'Discovery & Reflection' },
+  { id: 'composition', label: 'Composition & Lab' },
+  { id: 'circulation', label: 'Archive & Circulation' },
+];
+
+export const COLOPHON_PRACTICE_CYCLE: ColophonPracticeStep[] = [
+  {
+    step: '01',
+    verb: 'Notice & Collect',
+    title: 'Gather fragments without premature judgment',
+    summary:
+      'Deposit images, links, garments, quotes, and fleeting observations into The Pocket or The Wardrobe as raw specimens and semantic anchors.',
+    primaryChamber: 'archive',
+    primaryChamberLabel: 'Stands & Pocket',
+  },
+  {
+    step: '02',
+    verb: 'Research & Trace',
+    title: 'Investigate lineages, tensions, and context',
+    summary:
+      'Bring a motif or question into Scry Engine and Taste Graph to examine historical origins, dialectical counterpoints, and conceptual relationships.',
+    primaryChamber: 'scry',
+    primaryChamberLabel: 'Scry Engine',
+  },
+  {
+    step: '03',
+    verb: 'Articulate & Calibrate',
+    title: 'Observe and refine evolving aesthetic stances',
+    summary:
+      'Use The Tailor and Aesthetic Dossier to test visual axes, establish preferred vocabulary or boundaries, and inspect provenance without freezing identity in place.',
+    primaryChamber: 'tailor',
+    primaryChamberLabel: 'The Tailor',
+  },
+  {
+    step: '04',
+    verb: 'Compose & Bind',
+    title: 'Transform inquiry into an original publication',
+    summary:
+      'Synthesize notes, @ specimens, # anchors, Darkroom treatments, and grounded research in The Studio to bind a multi-act zine monograph.',
+    primaryChamber: 'studio',
+    primaryChamberLabel: 'The Studio',
+  },
+  {
+    step: '05',
+    verb: 'Circulate & Revisit',
+    title: 'Share deliberately or preserve in private study',
+    summary:
+      'Keep editions private on your Stands, share unlisted tokens with trusted interlocutors, or stage public monographs and digests in The Proscenium and The Edit.',
+    primaryChamber: 'clique',
+    primaryChamberLabel: 'The Proscenium',
+  },
+];
+
+export const COLOPHON_CHAMBERS: ColophonChamberGuide[] = [
+  {
+    id: 'studio',
+    code: '01',
+    title: 'The Studio',
+    phase: 'composition',
+    phaseLabel: 'Composition & Lab',
+    purpose:
+      'The central editorial worktable where raw notes, media attachments, archival references, and grounded research are composed into multi-act zine monographs and publication instruments.',
+    intention:
+      'To treat writing and visual direction as an evidence-aware inquiry—separating documented facts, analytical inferences, and creative propositions while shaping an original work.',
+    howToUtilize: [
+      'Draft your inquiry or observation in the Scribe field, attach images or audio memos, and select an editorial tone and reasoning depth (Lite, Standard, or Deep).',
+      'Type @ to reference saved specimens from The Pocket, add # semantic anchors, or open the Instrument Drawer to enable analytical lenses and Darkroom visual treatments.',
+      'Inspect the Context Receipt if desired, then bind the issue to generate a structured monograph with citations, research clusters, and five-plate visual synthesis.',
+    ],
+    connectedTo: [
+      { view: 'archive', label: 'Stands & Pocket' },
+      { view: 'tailor', label: 'The Tailor' },
+      { view: 'scry', label: 'Scry Engine' },
+    ],
+  },
+  {
+    id: 'scry',
+    code: '03',
+    title: 'Scry Engine',
+    phase: 'discovery',
+    phaseLabel: 'Discovery & Reflection',
+    purpose:
+      'A six-mode cultural research and discovery console for tracing lineages, dialectical counterpoints, material histories, and adjacent references across web sources, personal archives, or dormant motifs.',
+    intention:
+      'To widen a creative hunch beyond algorithmic echo chambers—surfacing historical context, unexpected juxtapositions, and attribution before conclusions harden.',
+    howToUtilize: [
+      'Enter a cultural reference, movement, object, or question into the Dialectical Vector Console and choose a discovery mode such as Lineage, Contrast, or Shadow.',
+      'Select whether to search grounded external sources, your own saved items, or Shadow Memory traces.',
+      'Review each finding’s provenance, save resonant fragments to The Pocket, or seed a finding directly into The Studio as a research prompt.',
+    ],
+    connectedTo: [
+      { view: 'graph', label: 'Taste Graph' },
+      { view: 'studio', label: 'The Studio' },
+      { view: 'archive', label: 'Stands & Pocket' },
+    ],
+  },
+  {
+    id: 'archive',
+    code: '05',
+    title: 'Stands & Pocket (Atelier)',
+    phase: 'circulation',
+    phaseLabel: 'Archive & Circulation',
+    purpose:
+      'Your personal evolving archive: The Pocket houses collected fragments, specimens, folders, and semantic anchors, while The Stands preserve bound zine issues across draft, private, and published states.',
+    intention:
+      'To give fleeting cultural encounters a durable, organized home where references remain reusable material rather than disposable bookmarks.',
+    howToUtilize: [
+      'Save zine cards, quotes, images, and web references into nested Pocket folders, and tag key motifs as # semantic anchors.',
+      'Assign roles to specimens (such as citation, visual treatment, or motif) so they can be summoned via @ inside The Studio.',
+      'Switch to The Stands to revisit bound issues, reopen revisions in Studio, export portable backups, or manage circulation.',
+    ],
+    connectedTo: [
+      { view: 'studio', label: 'The Studio' },
+      { view: 'the_edit', label: 'The Edit' },
+      { view: 'clique', label: 'The Proscenium' },
+    ],
+  },
+  {
+    id: 'tailor',
+    code: '02',
+    title: 'The Tailor',
+    phase: 'foundation',
+    phaseLabel: 'Identity & Calibration',
+    purpose:
+      'An interactive calibration desk—featuring a visual Contact Sheet, nine stylistic axes, typography registry, negative-space boundaries, and optional Celestial profile—for articulating your current aesthetic sensibility.',
+    intention:
+      'To treat taste as an observable, revisable language you actively direct rather than a static personality label.',
+    howToUtilize: [
+      'Populate the nine-frame Contact Sheet with formative images and run a board reading, or adjust stylistic axes manually.',
+      'Specify favored typographic pairings, chromatic palettes, and explicit creative boundaries (tropes or clichés you wish to avoid).',
+      'Snapshot a named Style DNA version and apply it to The Studio whenever you want your current calibration to inform editorial tone and layout.',
+    ],
+    connectedTo: [
+      { view: 'dossier', label: 'Aesthetic Dossier' },
+      { view: 'studio', label: 'The Studio' },
+    ],
+  },
+  {
+    id: 'dossier',
+    code: '00',
+    title: 'Aesthetic Dossier',
+    phase: 'foundation',
+    phaseLabel: 'Identity & Calibration',
+    purpose:
+      'A multi-chapter monograph of your articulated taste profile—mapping formal preferences, atmospheric registers, cultural lineages, productive dialectics, idiolect, and claim provenance.',
+    intention:
+      'To make the constellation of references you inhabit legible, questionable, and open to revision—keeping every interpretive observation distinct from fixed identity.',
+    howToUtilize: [
+      'Navigate across the Dossier chapters (Portrait, Formal, Atmospheric, Cultural, Dialectics, Boundaries, Provenance, and Idiolect) to read how your calibrated inputs cohere.',
+      'Inspect the provenance of any attribute to see whether it was explicitly declared by you or proposed from studio work, and edit or dispute anything that no longer fits.',
+      'Send selected lineages to Scry Engine for deeper historical inquiry, or apply voice governance directly to The Studio.',
+    ],
+    connectedTo: [
+      { view: 'tailor', label: 'The Tailor' },
+      { view: 'scry', label: 'Scry Engine' },
+      { view: 'studio', label: 'The Studio' },
+    ],
+  },
+  {
+    id: 'graph',
+    code: '04',
+    title: 'Taste Graph',
+    phase: 'discovery',
+    phaseLabel: 'Discovery & Reflection',
+    purpose:
+      'A spatial 3D constellation, 2D cartographic map, and tabular ledger visualizing how your approved motifs, proposed hypotheses, and excluded boundaries relate to one another.',
+    intention:
+      'To reveal structural bridges, clusters, and productive tensions across seemingly distant domains—film, architecture, literature, dress, and sound.',
+    howToUtilize: [
+      'Switch between the 3D orbital constellation, 2D planar map, and structured list view to inspect nodes by status and domain.',
+      'Select any node to read its relationship edges, origin, and confidence weight, then approve, archive, or exclude proposed connections.',
+      'Click Explore in Scry on any node or cluster bridge to investigate the cultural lineage linking two references.',
+    ],
+    connectedTo: [
+      { view: 'scry', label: 'Scry Engine' },
+      { view: 'dossier', label: 'Aesthetic Dossier' },
+    ],
+  },
+  {
+    id: 'darkroom',
+    code: '07',
+    title: 'The Darkroom',
+    phase: 'composition',
+    phaseLabel: 'Composition & Lab',
+    purpose:
+      'An optical image-reading and material treatment laboratory for inspecting visual compositions, developing reusable film/paper recipes, and pairing imagery with ambient soundscapes.',
+    intention:
+      'To slow down how we look at images—separating observable visual facts (light, grain, geometry, palette) from interpretive hypotheses before applying stylistic treatments.',
+    howToUtilize: [
+      'Stage a photograph or batch of visual artifacts in the catalyst tray to extract chromatic DNA, formal composition notes, and separated visual facts vs. hypotheses.',
+      'Test tactile treatment recipes (such as silver gelatin grain, cyanotype, or uncoated stock) and compare the treated specimen against the original.',
+      'Save custom recipes so they appear in The Studio’s Visual Treatments drawer, or deposit treated plates straight into The Pocket.',
+    ],
+    connectedTo: [
+      { view: 'studio', label: 'The Studio' },
+      { view: 'archive', label: 'Stands & Pocket' },
+    ],
+  },
+  {
+    id: 'mirror',
+    code: '06',
+    title: 'Obsidian Mirror',
+    phase: 'discovery',
+    phaseLabel: 'Discovery & Reflection',
+    purpose:
+      'A quiet contemplative chamber offering a five-part daily synthesis, botanical emblem, and small creative exercise drawn from the motifs currently circulating in your archive.',
+    intention:
+      'To offer a slower rhythm of reflection and creative renewal—explicitly framed as poetic provocation for art-making rather than fortune-telling or prescription.',
+    howToUtilize: [
+      'Open the Mirror when seeking a reflective pause or oblique entry point into a creative block.',
+      'Read the five-part synthesis alongside its botanical motif and note any tension or image worth testing.',
+      'Carry the closing creative exercise into The Studio or launch a motif into Scry Engine to research its historical roots.',
+    ],
+    connectedTo: [
+      { view: 'studio', label: 'The Studio' },
+      { view: 'scry', label: 'Scry Engine' },
+    ],
+  },
+  {
+    id: 'salon',
+    code: '08',
+    title: 'Curatorial Salon',
+    phase: 'composition',
+    phaseLabel: 'Composition & Lab',
+    purpose:
+      'A conversational and real-time voice consultation space for talking through half-formed ideas, testing editorial angles, and sketching multimodal studies before binding an issue.',
+    intention:
+      'To give spoken intuition and rough dialogue a constructive sounding board—welcoming disagreement, clarification, and reframing prior to formal composition.',
+    howToUtilize: [
+      'Converse by text or connect a live voice session when working through an ambiguous thesis, exhibition sequence, or creative direction brief.',
+      'Use companion modules to test short motion or acoustic studies alongside your conceptual notes.',
+      'Save distilled fragments or clarified questions to The Pocket and bring them to The Studio worktable.',
+    ],
+    connectedTo: [
+      { view: 'studio', label: 'The Studio' },
+      { view: 'dossier', label: 'Aesthetic Dossier' },
+    ],
+  },
+  {
+    id: 'clique',
+    code: '09',
+    title: 'The Proscenium & Field Guide',
+    phase: 'circulation',
+    phaseLabel: 'Archive & Circulation',
+    purpose:
+      'The public exhibition hall, foundational Field Guide library, and unified Circulation desk for reading curated monographs, searching peer handles, and governing friend-aware publication visibility.',
+    intention:
+      'To treat digital publishing as an intentional act of cultural exchange—supporting public exhibitions, token-guarded unlisted sharing, and friend-gated editions without fragmenting into separate social feeds.',
+    howToUtilize: [
+      'Explore the Field Guide tab to read foundational monographs and staple cultural references across disciplines.',
+      'Visit The Stage to browse public exhibitions and seasonal editorial syntheses.',
+      'Open My Circulation to search by @handle, title, or #tag—connected friends reveal both friends-only and public editions, while non-friends surface public editions only.',
+    ],
+    connectedTo: [
+      { view: 'archive', label: 'Stands & Pocket' },
+      { view: 'the_edit', label: 'The Edit' },
+      { view: 'studio', label: 'The Studio' },
+    ],
+  },
+  {
+    id: 'the_edit',
+    code: '10',
+    title: 'The Edit',
+    phase: 'circulation',
+    phaseLabel: 'Archive & Circulation',
+    purpose:
+      'An editorial storytelling and commerce desk for assembling curated object selections, separating material facts from critical commentary, and generating standalone embed cards.',
+    intention:
+      'To bring curatorial rigor and honest provenance to object recommendation—replacing impulse-driven feeds with contextualized critique and enduring utility.',
+    howToUtilize: [
+      'Import a source pack of objects or garments from The Wardrobe or The Pocket into Accession.',
+      'Develop an editorial thesis in Direction that clearly distinguishes verifiable material specifications from personal curatorial perspective.',
+      'Preview and authorize embeddable cards in Circulation for external newsletters, journals, or storefronts.',
+    ],
+    connectedTo: [
+      { view: 'wardrobe', label: 'The Wardrobe' },
+      { view: 'archive', label: 'Stands & Pocket' },
+    ],
+  },
+  {
+    id: 'wardrobe',
+    code: '11',
+    title: 'The Wardrobe',
+    phase: 'composition',
+    phaseLabel: 'Composition & Lab',
+    purpose:
+      'A material archive for cataloging personal garments and objects, tracking wear longevity and textile care, and assembling silhouette capsules.',
+    intention:
+      'To honor dress and everyday objects as lived cultural expression—cultivating attentiveness to silhouette, craft, and repeat wear over disposable trend cycles.',
+    howToUtilize: [
+      'Catalog owned pieces or researched acquisitions with fabrication notes, provenance, and wear ledger entries.',
+      'Group garments into seasonal or conceptual styling capsules to study proportion and palette harmony.',
+      'Bridge any capsule directly into The Studio as visual/material inquiry or into The Edit for annotated commentary.',
+    ],
+    connectedTo: [
+      { view: 'the_edit', label: 'The Edit' },
+      { view: 'studio', label: 'The Studio' },
+    ],
+  },
+  {
+    id: 'profile',
+    code: '12',
+    title: 'Identity Vault',
+    phase: 'foundation',
+    phaseLabel: 'Identity & Calibration',
+    purpose:
+      'Your account governance, privacy, local-first storage vault, portable JSON/IndexedDB backup console, and authentication settings.',
+    intention:
+      'To ensure individual agency over personal data—allowing you to work locally in Ghost Mode, inspect exactly what is stored, export complete archives, or sync across devices on your own terms.',
+    howToUtilize: [
+      'Configure your reader handle, linguistic locale, and optional opt-in calibration privacy controls.',
+      'Inspect local storage and IndexedDB Archive Vault health, download full JSON backups, or restore portable archives cleanly.',
+      'Sign in when you wish to synchronize issues across devices or authorize public/unlisted Proscenium publications.',
+    ],
+    connectedTo: [
+      { view: 'dossier', label: 'Aesthetic Dossier' },
+      { view: 'clique', label: 'The Proscenium' },
+    ],
+  },
+  {
+    id: 'shadow_memory',
+    code: 'SM',
+    title: 'Shadow Memory',
+    phase: 'discovery',
+    phaseLabel: 'Discovery & Reflection',
+    purpose:
+      'A quiet substrate indexing unapproved traces, paused inquiries, pinned chambers, and recurring motifs you noticed once and set aside.',
+    intention:
+      'To preserve room for productive ambivalence and second thoughts—recognizing that what we hesitate over or leave unfinished often holds future creative value.',
+    howToUtilize: [
+      'Visit Shadow Memory to review dormant motifs, pinned workspace links, and unpromoted Pocket fragments.',
+      'Promote a dormant motif into Scry Engine when you are ready to investigate its lineage.',
+      'Dismiss or clear traces at any time so your archive reflects only what you choose to carry forward.',
+    ],
+    connectedTo: [
+      { view: 'scry', label: 'Scry Engine' },
+      { view: 'archive', label: 'Stands & Pocket' },
+    ],
+  },
+];
+
+export interface ColophonPatronageNote {
+  id: 'patronage' | 'proscenium-edit' | 'mimi-key';
+  code: string;
+  title: string;
+  principle: string;
+  explanation: string;
+  operationalNotes: string[];
+  referenceBasis: string;
+}
+
+export const COLOPHON_PATRONAGE_AND_KEY_GUIDE = {
+  kicker: '04. Patronage, Circulation & Provenance',
+  heading: 'Membership, Highlighted Editions & The Mimi Key',
+  intro:
+    'Cultural tools require clear economic and attribution boundaries so readers always know what remains free, how deep research is funded, why an edition is featured on The Proscenium, and whose curatorial voice stands behind every recommendation.',
+  notes: [
+    {
+      id: 'patronage',
+      code: '01',
+      title: 'Open Local Atelier, Sustained Patronage & Self-Service Billing',
+      principle:
+        'Manual journaling, local Studio drafting, PDF/PNG/9:16 exports, Pocket archiving, and private/unlisted sharing remain free by default. You retain your rights in personal journals, uploads, and original material you provide, and as between Mimi and you, Mimi claims no ownership of eligible user-created outputs.',
+      explanation:
+        'Subject to applicable law, third-party rights, and service terms, you may use and commercialize eligible outputs within your plan’s permissions. Commercial-use tiers govern access to Mimi’s platform services and licensed features rather than restricting independently owned user content: Atelier supports individual professional work within tier limits, Proscenium Patron supports public exhibition, The Edit commerce embeds, and small studio operations, and multi-seat organizations or automated bulk pipelines require separate organization licensing.',
+      operationalNotes: [
+        'Reader & Local Atelier (Free): Manual journaling, local-first Studio composition, PDF/PNG/9:16 exports, Pocket/Wardrobe archives, and free private/unlisted sharing.',
+        'Atelier Membership ($14/mo or $132/yr · Save 21%): Deep multi-act research synthesis, Cloud Stand sync, personal Mimi Key issuance, and individual commercial client deliverables within limits.',
+        'Proscenium Patron & House ($38/mo or $360/yr · Save 21%): Adds monthly Highlighted Proscenium staging, The Edit commerce/editorial embeds, and small studio operations (teams require org licensing).',
+      ],
+      referenceBasis: 'Reader-supported literary monograph patronage · Self-service billing governance',
+    },
+    {
+      id: 'proscenium-edit',
+      code: '02',
+      title: 'Highlighted Proscenium Editions, Curatorial Review & Affiliate Commentary',
+      principle:
+        'Reserving a Spotlight slot never auto-publishes an unreviewed draft, grants recurring membership by mistake, or blurs material specification with opinion.',
+      explanation:
+        'Writers, stylists, and independent houses publishing an occasional essay, lookbook, or seasonal guide do not need a recurring subscription: a Single-Issue Spotlight / Highlighted Proscenium Edition ($29 one-time pass) reserves 30 days on The Proscenium Stage plus a permanent canonical /z/:slug reader archive. Once you submit a completed edition, the curatorial desk reviews citations and formatting before scheduling its 30-day run. When circulating objects in The Edit, verifiable material specifications stay structurally separated from your critical or affiliate commentary.',
+      operationalNotes: [
+        'Single-Issue Spotlight ($29 once): 30-day Proscenium Stage feature and permanent /z/:slug hosting without recurring charges.',
+        'Curated Stage Release: Submit your bound issue when ready; editorial review protects Stage quality before public release.',
+        'Curator Attribution: Syndicated Edit embeds and outbound partner links append a transparent ?mimi_ref=handle.prefix stamp.',
+      ],
+      referenceBasis: 'Editorial church-and-state separation · Curated Proscenium exhibition',
+    },
+    {
+      id: 'mimi-key',
+      code: '03',
+      title: 'The Mimi Key (mimi_sov_...) & Server-Proxied Entitlements',
+      principle:
+        'One discernible, account-bound key that ties authorship and metered Studio capabilities back to you—without exposing raw cloud developer keys in the browser.',
+      explanation:
+        'Issued from Section 08 of your Identity Vault, a Mimi Key (prefixed mimi_sov_) is generated with 256-bit cryptographic entropy. The raw secret is shown once; Mimi stores only a non-reversible SHA-256 digest and short prefix. Rather than asking readers to manage third-party cloud console credentials, your Mimi Key authenticates against Mimi’s own server-side curatorial proxy—dynamically clamped to your live entitlement tier—and stamps verifiable authorship onto published editions and affiliate commentary.',
+      operationalNotes: [
+        'Cryptographic Provenance: Binds published monographs, Style DNA snapshots, and Edit embeds back to your verified Mimi identity.',
+        'Entitlement-Aware Scopes: Authorizes studio:compose, scry:discover, darkroom:read, and edit:embed within your active tier’s rate limit.',
+        'Instant Revocation: Rotate or revoke any Mimi Key immediately from the Identity Vault without breaking archived issues.',
+      ],
+      referenceBasis: 'SHA-256 token digest storage · Live entitlement-clamped server proxy',
+    },
+  ] as ColophonPatronageNote[],
+} as const;
+
+export function filterColophonChambers(
+  chambers: readonly ColophonChamberGuide[],
+  phase: ColophonPhaseId,
+  query: string
+): ColophonChamberGuide[] {
+  const normalizedQuery = query.trim().toLowerCase();
+  return chambers.filter((chamber) => {
+    if (phase !== 'all' && chamber.phase !== phase) {
+      return false;
+    }
+    if (!normalizedQuery) {
+      return true;
+    }
+    const haystack = [
+      chamber.code,
+      chamber.title,
+      chamber.phaseLabel,
+      chamber.purpose,
+      chamber.intention,
+      ...chamber.howToUtilize,
+      ...chamber.connectedTo.map((c) => c.label),
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(normalizedQuery);
+  });
+}
+

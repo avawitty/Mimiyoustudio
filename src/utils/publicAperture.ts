@@ -1,0 +1,556 @@
+import {
+  PublicationVisibility,
+  ZineContent,
+  ZineMetadata,
+} from '../types';
+import { sanitizeCelestialPlateForPublication } from './celestialProvider';
+import {
+  isDocumentarySupportingSource,
+  sanitizeZineProvenanceAndCitations,
+} from './zineResearchIntelligence';
+import { normalizeEditorialPresentation } from './editorialPresentation';
+import { filterMaterialIndexForPublicExport } from './materialReferenceResolver';
+
+export interface PublicApertureSourceDisclosure {
+  id: string;
+  title: string;
+  url?: string;
+  attribution?: string;
+  kind: 'citation' | 'reference' | 'external_link';
+}
+
+export interface PublicApertureReport {
+  mode: 'public' | 'embed';
+  publicPlatesCount: number;
+  disclosedSourcesCount: number;
+  withheldPrivateItemsCount: number;
+  redactedCategories: string[];
+  disclosedSources: PublicApertureSourceDisclosure[];
+  compiledAt: string;
+}
+
+export interface PublicApertureProjection {
+  zine: ZineMetadata;
+  apertureReport: PublicApertureReport;
+}
+
+const PRIVATE_TOP_LEVEL_KEYS = [
+  'userId',
+  'ownerId',
+  'ownerEmail',
+  'userEmail',
+  'privateNotes',
+  'internalNotes',
+  'researchNotes',
+  'privatePocketReferences',
+  'pocketReferences',
+  'attachedPocketItems',
+  'tailorDirectives',
+  'styleDna',
+  'activeStyleDna',
+  'tasteProfile',
+  'compiledPromptBlock',
+  'providerConfig',
+  'apiKey',
+  'geminiApiKey',
+  'xGeminiApiKey',
+  'fundingMode',
+  'modelConfig',
+  'contextReceipt',
+  'rawPrompt',
+  'draftNotes',
+  'privateAssets',
+] as const;
+
+const PRIVATE_CONTENT_KEYS = [
+  'privateNotes',
+  'internalNotes',
+  'researchNotes',
+  'privatePocketReferences',
+  'pocketReferences',
+  'attachedPocketItems',
+  'tailorDirectives',
+  'styleDna',
+  'compiledPromptBlock',
+  'providerConfig',
+  'apiKey',
+  'geminiApiKey',
+  'modelConfig',
+  'fundingMode',
+  'contextReceipt',
+  'rawPrompt',
+  'ownerEmail',
+  'userEmail',
+  'privateAnnotations',
+  'privateAttachments',
+] as const;
+
+function isExplicitlyPrivateItem(item: any): boolean {
+  if (!item || typeof item !== 'object') return false;
+  if (item.isPrivate === true || item.private === true) return true;
+  const vis = String(item.visibility || item.audience || item.scope || '')
+    .trim()
+    .toLowerCase();
+  if (vis === 'private' || vis === 'workspace' || vis === 'internal' || vis === 'draft') {
+    return true;
+  }
+  if (item.approvedForPublic === false || item.publicDisclosure === false) {
+    return true;
+  }
+  const src = String(item.source || item.origin || item.kind || '')
+    .trim()
+    .toLowerCase();
+  if (
+    (src.includes('pocket') || src.includes('private') || src.includes('tailor')) &&
+    item.approvedForPublic !== true &&
+    vis !== 'public'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isApprovedPublicDisclosureItem(item: any): boolean {
+  if (!item || typeof item !== 'object') return false;
+  if (isExplicitlyPrivateItem(item)) return false;
+  const vis = String(item.visibility || item.audience || '')
+    .trim()
+    .toLowerCase();
+  if (item.approvedForPublic === true || vis === 'public') return true;
+  // Standard bibliographic / documentary citations without private markers pass through
+  if (typeof item.title === 'string' && item.title.trim().length > 0) {
+    if (item.url || item.source || item.author || item.attribution) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function buildPublicSlug(title: string, id: string, explicitSlug?: string): string {
+  const base = (explicitSlug || title || id || 'edition')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+  return base || `edition-${String(id || '01').slice(-6).toLowerCase()}`;
+}
+
+/**
+ * Compiles a strict allowlist public-only projection of a ZineMetadata record ("The Public Aperture").
+ * Neither the Published Reader nor an external ?embed=true iframe can retrieve private Pocket references,
+ * private Tailor directives, private research notes, provider/API configuration, or owner PII.
+ */
+export function projectPublicAperture(
+  rawZine: ZineMetadata | Record<string, any>,
+  options: {
+    embed?: boolean;
+    visibility?: PublicationVisibility;
+    compiledAt?: string;
+  } = {}
+): PublicApertureProjection {
+  const isEmbed = Boolean(options.embed);
+  const redactedCategories = new Set<string>();
+  let withheldCount = 0;
+
+  const zineAny = (rawZine || {}) as Record<string, any>;
+  const contentAny = ((zineAny.content || {}) as Record<string, any>);
+
+  // Track private top-level workspace fields that must be stripped
+  for (const key of PRIVATE_TOP_LEVEL_KEYS) {
+    if (zineAny[key] !== undefined && zineAny[key] !== null) {
+      if (Array.isArray(zineAny[key])) {
+        withheldCount += Math.max(1, zineAny[key].length);
+      } else {
+        withheldCount += 1;
+      }
+      if (key.toLowerCase().includes('pocket')) {
+        redactedCategories.add('private_pocket_references');
+      } else if (key.toLowerCase().includes('tailor') || key.toLowerCase().includes('style') || key.toLowerCase().includes('taste')) {
+        redactedCategories.add('tailor_directives');
+      } else if (key.toLowerCase().includes('provider') || key.toLowerCase().includes('api') || key.toLowerCase().includes('model') || key.toLowerCase().includes('funding')) {
+        redactedCategories.add('provider_config');
+      } else if (key.toLowerCase().includes('email') || key === 'userId' || key === 'ownerId') {
+        redactedCategories.add('owner_pii');
+      } else {
+        redactedCategories.add('private_notes');
+      }
+    }
+  }
+
+  // Track private content-level workspace fields
+  for (const key of PRIVATE_CONTENT_KEYS) {
+    if (contentAny[key] !== undefined && contentAny[key] !== null) {
+      if (Array.isArray(contentAny[key])) {
+        withheldCount += Math.max(1, contentAny[key].length);
+      } else {
+        withheldCount += 1;
+      }
+      if (key.toLowerCase().includes('pocket')) {
+        redactedCategories.add('private_pocket_references');
+      } else if (key.toLowerCase().includes('tailor') || key.toLowerCase().includes('style') || key.toLowerCase().includes('prompt')) {
+        redactedCategories.add('tailor_directives');
+      } else if (key.toLowerCase().includes('provider') || key.toLowerCase().includes('api') || key.toLowerCase().includes('model') || key.toLowerCase().includes('funding')) {
+        redactedCategories.add('provider_config');
+      } else if (key.toLowerCase().includes('email')) {
+        redactedCategories.add('owner_pii');
+      } else {
+        redactedCategories.add('private_notes');
+      }
+    }
+  }
+
+  // Filter referenceLedger & researchIntelligence sources through the Public Aperture
+  const rawLedger = Array.isArray(contentAny.referenceLedger) ? contentAny.referenceLedger : [];
+  const publicReferenceLedger: any[] = [];
+  const disclosedSources: PublicApertureSourceDisclosure[] = [];
+  const seenDisclosureKey = new Set<string>();
+
+  for (let i = 0; i < rawLedger.length; i++) {
+    const entry = rawLedger[i];
+    if (isExplicitlyPrivateItem(entry)) {
+      withheldCount += 1;
+      redactedCategories.add('private_pocket_references');
+      continue;
+    }
+    if (isApprovedPublicDisclosureItem(entry)) {
+      const cleanEntry = {
+        id: String(entry.id || `ref_${i + 1}`),
+        title: String(entry.title || 'Reference').trim(),
+        ...(entry.url ? { url: String(entry.url) } : {}),
+        ...(entry.attribution || entry.author
+          ? { attribution: String(entry.attribution || entry.author) }
+          : {}),
+        ...(entry.category ? { category: String(entry.category) } : {}),
+        visibility: 'public' as const,
+      };
+      publicReferenceLedger.push(cleanEntry);
+      const dedupeKey = `${cleanEntry.title.toLowerCase()}|${(cleanEntry.url || '').toLowerCase()}`;
+      if (!seenDisclosureKey.has(dedupeKey)) {
+        seenDisclosureKey.add(dedupeKey);
+        disclosedSources.push({
+          id: cleanEntry.id,
+          title: cleanEntry.title,
+          url: cleanEntry.url,
+          attribution: cleanEntry.attribution,
+          kind: 'reference',
+        });
+      }
+    } else {
+      withheldCount += 1;
+      redactedCategories.add('unapproved_references');
+    }
+  }
+
+  // Filter Material Index through Public Aperture (strips unauthorized Wardrobe items & private creator commentary)
+  const materialExportFilter = filterMaterialIndexForPublicExport(
+    Array.isArray(contentAny.materialIndex) ? contentAny.materialIndex : undefined
+  );
+  if (materialExportFilter.withheldCount > 0) {
+    withheldCount += materialExportFilter.withheldCount;
+    redactedCategories.add('private_material_references');
+  }
+
+  // Sanitize standard provenance, citations, and celestial opt-in via existing guards
+  const baseSanitizedContent = sanitizeZineProvenanceAndCitations({
+    ...(contentAny as ZineContent),
+    celestialCalibration: sanitizeCelestialPlateForPublication(
+      contentAny.celestialCalibration
+    ),
+  });
+
+  // Collect public-safe documentary sources from researchIntelligence
+  const rawResearchSources = Array.isArray(baseSanitizedContent.researchIntelligence?.sources)
+    ? baseSanitizedContent.researchIntelligence!.sources
+    : [];
+  const publicResearchSources = rawResearchSources.filter((src: any) => {
+    if (isExplicitlyPrivateItem(src)) {
+      withheldCount += 1;
+      redactedCategories.add('private_notes');
+      return false;
+    }
+    return isDocumentarySupportingSource(src);
+  });
+
+  for (let i = 0; i < publicResearchSources.length; i++) {
+    const src = publicResearchSources[i] as any;
+    const title = String(src.title || src.domain || 'Cited Source').trim();
+    const dedupeKey = `${title.toLowerCase()}|${String(src.url || '').toLowerCase()}`;
+    if (!seenDisclosureKey.has(dedupeKey)) {
+      seenDisclosureKey.add(dedupeKey);
+      disclosedSources.push({
+        id: String(src.id || `cit_${i + 1}`),
+        title,
+        url: src.url ? String(src.url) : undefined,
+        attribution: src.domain || src.publisher || undefined,
+        kind: 'citation',
+      });
+    }
+  }
+
+  // Filter pages to public-safe allowlist fields (strip any per-page privateNotes / privatePocketIds / rawPrompt)
+  const rawPages = Array.isArray(baseSanitizedContent.pages) ? baseSanitizedContent.pages : [];
+  const publicPages = rawPages
+    .filter((pg: any) => {
+      if (isExplicitlyPrivateItem(pg)) {
+        withheldCount += 1;
+        redactedCategories.add('private_plates');
+        return false;
+      }
+      return true;
+    })
+    .map((pg: any) => {
+      if (pg.privateNotes || pg.internalNotes || pg.pocketItemId || pg.providerConfig) {
+        withheldCount += 1;
+        redactedCategories.add('private_notes');
+      }
+      const cleanPage: Record<string, any> = {
+        pageNumber: pg.pageNumber,
+        headline: pg.headline,
+        ...(pg.commentary !== undefined ? { commentary: pg.commentary } : {}),
+        ...(pg.bodyCopy !== undefined ? { bodyCopy: pg.bodyCopy } : {}),
+        ...(pg.subhead ? { subhead: pg.subhead } : {}),
+        ...(pg.layoutType ? { layoutType: pg.layoutType } : {}),
+        ...(pg.visualPrompt && !isEmbed ? { visualPrompt: pg.visualPrompt } : {}),
+        ...(pg.imagePrompt && !isEmbed ? { imagePrompt: pg.imagePrompt } : {}),
+        ...(pg.originalMediaUrl ? { originalMediaUrl: pg.originalMediaUrl } : {}),
+        ...(pg.imageUrl ? { imageUrl: pg.imageUrl } : {}),
+        ...(pg.caption ? { caption: pg.caption } : {}),
+        ...(pg.plateCode ? { plateCode: pg.plateCode } : {}),
+        ...(pg.epistemicSummary && !isEmbed ? { epistemicSummary: pg.epistemicSummary } : {}),
+        ...(Array.isArray(pg.informationStackIds) && !isEmbed
+          ? { informationStackIds: pg.informationStackIds.map(String) }
+          : {}),
+        ...(Array.isArray(pg.groundingCitations) && !isEmbed
+          ? { groundingCitations: pg.groundingCitations }
+          : {}),
+        ...(pg.customLayout && Array.isArray(pg.customLayout.elements) && !isEmbed
+          ? {
+              customLayout: {
+                ...(pg.customLayout.backgroundColor
+                  ? { backgroundColor: String(pg.customLayout.backgroundColor) }
+                  : {}),
+                elements: pg.customLayout.elements,
+              },
+            }
+          : {}),
+        ...(pg.treatmentNegative
+          ? {
+              treatmentNegative: {
+                catalogueCode: pg.treatmentNegative.catalogueCode,
+                title: pg.treatmentNegative.title,
+                treatmentVersion: pg.treatmentNegative.treatmentVersion,
+              },
+            }
+          : {}),
+      };
+      return cleanPage;
+    });
+
+  // External links explicitly authored for public audience
+  const publicExternalLinks = Array.isArray(zineAny.externalLinks)
+    ? zineAny.externalLinks
+        .filter((l: any) => l && typeof l.url === 'string' && !isExplicitlyPrivateItem(l))
+        .map((l: any) => ({ label: String(l.label || l.url), url: String(l.url) }))
+    : undefined;
+
+  if (publicExternalLinks) {
+    for (let i = 0; i < publicExternalLinks.length; i++) {
+      const link = publicExternalLinks[i];
+      const dedupeKey = `${link.label.toLowerCase()}|${link.url.toLowerCase()}`;
+      if (!seenDisclosureKey.has(dedupeKey)) {
+        seenDisclosureKey.add(dedupeKey);
+        disclosedSources.push({
+          id: `ext_${i + 1}`,
+          title: link.label,
+          url: link.url,
+          kind: 'external_link',
+        });
+      }
+    }
+  }
+
+  // Build strict allowlist ZineContent
+  const projectedContent: Record<string, any> = {
+    title: baseSanitizedContent.title || zineAny.title || 'Untitled Edition',
+    tombstone: baseSanitizedContent.tombstone
+      ? {
+          title: baseSanitizedContent.tombstone.title,
+          temporal_range: baseSanitizedContent.tombstone.temporal_range,
+          materials: baseSanitizedContent.tombstone.materials,
+          source: baseSanitizedContent.tombstone.source,
+          accession_note: baseSanitizedContent.tombstone.accession_note,
+        }
+      : {
+          title: zineAny.title || 'Untitled Edition',
+          temporal_range: 'Contemporary',
+          materials: 'Digital Monograph',
+          source: 'Mimi::you Proscenium',
+          accession_note: 'PUBLIC EDITION',
+        },
+    oracular_mirror: baseSanitizedContent.oracular_mirror || '',
+    expanded_reflection: baseSanitizedContent.expanded_reflection || '',
+    pages: publicPages,
+    voiceoverScript: isEmbed ? '' : baseSanitizedContent.voiceoverScript || '',
+    ambientDirection: isEmbed ? '' : baseSanitizedContent.ambientDirection || '',
+    ...(baseSanitizedContent.coverMediaUrl
+      ? { coverMediaUrl: baseSanitizedContent.coverMediaUrl }
+      : {}),
+    ...(baseSanitizedContent.coverComposite && !isEmbed
+      ? { coverComposite: baseSanitizedContent.coverComposite }
+      : {}),
+    ...(baseSanitizedContent.sonicSignature
+      ? { sonicSignature: baseSanitizedContent.sonicSignature }
+      : {}),
+    ...(baseSanitizedContent.soundtrackUrl
+      ? { soundtrackUrl: baseSanitizedContent.soundtrackUrl }
+      : {}),
+    ...(baseSanitizedContent.treatmentNegative
+      ? {
+          treatmentNegative: {
+            catalogueCode: baseSanitizedContent.treatmentNegative.catalogueCode,
+            title: baseSanitizedContent.treatmentNegative.title,
+            treatmentVersion: baseSanitizedContent.treatmentNegative.treatmentVersion,
+          },
+        }
+      : {}),
+    ...(publicReferenceLedger.length > 0 ? { referenceLedger: publicReferenceLedger } : {}),
+    ...(materialExportFilter.publicEntries.length > 0 && !isEmbed
+      ? { materialIndex: materialExportFilter.publicEntries }
+      : {}),
+    ...(baseSanitizedContent.celestialCalibration && !isEmbed
+      ? { celestialCalibration: baseSanitizedContent.celestialCalibration }
+      : {}),
+    ...(baseSanitizedContent.semioticTouchpoints && !isEmbed
+      ? { semioticTouchpoints: baseSanitizedContent.semioticTouchpoints }
+      : {}),
+    ...(baseSanitizedContent.screenwritePlate && !isEmbed
+      ? { screenwritePlate: baseSanitizedContent.screenwritePlate }
+      : {}),
+    ...(baseSanitizedContent.conclusionPlate && !isEmbed
+      ? { conclusionPlate: baseSanitizedContent.conclusionPlate }
+      : {}),
+    ...(baseSanitizedContent.structuralConclusion && !isEmbed
+      ? { structuralConclusion: baseSanitizedContent.structuralConclusion }
+      : {}),
+    ...(baseSanitizedContent.provocation && !isEmbed
+      ? { provocation: baseSanitizedContent.provocation }
+      : {}),
+    ...(baseSanitizedContent.researchIntelligence && !isEmbed
+      ? {
+          researchIntelligence: {
+            ...baseSanitizedContent.researchIntelligence,
+            sources: publicResearchSources,
+          },
+        }
+      : {}),
+    ...((baseSanitizedContent.editorialBlueprint ||
+      baseSanitizedContent.researchIntelligence?.blueprint) &&
+    !isEmbed
+      ? {
+          editorialBlueprint:
+            baseSanitizedContent.editorialBlueprint ||
+            baseSanitizedContent.researchIntelligence?.blueprint,
+        }
+      : {}),
+    ...(baseSanitizedContent.editorialPresentation || zineAny.editorialPresentation
+      ? {
+          editorialPresentation: normalizeEditorialPresentation(
+            baseSanitizedContent.editorialPresentation || zineAny.editorialPresentation
+          ),
+        }
+      : {}),
+    // Never leak private sessionProvenance (bound private Pocket/Tailor IDs); keep only public proof code if explicitly marked public
+    ...((baseSanitizedContent.sessionProvenance as Record<string, any> | undefined)?.publicProofCode
+      ? {
+          sessionProvenance: {
+            publicProofCode: String(
+              (baseSanitizedContent.sessionProvenance as Record<string, any>).publicProofCode
+            ),
+          },
+        }
+      : {}),
+  };
+
+  const rawProv = baseSanitizedContent.sessionProvenance as Record<string, any> | undefined;
+  if (rawProv && !rawProv.publicProofCode) {
+    if (
+      (Array.isArray(rawProv.boundAnchorLabels) && rawProv.boundAnchorLabels.length > 0) ||
+      (Array.isArray(rawProv.boundSpecimenLabels) && rawProv.boundSpecimenLabels.length > 0)
+    ) {
+      withheldCount += 1;
+      redactedCategories.add('workspace_provenance');
+    }
+  }
+
+  const effectiveVisibility: PublicationVisibility =
+    options.visibility || (zineAny.visibility as PublicationVisibility) || 'public';
+  const slug = buildPublicSlug(
+    String(zineAny.title || projectedContent.title || 'edition'),
+    String(zineAny.id || 'pub'),
+    typeof zineAny.slug === 'string' ? zineAny.slug : undefined
+  );
+
+  // Strict allowlist top-level ZineMetadata (owner UID/email/private workspace fields omitted)
+  const projectedZine: ZineMetadata = {
+    id: String(zineAny.id || `pub_${slug}`),
+    slug,
+    userId: 'public_edition',
+    userHandle: String(zineAny.userHandle || 'curator'),
+    title: String(zineAny.title || projectedContent.title || 'Untitled Edition'),
+    ...(zineAny.subtitle ? { subtitle: String(zineAny.subtitle) } : {}),
+    ...(zineAny.abstract ? { abstract: String(zineAny.abstract) } : {}),
+    ...(zineAny.conceptualThesis ? { conceptualThesis: String(zineAny.conceptualThesis) } : {}),
+    tone: String(zineAny.tone || 'Editorial'),
+    timestamp: typeof zineAny.timestamp === 'number' ? zineAny.timestamp : Date.now(),
+    likes: typeof zineAny.likes === 'number' ? zineAny.likes : 0,
+    ...(zineAny.edition ? { edition: zineAny.edition } : {}),
+    ...(zineAny.coverImageUrl ? { coverImageUrl: String(zineAny.coverImageUrl) } : {}),
+    ...(Array.isArray(zineAny.disciplines) && !isEmbed
+      ? { disciplines: zineAny.disciplines.map(String) }
+      : {}),
+    ...(publicExternalLinks && publicExternalLinks.length > 0
+      ? { externalLinks: publicExternalLinks }
+      : {}),
+    ...(Array.isArray(zineAny.relatedPublicationIds) && !isEmbed
+      ? { relatedPublicationIds: zineAny.relatedPublicationIds.map(String) }
+      : {}),
+    ...(typeof zineAny.revisionNumber === 'number'
+      ? { revisionNumber: zineAny.revisionNumber }
+      : {}),
+    ...(zineAny.publicationDate ? { publicationDate: String(zineAny.publicationDate) } : {}),
+    ...(zineAny.authorCredit ? { authorCredit: String(zineAny.authorCredit) } : {}),
+    ...(Array.isArray(zineAny.tags) && !isEmbed
+      ? { tags: zineAny.tags.map(String) }
+      : {}),
+    ...(projectedContent.editorialPresentation
+      ? { editorialPresentation: projectedContent.editorialPresentation }
+      : {}),
+    visibility: effectiveVisibility,
+    isPublic: effectiveVisibility === 'public' || effectiveVisibility === 'unlisted',
+    content: projectedContent as ZineContent,
+  };
+
+  const apertureReport: PublicApertureReport = {
+    mode: isEmbed ? 'embed' : 'public',
+    publicPlatesCount: publicPages.length,
+    disclosedSourcesCount: disclosedSources.length,
+    withheldPrivateItemsCount: withheldCount,
+    redactedCategories: Array.from(redactedCategories),
+    disclosedSources,
+    compiledAt: options.compiledAt || new Date().toISOString(),
+  };
+
+  return {
+    zine: projectedZine,
+    apertureReport,
+  };
+}
+
+export function projectPublicApertureForEmbed(
+  rawZine: ZineMetadata | Record<string, any>,
+  options: { visibility?: PublicationVisibility; compiledAt?: string } = {}
+): PublicApertureProjection {
+  return projectPublicAperture(rawZine, {
+    ...options,
+    embed: true,
+  });
+}

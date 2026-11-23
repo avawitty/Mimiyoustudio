@@ -1,0 +1,342 @@
+import { PublicationVisibility } from '../types';
+import { PublicApertureReport } from './publicAperture';
+
+export type EditorialCheckpointAction = 'generate' | 'publish' | 'subscribe';
+
+export interface CheckpointFactRow {
+  label: string;
+  value: string;
+  emphasis?: 'neutral' | 'positive' | 'caution';
+}
+
+export interface EditorialCheckpointSpec {
+  actionType: EditorialCheckpointAction;
+  kicker: string;
+  title: string;
+  summary: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  scopeToken: string;
+  consequenceNotice: string;
+  facts: CheckpointFactRow[];
+  blockers: string[];
+  warnings: string[];
+  canProceed: boolean;
+}
+
+export type EditorialCheckpointInput =
+  | {
+      actionType: 'generate';
+      premise: string;
+      effortMode: string;
+      outputType?: string;
+      activeProofCode?: string | null;
+      activeProofLabel?: string | null;
+      useSearchGrounding: boolean;
+      boundReferencesCount: number;
+      fundingModeLabel: string;
+      estimatedAllowanceLabel: string;
+      blockers?: string[];
+      warnings?: string[];
+    }
+  | {
+      actionType: 'publish';
+      zineTitle: string;
+      visibility: PublicationVisibility;
+      canonicalRoute: string;
+      allowComments: boolean;
+      allowDownload: boolean;
+      apertureReport: PublicApertureReport;
+      blockers?: string[];
+      warnings?: string[];
+    }
+  | {
+      actionType: 'subscribe';
+      planName: string;
+      priceDisplay: string;
+      billingIntervalLabel: string;
+      renewalTerms: string;
+      accountEmailOrHandle?: string | null;
+      checkoutReady: boolean;
+      blockers?: string[];
+      warnings?: string[];
+    };
+
+export interface AuthorizedOperationRecord {
+  id: string;
+  scopeToken: string;
+  actionType: EditorialCheckpointAction;
+  authorizedAt: string;
+  subjectLabel: string;
+  estimatedConsequence: string;
+  status: 'authorized' | 'completed' | 'failed';
+  actualResultSummary?: string;
+  actualUsageCostUsd?: number | null;
+  completedAt?: string;
+}
+
+const OPERATION_LEDGER_STORAGE_KEY = 'mimi_editorial_checkpoint_ledger_v1';
+
+function createScopeToken(actionType: EditorialCheckpointAction): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `chk_${actionType}_${Date.now()}_${rand}`;
+}
+
+/**
+ * Compiles an action-specific Editorial Checkpoint specification.
+ * Each of the three consequential actions ('generate', 'publish', 'subscribe')
+ * exposes ONLY its own relevant consequences—never mixing payment details into
+ * publication preflight or publication visibility into subscription checkout.
+ */
+export function buildEditorialCheckpoint(
+  input: EditorialCheckpointInput
+): EditorialCheckpointSpec {
+  const scopeToken = createScopeToken(input.actionType);
+  const blockers = [...(input.blockers || [])];
+  const warnings = [...(input.warnings || [])];
+
+  if (input.actionType === 'generate') {
+    const trimmedPremise = input.premise.trim();
+    const cleanProofLabel = input.activeProofLabel?.trim() || '';
+    const proofText = input.activeProofCode
+      ? cleanProofLabel
+        ? cleanProofLabel.startsWith(input.activeProofCode)
+          ? cleanProofLabel
+          : `${input.activeProofCode} · ${cleanProofLabel}`
+        : input.activeProofCode
+      : 'None (neutral composition)';
+
+    return {
+      actionType: 'generate',
+      kicker: 'Editorial Checkpoint · Generation Release',
+      title: 'Confirm Studio Lift',
+      summary:
+        'Review the bound creative inputs, approved Tailor proof, and usage allowance before starting inference.',
+      confirmLabel: 'Confirm & Lift Issue',
+      cancelLabel: 'Return to Draft',
+      scopeToken,
+      consequenceNotice:
+        'Consumes generation allowance according to actual model usage recorded upon completion.',
+      facts: [
+        {
+          label: 'Premise',
+          value: trimmedPremise
+            ? trimmedPremise.slice(0, 120) + (trimmedPremise.length > 120 ? '…' : '')
+            : 'Staged visual references',
+        },
+        {
+          label: 'Active Tailor Proof',
+          value: proofText,
+          emphasis: input.activeProofCode ? 'positive' : 'neutral',
+        },
+        {
+          label: 'Effort & Grounding',
+          value: `${input.effortMode} · ${input.outputType || 'Zine'} · ${
+            input.useSearchGrounding ? 'Web grounding on' : 'No web search'
+          }`,
+        },
+        {
+          label: 'Bound Context',
+          value: `${input.boundReferencesCount} staged reference${
+            input.boundReferencesCount === 1 ? '' : 's'
+          }`,
+        },
+        {
+          label: 'Allowance & Funding',
+          value: `${input.fundingModeLabel} · ${input.estimatedAllowanceLabel}`,
+          emphasis: 'caution',
+        },
+      ],
+      blockers,
+      warnings,
+      canProceed: blockers.length === 0,
+    };
+  }
+
+  if (input.actionType === 'publish') {
+    const isExternal = input.visibility === 'public' || input.visibility === 'unlisted';
+    const visibilityLabels: Record<PublicationVisibility, string> = {
+      public: 'Public — Listed in Proscenium & embeddable',
+      unlisted: 'Unlisted — Accessible via direct token link',
+      shared: 'Shared — Accessible via direct share link',
+      clique: 'Clique — Restricted to invited circle',
+      private: 'Private — Author workspace only',
+    };
+
+    return {
+      actionType: 'publish',
+      kicker: 'Editorial Checkpoint · Public Aperture Release',
+      title: isExternal ? 'Confirm External Publication' : 'Confirm Visibility Change',
+      summary:
+        'Verify target visibility, disclosed references, and Public Aperture redactions before releasing this edition.',
+      confirmLabel: isExternal ? 'Release Through Public Aperture' : 'Save Visibility',
+      cancelLabel: 'Keep Editing',
+      scopeToken,
+      consequenceNotice: isExternal
+        ? 'Exposes only Public Aperture fields and approved sources; private Pocket notes, Tailor directives, and provider settings remain withheld.'
+        : 'Revokes or restricts external reader access for this edition.',
+      facts: [
+        {
+          label: 'Edition',
+          value: input.zineTitle || 'Untitled Edition',
+        },
+        {
+          label: 'Target Visibility',
+          value: visibilityLabels[input.visibility] || input.visibility,
+          emphasis: isExternal ? 'caution' : 'positive',
+        },
+        {
+          label: 'Canonical Route',
+          value: input.canonicalRoute,
+        },
+        {
+          label: 'Public Aperture Boundary',
+          value: `${input.apertureReport.publicPlatesCount} public plates · ${input.apertureReport.disclosedSourcesCount} disclosed sources · ${input.apertureReport.withheldPrivateItemsCount} private items withheld`,
+          emphasis: 'positive',
+        },
+        {
+          label: 'Reader Permissions',
+          value: `${input.allowComments ? 'Annotations open' : 'Annotations off'} · ${
+            input.allowDownload ? 'PDF download enabled' : 'PDF download disabled'
+          }`,
+        },
+      ],
+      blockers,
+      warnings,
+      canProceed: blockers.length === 0,
+    };
+  }
+
+  // 'subscribe'
+  if (!input.accountEmailOrHandle) {
+    blockers.push('Sign in with a verified account before opening Stripe Checkout.');
+  }
+  if (!input.checkoutReady) {
+    warnings.push(
+      'Online Stripe checkout is currently offline in this environment; confirming will report live readiness without charging you.'
+    );
+  }
+
+  return {
+    actionType: 'subscribe',
+    kicker: 'Editorial Checkpoint · Financial Commitment',
+    title: `Review ${input.planName}`,
+    summary:
+      'Confirm the exact price, billing cadence, and terms before leaving Mimi for Stripe Checkout.',
+    confirmLabel: `Proceed to Checkout (${input.priceDisplay})`,
+    cancelLabel: 'Cancel',
+    scopeToken,
+    consequenceNotice:
+      'Opens Stripe Checkout for this single selected offer. Approving here does not authorize any other plan or automated charge.',
+    facts: [
+      {
+        label: 'Selected Offer',
+        value: input.planName,
+      },
+      {
+        label: 'Exact Price',
+        value: `${input.priceDisplay} · ${input.billingIntervalLabel}`,
+        emphasis: 'caution',
+      },
+      {
+        label: 'Billing Terms',
+        value: input.renewalTerms,
+      },
+      {
+        label: 'Account Binding',
+        value: input.accountEmailOrHandle || 'Sign-in required before checkout',
+        emphasis: input.accountEmailOrHandle ? 'positive' : 'caution',
+      },
+    ],
+    blockers,
+    warnings,
+    canProceed: blockers.length === 0,
+  };
+}
+
+export function getAuthorizedOperationRecords(): AuthorizedOperationRecord[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(OPERATION_LEDGER_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordAuthorizedOperation(params: {
+  spec: EditorialCheckpointSpec;
+  subjectLabel: string;
+}): AuthorizedOperationRecord {
+  const record: AuthorizedOperationRecord = {
+    id: `op_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    scopeToken: params.spec.scopeToken,
+    actionType: params.spec.actionType,
+    authorizedAt: new Date().toISOString(),
+    subjectLabel: params.subjectLabel,
+    estimatedConsequence: params.spec.consequenceNotice,
+    status: 'authorized',
+  };
+
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const existing = getAuthorizedOperationRecords();
+      const next = [record, ...existing].slice(0, 40);
+      localStorage.setItem(OPERATION_LEDGER_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors in restricted frames
+    }
+  }
+
+  return record;
+}
+
+export function reconcileOperationResult(
+  operationId: string,
+  outcome: {
+    status: 'completed' | 'failed';
+    actualResultSummary: string;
+    actualUsageCostUsd?: number | null;
+  }
+): AuthorizedOperationRecord | null {
+  const existing = getAuthorizedOperationRecords();
+  let updatedRecord: AuthorizedOperationRecord | null = null;
+  const next = existing.map((rec) => {
+    if (rec.id !== operationId) return rec;
+    updatedRecord = {
+      ...rec,
+      status: outcome.status,
+      actualResultSummary: outcome.actualResultSummary,
+      actualUsageCostUsd: outcome.actualUsageCostUsd ?? null,
+      completedAt: new Date().toISOString(),
+    };
+    return updatedRecord;
+  });
+
+  if (typeof localStorage !== 'undefined' && updatedRecord) {
+    try {
+      localStorage.setItem(OPERATION_LEDGER_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  return updatedRecord;
+}
+
+/**
+ * Verifies that a checkpoint authorization record applies strictly to its own
+ * action type and scope token (never authorizing unrelated operations).
+ */
+export function isOperationAuthorizedForAction(
+  record: AuthorizedOperationRecord | null | undefined,
+  expectedActionType: EditorialCheckpointAction,
+  expectedScopeToken: string
+): boolean {
+  if (!record) return false;
+  return (
+    record.actionType === expectedActionType &&
+    record.scopeToken === expectedScopeToken
+  );
+}
