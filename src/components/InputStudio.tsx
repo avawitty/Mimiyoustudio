@@ -39,6 +39,9 @@ import {
   MaterialIndexEntry,
   MaterialReferenceIntent,
   EditReport,
+  UniversalReference,
+  ConcordanceManifestEntry,
+  EditorialThesis,
 } from '../types';
 import {
   buildVerifiedReferenceItem,
@@ -70,6 +73,8 @@ import {
   getAccountDefaultTreatment,
   getLocalWardrobeItems,
   getLocalSavedEdits,
+  getLocalScryFindings,
+  getLocalDossier,
 } from '../services/localArchive';
 import {
   buildStarTagCatalog,
@@ -218,6 +223,20 @@ import {
   resolveStudioAnchorsAndTopicTags,
   resolveStudioSpecimensAndTokens,
 } from '../utils/studioSubmissionCompiler';
+import {
+  compileUniversalReferences,
+  ConcordanceLibrarySnapshot,
+  createUniversalReference,
+} from '../utils/universalReferenceCompiler';
+import {
+  compileEditorialThesis,
+  formatEditorialThesisPromptBlock,
+} from '../utils/editorialRelevanceEngine';
+import {
+  compileAestheticSignature,
+  loadSignatureSignalOverrides,
+} from '../utils/signatureCompiler';
+import { getLocalConcordanceMotifs } from '../utils/continuumMotifLineage';
 
 const SPECTRAL_PROMPTS = [
   'What’s a question your too scared to ask?',
@@ -244,6 +263,9 @@ interface InputStudioProps {
       activeReferenceBindings?: ReferenceBinding[];
       materialReferences?: MaterialReference[];
       materialIndex?: MaterialIndexEntry[];
+      concordanceReferences?: UniversalReference[];
+      concordanceManifest?: ConcordanceManifestEntry[];
+      editorialThesis?: EditorialThesis;
       facadeUrl?: string | null;
       accessions?: Accession[];
       touchpoints?: SemioticTouchpoint[];
@@ -786,6 +808,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [activeAnchorIds, setActiveAnchorIds] = useState<string[]>([]);
   const [activeReferenceBindings, setActiveReferenceBindings] = useState<ReferenceBinding[]>([]);
   const [activeMaterialReferences, setActiveMaterialReferences] = useState<MaterialReference[]>([]);
+  const [activeConcordanceReferences, setActiveConcordanceReferences] = useState<UniversalReference[]>([]);
   const [isMaterialRefDrawerOpen, setIsMaterialRefDrawerOpen] = useState(false);
   const [wardrobeLibrary, setWardrobeLibrary] = useState<WardrobeItem[]>(() =>
     getLocalWardrobeItems(uid)
@@ -793,6 +816,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [savedEditLibrary, setSavedEditLibrary] = useState<EditReport[]>(() =>
     getLocalSavedEdits(uid)
   );
+  const [concordanceRefreshTick, setConcordanceRefreshTick] = useState(0);
   const [editionSonicSpec, setEditionSonicSpec] = useState<
     import('../types/sonicSignature').SonicColophonSpec | null
   >(null);
@@ -807,14 +831,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setEditionPresentation(loadTailorPresentationDefault(uid));
     setWardrobeLibrary(getLocalWardrobeItems(uid));
     setSavedEditLibrary(getLocalSavedEdits(uid));
+    setConcordanceRefreshTick((t) => t + 1);
   }, [uid]);
 
   useEffect(() => {
-    if (isMaterialRefDrawerOpen) {
+    if (isMaterialRefDrawerOpen || isReceiptOpen) {
       setWardrobeLibrary(getLocalWardrobeItems(uid));
       setSavedEditLibrary(getLocalSavedEdits(uid));
+      setConcordanceRefreshTick((t) => t + 1);
     }
-  }, [isMaterialRefDrawerOpen, uid]);
+  }, [isMaterialRefDrawerOpen, isReceiptOpen, uid]);
 
   useEffect(() => {
     const targetUserId = user?.uid || 'guest';
@@ -1588,6 +1614,86 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     [activeMaterialReferences, input, wardrobeLibrary, savedEditLibrary]
   );
 
+  // Full Concordance Library Snapshot across all chambers (read on-demand, never dumped indiscriminately)
+  const concordanceLibrary: ConcordanceLibrarySnapshot = useMemo(() => {
+    const treatments = getLocalTreatmentRecipes(uid);
+    const scryFindings = getLocalScryFindings(uid);
+    const linguisticSignature = getLocalLinguisticSignature(uid);
+    const dossier = getLocalDossier(uid);
+    const motifs = getLocalConcordanceMotifs(uid);
+    const previousZines = getLocalZines(uid);
+    const aestheticSignature = compileAestheticSignature({
+      wardrobeItems: wardrobeLibrary,
+      edits: savedEditLibrary,
+      treatments,
+      linguisticSignature,
+      scryFindings,
+      zines: previousZines,
+      dossier,
+      overrides: loadSignatureSignalOverrides(uid),
+    });
+    return {
+      wardrobeItems: wardrobeLibrary,
+      edits: savedEditLibrary,
+      pocketItems: getLocalPocket(uid),
+      specimens: allSpecimens,
+      treatments,
+      scryFindings,
+      linguisticSignature,
+      aestheticSignature,
+      previousZines,
+      motifs,
+    };
+  }, [uid, wardrobeLibrary, savedEditLibrary, allSpecimens, concordanceRefreshTick]);
+
+  // Unified Concordance Reference Compilation (Wardrobe + Edit + Darkroom + Scry + Scribe + Signature + Zines + Motifs)
+  const compiledConcordance = useMemo(() => {
+    const bridgedMaterials: UniversalReference[] = activeMaterialReferences.map((m) =>
+      createUniversalReference({
+        referenceId: m.referenceId,
+        sourceType: m.sourceType,
+        sourceId: m.sourceId,
+        sourceVersion: m.sourceVersion,
+        displayLabel: m.displayLabel,
+        aliasToken: m.aliasToken,
+        intent: m.intent,
+        fidelity: m.fidelity,
+        authorizedFields: [
+          ...(m.includeMetadata ? (['metadata'] as const) : []),
+          ...(m.includeImages ? (['images'] as const) : []),
+          ...(m.includeCommentary ? (['commentary'] as const) : []),
+          'directives',
+        ],
+        selectedItemIds: m.selectedItemIds,
+        targetInstruments: m.targetInstruments,
+        publicationPermission: m.publicationPermission,
+      })
+    );
+    const combinedRefs: UniversalReference[] = [...bridgedMaterials];
+    for (const cref of activeConcordanceReferences) {
+      if (!combinedRefs.some((r) => r.sourceType === cref.sourceType && r.sourceId === cref.sourceId)) {
+        combinedRefs.push(cref);
+      }
+    }
+    return compileUniversalReferences({
+      references: combinedRefs,
+      promptText: input,
+      library: concordanceLibrary,
+    });
+  }, [activeMaterialReferences, activeConcordanceReferences, input, concordanceLibrary]);
+
+  // Pre-generation Editorial Thesis (Domain Detection + Anti-Leakage Guardrails)
+  const compiledEditorialThesis = useMemo(
+    () =>
+      compileEditorialThesis({
+        inquiryText: input || SPECTRAL_PROMPTS[promptIndex],
+        tone: selectedTone,
+        desiredOutput: outputType,
+        concordanceManifest: compiledConcordance.manifest,
+      }),
+    [input, promptIndex, selectedTone, outputType, compiledConcordance.manifest]
+  );
+
   // Compiled Studio Session State (Pure Compiler)
   const activePresetObj = protocolPresets.find((p) => p.id === protocolPresetId) || null;
   const compiledSession = useMemo(
@@ -1813,8 +1919,31 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         if (Array.isArray(parsed.materialReferences) && parsed.materialReferences.length > 0) {
           setActiveMaterialReferences(parsed.materialReferences);
         }
+        if (Array.isArray(parsed.concordanceReferences) && parsed.concordanceReferences.length > 0) {
+          setActiveConcordanceReferences(parsed.concordanceReferences);
+        }
       } catch {}
     }
+
+    // Consume pending Concordance references staged from Continuum Motifs or other chambers
+    try {
+      const pendingConcordanceRaw = sessionStorage.getItem('mimi_pending_studio_concordance_refs');
+      if (pendingConcordanceRaw) {
+        sessionStorage.removeItem('mimi_pending_studio_concordance_refs');
+        const incoming: UniversalReference[] = JSON.parse(pendingConcordanceRaw);
+        if (Array.isArray(incoming) && incoming.length > 0) {
+          setActiveConcordanceReferences((prev) => {
+            const next = [...prev];
+            for (const ref of incoming) {
+              if (!next.some((r) => r.sourceType === ref.sourceType && r.sourceId === ref.sourceId)) {
+                next.push(ref);
+              }
+            }
+            return next;
+          });
+        }
+      }
+    } catch {}
 
     // Consume structured Wardrobe / Edit material references sent from Wardrobe or The Edit chambers
     const pendingMaterialRefsRaw = localStorage.getItem('mimi_pending_studio_material_refs');
@@ -1906,10 +2035,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       const custom = ev as CustomEvent<{
         starTag?: string;
         promptText?: string;
+        prompt?: string;
         scryBinding?: any;
         materialReferences?: MaterialReference[];
+        concordanceReferences?: UniversalReference[];
       }>;
-      const promptText = custom.detail?.promptText || localStorage.getItem('mimi_pending_studio_prompt');
+      const promptText =
+        custom.detail?.promptText ||
+        custom.detail?.prompt ||
+        localStorage.getItem('mimi_pending_studio_prompt');
       if (promptText) {
         localStorage.removeItem('mimi_pending_studio_prompt');
         setInput(promptText);
@@ -1931,6 +2065,17 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         setActiveMaterialReferences((prev) => {
           const next = [...prev];
           for (const ref of custom.detail.materialReferences as MaterialReference[]) {
+            if (!next.some((r) => r.sourceType === ref.sourceType && r.sourceId === ref.sourceId)) {
+              next.push(ref);
+            }
+          }
+          return next;
+        });
+      }
+      if (Array.isArray(custom.detail?.concordanceReferences) && custom.detail.concordanceReferences.length > 0) {
+        setActiveConcordanceReferences((prev) => {
+          const next = [...prev];
+          for (const ref of custom.detail.concordanceReferences as UniversalReference[]) {
             if (!next.some((r) => r.sourceType === ref.sourceType && r.sourceId === ref.sourceId)) {
               next.push(ref);
             }
@@ -2423,10 +2568,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       latestPalimpsest.originalDirective
     );
 
-    const materialPromptSuffix = compiledMaterialContext.promptBlock
+    const thesisPromptHeader = formatEditorialThesisPromptBlock(compiledEditorialThesis);
+    const concordancePromptSuffix = compiledConcordance.promptBlock
+      ? `\n\n${compiledConcordance.promptBlock}`
+      : compiledMaterialContext.promptBlock
       ? `\n\n${compiledMaterialContext.promptBlock}`
       : '';
-    const finalPromptWithDirective = `${finalPrompt}${materialPromptSuffix}\n\n[PALIMPSEST DIRECTIVE // §2.1 EDITION ${directiveProvenance.editionRoman} · ${directiveProvenance.revisionStatus.toUpperCase()} v${directiveProvenance.directiveVersion}]\nDirective: ${directiveProvenance.directive}\nDecree: "${directiveProvenance.decree}"`;
+    const finalPromptWithDirective = `${thesisPromptHeader}\n\n${finalPrompt}${concordancePromptSuffix}\n\n[PALIMPSEST DIRECTIVE // §2.1 EDITION ${directiveProvenance.editionRoman} · ${directiveProvenance.revisionStatus.toUpperCase()} v${directiveProvenance.directiveVersion}]\nDirective: ${directiveProvenance.directive}\nDecree: "${directiveProvenance.decree}"`;
 
     const effectiveStudioTreatment = activeTreatment || accountDefaultTreatment;
     const treatmentSnapshot: TreatmentRecipe | null = effectiveStudioTreatment
@@ -2484,6 +2632,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         activeReferenceBindings: referenceAuthResult.authorizedBindings,
         materialReferences: compiledMaterialContext.resolved.map((r) => r.reference),
         materialIndex: compiledMaterialContext.materialIndex,
+        concordanceReferences: compiledConcordance.resolved.map((r) => r.reference),
+        concordanceManifest: compiledConcordance.manifest,
+        editorialThesis: compiledEditorialThesis,
         facadeUrl: resolvedFacadeUrl,
         accessions: derivedAccessions,
         touchpoints: derivedTouchpoints,
@@ -4019,7 +4170,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         uid={uid}
       />
 
-      {/* Continuum Drawer (Link earlier zine issues from user archive as context) */}
+      {/* Continuum Drawer (Link earlier zine issues & motifs from user archive as context) */}
       <ContinuumDrawer
         isOpen={isContinuumDrawerOpen}
         onClose={() => setIsContinuumDrawerOpen(false)}
@@ -4028,6 +4179,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           setSelectedContinuumIds((prev) =>
             prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
           );
+        }}
+        onSelectMotifCallback={(reference, promptSeed) => {
+          setActiveConcordanceReferences((prev) =>
+            prev.some((r) => r.sourceType === reference.sourceType && r.sourceId === reference.sourceId)
+              ? prev
+              : [...prev, reference]
+          );
+          setInput((prev) => (prev.trim() ? `${prev.trim()}\n${promptSeed}` : promptSeed));
         }}
         uid={uid}
       />
@@ -4049,7 +4208,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         uid={uid}
       />
 
-      {/* Wardrobe & The Edit Material Reference Picker Drawer */}
+      {/* Universal Reference Compiler & Material Reference Picker Drawer */}
       <StudioMaterialReferenceDrawer
         isOpen={isMaterialRefDrawerOpen}
         onClose={() => setIsMaterialRefDrawerOpen(false)}
@@ -4073,6 +4232,24 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             prev.filter((r) => r.referenceId !== referenceId)
           )
         }
+        concordanceLibrary={concordanceLibrary}
+        concordanceReferences={activeConcordanceReferences}
+        onAddConcordanceRef={(ref) =>
+          setActiveConcordanceReferences((prev) =>
+            prev.some((r) => r.sourceType === ref.sourceType && r.sourceId === ref.sourceId)
+              ? prev
+              : [...prev, ref]
+          )
+        }
+        onUpdateConcordanceRef={(referenceId, patch) =>
+          setActiveConcordanceReferences((prev) =>
+            prev.map((r) => (r.referenceId === referenceId ? { ...r, ...patch } : r))
+          )
+        }
+        onRemoveConcordanceRef={(referenceId) => {
+          setActiveConcordanceReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
+          setActiveMaterialReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
+        }}
         onInsertAliasIntoPrompt={(aliasToken) =>
           setInput((prev) =>
             prev.includes(aliasToken)
@@ -4095,6 +4272,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         activeProofCode={activeApprovedProofCode}
         activeProofLabel={activeTasteVersion?.label || null}
         pocketGrantLabels={resolvedStudioRefs.resolvedReferenceBindings.filter(b => b.pocketSource && b.influenceStrength > 0 && !rawModeActive).map(b => b.objectName)}
+        concordanceManifest={compiledConcordance.manifest}
+        editorialThesis={compiledEditorialThesis}
+        onRemoveConcordanceRef={(referenceId) => {
+          setActiveConcordanceReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
+          setActiveMaterialReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
+        }}
         onProceedToBind={() => {
           setIsReceiptOpen(false);
           handleRequestLift();

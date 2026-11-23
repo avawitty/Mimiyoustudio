@@ -4,6 +4,7 @@ import type {
   MaterialReference,
   MaterialReferenceFidelity,
   MaterialReferenceIntent,
+  UniversalReference,
   WardrobeItem,
 } from '../types';
 import {
@@ -16,6 +17,11 @@ import {
   MATERIAL_REFERENCE_FIDELITY_OPTIONS,
   MATERIAL_REFERENCE_INTENTS,
 } from '../utils/materialReferenceResolver';
+import {
+  buildEntityAlias,
+  ConcordanceLibrarySnapshot,
+  createUniversalReference,
+} from '../utils/universalReferenceCompiler';
 import { Check, Layers, Search, Shirt, Sliders, X } from 'lucide-react';
 
 interface StudioMaterialReferenceDrawerProps {
@@ -28,6 +34,11 @@ interface StudioMaterialReferenceDrawerProps {
   onUpdateReference: (referenceId: string, patch: Partial<MaterialReference>) => void;
   onRemoveReference: (referenceId: string) => void;
   onInsertAliasIntoPrompt?: (aliasToken: string) => void;
+  concordanceLibrary?: ConcordanceLibrarySnapshot;
+  concordanceReferences?: UniversalReference[];
+  onAddConcordanceRef?: (ref: UniversalReference) => void;
+  onUpdateConcordanceRef?: (referenceId: string, patch: Partial<UniversalReference>) => void;
+  onRemoveConcordanceRef?: (referenceId: string) => void;
 }
 
 export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDrawerProps> = ({
@@ -40,8 +51,13 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
   onUpdateReference,
   onRemoveReference,
   onInsertAliasIntoPrompt,
+  concordanceLibrary,
+  concordanceReferences = [],
+  onAddConcordanceRef,
+  onUpdateConcordanceRef,
+  onRemoveConcordanceRef,
 }) => {
-  const [tab, setTab] = useState<'wardrobe' | 'edits' | 'active'>('wardrobe');
+  const [tab, setTab] = useState<'wardrobe' | 'edits' | 'concordance' | 'active'>('wardrobe');
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
 
@@ -144,14 +160,14 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
           <div
             role="tablist"
             aria-label="Reference sources"
-            className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10"
+            className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10"
           >
             <button
               type="button"
               role="tab"
               aria-selected={tab === 'wardrobe'}
               onClick={() => setTab('wardrobe')}
-              className={`px-3 py-2 rounded-md font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-2 py-2 rounded-md font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
                 tab === 'wardrobe'
                   ? 'bg-white dark:bg-zinc-900 text-[#141413] dark:text-white font-semibold'
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-[#141413] dark:hover:text-white'
@@ -164,26 +180,40 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
               role="tab"
               aria-selected={tab === 'edits'}
               onClick={() => setTab('edits')}
-              className={`px-3 py-2 rounded-md font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-2 py-2 rounded-md font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
                 tab === 'edits'
                   ? 'bg-white dark:bg-zinc-900 text-[#141413] dark:text-white font-semibold'
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-[#141413] dark:hover:text-white'
               }`}
             >
-              The Edit ({edits.length})
+              Edit ({edits.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'concordance'}
+              data-testid="studio-ref-tab-concordance"
+              onClick={() => setTab('concordance')}
+              className={`px-2 py-2 rounded-md font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                tab === 'concordance'
+                  ? 'bg-white dark:bg-zinc-900 text-[#141413] dark:text-white font-semibold'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-[#141413] dark:hover:text-white'
+              }`}
+            >
+              Chambers
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={tab === 'active'}
               onClick={() => setTab('active')}
-              className={`px-3 py-2 rounded-md font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-2 py-2 rounded-md font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
                 tab === 'active'
                   ? 'bg-white dark:bg-zinc-900 text-[#0D7A53] dark:text-emerald-400 font-semibold'
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-[#141413] dark:hover:text-white'
               }`}
             >
-              Bound ({activeReferences.length})
+              Bound ({activeReferences.length + concordanceReferences.length})
             </button>
           </div>
 
@@ -550,17 +580,366 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
             </>
           )}
 
+          {tab === 'concordance' && (
+            <div className="space-y-5" data-testid="concordance-chambers-picker">
+              {/* Darkroom Treatments */}
+              <div className="space-y-2">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                  Darkroom Treatments · Explicit Opt-In ({concordanceLibrary?.treatments?.length || 0})
+                </div>
+                {(concordanceLibrary?.treatments || []).slice(0, 8).map((tr) => {
+                  const bound = concordanceReferences.find(
+                    (r) => r.sourceType === 'darkroom_treatment' && r.sourceId === tr.id
+                  );
+                  const alias = buildEntityAlias('darkroom_treatment', tr.name, tr.catalogueCode);
+                  return (
+                    <div
+                      key={tr.id}
+                      className={`p-3.5 rounded-xl border ${
+                        bound
+                          ? 'border-[#0D7A53] bg-[#0D7A53]/[0.06] dark:bg-emerald-950/30'
+                          : 'border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900/60'
+                      } space-y-2`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
+                            {alias} · {tr.catalogueCode || 'TN'} · v{tr.version || 1}
+                          </div>
+                          <p className="font-serif italic text-base truncate">{tr.name}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (bound && onRemoveConcordanceRef) {
+                              onRemoveConcordanceRef(bound.referenceId);
+                            } else if (onAddConcordanceRef) {
+                              onAddConcordanceRef(
+                                createUniversalReference({
+                                  sourceType: 'darkroom_treatment',
+                                  sourceId: tr.id,
+                                  sourceVersion: tr.version || 1,
+                                  displayLabel: tr.name,
+                                  aliasToken: alias,
+                                  intent: 'composition',
+                                  fidelity: 'interpretive',
+                                  authorizedFields: ['metadata', 'directives'],
+                                  publicationPermission: true,
+                                  strength: 75,
+                                })
+                              );
+                            }
+                          }}
+                          className={`px-3 py-1 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                            bound
+                              ? 'bg-[#0D7A53] text-white'
+                              : 'border border-black/20 dark:border-white/20 hover:border-[#0D7A53]'
+                          }`}
+                        >
+                          {bound ? 'Bound' : 'Attach'}
+                        </button>
+                      </div>
+                      {bound && onUpdateConcordanceRef && (
+                        <div className="flex items-center gap-3 pt-1 font-mono text-[10px]">
+                          <span className="text-zinc-500">Strength: {bound.strength ?? 75}%</span>
+                          <input
+                            type="range"
+                            min={10}
+                            max={100}
+                            step={5}
+                            value={bound.strength ?? 75}
+                            onChange={(e) =>
+                              onUpdateConcordanceRef(bound.referenceId, {
+                                strength: Number(e.target.value),
+                              })
+                            }
+                            aria-label={`Treatment strength for ${tr.name}`}
+                            className="flex-1 accent-[#0D7A53]"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Scry Research Findings */}
+              <div className="space-y-2">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                  Scry Research Findings ({concordanceLibrary?.scryFindings?.length || 0})
+                </div>
+                {(concordanceLibrary?.scryFindings || []).slice(0, 6).map((f) => {
+                  const bound = concordanceReferences.find(
+                    (r) => r.sourceType === 'scry_finding' && r.sourceId === f.id
+                  );
+                  const alias = buildEntityAlias('scry_finding', f.title);
+                  return (
+                    <div
+                      key={f.id}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                        bound
+                          ? 'border-[#0D7A53] bg-[#0D7A53]/[0.06] dark:bg-emerald-950/30'
+                          : 'border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900/60'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
+                          {alias} · Scry
+                        </div>
+                        <p className="font-serif italic text-sm truncate">{f.title}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (bound && onRemoveConcordanceRef) {
+                            onRemoveConcordanceRef(bound.referenceId);
+                          } else if (onAddConcordanceRef) {
+                            onAddConcordanceRef(
+                              createUniversalReference({
+                                sourceType: 'scry_finding',
+                                sourceId: f.id,
+                                sourceVersion: 1,
+                                displayLabel: f.title,
+                                aliasToken: alias,
+                                intent: 'research',
+                                fidelity: 'literal',
+                                authorizedFields: ['metadata', 'research', 'directives'],
+                                publicationPermission: true,
+                              })
+                            );
+                          }
+                        }}
+                        className={`px-3 py-1 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer shrink-0 ${
+                          bound
+                            ? 'bg-[#0D7A53] text-white'
+                            : 'border border-black/20 dark:border-white/20 hover:border-[#0D7A53]'
+                        }`}
+                      >
+                        {bound ? 'Bound' : 'Attach'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* 6-Dimension Aesthetic Signature */}
+              {concordanceLibrary?.aestheticSignature && (
+                <div className="space-y-2">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Approved Aesthetic Signature Dimensions
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {Object.values(concordanceLibrary.aestheticSignature.dimensions).map((dim) => {
+                      const bound = concordanceReferences.find(
+                        (r) => r.sourceType === 'signature_dimension' && r.sourceId === dim.key
+                      );
+                      return (
+                        <div
+                          key={dim.key}
+                          className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                            bound
+                              ? 'border-[#0D7A53] bg-[#0D7A53]/[0.06] dark:bg-emerald-950/30'
+                              : 'border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900/60'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
+                              {dim.aliasToken}
+                            </div>
+                            <p className="text-xs font-medium truncate">{dim.title}</p>
+                            <p className="font-mono text-[9px] text-zinc-500 tabular-nums">
+                              {dim.approvedCount} approved · {dim.proposedCount} proposed
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (bound && onRemoveConcordanceRef) {
+                                onRemoveConcordanceRef(bound.referenceId);
+                              } else if (onAddConcordanceRef) {
+                                onAddConcordanceRef(
+                                  createUniversalReference({
+                                    sourceType: 'signature_dimension',
+                                    sourceId: dim.key,
+                                    sourceVersion: 1,
+                                    displayLabel: dim.title,
+                                    aliasToken: dim.aliasToken,
+                                    intent: dim.key === 'visual' ? 'composition' : 'narrative',
+                                    fidelity: 'interpretive',
+                                    authorizedFields: ['metadata', 'directives'],
+                                    publicationPermission: false,
+                                  })
+                                );
+                              }
+                            }}
+                            className={`px-2.5 py-1 rounded-lg font-mono text-[9.5px] uppercase tracking-wider cursor-pointer shrink-0 ${
+                              bound
+                                ? 'bg-[#0D7A53] text-white'
+                                : 'border border-black/20 dark:border-white/20 hover:border-[#0D7A53]'
+                            }`}
+                          >
+                            {bound ? 'Bound' : 'Attach'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Previous Zines & Continuum Motifs */}
+              <div className="space-y-2">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                  Previous Zines ({concordanceLibrary?.previousZines?.length || 0}) &amp; Motifs ({concordanceLibrary?.motifs?.length || 0})
+                </div>
+                {(concordanceLibrary?.motifs || []).slice(0, 5).map((m) => {
+                  const bound = concordanceReferences.find(
+                    (r) => r.sourceType === 'motif' && r.sourceId === m.id
+                  );
+                  return (
+                    <div
+                      key={m.id}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                        bound
+                          ? 'border-[#0D7A53] bg-[#0D7A53]/[0.06] dark:bg-emerald-950/30'
+                          : 'border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900/60'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
+                          {m.motifCode} · {m.aliasToken}
+                        </div>
+                        <p className="font-serif italic text-sm truncate">{m.title}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (bound && onRemoveConcordanceRef) {
+                            onRemoveConcordanceRef(bound.referenceId);
+                          } else if (onAddConcordanceRef) {
+                            onAddConcordanceRef(
+                              createUniversalReference({
+                                sourceType: 'motif',
+                                sourceId: m.id,
+                                sourceVersion: Math.max(1, m.appearances.length),
+                                displayLabel: `${m.motifCode} · ${m.title}`,
+                                aliasToken: m.aliasToken,
+                                intent: 'narrative',
+                                fidelity: 'interpretive',
+                                authorizedFields: ['metadata', 'directives'],
+                                publicationPermission: true,
+                                motifAction: 'echo',
+                              })
+                            );
+                          }
+                        }}
+                        className={`px-3 py-1 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer shrink-0 ${
+                          bound
+                            ? 'bg-[#0D7A53] text-white'
+                            : 'border border-black/20 dark:border-white/20 hover:border-[#0D7A53]'
+                        }`}
+                      >
+                        {bound ? 'Bound' : 'Attach'}
+                      </button>
+                    </div>
+                  );
+                })}
+                {(concordanceLibrary?.previousZines || []).slice(0, 6).map((z) => {
+                  const bound = concordanceReferences.find(
+                    (r) => r.sourceType === 'previous_zine' && r.sourceId === z.id
+                  );
+                  const alias = buildEntityAlias('previous_zine', z.title, z.slug);
+                  return (
+                    <div
+                      key={z.id}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                        bound
+                          ? 'border-[#0D7A53] bg-[#0D7A53]/[0.06] dark:bg-emerald-950/30'
+                          : 'border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900/60'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
+                          {alias} · Previous Zine · Rev {z.revisionNumber || 1}
+                        </div>
+                        <p className="font-serif italic text-sm truncate">{z.title}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (bound && onRemoveConcordanceRef) {
+                            onRemoveConcordanceRef(bound.referenceId);
+                          } else if (onAddConcordanceRef) {
+                            onAddConcordanceRef(
+                              createUniversalReference({
+                                sourceType: 'previous_zine',
+                                sourceId: z.id,
+                                sourceVersion: z.revisionNumber || 1,
+                                displayLabel: z.title,
+                                aliasToken: alias,
+                                intent: 'narrative',
+                                fidelity: 'interpretive',
+                                authorizedFields: ['metadata', 'directives'],
+                                publicationPermission: Boolean(z.isPublic),
+                              })
+                            );
+                          }
+                        }}
+                        className={`px-3 py-1 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer shrink-0 ${
+                          bound
+                            ? 'bg-[#0D7A53] text-white'
+                            : 'border border-black/20 dark:border-white/20 hover:border-[#0D7A53]'
+                        }`}
+                      >
+                        {bound ? 'Bound' : 'Attach'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {tab === 'active' && (
             <>
-              {activeReferences.length === 0 ? (
+              {activeReferences.length === 0 && concordanceReferences.length === 0 ? (
                 <div className="p-8 text-center border border-dashed border-black/15 dark:border-white/15 rounded-xl space-y-2">
                   <Sliders size={22} className="mx-auto text-zinc-400" />
                   <p className="font-serif italic text-sm text-zinc-600 dark:text-zinc-400">
-                    No material references bound to this Studio session yet.
+                    No Concordance or material references bound to this Studio session yet.
                   </p>
                 </div>
               ) : (
-                activeReferences.map((ref) => (
+                <>
+                  {concordanceReferences.map((cref) => (
+                    <div
+                      key={cref.referenceId}
+                      className="p-4 rounded-xl border border-black/15 dark:border-white/15 bg-white dark:bg-zinc-900/70 flex items-start justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
+                          {cref.sourceType.replace(/_/g, ' ').toUpperCase()} · {cref.aliasToken || cref.sourceId} · v{cref.sourceVersion}
+                        </div>
+                        <h3 className="font-serif italic text-base truncate">
+                          {cref.displayLabel || cref.sourceId}
+                        </h3>
+                        <p className="font-mono text-[9.5px] text-zinc-500">
+                          Intent: {cref.intent} · Fidelity: {cref.fidelity}
+                          {typeof cref.strength === 'number' ? ` · Strength ${cref.strength}%` : ''}
+                        </p>
+                      </div>
+                      {onRemoveConcordanceRef && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveConcordanceRef(cref.referenceId)}
+                          className="text-xs font-mono text-zinc-500 hover:text-red-600 cursor-pointer shrink-0"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {activeReferences.map((ref) => (
                   <div
                     key={ref.referenceId}
                     className="p-4 rounded-xl border border-black/15 dark:border-white/15 bg-white dark:bg-zinc-900/70 space-y-3"
@@ -683,7 +1062,8 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
                       </label>
                     </div>
                   </div>
-                ))
+                  ))}
+                </>
               )}
             </>
           )}
@@ -692,7 +1072,7 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
         {/* Footer */}
         <div className="px-6 py-4 border-t border-black/10 dark:border-white/10 flex items-center justify-between bg-[#F4F0E8] dark:bg-zinc-950">
           <div className="font-mono text-[10px] tabular-nums text-zinc-600 dark:text-zinc-400">
-            {activeReferences.length} active reference{activeReferences.length === 1 ? '' : 's'} · Stable ID resolution
+            {activeReferences.length + concordanceReferences.length} active reference{activeReferences.length + concordanceReferences.length === 1 ? '' : 's'} · Stable ID resolution
           </div>
           <button
             type="button"

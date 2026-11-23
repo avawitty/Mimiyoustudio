@@ -13,6 +13,7 @@ import {
   ChevronUp,
   BookOpen,
   ArrowUpRight,
+  Download,
 } from 'lucide-react';
 import { addToPocket } from '../services/firebase';
 import { generateContemplativeMirrorReading } from '../services/geminiService';
@@ -21,9 +22,10 @@ import {
   getLocalAnchors,
   getLocalMirrorReadings,
   saveLocalMirrorReading,
+  getLocalZines,
 } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
-import { MirrorReading } from '../types';
+import { MirrorReading, ZineMetadata } from '../types';
 import {
   buildMirrorReadingJsonLd,
   CANONICAL_SITE_JSONLD_FALLBACK,
@@ -35,6 +37,7 @@ import {
   SiteGraphEntityLink,
 } from '../utils/silveredSchema';
 import { proposeLexiconTerm } from '../utils/unratifiedLexicon';
+import { buildPublicationSemanticInventory } from '../utils/semanticInventory';
 
 interface ObsidianMirrorProps {
   onExploreInScry?: (seed: string) => void;
@@ -42,7 +45,7 @@ interface ObsidianMirrorProps {
   onNavigateChamber?: (chamber: SiteGraphChamberTarget) => void;
 }
 
-type MirrorChamberMode = 'obsidian-reading' | 'site-graph';
+type MirrorChamberMode = 'obsidian-reading' | 'site-graph' | 'semantic-inventory';
 
 export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
   onExploreInScry,
@@ -73,6 +76,9 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
   const [isArchiving, setIsArchiving] = useState(false);
   const [isArchived, setIsArchived] = useState(false);
   const [isProposedToLexicon, setIsProposedToLexicon] = useState(false);
+  const [savedZines, setSavedZines] = useState<ZineMetadata[]>([]);
+  const [selectedInventoryZineId, setSelectedInventoryZineId] = useState<string>('');
+  const [copiedInventoryJsonLd, setCopiedInventoryJsonLd] = useState(false);
 
   // Load real public/mimi-you.jsonld artifact deterministically
   useEffect(() => {
@@ -103,12 +109,32 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
     };
   }, []);
 
-  // Load cached contemplative history locally (zero automatic AI calls on mount)
+  // Load cached contemplative history & local zines (zero automatic AI calls on mount)
   useEffect(() => {
     const existing = getLocalMirrorReadings(uid);
     setHistory(existing);
     setReading(existing[0] || null);
+    const localZines = getLocalZines(uid);
+    setSavedZines(localZines);
+    if (localZines.length > 0 && !selectedInventoryZineId) {
+      setSelectedInventoryZineId(localZines[0].id);
+    }
   }, [uid]);
+
+  const selectedInventoryZine = useMemo(
+    () => savedZines.find((z) => z.id === selectedInventoryZineId) || savedZines[0] || null,
+    [savedZines, selectedInventoryZineId]
+  );
+
+  const publicationInventory = useMemo(
+    () => (selectedInventoryZine ? buildPublicationSemanticInventory(selectedInventoryZine) : null),
+    [selectedInventoryZine]
+  );
+
+  const inventoryJsonLdString = useMemo(
+    () => (publicationInventory ? JSON.stringify(publicationInventory.publicJsonLd, null, 2) : ''),
+    [publicationInventory]
+  );
 
   const siteSchemaReport: SilveredSchemaReport = useMemo(
     () =>
@@ -264,6 +290,24 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
             }`}
           >
             Site Graph
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={chamberMode === 'semantic-inventory'}
+            data-testid="mirror-mode-semantic-inventory"
+            onClick={() => {
+              setSavedZines(getLocalZines(uid));
+              setChamberMode('semantic-inventory');
+            }}
+            className={`px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] transition-all whitespace-nowrap cursor-pointer ${
+              chamberMode === 'semantic-inventory'
+                ? 'bg-neutral-900 text-emerald-400 border-emerald-500/40 shadow-xs'
+                : 'bg-black text-neutral-400 border-neutral-800 hover:text-neutral-200'
+            }`}
+          >
+            Semantic Inventory
           </button>
         </div>
       </header>
@@ -1051,6 +1095,247 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
               </div>
             </section>
           )}
+        </section>
+      )}
+
+      {/* ===================================================================== */}
+      {/* THIRD VIEW: PUBLICATION SEMANTIC INVENTORY (THE CONCORDANCE)          */}
+      {/* ===================================================================== */}
+      {chamberMode === 'semantic-inventory' && (
+        <section
+          data-testid="obsidian-semantic-inventory"
+          className="relative z-10 space-y-6"
+          aria-label="Publication Semantic Inventory"
+        >
+          <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-6 sm:p-8 space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-800 pb-5">
+              <div className="space-y-1">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-emerald-400 font-semibold block">
+                  Obsidian Mirror · Semantic Inventory &amp; Portability
+                </span>
+                <h2 className="font-serif italic text-2xl sm:text-3xl text-white">
+                  Inspectable Publication Graph
+                </h2>
+                <p className="text-xs text-neutral-400 max-w-2xl">
+                  Separates authored declarations, extracted relationships, and generated interpretations. Private workspace declarations are withheld from Public JSON-LD export.
+                </p>
+              </div>
+
+              {savedZines.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={selectedInventoryZine?.id || ''}
+                    onChange={(e) => setSelectedInventoryZineId(e.target.value)}
+                    aria-label="Select saved publication to inspect"
+                    className="px-3 py-2 rounded-xl bg-black border border-neutral-700 text-xs text-white font-mono cursor-pointer max-w-xs"
+                  >
+                    {savedZines.map((z) => (
+                      <option key={z.id} value={z.id}>
+                        {z.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {!publicationInventory ? (
+              <div className="p-10 text-center border border-dashed border-neutral-800 rounded-2xl space-y-2">
+                <BookOpen size={22} className="mx-auto text-neutral-500" />
+                <p className="font-serif italic text-sm text-neutral-400">
+                  No saved publications in your local archive yet. Create a Zine in Studio to inspect its Semantic Inventory here.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {/* Summary Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-4 rounded-2xl border border-neutral-800 bg-black/60 space-y-1">
+                    <span className="font-mono text-[9.5px] uppercase tracking-wider text-neutral-400 block">
+                      Authored Declarations
+                    </span>
+                    <span className="font-mono text-2xl text-white tabular-nums">
+                      {publicationInventory.authoredDeclarations.length}
+                    </span>
+                  </div>
+                  <div className="p-4 rounded-2xl border border-neutral-800 bg-black/60 space-y-1">
+                    <span className="font-mono text-[9.5px] uppercase tracking-wider text-neutral-400 block">
+                      Extracted Relations
+                    </span>
+                    <span className="font-mono text-2xl text-white tabular-nums">
+                      {publicationInventory.extractedRelationships.length}
+                    </span>
+                  </div>
+                  <div className="p-4 rounded-2xl border border-neutral-800 bg-black/60 space-y-1">
+                    <span className="font-mono text-[9.5px] uppercase tracking-wider text-neutral-400 block">
+                      Withheld Private
+                    </span>
+                    <span className="font-mono text-2xl text-emerald-400 tabular-nums">
+                      {publicationInventory.withheldPrivateCount}
+                    </span>
+                  </div>
+                  <div className="p-4 rounded-2xl border border-neutral-800 bg-black/60 space-y-1">
+                    <span className="font-mono text-[9.5px] uppercase tracking-wider text-neutral-400 block">
+                      Visibility Scope
+                    </span>
+                    <span className="font-mono text-sm uppercase tracking-wider text-neutral-200 block pt-1">
+                      {publicationInventory.visibility}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 3 Separated Columns: Authored / Relationships / Interpretations */}
+                <div className="grid lg:grid-cols-3 gap-4">
+                  <div className="p-4 rounded-2xl border border-neutral-800 bg-black/50 space-y-3">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-emerald-400 font-semibold block">
+                      01 · Authored Declarations
+                    </span>
+                    {publicationInventory.authoredDeclarations.length === 0 ? (
+                      <p className="text-xs text-neutral-500">
+                        No chamber references declared on this edition.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-neutral-800">
+                        {publicationInventory.authoredDeclarations.map((d) => (
+                          <div key={`${d.chamber}_${d.entityId}`} className="py-2 first:pt-0 space-y-0.5">
+                            <div className="font-mono text-[9.5px] text-neutral-400">
+                              {d.chamber} · v{d.version} ·{' '}
+                              <span className={d.publicPermitted ? 'text-emerald-400' : 'text-amber-400'}>
+                                {d.publicPermitted ? 'Public OK' : 'Private (Withheld)'}
+                              </span>
+                            </div>
+                            <p className="font-serif italic text-sm text-white">{d.label}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-4 rounded-2xl border border-neutral-800 bg-black/50 space-y-3">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-300 font-semibold block">
+                      02 · Extracted Relationships
+                    </span>
+                    {publicationInventory.extractedRelationships.length === 0 ? (
+                      <p className="text-xs text-neutral-500">
+                        No explicit cross-chamber relationship edges yet.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-neutral-800">
+                        {publicationInventory.extractedRelationships.map((rel, i) => (
+                          <div key={i} className="py-2 first:pt-0 space-y-0.5">
+                            <span className="font-mono text-[9.5px] text-emerald-400 block">
+                              {rel.predicate}
+                            </span>
+                            <p className="text-xs text-neutral-200">{rel.object}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-4 rounded-2xl border border-neutral-800 bg-black/50 space-y-3">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-300 font-semibold block">
+                      03 · Generated Interpretations
+                    </span>
+                    {publicationInventory.generatedInterpretations.length === 0 ? (
+                      <p className="text-xs text-neutral-500">
+                        No generated interpretations recorded.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-neutral-800">
+                        {publicationInventory.generatedInterpretations.map((interp, i) => (
+                          <div key={i} className="py-2 first:pt-0 space-y-0.5">
+                            <span className="font-mono text-[9.5px] text-neutral-400 block">
+                              {interp.instrument} · Generated Interpretation
+                            </span>
+                            <p className="font-serif italic text-xs text-neutral-200">
+                              {interp.summary}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 04 · 5-Category Validation Findings */}
+                <div className="space-y-3">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-300 font-semibold block">
+                    04 · Semantic Validation &amp; Discoverability Boundaries
+                  </span>
+                  <div className="divide-y divide-neutral-800 border border-neutral-800 rounded-2xl bg-black/50 px-4">
+                    {publicationInventory.validationFindings.map((f, idx) => (
+                      <div key={idx} className="py-3 flex flex-wrap items-baseline justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="font-mono text-[9.5px] uppercase tracking-wider text-neutral-400">
+                            {f.category.replace(/_/g, ' ')}
+                          </div>
+                          <p className="text-xs text-neutral-200">{f.message}</p>
+                        </div>
+                        <span
+                          className={`font-mono text-[9.5px] uppercase tracking-wider shrink-0 ${
+                            f.status === 'pass'
+                              ? 'text-emerald-400'
+                              : f.status === 'advisory'
+                              ? 'text-amber-400'
+                              : 'text-red-400'
+                          }`}
+                        >
+                          {f.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Public JSON-LD Export */}
+                <div className="space-y-3 pt-2 border-t border-neutral-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">
+                      Public-Safe JSON-LD Artifact (Private Workspace Fields Excluded)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                            navigator.clipboard.writeText(inventoryJsonLdString);
+                            setCopiedInventoryJsonLd(true);
+                            setTimeout(() => setCopiedInventoryJsonLd(false), 2000);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-neutral-700 hover:border-emerald-500 font-mono text-[10px] text-neutral-200 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedInventoryJsonLd ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                        <span>{copiedInventoryJsonLd ? 'Copied' : 'Copy JSON-LD'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const blob = new Blob([inventoryJsonLdString], {
+                            type: 'application/ld+json',
+                          });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `${publicationInventory.slug || 'publication'}.semantic-inventory.jsonld`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download size={12} />
+                        <span>Download JSON-LD</span>
+                      </button>
+                    </div>
+                  </div>
+                  <pre className="p-4 rounded-2xl bg-black border border-neutral-800 font-mono text-[11px] text-neutral-300 overflow-x-auto max-h-72">
+                    {inventoryJsonLdString}
+                  </pre>
+                </div>
+              </div>
+            )}
+          </div>
         </section>
       )}
     </div>

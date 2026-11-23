@@ -3229,6 +3229,8 @@ export const AnalysisDisplay: React.FC<{
         {(readerTab === 'continuum' || readerTab === 'semiotic') && (
           <SemioticTouchpointsPlate
             plate={semioticTouchpoints}
+            zineId={metadata.id}
+            zineTitle={metadata.title}
             onEdit={() => setStructuredEditingIndex(0)}
             onUpdatePlate={handleUpdateSemioticPlate}
             onSaveObjectToPocket={handleSaveTouchpointObject}
@@ -3540,6 +3542,140 @@ export const AnalysisDisplay: React.FC<{
               mode="creator"
             />
           )}
+
+        {/* Editorial Apparatus: Editorial Thesis, 7-Criterion Validation Pass & Concordance Manifest */}
+        {(metadata.content.editorialThesis ||
+          metadata.content.editorialValidation ||
+          (Array.isArray(metadata.content.concordanceManifest) &&
+            metadata.content.concordanceManifest.length > 0)) && (
+          <section
+            data-testid="concordance-editorial-apparatus"
+            className="pt-8 border-t border-nous-border/60 space-y-6"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="space-y-1">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
+                  Concordance &amp; Editorial Intelligence Apparatus
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Thesis Alignment, Relevance Audit &amp; Bound Chamber Lineage
+                </h3>
+              </div>
+              {metadata.content.editorialValidation && (
+                <span className="font-mono text-[10px] tabular-nums text-nous-subtle">
+                  Validation Score: {metadata.content.editorialValidation.overallScore}/100 ·{' '}
+                  <span
+                    className={
+                      metadata.content.editorialValidation.passed
+                        ? 'text-[#0D7A53] font-semibold'
+                        : 'text-amber-700 dark:text-amber-400 font-semibold'
+                    }
+                  >
+                    {metadata.content.editorialValidation.passed ? 'VERIFIED' : 'REVIEW RECOMMENDED'}
+                  </span>
+                </span>
+              )}
+            </div>
+
+            {metadata.content.editorialThesis && (
+              <div className="p-5 rounded-2xl border border-nous-border bg-nous-surface/60 space-y-2">
+                <div className="font-mono text-[10px] text-nous-subtle">
+                  Domain:{' '}
+                  <span className="text-nous-text font-semibold">
+                    {metadata.content.editorialThesis.primaryDomain.replace(/_/g, ' ')}
+                  </span>
+                  {' · '}
+                  {metadata.content.editorialThesis.inquiryDomains.join(' · ')}
+                </div>
+                <p className="font-serif italic text-base text-nous-text">
+                  {metadata.content.editorialThesis.conceptualTension}
+                </p>
+                <p className="text-xs text-nous-subtle leading-relaxed">
+                  {metadata.content.editorialThesis.narrativeDirection}
+                </p>
+              </div>
+            )}
+
+            {metadata.content.editorialValidation && (
+              <div className="space-y-3">
+                {metadata.content.editorialValidation.detectedDomainLeakage.length > 0 && (
+                  <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-nous-text">
+                    <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-amber-800 dark:text-amber-300 block mb-1">
+                      Foreign Domain Leakage Detected
+                    </span>
+                    <p>
+                      Flagged terms: {metadata.content.editorialValidation.detectedDomainLeakage.join(', ')}.
+                      {metadata.content.editorialValidation.recommendedRegenerations.length > 0
+                        ? ` Recommended regeneration: ${metadata.content.editorialValidation.recommendedRegenerations.map((r) => r.instrument).join(', ')}.`
+                        : ''}
+                    </p>
+                  </div>
+                )}
+
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {metadata.content.editorialValidation.criteria.map((c) => (
+                    <div
+                      key={c.id}
+                      className="p-3.5 rounded-xl border border-nous-border bg-nous-surface/40 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
+                        <span className="text-nous-text font-semibold truncate">{c.label}</span>
+                        <span className={c.status === 'pass' ? 'text-[#0D7A53]' : 'text-amber-700 dark:text-amber-400'}>
+                          {c.score}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-nous-subtle leading-snug">{c.finding}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {Array.isArray(metadata.content.concordanceManifest) &&
+              metadata.content.concordanceManifest.length > 0 && (
+                <div className="space-y-2">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle block">
+                    Universal Concordance Manifest ({metadata.content.concordanceManifest.length})
+                  </span>
+                  <div className="divide-y divide-nous-border border border-nous-border rounded-2xl bg-nous-surface/40 px-4">
+                    {metadata.content.concordanceManifest.map((entry) => (
+                      <div
+                        key={entry.referenceId}
+                        className="py-3 flex flex-wrap items-baseline justify-between gap-2"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="font-mono text-[10px] tabular-nums text-nous-subtle">
+                            <span className="text-[#0D7A53] font-semibold">
+                              {entry.concordanceCode}
+                            </span>
+                            {' · '}
+                            <span>{entry.chamberLabel}</span>
+                            {' · '}
+                            <span>v{entry.sourceVersion}</span>
+                            {' · '}
+                            <span>{entry.intent}</span>
+                            {' · '}
+                            <span>{entry.fidelity}</span>
+                          </div>
+                          <p className="font-serif italic text-base text-nous-text">
+                            {entry.title}
+                          </p>
+                          <p className="text-xs text-nous-subtle">{entry.snapshotSummary}</p>
+                        </div>
+                        <span className="font-mono text-[9.5px] text-nous-subtle shrink-0">
+                          {entry.attributionState === 'represented_in_output'
+                            ? 'Represented in output'
+                            : 'Included in model request'}
+                          {' · '}
+                          {entry.publicationPermission ? 'Public OK' : 'Private'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+          </section>
+        )}
 
         {/* MINIMALIST COLOPHON / HOW THIS WAS COMPOSED DRAWER */}
         <section className="pt-8 border-t border-nous-border/60">

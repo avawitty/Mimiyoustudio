@@ -9,6 +9,7 @@ import type {
   ZineMetadata,
 } from '../types';
 import { filterMaterialIndexForPublicExport } from './materialReferenceResolver';
+import { filterConcordanceManifestForPublicExport } from './universalReferenceCompiler';
 
 const FORBIDDEN_SECRET_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'GitHub personal access token', regex: /\bgh[pousr]_[A-Za-z0-9_]{16,}\b/ },
@@ -154,6 +155,16 @@ export function buildSovereignManuscriptPackage(params: {
     });
   }
 
+  const filteredConcordance = filterConcordanceManifestForPublicExport(
+    zine.content?.concordanceManifest
+  );
+  if (filteredConcordance.withheldCount > 0) {
+    excludedPrivateMaterial.push({
+      field: 'concordanceManifest',
+      reason: `${filteredConcordance.withheldCount} private or unauthorized Concordance reference/note field(s) withheld from public export.`,
+    });
+  }
+
   const permittedCitations = Array.from(
     new Set(
       (manifest.plates || [])
@@ -231,6 +242,9 @@ export function buildSovereignManuscriptPackage(params: {
         ...(lexiconCallbacks.length > 0 ? { lexiconCallbacks } : {}),
         ...(filteredMaterials.publicEntries.length > 0
           ? { materialIndex: filteredMaterials.publicEntries }
+          : {}),
+        ...(filteredConcordance.publicEntries.length > 0
+          ? { concordanceManifest: filteredConcordance.publicEntries }
           : {}),
       },
       'presentation.json': {

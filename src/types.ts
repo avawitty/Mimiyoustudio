@@ -369,6 +369,12 @@ export interface ZineContent {
   materialReferences?: MaterialReference[];
   /** Immutable Material Index attribution ledger ("Objects in this edition") */
   materialIndex?: MaterialIndexEntry[];
+  /** Universal Reference Compiler manifest spanning all 9+ Mimi chambers */
+  concordanceReferences?: UniversalReference[];
+  concordanceManifest?: ConcordanceManifestEntry[];
+  /** Structured Editorial Thesis & 7-criterion Relevance Validation Pass */
+  editorialThesis?: EditorialThesis;
+  editorialValidation?: EditorialValidationReport;
 }
 
 export interface ZinePage {
@@ -3422,6 +3428,11 @@ export interface EditorialBlueprint {
     conclusionMandate: string;
     carouselDistillationNote: string;
   };
+  /** Persisted Universal Reference Compiler manifest for Continuum restoration */
+  concordanceManifest?: ConcordanceManifestEntry[];
+  /** Pre-generation Editorial Thesis & post-generation Relevance Validation */
+  editorialThesis?: EditorialThesis;
+  editorialValidation?: EditorialValidationReport;
 }
 
 export interface ZineResearchIntelligence {
@@ -4184,4 +4195,340 @@ export interface CompiledMaterialReferenceContext {
   promptBlock: string;
   materialIndex: MaterialIndexEntry[];
   matchedAliasTokens: string[];
+}
+
+// ---------------------------------------------------------------------------
+// THE CONCORDANCE — Universal Reference Compiler & Cross-Chamber Intelligence
+// ---------------------------------------------------------------------------
+
+export type ConcordanceSourceType =
+  | 'wardrobe_item'
+  | 'edit'
+  | 'pocket_item'
+  | 'specimen'
+  | 'darkroom_treatment'
+  | 'scry_finding'
+  | 'scribe_sample'
+  | 'signature_dimension'
+  | 'previous_zine'
+  | 'motif';
+
+export interface UniversalReference {
+  referenceId: string;
+  sourceType: ConcordanceSourceType;
+  sourceId: string;
+  sourceVersion: number;
+  displayLabel?: string;
+  aliasToken?: string;
+  intent: MaterialReferenceIntent;
+  fidelity: MaterialReferenceFidelity;
+  /** Authorized fields explicitly granted to this generation (never dumps whole chamber) */
+  authorizedFields: Array<'metadata' | 'images' | 'commentary' | 'research' | 'directives'>;
+  selectedItemIds?: string[];
+  targetInstruments?: MaterialReferenceInstrument[];
+  publicationPermission: boolean;
+  /** Optional strength 0–100 (used for Darkroom treatments & Signature dimensions) */
+  strength?: number;
+  /** Optional callback mode when referencing a Continuum Motif */
+  motifAction?: 'reference' | 'echo' | 'reinterpret' | 'conclude';
+}
+
+export interface ConcordanceManifestEntry {
+  concordanceCode: string;
+  referenceId: string;
+  sourceType: ConcordanceSourceType;
+  sourceId: string;
+  sourceVersion: number;
+  chamberLabel: string;
+  title: string;
+  aliasToken: string;
+  intent: MaterialReferenceIntent;
+  fidelity: MaterialReferenceFidelity;
+  authorizedFields: UniversalReference['authorizedFields'];
+  instrumentsInfluenced: MaterialReferenceInstrument[];
+  attributionState: MaterialAttributionState;
+  publicationPermission: boolean;
+  snapshotSummary: string;
+  privateNotes?: string;
+}
+
+export interface MissingUniversalReference {
+  referenceId: string;
+  sourceType: ConcordanceSourceType;
+  sourceId: string;
+  reason: string;
+}
+
+export interface ResolvedUniversalReference {
+  reference: UniversalReference;
+  chamberLabel: string;
+  title: string;
+  aliasToken: string;
+  sourceVersion: number;
+  authorizedFacts: string[];
+  directives: string[];
+  researchSignals: string[];
+  privateCommentary?: string;
+  routedInstruments: MaterialReferenceInstrument[];
+  snapshotSummary: string;
+}
+
+export interface CompiledConcordanceContext {
+  resolved: ResolvedUniversalReference[];
+  missingReferences: MissingUniversalReference[];
+  instrumentMap: Record<MaterialReferenceInstrument, string[]>;
+  promptBlock: string;
+  manifest: ConcordanceManifestEntry[];
+  matchedAliasTokens: string[];
+  chamberBreakdown: Partial<Record<ConcordanceSourceType, number>>;
+}
+
+// ---------------------------------------------------------------------------
+// 02. Editorial Intelligence & Relevance Engine
+// ---------------------------------------------------------------------------
+
+export type EditorialDomainSlug =
+  | 'architecture'
+  | 'botany'
+  | 'linguistics'
+  | 'fashion'
+  | 'fiction'
+  | 'archival_research'
+  | 'visual_arts'
+  | 'cinema_sound'
+  | 'urbanism'
+  | 'interdisciplinary';
+
+export interface EditorialThesis {
+  thesisId: string;
+  compiledAt: string;
+  subject: string;
+  intendedAudience: string;
+  primaryDomain: EditorialDomainSlug;
+  inquiryDomains: string[];
+  conceptualTension: string;
+  narrativeDirection: string;
+  selectedReferenceCodes: string[];
+  desiredOutput: string;
+  /** Native vocabulary terms belonging to this inquiry (used to detect foreign leakage) */
+  nativeLexicon: string[];
+  /** Explicit guardrails instructing each instrument what to avoid */
+  antiLeakageGuardrails: string[];
+  instrumentDirectives: Record<
+    'threshold' | 'cultural_atlas' | 'screenwriter' | 'acts' | 'semiotics' | 'celestial' | 'cover' | 'conclusion' | 'carousel',
+    string
+  >;
+}
+
+export interface EditorialValidationCriterion {
+  id:
+    | 'inquiry_relevance'
+    | 'instrument_differentiation'
+    | 'research_depth'
+    | 'narrative_visual_continuity'
+    | 'reference_fidelity'
+    | 'specificity_actionability'
+    | 'factual_speculative_distinction';
+  label: string;
+  score: number; // 0-100
+  status: 'pass' | 'watch' | 'fail';
+  finding: string;
+}
+
+export interface EditorialValidationReport {
+  validatedAt: string;
+  overallScore: number;
+  passed: boolean;
+  primaryDomain: EditorialDomainSlug;
+  detectedDomainLeakage: string[];
+  detectedGenericFiller: string[];
+  criteria: EditorialValidationCriterion[];
+  recommendedRegenerations: Array<{
+    instrument: 'cultural_atlas' | 'acts' | 'semiotics' | 'screenwriter' | 'conclusion';
+    reason: string;
+  }>;
+}
+
+// ---------------------------------------------------------------------------
+// 04. Aesthetic Dossier & 6-Dimension Signature Compiler
+// ---------------------------------------------------------------------------
+
+export type SignatureDimensionKey =
+  | 'visual'
+  | 'linguistic'
+  | 'curatorial'
+  | 'material'
+  | 'research'
+  | 'editorial';
+
+export type SignatureEvidenceOrigin =
+  | 'user_stated'
+  | 'observed_selection'
+  | 'ai_proposed'
+  | 'creator_approved';
+
+export interface SignatureSignalRecord {
+  id: string;
+  dimension: SignatureDimensionKey;
+  label: string;
+  statement: string;
+  origin: SignatureEvidenceOrigin;
+  approvalState: 'proposed' | 'approved' | 'excluded';
+  sourceChamber: string;
+  sourceIds: string[];
+  revision: number;
+  updatedAt: string;
+}
+
+export interface CompiledSignatureDimension {
+  key: SignatureDimensionKey;
+  title: string;
+  subtitle: string;
+  aliasToken: string;
+  approvedCount: number;
+  proposedCount: number;
+  signals: SignatureSignalRecord[];
+  directiveSummary: string;
+}
+
+export interface CompiledAestheticSignature {
+  compiledAt: string;
+  version: number;
+  dimensions: Record<SignatureDimensionKey, CompiledSignatureDimension>;
+  totalApprovedSignals: number;
+  totalProposedSignals: number;
+  /** Strictly factual provenance note — never psychological diagnosis */
+  epistemicBoundaryNote: string;
+}
+
+// ---------------------------------------------------------------------------
+// 05. Continuum — Motif & Object Lineage
+// ---------------------------------------------------------------------------
+
+export type MotifTransformationType =
+  | 'introduction'
+  | 'mutation'
+  | 'structural_rhyme'
+  | 'callback'
+  | 'conclusion';
+
+export type MotifKind =
+  | 'object'
+  | 'color'
+  | 'phrase'
+  | 'concept'
+  | 'treatment'
+  | 'narrative_device'
+  | 'curatorial_relationship';
+
+export interface MotifAppearanceRecord {
+  id: string;
+  zineId: string;
+  zineTitle: string;
+  zineSlug?: string;
+  timestamp: number;
+  instrument: MaterialReferenceInstrument;
+  editorialRole: string;
+  transformationType: MotifTransformationType;
+  referenceVersion: number;
+  origin: 'intentional_callback' | 'ai_detected_similarity';
+  notes?: string;
+}
+
+export interface ConcordanceMotif {
+  id: string;
+  motifCode: string; // e.g. "MOTIF 001"
+  title: string;
+  aliasToken: string;
+  kind: MotifKind;
+  approvalState: 'proposed' | 'approved';
+  originalSource?: {
+    sourceType: ConcordanceSourceType;
+    sourceId: string;
+    sourceTitle: string;
+  };
+  approvedMeaning: string;
+  appearances: MotifAppearanceRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// 06. Semiotic Action Engine
+// ---------------------------------------------------------------------------
+
+export type SemioticActionDestination =
+  | 'TO_ACQUIRE'
+  | 'TO_LEXICON'
+  | 'TO_RESEARCH'
+  | 'TO_TREATMENT'
+  | 'TO_CURATE'
+  | 'TO_MOTIF';
+
+export interface SemioticActionProposal {
+  id: string;
+  destination: SemioticActionDestination;
+  title: string;
+  rationale: string;
+  sourceContext: string;
+  originatingZineId: string;
+  originatingZineTitle: string;
+  originatingInstrument: 'semiotic_touchpoints';
+  approvalState: 'proposed' | 'approved' | 'dismissed';
+  payload: Record<string, string | string[] | undefined>;
+  createdAt: string;
+}
+
+export interface SemioticActionExecutionResult {
+  ok: boolean;
+  destination: SemioticActionDestination;
+  action: 'created' | 'linked_existing' | 'reused_owned' | 'queued';
+  targetRecordId: string;
+  targetChamber: string;
+  summary: string;
+  ownedMatchTitle?: string;
+}
+
+// ---------------------------------------------------------------------------
+// 07. Obsidian Mirror — Semantic Inventory
+// ---------------------------------------------------------------------------
+
+export interface SemanticInventoryValidationFinding {
+  category:
+    | 'syntactic_validity'
+    | 'vocabulary_compatibility'
+    | 'semantic_consistency'
+    | 'privacy_boundary'
+    | 'discoverability_boundary';
+  status: 'pass' | 'advisory' | 'fail';
+  message: string;
+}
+
+export interface PublicationSemanticInventory {
+  zineId: string;
+  zineTitle: string;
+  slug: string;
+  compiledAt: string;
+  visibility: PublicationVisibility;
+  authoredDeclarations: Array<{
+    entityId: string;
+    entityType: string;
+    label: string;
+    chamber: string;
+    version: number;
+    publicPermitted: boolean;
+  }>;
+  extractedRelationships: Array<{
+    subject: string;
+    predicate: string;
+    object: string;
+    provenance: 'authored' | 'derived';
+  }>;
+  generatedInterpretations: Array<{
+    instrument: string;
+    summary: string;
+  }>;
+  validationFindings: SemanticInventoryValidationFinding[];
+  withheldPrivateCount: number;
+  publicJsonLd: Record<string, unknown>;
 }

@@ -34,8 +34,16 @@ import {
   TreatmentStudioScope,
   MaterialIndexEntry,
   MaterialReference,
+  ConcordanceManifestEntry,
+  EditorialThesis,
+  UniversalReference,
 } from '../types';
 import { reconcileMaterialIndexWithZineOutput } from '../utils/materialReferenceResolver';
+import { reconcileConcordanceManifestWithOutput } from '../utils/universalReferenceCompiler';
+import {
+  compileEditorialThesis,
+  validateEditorialRelevance,
+} from '../utils/editorialRelevanceEngine';
 import {
   calibrationFromExtractedAesthetic,
   compileTreatmentSpecFromCalibration,
@@ -268,6 +276,9 @@ export const createZine = async (
     activeReferenceBindings?: any[];
     materialReferences?: MaterialReference[];
     materialIndex?: MaterialIndexEntry[];
+    concordanceReferences?: UniversalReference[];
+    concordanceManifest?: ConcordanceManifestEntry[];
+    editorialThesis?: EditorialThesis;
     entropySeed?: number;
     facadeUrl?: string | null;
     accessions?: Accession[];
@@ -683,6 +694,35 @@ export const createZine = async (
       finalZine
     );
   }
+  if (Array.isArray(options.concordanceReferences) && options.concordanceReferences.length > 0) {
+    finalZine.concordanceReferences = options.concordanceReferences.map((r) => ({ ...r }));
+  }
+  if (Array.isArray(options.concordanceManifest) && options.concordanceManifest.length > 0) {
+    finalZine.concordanceManifest = reconcileConcordanceManifestWithOutput(
+      options.concordanceManifest,
+      finalZine
+    );
+  }
+  const activeThesis =
+    options.editorialThesis ||
+    compileEditorialThesis({
+      inquiryText: text,
+      tone,
+      concordanceManifest: finalZine.concordanceManifest,
+    });
+  finalZine.editorialThesis = activeThesis;
+  finalZine.editorialValidation = validateEditorialRelevance({
+    thesis: activeThesis,
+    content: finalZine,
+  });
+  if (finalZine.editorialBlueprint) {
+    finalZine.editorialBlueprint = {
+      ...finalZine.editorialBlueprint,
+      ...(finalZine.concordanceManifest ? { concordanceManifest: finalZine.concordanceManifest } : {}),
+      editorialThesis: activeThesis,
+      editorialValidation: finalZine.editorialValidation,
+    };
+  }
   if (typeof options.treatmentIntensity === 'number') {
     finalZine.treatmentIntensity = options.treatmentIntensity;
   }
@@ -850,6 +890,35 @@ export const createExplicitFallbackDraft = (
       options.materialIndex,
       finalDraft
     );
+  }
+  if (Array.isArray(options.concordanceReferences) && options.concordanceReferences.length > 0) {
+    finalDraft.concordanceReferences = options.concordanceReferences.map((r) => ({ ...r }));
+  }
+  if (Array.isArray(options.concordanceManifest) && options.concordanceManifest.length > 0) {
+    finalDraft.concordanceManifest = reconcileConcordanceManifestWithOutput(
+      options.concordanceManifest,
+      finalDraft
+    );
+  }
+  const fallbackThesis =
+    options.editorialThesis ||
+    compileEditorialThesis({
+      inquiryText: text,
+      tone,
+      concordanceManifest: finalDraft.concordanceManifest,
+    });
+  finalDraft.editorialThesis = fallbackThesis;
+  finalDraft.editorialValidation = validateEditorialRelevance({
+    thesis: fallbackThesis,
+    content: finalDraft,
+  });
+  if (finalDraft.editorialBlueprint) {
+    finalDraft.editorialBlueprint = {
+      ...finalDraft.editorialBlueprint,
+      ...(finalDraft.concordanceManifest ? { concordanceManifest: finalDraft.concordanceManifest } : {}),
+      editorialThesis: fallbackThesis,
+      editorialValidation: finalDraft.editorialValidation,
+    };
   }
   if (typeof options.treatmentIntensity === 'number') {
     finalDraft.treatmentIntensity = options.treatmentIntensity;

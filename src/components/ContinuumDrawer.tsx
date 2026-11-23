@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
+  ConcordanceMotif,
+  MotifKind,
   TreatmentDerivativeRecord,
   TreatmentRecipe,
+  UniversalReference,
   ZineMetadata,
 } from '../types';
 import {
@@ -9,13 +12,21 @@ import {
   getLocalTreatmentRecipes,
   getLocalZines,
 } from '../services/localArchive';
-import { GitBranch, Check, X, BookOpen, Layers } from 'lucide-react';
+import {
+  approveOrProposeMotif,
+  createConcordanceMotif,
+  createMotifStudioCallbackReference,
+  getLocalConcordanceMotifs,
+  saveLocalConcordanceMotifs,
+} from '../utils/continuumMotifLineage';
+import { GitBranch, Check, X, BookOpen, Layers, Plus, Sparkles } from 'lucide-react';
 
 interface ContinuumDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   selectedZineIds: string[];
   onToggleZine: (id: string) => void;
+  onSelectMotifCallback?: (reference: UniversalReference, promptSeed: string) => void;
   uid?: string;
 }
 
@@ -24,20 +35,85 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
   onClose,
   selectedZineIds,
   onToggleZine,
+  onSelectMotifCallback,
   uid = 'ghost_user',
 }) => {
-  const [activeTab, setActiveTab] = useState<'issues' | 'negatives'>('issues');
+  const [activeTab, setActiveTab] = useState<'issues' | 'negatives' | 'motifs'>('issues');
   const [zines, setZines] = useState<ZineMetadata[]>([]);
   const [recipes, setRecipes] = useState<TreatmentRecipe[]>([]);
   const [derivatives, setDerivatives] = useState<TreatmentDerivativeRecord[]>([]);
+  const [motifs, setMotifs] = useState<ConcordanceMotif[]>([]);
+  const [showNewMotifForm, setShowNewMotifForm] = useState(false);
+  const [newMotifTitle, setNewMotifTitle] = useState('');
+  const [newMotifKind, setNewMotifKind] = useState<MotifKind>('object');
+  const [newMotifMeaning, setNewMotifMeaning] = useState('');
+  const [motifActionFeedback, setMotifActionFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setZines(getLocalZines(uid));
       setRecipes(getLocalTreatmentRecipes(uid));
       setDerivatives(getLocalTreatmentDerivatives(uid));
+      setMotifs(getLocalConcordanceMotifs(uid));
     }
   }, [isOpen, uid]);
+
+  const handleCreateMotif = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMotifTitle.trim()) return;
+    const { motif, allMotifs } = createConcordanceMotif({
+      existingMotifs: motifs,
+      title: newMotifTitle.trim(),
+      kind: newMotifKind,
+      approvedMeaning:
+        newMotifMeaning.trim() || `Recurring ${newMotifKind} motif tracked across Continuum.`,
+      approvalState: 'approved',
+    });
+    saveLocalConcordanceMotifs(uid, allMotifs);
+    setMotifs(allMotifs);
+    setNewMotifTitle('');
+    setNewMotifMeaning('');
+    setShowNewMotifForm(false);
+    setMotifActionFeedback(`Registered ${motif.motifCode} · ${motif.title}`);
+  };
+
+  const handleTriggerMotifCallback = (
+    motif: ConcordanceMotif,
+    action: 'reference' | 'echo' | 'reinterpret' | 'conclude'
+  ) => {
+    const { reference, promptSeed } = createMotifStudioCallbackReference(motif, action);
+    if (onSelectMotifCallback) {
+      onSelectMotifCallback(reference, promptSeed);
+    } else {
+      try {
+        const existingRaw = sessionStorage.getItem('mimi_pending_studio_concordance_refs');
+        const existing: UniversalReference[] = existingRaw ? JSON.parse(existingRaw) : [];
+        const deduped = existing.filter(
+          (r) => !(r.sourceType === reference.sourceType && r.sourceId === reference.sourceId)
+        );
+        sessionStorage.setItem(
+          'mimi_pending_studio_concordance_refs',
+          JSON.stringify([...deduped, reference])
+        );
+        window.dispatchEvent(
+          new CustomEvent('mimi:bridge-to-studio', {
+            detail: {
+              prompt: promptSeed,
+              concordanceReferences: [reference],
+            },
+          })
+        );
+      } catch {}
+    }
+    setMotifActionFeedback(`Staged ${motif.motifCode} (${action}) for Studio.`);
+  };
+
+  const handleToggleMotifApproval = (motif: ConcordanceMotif) => {
+    const nextState = motif.approvalState === 'approved' ? 'proposed' : 'approved';
+    const next = approveOrProposeMotif(motifs, motif.id, nextState);
+    saveLocalConcordanceMotifs(uid, next);
+    setMotifs(next);
+  };
 
   const negativeLineageGroups = useMemo(() => {
     const grouped = new Map<
@@ -142,20 +218,24 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
             >
               {activeTab === 'issues'
                 ? 'Companion Issue Lineage'
-                : 'Treatment Negative Lineage'}
+                : activeTab === 'negatives'
+                ? 'Treatment Negative Lineage'
+                : 'Motif & Object Lineage'}
             </h2>
             <p className="text-xs font-sans text-zinc-600 pt-0.5">
               {activeTab === 'issues'
                 ? 'Select previous zine issues to carry their themes, tensions, and conclusions forward.'
-                : 'Compare how one saved Treatment Negative (TN-XXX) transforms distinct target images and editions without mutating its source recipe.'}
+                : activeTab === 'negatives'
+                ? 'Compare how one saved Treatment Negative (TN-XXX) transforms distinct target images and editions without mutating its source recipe.'
+                : 'Track recurring objects, visual motifs, and conceptual tensions across issues and stage deliberate callbacks in Studio.'}
             </p>
           </div>
 
-          {/* 2-Tab Segmented Control */}
+          {/* 3-Tab Segmented Control */}
           <div
             role="tablist"
             aria-label="Continuum views"
-            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#EFECE6] border border-black/10"
+            className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#EFECE6] border border-black/10"
           >
             <button
               type="button"
@@ -163,13 +243,13 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
               aria-selected={activeTab === 'issues'}
               data-testid="continuum-tab-issues"
               onClick={() => setActiveTab('issues')}
-              className={`px-3 py-2 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-2 py-2 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'issues'
                   ? 'bg-white text-[#141413] font-semibold shadow-xs'
                   : 'text-zinc-600 hover:text-[#141413]'
               }`}
             >
-              01. Issue Lineage
+              01. Issues
             </button>
             <button
               type="button"
@@ -177,13 +257,27 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
               aria-selected={activeTab === 'negatives'}
               data-testid="continuum-tab-negatives"
               onClick={() => setActiveTab('negatives')}
-              className={`px-3 py-2 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-2 py-2 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'negatives'
                   ? 'bg-white text-[#141413] font-semibold shadow-xs'
                   : 'text-zinc-600 hover:text-[#141413]'
               }`}
             >
-              02. Treatment Negatives
+              02. Negatives
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'motifs'}
+              data-testid="continuum-tab-motifs"
+              onClick={() => setActiveTab('motifs')}
+              className={`px-2 py-2 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'motifs'
+                  ? 'bg-white text-[#141413] font-semibold shadow-xs'
+                  : 'text-zinc-600 hover:text-[#141413]'
+              }`}
+            >
+              03. Motifs ({motifs.length})
             </button>
           </div>
         </div>
@@ -252,15 +346,16 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
                 );
               })
             )
-          ) : negativeLineageGroups.length === 0 ? (
-            <div className="p-8 text-center space-y-2 border border-dashed border-black/15 rounded-2xl bg-white/40">
-              <Layers size={24} className="mx-auto text-zinc-400" />
-              <p className="font-serif italic text-sm text-zinc-600">
-                Apply a Treatment Negative in the Darkroom to compare its derivatives side by side here.
-              </p>
-            </div>
-          ) : (
-            negativeLineageGroups.map((group) => (
+          ) : activeTab === 'negatives' ? (
+            negativeLineageGroups.length === 0 ? (
+              <div className="p-8 text-center space-y-2 border border-dashed border-black/15 rounded-2xl bg-white/40">
+                <Layers size={24} className="mx-auto text-zinc-400" />
+                <p className="font-serif italic text-sm text-zinc-600">
+                  Apply a Treatment Negative in the Darkroom to compare its derivatives side by side here.
+                </p>
+              </div>
+            ) : (
+              negativeLineageGroups.map((group) => (
               <section
                 key={group.catalogueCode}
                 data-testid={`continuum-negative-group-${group.catalogueCode}`}
@@ -318,6 +413,164 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
                 )}
               </section>
             ))
+          )
+        ) : null}
+          {activeTab === 'motifs' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] tabular-nums text-zinc-500">
+                  {motifs.length} registered motif{motifs.length === 1 ? '' : 's'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowNewMotifForm((v) => !v)}
+                  className="px-3 py-1.5 rounded-lg border border-black/15 bg-white hover:border-[#0D7A53] font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus size={12} />
+                  <span>{showNewMotifForm ? 'Cancel' : 'Register Motif'}</span>
+                </button>
+              </div>
+
+              {motifActionFeedback && (
+                <div className="px-3 py-2 rounded-lg border border-[#0D7A53]/30 bg-[#E6F7F0] font-mono text-[10px] text-[#0D7A53]">
+                  {motifActionFeedback}
+                </div>
+              )}
+
+              {showNewMotifForm && (
+                <form
+                  onSubmit={handleCreateMotif}
+                  className="p-4 rounded-2xl bg-white border border-black/15 space-y-3"
+                >
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={newMotifTitle}
+                      onChange={(e) => setNewMotifTitle(e.target.value)}
+                      placeholder="Motif title (e.g. Glass Atrium)"
+                      className="col-span-2 px-3 py-2 rounded-lg border border-black/15 text-xs bg-[#FAF8F5]"
+                      required
+                    />
+                    <select
+                      value={newMotifKind}
+                      onChange={(e) => setNewMotifKind(e.target.value as MotifKind)}
+                      aria-label="Motif kind"
+                      className="px-2 py-2 rounded-lg border border-black/15 font-mono text-[10px] bg-[#FAF8F5]"
+                    >
+                      <option value="object">Object</option>
+                      <option value="color">Color</option>
+                      <option value="phrase">Phrase</option>
+                      <option value="concept">Concept</option>
+                      <option value="treatment">Treatment</option>
+                      <option value="narrative_device">Narrative Device</option>
+                      <option value="curatorial_relationship">Curatorial Relationship</option>
+                    </select>
+                  </div>
+                  <textarea
+                    value={newMotifMeaning}
+                    onChange={(e) => setNewMotifMeaning(e.target.value)}
+                    rows={2}
+                    placeholder="Approved editorial meaning across publications…"
+                    className="w-full px-3 py-2 rounded-lg border border-black/15 text-xs bg-[#FAF8F5]"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      className="px-4 py-1.5 rounded-lg bg-[#0D7A53] text-white font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                    >
+                      Establish Motif
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {motifs.length === 0 ? (
+                <div className="p-8 text-center space-y-2 border border-dashed border-black/15 rounded-2xl bg-white/40">
+                  <Sparkles size={22} className="mx-auto text-zinc-400" />
+                  <p className="font-serif italic text-sm text-zinc-600">
+                    No Continuum motifs established yet. Promote a Semiotic Touchpoint via TO_MOTIF or register a recurring motif above.
+                  </p>
+                </div>
+              ) : (
+                motifs.map((motif) => (
+                  <article
+                    key={motif.id}
+                    data-testid={`continuum-motif-${motif.motifCode}`}
+                    className="p-4 rounded-2xl bg-white border border-black/10 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2 border-b border-black/10 pb-2.5">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-mono text-[10px] tabular-nums text-zinc-500 flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-[#0D7A53]">{motif.motifCode}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{motif.aliasToken}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{motif.kind.replace(/_/g, ' ')}</span>
+                        </div>
+                        <h4 className="font-serif italic text-lg text-[#141413] leading-snug">
+                          {motif.title}
+                        </h4>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleMotifApproval(motif)}
+                        className="font-mono text-[9.5px] uppercase tracking-wider text-zinc-600 hover:text-[#0D7A53] cursor-pointer shrink-0"
+                      >
+                        {motif.approvalState === 'approved' ? 'Approved' : 'Proposed · Approve'}
+                      </button>
+                    </div>
+
+                    <p className="font-serif italic text-xs text-zinc-700 leading-relaxed">
+                      {motif.approvedMeaning}
+                    </p>
+
+                    {motif.appearances.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        <span className="block font-mono text-[9px] uppercase tracking-wider text-zinc-500">
+                          Chronological Appearances ({motif.appearances.length})
+                        </span>
+                        <div className="divide-y divide-black/10 border border-black/10 rounded-xl px-3 bg-[#FAF8F5]">
+                          {motif.appearances.map((app) => (
+                            <div key={app.id} className="py-2 space-y-0.5">
+                              <div className="flex items-center justify-between gap-2 font-mono text-[9.5px]">
+                                <span className="font-semibold text-[#141413] truncate">
+                                  {app.zineTitle}
+                                </span>
+                                <span className="text-[#0D7A53] shrink-0">
+                                  {app.transformationType.replace(/_/g, ' ')}
+                                </span>
+                              </div>
+                              <div className="font-mono text-[9px] text-zinc-500">
+                                {app.editorialRole} ·{' '}
+                                {app.origin === 'intentional_callback'
+                                  ? 'Intentional callback'
+                                  : 'AI-detected similarity'}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-black/10 flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500 mr-1">
+                        Stage in Studio:
+                      </span>
+                      {(['echo', 'reinterpret', 'conclude'] as const).map((action) => (
+                        <button
+                          key={action}
+                          type="button"
+                          onClick={() => handleTriggerMotifCallback(motif, action)}
+                          className="px-2.5 py-1 rounded-lg border border-black/15 hover:border-[#0D7A53] hover:text-[#0D7A53] font-mono text-[9.5px] uppercase tracking-wider cursor-pointer transition-colors"
+                        >
+                          {action}
+                        </button>
+                      ))}
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
           )}
         </div>
 
@@ -328,7 +581,9 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
               ? selectedZineIds.length > 0
                 ? `${selectedZineIds.length} companion issues selected`
                 : 'No lineage links active'
-              : `${negativeLineageGroups.length} negative series tracked`}
+              : activeTab === 'negatives'
+              ? `${negativeLineageGroups.length} negative series tracked`
+              : `${motifs.length} motif lineage records`}
           </span>
 
           <button

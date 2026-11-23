@@ -1,6 +1,8 @@
 import React from 'react';
 import {
+  ConcordanceManifestEntry,
   CreativeDirectionBrief,
+  EditorialThesis,
   StudioPreflightReport,
   StudioSessionConfig,
   TreatmentRecipe,
@@ -18,6 +20,7 @@ import {
   Shield,
   Compass,
   AlertTriangle,
+  BookOpen,
 } from 'lucide-react';
 
 interface ContextReceiptModalProps {
@@ -30,6 +33,9 @@ interface ContextReceiptModalProps {
   activeProofCode?: string | null;
   activeProofLabel?: string | null;
   pocketGrantLabels?: string[];
+  concordanceManifest?: ConcordanceManifestEntry[];
+  editorialThesis?: EditorialThesis;
+  onRemoveConcordanceRef?: (referenceId: string) => void;
   onProceedToBind: () => void;
 }
 
@@ -43,6 +49,9 @@ export const ContextReceiptModal: React.FC<ContextReceiptModalProps> = ({
   activeProofCode,
   activeProofLabel,
   pocketGrantLabels = [],
+  concordanceManifest = [],
+  editorialThesis,
+  onRemoveConcordanceRef,
   onProceedToBind,
 }) => {
   if (!isOpen) return null;
@@ -226,6 +235,87 @@ export const ContextReceiptModal: React.FC<ContextReceiptModalProps> = ({
               BOUND
             </span>
           </div>
+
+          {/* Channel 4B: Editorial Thesis Preview */}
+          {editorialThesis && (
+            <div
+              data-testid="preflight-editorial-thesis"
+              className="p-3.5 rounded-xl bg-white border border-black/10 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BookOpen size={14} className="text-[#0D7A53]" />
+                  <span className="font-sans text-xs font-semibold text-zinc-900">
+                    Editorial Thesis · {editorialThesis.primaryDomain.replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <span className="font-mono text-[10px] tabular-nums text-zinc-500">
+                  {editorialThesis.inquiryDomains.join(' · ')}
+                </span>
+              </div>
+              <p className="font-serif italic text-xs text-zinc-700 leading-snug">
+                {editorialThesis.conceptualTension}
+              </p>
+              <p className="font-mono text-[10px] text-zinc-500">
+                Audience: {editorialThesis.intendedAudience} · Direction: {editorialThesis.narrativeDirection}
+              </p>
+            </div>
+          )}
+
+          {/* Channel 4C: Universal Concordance Manifest (Inspect & Remove Before Lift) */}
+          {concordanceManifest.length > 0 && (
+            <div
+              data-testid="preflight-concordance-manifest"
+              className="p-3.5 rounded-xl bg-white border border-black/10 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-sans text-xs font-semibold text-zinc-900">
+                  Concordance Reference Manifest ({concordanceManifest.length})
+                </span>
+                <span className="font-mono text-[10px] text-[#0D7A53] font-semibold">
+                  SCOPED · NO CHAMBER DUMP
+                </span>
+              </div>
+              <div className="divide-y divide-black/10">
+                {concordanceManifest.map((entry) => (
+                  <div
+                    key={entry.referenceId}
+                    className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-mono text-[10px] tabular-nums text-zinc-500">
+                        <span className="text-[#0D7A53] font-semibold">{entry.concordanceCode}</span>
+                        {' · '}
+                        <span>{entry.chamberLabel}</span>
+                        {' · '}
+                        <span>v{entry.sourceVersion}</span>
+                        {' · '}
+                        <span>{entry.intent}</span>
+                        {' · '}
+                        <span>{entry.fidelity}</span>
+                      </div>
+                      <p className="font-serif italic text-sm text-zinc-900 truncate">
+                        {entry.title}
+                      </p>
+                      <p className="font-mono text-[9.5px] text-zinc-500">
+                        Authorized: {entry.authorizedFields.join(', ')} ·{' '}
+                        {entry.publicationPermission ? 'Public OK' : 'Private Scope'}
+                      </p>
+                    </div>
+                    {onRemoveConcordanceRef && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveConcordanceRef(entry.referenceId)}
+                        className="font-mono text-[10px] text-zinc-500 hover:text-red-700 transition-colors cursor-pointer shrink-0 pt-0.5"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Channel 5: Treatment & DNA */}
           <div className="p-3.5 rounded-xl bg-white border border-black/10 flex items-center justify-between gap-3">

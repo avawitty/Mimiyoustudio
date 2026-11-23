@@ -26,7 +26,17 @@ import {
   getLocalLinguisticSignature,
   saveLocalLinguisticSignature,
   getLocalZines,
+  getLocalWardrobeItems,
+  getLocalSavedEdits,
+  getLocalTreatmentRecipes,
+  getLocalScryFindings,
 } from '../services/localArchive';
+import {
+  compileAestheticSignature,
+  loadSignatureSignalOverrides,
+  setSignatureSignalApproval,
+} from '../utils/signatureCompiler';
+import { createUniversalReference } from '../utils/universalReferenceCompiler';
 import {
   synthesizeLinguisticSignature,
   computeDeterministicStylometry,
@@ -115,6 +125,68 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
     () => partitionLexiconForDossier(lexiconRecords),
     [lexiconRecords]
   );
+
+  // 6-Dimension Compiled Aesthetic Signature (Visual, Linguistic, Curatorial, Material, Research, Editorial)
+  const [signatureOverrides, setSignatureOverrides] = useState(() =>
+    loadSignatureSignalOverrides(uid)
+  );
+  const compiledSignature = useMemo(
+    () =>
+      compileAestheticSignature({
+        wardrobeItems: getLocalWardrobeItems(uid),
+        edits: getLocalSavedEdits(uid),
+        treatments: getLocalTreatmentRecipes(uid),
+        linguisticSignature: getLocalLinguisticSignature(uid),
+        scryFindings: getLocalScryFindings(uid),
+        zines: accountZines,
+        dossier,
+        overrides: signatureOverrides,
+      }),
+    [uid, accountZines, dossier, signatureOverrides]
+  );
+
+  const handleToggleSignatureSignal = (signalId: string, nextState: 'approved' | 'excluded') => {
+    const updated = setSignatureSignalApproval(uid, signalId, nextState);
+    setSignatureOverrides(updated);
+    triggerToast(
+      nextState === 'approved'
+        ? 'Approved signature signal for Studio referencing.'
+        : 'Excluded signature signal from Studio compilation.'
+    );
+  };
+
+  const handleStageSignatureDimension = (dimKey: keyof typeof compiledSignature.dimensions) => {
+    const dim = compiledSignature.dimensions[dimKey];
+    const ref = createUniversalReference({
+      sourceType: 'signature_dimension',
+      sourceId: dim.key,
+      sourceVersion: compiledSignature.version,
+      displayLabel: dim.title,
+      aliasToken: dim.aliasToken,
+      intent: dim.key === 'visual' ? 'composition' : 'narrative',
+      fidelity: 'interpretive',
+      authorizedFields: ['metadata', 'directives'],
+      publicationPermission: false,
+    });
+    try {
+      const existingRaw = sessionStorage.getItem('mimi_pending_studio_concordance_refs');
+      const existing = existingRaw ? JSON.parse(existingRaw) : [];
+      sessionStorage.setItem(
+        'mimi_pending_studio_concordance_refs',
+        JSON.stringify([...existing.filter((r: any) => r.sourceId !== ref.sourceId), ref])
+      );
+      window.dispatchEvent(
+        new CustomEvent('mimi:bridge-to-studio', {
+          detail: { concordanceReferences: [ref] },
+        })
+      );
+    } catch {}
+    if (onApplyToStudio) {
+      onApplyToStudio(`Apply ${dim.aliasToken} (${dim.title}): ${dim.directiveSummary}`);
+    } else {
+      triggerToast(`Staged ${dim.aliasToken} for Studio.`);
+    }
+  };
 
   // UI state — defaults to the new Bento Dashboard
   const [activeTab, setActiveTab] = useState<
@@ -1036,28 +1108,116 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
 
       {/* TAB 00: Editorial Bento Dashboard */}
       {activeTab === 'bento' && (
-        <DossierBentoDashboard
-          dossier={dossier}
-          snapshots={snapshots}
-          zines={accountZines}
-          lexiconCounts={{
-            researched: lexiconPartition.researched.length,
-            adopted: lexiconPartition.adopted.length,
-          }}
-          profile={profile}
-          tierMeta={activeTierMeta}
-          linguisticSignature={linguisticSignature}
-          activePortraitOption={activePortraitOption}
-          onSelectPortraitSource={handleSelectPortraitSource}
-          onUpdateCoordinate={handleUpdateCoordinate}
-          onUpdateDialecticBalance={handleUpdateDialecticBalance}
-          onNavigateTab={setActiveTab}
-          onOpenJsonLdModal={() => setShowJsonLdModal(true)}
-          onExportJsonLd={handleExportDossierJsonLd}
-          onApplyToStudio={onApplyToStudio}
-          onExploreInScry={onExploreInScry}
-          onOpenTailor={onOpenTailor}
-        />
+        <div className="space-y-8">
+          <DossierBentoDashboard
+            dossier={dossier}
+            snapshots={snapshots}
+            zines={accountZines}
+            lexiconCounts={{
+              researched: lexiconPartition.researched.length,
+              adopted: lexiconPartition.adopted.length,
+            }}
+            profile={profile}
+            tierMeta={activeTierMeta}
+            linguisticSignature={linguisticSignature}
+            activePortraitOption={activePortraitOption}
+            onSelectPortraitSource={handleSelectPortraitSource}
+            onUpdateCoordinate={handleUpdateCoordinate}
+            onUpdateDialecticBalance={handleUpdateDialecticBalance}
+            onNavigateTab={setActiveTab}
+            onOpenJsonLdModal={() => setShowJsonLdModal(true)}
+            onExportJsonLd={handleExportDossierJsonLd}
+            onApplyToStudio={onApplyToStudio}
+            onExploreInScry={onExploreInScry}
+            onOpenTailor={onOpenTailor}
+          />
+
+          {/* 04 · 6-Dimension Compiled Aesthetic Signature (The Concordance) */}
+          <section
+            data-testid="compiled-aesthetic-signature-panel"
+            className="p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-surface space-y-6"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-nous-border pb-4">
+              <div className="space-y-1">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
+                  Compiled Aesthetic Signature · 6 Addressable Dimensions
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Evidence-Backed Creative Intelligence
+                </h3>
+                <p className="text-xs text-nous-subtle max-w-3xl">
+                  {compiledSignature.epistemicBoundaryNote}
+                </p>
+              </div>
+              <span className="font-mono text-[10px] tabular-nums text-nous-subtle">
+                {compiledSignature.totalApprovedSignals} approved · {compiledSignature.totalProposedSignals} proposed
+              </span>
+            </div>
+
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {Object.values(compiledSignature.dimensions).map((dim) => (
+                <div
+                  key={dim.key}
+                  data-testid={`signature-dimension-${dim.key}`}
+                  className="p-4 rounded-2xl border border-nous-border bg-nous-base/60 flex flex-col justify-between space-y-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
+                      <span className="text-[#0D7A53] font-semibold">{dim.aliasToken}</span>
+                      <span className="text-nous-subtle">
+                        {dim.approvedCount} approved · {dim.proposedCount} proposed
+                      </span>
+                    </div>
+                    <h4 className="font-serif italic text-lg text-nous-text leading-snug">
+                      {dim.title}
+                    </h4>
+                    <p className="text-xs text-nous-subtle leading-relaxed">
+                      {dim.directiveSummary}
+                    </p>
+
+                    {dim.signals.length > 0 && (
+                      <div className="divide-y divide-nous-border/70 border-t border-nous-border/70 pt-2 space-y-1">
+                        {dim.signals.slice(0, 4).map((sig) => (
+                          <div
+                            key={sig.id}
+                            className="py-1.5 flex items-start justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs text-nous-text truncate">{sig.label}</p>
+                              <span className="font-mono text-[9px] text-nous-subtle">
+                                {sig.sourceChamber} · {sig.origin.replace(/_/g, ' ')}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleSignatureSignal(
+                                  sig.id,
+                                  sig.approvalState === 'approved' ? 'excluded' : 'approved'
+                                )
+                              }
+                              className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] cursor-pointer shrink-0 pt-0.5"
+                            >
+                              {sig.approvalState === 'approved' ? 'Exclude' : 'Approve'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleStageSignatureDimension(dim.key)}
+                    className="w-full py-2 rounded-lg border border-nous-border hover:border-[#0D7A53] hover:text-[#0D7A53] font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
+                  >
+                    Address {dim.aliasToken} in Studio
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
       )}
 
       {/* TAB 11: The Unratified Lexicon */}

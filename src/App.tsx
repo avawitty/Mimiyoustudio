@@ -345,6 +345,9 @@ const MainApp: React.FC = () => {
         activeReferenceBindings?: any[];
         materialReferences?: any[];
         materialIndex?: any[];
+        concordanceReferences?: any[];
+        concordanceManifest?: any[];
+        editorialThesis?: any;
         facadeUrl?: string | null;
         accessions?: any[];
         touchpoints?: any[];
@@ -447,6 +450,7 @@ const MainApp: React.FC = () => {
           tone: zine.tone,
           studioConfig: zine.content.studioConfig,
           materialReferences: zine.content.materialReferences || [],
+          concordanceReferences: zine.content.concordanceReferences || [],
         })
       );
     } catch {}

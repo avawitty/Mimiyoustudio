@@ -10,6 +10,7 @@ import {
 } from './zineResearchIntelligence';
 import { normalizeEditorialPresentation } from './editorialPresentation';
 import { filterMaterialIndexForPublicExport } from './materialReferenceResolver';
+import { filterConcordanceManifestForPublicExport } from './universalReferenceCompiler';
 
 export interface PublicApertureSourceDisclosure {
   id: string;
@@ -249,6 +250,15 @@ export function projectPublicAperture(
     redactedCategories.add('private_material_references');
   }
 
+  // Filter Universal Concordance Manifest through Public Aperture
+  const concordanceExportFilter = filterConcordanceManifestForPublicExport(
+    Array.isArray(contentAny.concordanceManifest) ? contentAny.concordanceManifest : undefined
+  );
+  if (concordanceExportFilter.withheldCount > 0) {
+    withheldCount += concordanceExportFilter.withheldCount;
+    redactedCategories.add('private_concordance_references');
+  }
+
   // Sanitize standard provenance, citations, and celestial opt-in via existing guards
   const baseSanitizedContent = sanitizeZineProvenanceAndCitations({
     ...(contentAny as ZineContent),
@@ -415,6 +425,9 @@ export function projectPublicAperture(
     ...(publicReferenceLedger.length > 0 ? { referenceLedger: publicReferenceLedger } : {}),
     ...(materialExportFilter.publicEntries.length > 0 && !isEmbed
       ? { materialIndex: materialExportFilter.publicEntries }
+      : {}),
+    ...(concordanceExportFilter.publicEntries.length > 0 && !isEmbed
+      ? { concordanceManifest: concordanceExportFilter.publicEntries }
       : {}),
     ...(baseSanitizedContent.celestialCalibration && !isEmbed
       ? { celestialCalibration: baseSanitizedContent.celestialCalibration }

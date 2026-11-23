@@ -7,6 +7,8 @@ import {
   sanitizePngFilename,
 } from '../utils/pngExportEngine';
 import {
+  SemioticActionDestination,
+  SemioticActionExecutionResult,
   SemioticTouchpointsPlate as SemioticPlateType,
   TriplicateSlipPathway,
   TriplicateSlipState,
@@ -34,10 +36,17 @@ import {
 } from '../utils/motifPulseOct27';
 import { buildDefaultSemioticTouchpoints } from '../utils/zineLogic';
 import { proposeLexiconTerm } from '../utils/unratifiedLexicon';
+import {
+  buildSemioticActionProposals,
+  executeApprovedSemioticAction,
+  SEMIOTIC_DESTINATION_META,
+} from '../utils/semioticActionEngine';
 import { useUser } from '../contexts/UserContext';
 
 interface SemioticTouchpointsPlateProps {
   plate: SemioticPlateType;
+  zineId?: string;
+  zineTitle?: string;
   onEdit?: () => void;
   onUpdatePlate?: (updated: SemioticPlateType) => void;
   onSaveObjectToPocket?: (object: SemioticPlateType['object']) => void;
@@ -75,6 +84,8 @@ const ARCHETYPE_PRESETS: Array<{ label: string; seed: string; tone: string }> = 
 
 export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> = ({
   plate,
+  zineId = 'active_edition',
+  zineTitle = 'Current Edition',
   onEdit,
   onUpdatePlate,
   onSaveObjectToPocket,
@@ -85,6 +96,9 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   const uid = user?.uid || 'ghost_user';
   const [savedObj, setSavedObj] = useState(plate.object.isSavedToPocket || false);
   const [savedLex, setSavedLex] = useState(plate.lexicon.isSavedToLexicon || false);
+  const [actionResults, setActionResults] = useState<
+    Partial<Record<SemioticActionDestination, SemioticActionExecutionResult>>
+  >({});
   const [triplicateSlip, setTriplicateSlip] = useState<TriplicateSlipState>(() =>
     createInitialTriplicateSlipState({
       sourceId: plate.object.id || plate.id || 'tp_primary_01',
@@ -283,6 +297,28 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   };
 
   const registrationMark = formatTriplicateRegistrationMark(triplicateSlip);
+
+  const actionProposals = React.useMemo(
+    () => buildSemioticActionProposals({ plate, zineId, zineTitle }),
+    [plate, zineId, zineTitle]
+  );
+
+  const handleApproveSemioticAction = (
+    destination: SemioticActionDestination,
+    allowAcquireDespiteOwnedMatch = false
+  ) => {
+    const proposal = actionProposals.find((p) => p.destination === destination);
+    if (!proposal) return;
+    const result = executeApprovedSemioticAction({
+      uid,
+      proposal,
+      allowAcquireDespiteOwnedMatch,
+    });
+    setActionResults((prev) => ({ ...prev, [destination]: result }));
+    if (destination === 'TO_RESEARCH' && onExploreInScry) {
+      onExploreInScry(plate.inquiry);
+    }
+  };
 
   return (
     <section className="py-16 md:py-24 border-t border-nous-border/70 space-y-10">
@@ -758,6 +794,84 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               <span>EXPLORE IN SCRY</span>
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* CONCORDANCE SEMIOTIC ACTION ENGINE (6 Approval-Gated Destinations + Reuse-First Check) */}
+      <div
+        data-testid="semiotic-action-engine"
+        className="p-6 sm:p-8 rounded-3xl border border-nous-border bg-[#FAF8F5] dark:bg-stone-900/60 space-y-5"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-nous-border pb-4">
+          <div className="space-y-1">
+            <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
+              Semiotic Action Engine · Cross-Chamber Dispatch
+            </span>
+            <h4 className="font-serif italic text-2xl text-nous-text">
+              Approve Discoveries Across Chambers
+            </h4>
+            <p className="text-xs text-nous-subtle">
+              Every action is explicit and reversible. TO_ACQUIRE checks your owned Wardrobe first before adding to Thimble.
+            </p>
+          </div>
+          <span className="font-mono text-[10px] tabular-nums text-nous-subtle">
+            {Object.keys(actionResults).length} / 6 dispatched
+          </span>
+        </div>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {actionProposals.map((proposal) => {
+            const meta = SEMIOTIC_DESTINATION_META[proposal.destination];
+            const res = actionResults[proposal.destination];
+            return (
+              <div
+                key={proposal.id}
+                data-testid={`semiotic-action-${proposal.destination}`}
+                className="p-4 rounded-2xl border border-nous-border bg-white dark:bg-stone-900 flex flex-col justify-between space-y-3"
+              >
+                <div className="space-y-1.5">
+                  <div className="font-mono text-[9.5px] text-nous-subtle">
+                    <span className="text-[#0D7A53] font-semibold">{meta.label}</span>
+                    {' · '}
+                    <span>{meta.chamber}</span>
+                  </div>
+                  <h5 className="font-serif italic text-base text-nous-text leading-snug">
+                    {proposal.title}
+                  </h5>
+                  <p className="text-xs text-nous-subtle leading-relaxed line-clamp-2">
+                    {proposal.rationale}
+                  </p>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-nous-border/70">
+                  {res ? (
+                    <div className="space-y-1.5">
+                      <p className="font-mono text-[10px] text-[#0D7A53] leading-snug">
+                        {res.summary}
+                      </p>
+                      {res.action === 'reused_owned' && (
+                        <button
+                          type="button"
+                          onClick={() => handleApproveSemioticAction('TO_ACQUIRE', true)}
+                          className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text underline cursor-pointer"
+                        >
+                          Still save to Thimble wishlist
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleApproveSemioticAction(proposal.destination)}
+                      className="w-full py-2 rounded-lg border border-nous-border hover:border-[#0D7A53] hover:text-[#0D7A53] font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
+                    >
+                      Approve → {meta.chamber}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>
