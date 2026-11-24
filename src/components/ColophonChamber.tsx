@@ -1,3 +1,5 @@
+import { CHAMBER_ARCHITECTURE, INTERIOR_TYPOLOGIES, type InteriorChamberId } from '../data/chamberArchitecture';
+import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Search, X } from 'lucide-react';
 import type { ViewMode } from './NavigationMenu';
@@ -37,7 +39,7 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
   };
 
   return (
-    <div
+    <ChamberInterior chamber="colophon"
       data-testid="colophon-chamber"
       className="max-w-5xl mx-auto px-4 sm:px-6 md:px-10 py-8 sm:py-12 space-y-12 text-nous-text"
     >
@@ -494,6 +496,17 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
                   </div>
                 </div>
 
+                {CHAMBER_ARCHITECTURE[chamber.id as InteriorChamberId] && (() => {
+                  const interior = CHAMBER_ARCHITECTURE[chamber.id as InteriorChamberId];
+                  return <ChamberInstruments label={`${INTERIOR_TYPOLOGIES[interior.typology].name} · operations & independence`}>
+                    <dl className="space-y-3 text-sm leading-relaxed">
+                      <div><dt className="font-medium">Operation</dt><dd>{interior.operation}</dd></div>
+                      <div><dt className="font-medium">Output</dt><dd>{interior.output}</dd></div>
+                      <div><dt className="font-medium">Without an AI provider</dt><dd>{interior.independent}</dd></div>
+                    </dl>
+                  </ChamberInstruments>;
+                })()}
+
                 {/* Connected Chambers Footer */}
                 <div className="pt-4 border-t border-nous-border/50 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-nous-subtle">
                   <span className="font-mono text-[10px] uppercase tracking-wider">
@@ -647,6 +660,6 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
           </div>
         </div>
       </section>
-    </div>
+    </ChamberInterior>
   );
 };

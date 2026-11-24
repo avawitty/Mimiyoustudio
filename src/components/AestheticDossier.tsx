@@ -1,3 +1,4 @@
+import { ChamberInterior } from './ChamberInterior';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   AestheticDossierRecord,
@@ -899,7 +900,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-8 pb-32 space-y-10 animate-in fade-in duration-200">
+    <ChamberInterior chamber="dossier" className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-8 pb-32 space-y-10 animate-in fade-in duration-200">
       {/* Toast Notification Banner */}
       {statusMessage && (
         <div className="fixed bottom-6 right-6 z-50 p-4 rounded-2xl bg-[#109E6C] text-white shadow-2xl font-mono text-xs uppercase tracking-wider flex items-center gap-3 animate-in slide-in-from-bottom-2">
@@ -3076,6 +3077,6 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
         onImportSources={handleImportJsonLdSources}
         onRemoveSource={handleRemoveJsonLdSource}
       />
-    </div>
+    </ChamberInterior>
   );
 };

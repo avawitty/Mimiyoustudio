@@ -11,6 +11,7 @@ import {
   buildEditAlias,
   buildWardrobeAlias,
   createEditMaterialReference,
+  sendSavedEditToStudio,
   createWardrobeMaterialReference,
   filterMaterialIndexForPublicExport,
   getObjectLineageForWardrobeItem,
@@ -453,4 +454,20 @@ test('7. Public/Private Export Boundary strips unauthorized Wardrobe items and p
     pkg.files.assets.excludedPrivateMaterial.some((e) => e.field.startsWith('materialIndex.'))
   );
   assert.ok(!JSON.stringify(pkg).includes('Paris archive trip'));
+});
+
+
+test('Edit handoff waits for confirmed saving and preserves private canonical reference identity', async () => {
+  const report = { ...DEPARTMENT_STORE_EDIT, visibility: 'private' as const };
+  const calls: string[] = [];
+  assert.equal(await sendSavedEditToStudio(report, async () => { calls.push('save'); return false; }, () => calls.push('navigate')), false);
+  assert.deepEqual(calls, ['save']);
+  assert.equal(await sendSavedEditToStudio(report, async () => { calls.push('saved'); return true; }, (reference, prompt) => {
+    calls.push('navigate');
+    assert.equal(reference.sourceId, report.id);
+    assert.equal(reference.sourceVersion, report.version);
+    assert.equal(reference.publicationPermission, false);
+    assert.ok(prompt.includes(reference.aliasToken!));
+  }), true);
+  assert.deepEqual(calls, ['save', 'saved', 'navigate']);
 });

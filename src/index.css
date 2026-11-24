@@ -381,3 +381,43 @@ body > #root {
 }
 
 
+/* Architecture of the Interior: spatial inheritance, never a replacement palette. */
+.chamber-interior {
+  width: 100%;
+  max-width: var(--interior-measure);
+  margin-inline: auto;
+  min-width: 0;
+  scroll-margin-top: 5rem;
+}
+.chamber-interior :where(input, textarea, select) { max-width: 100%; }
+.chamber-interior :where(button, a, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+.chamber-instruments {
+  min-width: 0;
+  border-block: 1px solid var(--color-border);
+  color: var(--color-foreground);
+  background: var(--color-surface);
+}
+.chamber-instruments > summary {
+  min-height: 44px;
+  padding: .85rem 1rem;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: .8rem;
+  line-height: 1.5;
+}
+.chamber-instruments-content { padding: 1rem; min-width: 0; }
+.chamber-instruments-content > :first-child { margin-top: 0; }
+@media (max-width: 639px) {
+  .chamber-interior { overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chamber-interior { scroll-behavior: auto; }
+  .chamber-interior *, .chamber-interior *::before, .chamber-interior *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}

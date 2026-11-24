@@ -1,3 +1,4 @@
+import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
 import { useUser } from '../contexts/UserContext';
 import { useRecordCollection } from '../hooks/useRecordCollection';
 import { useRecordDraft } from '../hooks/useRecordDraft';
@@ -72,13 +73,11 @@ import { buildDefaultAccessions } from '../utils/editorialIntelligence';
 import { getLocalSpecimens, getLocalWardrobeItems, getLocalZines } from '../services/localArchive';
 import {
   buildEditAlias,
-  createEditMaterialReference,
+  sendSavedEditToStudio,
   EDIT_RELATIONSHIP_TYPE_LABELS,
   normalizeAliasHandle,
 } from '../utils/materialReferenceResolver';
 import html2canvas from 'html2canvas';
-
-const CLIQUE_POSTS_STORAGE_KEY = 'mimi_clique_posts_v1';
 
 interface TheEditChamberProps {
   onSendEditToStudio?: (ref: MaterialReference, promptSeed?: string) => void;
@@ -456,7 +455,8 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
       inquiryQuestion: 'Intentional data compilation & aesthetic intelligence synthesis',
       editorialThesis: compilation.thesis,
       status: compilation.status === 'published' ? 'approved' : 'draft',
-      visibility: 'public',
+      // Preparation is not publication; approval to inform taste is not a sharing grant.
+      visibility: 'private',
       version: 1,
       createdAt: compilation.createdAt,
       updatedAt: compilation.updatedAt,
@@ -542,14 +542,19 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
   };
 
   // Save Compilation
-  const handleSaveCompilation = async () => {
+  const handleSaveCompilation = async (): Promise<boolean> => {
+    setSaveError('');
     const updated = { ...compilation, updatedAt: new Date().toISOString() };
     try {
       await compilationPersistence.saveNow({ id: 'current_edit', compilation: updated, editorialMode, pendingTension: newTensionInput });
       await saveEditCompilation(uid, updated, allEditObjects, { ...activeReport, updatedAt: updated.updatedAt }, true);
       setSavedCompilations(await fetchAuthoredCollection<EditCompilation>(uid, 'editCompilations'));
       showToast('Compilation and full report saved on this device.');
-    } catch (error) { setSaveError(error instanceof Error ? error.message : 'Compilation could not be saved.'); }
+      return true;
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Compilation could not be saved.');
+      return false;
+    }
   };
   const handleImportBrowserEdit = async () => {
     await objectPersistence.importExisting();
@@ -583,46 +588,10 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
     }
   };
 
-  // Circulate to The Clique / Proscenium
-  const handleCirculateToClique = () => {
-    try {
-      const existingRaw = localStorage.getItem(CLIQUE_POSTS_STORAGE_KEY);
-      const posts = existingRaw ? JSON.parse(existingRaw) : [];
-      const newPost = {
-        id: `post_edit_${Date.now()}`,
-        authorName: 'Curator Desk',
-        authorHandle: '@mimi_desk',
-        createdAt: new Date().toISOString(),
-        caption: `[THE EDIT] ${compilation.title} — ${compilation.subtitle}\n\n${compilation.thesis.slice(0, 240)}...`,
-        imageUrl: activeObjects[0]?.mediaUrl,
-        starTag: activeObjects[0]?.starTag || '*curated-edit',
-        verified: true,
-        editReportId: compilation.id,
-      };
-      localStorage.setItem(CLIQUE_POSTS_STORAGE_KEY, JSON.stringify([newPost, ...posts]));
-      showToast('Circulated to The Clique community stream.');
-    } catch {
-      showToast('Failed to circulate post.');
-    }
-  };
-
-  // Bridge to Studio Zine Seed
-  const handleSendToStudioZine = () => {
-    try {
-      const seedPrompt = `[THE EDIT MONOGRAPH SEED]
-Title: ${compilation.title}
-Subtitle: ${compilation.subtitle}
-Intent: ${compilation.intent.replace('_', ' ')}
-Thesis: ${compilation.thesis}
-Accessioned Objects: ${activeObjects.map((o) => `${o.title} (${o.brandOrMaker}, ${o.materials || 'Textile'})`).join('; ')}
-Semiotic Motifs: ${activeObjects.flatMap((o) => o.semioticTags).join(', ')}`;
-
-      localStorage.setItem('mimi_edit_to_zine_seed', seedPrompt);
-      localStorage.setItem('mimi_edit_to_zine_cover', activeObjects[0]?.mediaUrl || '');
-      showToast('Bridged to Studio Zines! Open Chamber 01 to generate.');
-    } catch {
-      showToast('Failed to seed Studio Zine.');
-    }
+  // One canonical handoff, shared by Direction and Circulation. No orphaned seed keys.
+  const handleSendToStudioZine = async () => {
+    if (!onSendEditToStudio) return;
+    await sendSavedEditToStudio(activeReport, handleSaveCompilation, onSendEditToStudio);
   };
 
   // Download Markdown Export
@@ -713,7 +682,7 @@ ${activeObjects
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 text-nous-text">
+    <ChamberInterior chamber="the_edit" className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 text-nous-text">
       <div aria-label="The Edit saving">
         {canImportBrowserEdit && <button type="button" onClick={handleImportBrowserEdit}>Import this browser’s existing Edit work into this account</button>}
         {(saveError || objectPersistence.error || compilationPersistence.error) && <p role="alert">{saveError || objectPersistence.error || compilationPersistence.error}</p>}
@@ -829,7 +798,7 @@ ${activeObjects
           </div>
 
           {/* Persistent Evidence & Provenance Audit Drawer / Status Bar */}
-          <div className="p-4 rounded-xl bg-nous-base/70 border border-nous-border space-y-3">
+          <ChamberInstruments label="Accession evidence & provenance ledger">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-mono">
                 <ShieldCheck size={16} className="text-[#109E6C]" />
@@ -893,7 +862,7 @@ ${activeObjects
                 })}
               </div>
             )}
-          </div>
+          </ChamberInstruments>
 
           {/* Shared Source Registry Ecosystem Overview */}
           <div>
@@ -1174,16 +1143,7 @@ ${activeObjects
                 <button
                   type="button"
                   data-testid="send-edit-to-studio-btn"
-                  onClick={async () => {
-                    await handleSaveCompilation();
-                    const ref = createEditMaterialReference(activeReport, {
-                      intent: 'composition',
-                    });
-                    onSendEditToStudio(
-                      ref,
-                      `Compose an editorial edition anchored by ${ref.aliasToken} (${activeReport.title}).`
-                    );
-                  }}
+                  onClick={handleSendToStudioZine}
                   className="px-3.5 py-2 rounded-xl bg-[#0D7A53] text-white font-mono text-[11px] flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
                 >
                   <Send size={12} />
@@ -1755,7 +1715,7 @@ ${activeObjects
                 03 / CIRCULATION STAGE
               </span>
               <p className="text-xs text-nous-subtle mt-0.5">
-                Publish curated edits, generate shoppable modules, track attribution, and distribute intelligence across Mimi.
+                Prepare and inspect an editorial rendition. Local previews and exports do not publish this compilation.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1773,7 +1733,7 @@ ${activeObjects
                 className="px-3.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-nous-text font-mono text-[11px] flex items-center gap-1.5 hover:bg-nous-base transition-colors cursor-pointer"
               >
                 <Code size={13} className="text-[#109E6C]" />
-                <span>Get Embed Code</span>
+                <span>Inspect Embed Preview</span>
               </button>
               <button
                 type="button"
@@ -2029,19 +1989,10 @@ ${activeObjects
                 </p>
               </button>
 
-              <button
-                type="button"
-                onClick={handleCirculateToClique}
-                className="p-4 rounded-xl bg-nous-base/60 border border-nous-border hover:border-[#109E6C] text-left transition-colors cursor-pointer space-y-1.5"
-              >
-                <div className="flex items-center gap-1.5 font-serif italic text-base text-nous-text font-medium">
-                  <Users size={16} className="text-[#109E6C]" />
-                  <span>Circulate to The Clique</span>
-                </div>
-                <p className="text-nous-subtle text-[11px] leading-relaxed">
-                  Publish a verified curatorial monograph to The Clique / Proscenium community stream.
-                </p>
-              </button>
+              <div className="p-4 border border-nous-border text-nous-subtle space-y-2" role="note">
+                <p className="font-serif italic text-base text-nous-text">Circulation requires an edition</p>
+                <p className="text-[11px] leading-relaxed">Send this Edit to Studio, then review its audience and source permissions in the edition’s publication controls. Saving an Edit does not publish it.</p>
+              </div>
 
               <button
                 type="button"
@@ -2174,7 +2125,7 @@ ${activeObjects
         </div>
       )}
       </fieldset>
-    </div>
+    </ChamberInterior>
   );
 };
 

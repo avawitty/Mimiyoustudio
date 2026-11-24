@@ -1,3 +1,4 @@
+import { ChamberInterior } from './ChamberInterior';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   RefreshCw,
@@ -327,7 +328,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
   };
 
   return (
-    <div
+    <ChamberInterior chamber="mirror"
       data-testid="obsidian-mirror-observatory"
       className="bg-black text-white min-h-[88vh] rounded-3xl border border-neutral-800/90 p-5 sm:p-10 md:p-12 max-w-6xl mx-auto my-6 space-y-10 shadow-lg relative overflow-hidden"
     >
@@ -1672,6 +1673,6 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
           </div>
         </section>
       )}
-    </div>
+    </ChamberInterior>
   );
 };

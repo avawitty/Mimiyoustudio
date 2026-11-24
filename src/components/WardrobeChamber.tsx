@@ -1,3 +1,4 @@
+import { ChamberInterior } from './ChamberInterior';
 import { bridgeWardrobeToEdit } from '../services/collectionPersistence';
 import { useUser } from '../contexts/UserContext';
 import { useRecordCollection } from '../hooks/useRecordCollection';
@@ -644,7 +645,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     : null;
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <ChamberInterior chamber="wardrobe" className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       <div aria-label="Wardrobe saving">
         {itemPersistence.canImport && <button type="button" onClick={itemPersistence.importExisting}>Import this browser’s existing garments into this account</button>}
         {capsulePersistence.canImport && <button type="button" onClick={capsulePersistence.importExisting}>Import this browser’s saved looks into this account</button>}
@@ -2469,7 +2470,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
         </div>
       )}
       </fieldset>
-    </div>
+    </ChamberInterior>
   );
 };
 

@@ -1,3 +1,4 @@
+import { ChamberInterior } from './ChamberInterior';
 import { restoreCustomFonts } from '../services/accountTypography';
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import {
@@ -1409,7 +1410,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
   if (!persistTailor.ready) return <p role="status" className="p-6">{persistTailor.status}</p>;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-8 pb-48 space-y-8">
+    <ChamberInterior chamber="tailor" className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-8 pb-48 space-y-8">
       {/* Chamber Header */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-nous-border pb-6">
         <div className="space-y-1.5">
@@ -4740,7 +4741,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
           </div>
         </div>
       )}
-    </div>
+    </ChamberInterior>
   );
 };
 

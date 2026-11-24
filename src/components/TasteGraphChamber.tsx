@@ -1,3 +1,4 @@
+import { ChamberInterior } from './ChamberInterior';
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -107,7 +108,9 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
   const [graph, setGraph] = useState<{ nodes: TasteNode[]; edges: TasteEdge[] }>(() =>
     reconcileAccountTasteGraph(uid, profile)
   );
-  const [viewMode, setViewMode] = useState<'3d' | '2d' | 'list'>('3d');
+  const [viewMode, setViewMode] = useState<'3d' | '2d' | 'list'>(() =>
+    typeof window !== 'undefined' && (window.innerWidth < 640 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) ? 'list' : '2d'
+  );
   const [isMioGatewayOpen, setIsMioGatewayOpen] = useState(false);
   const [filterType, setFilterType] = useState<TasteNodeType | 'all'>('all');
   const [filterRing, setFilterRing] = useState<TasteSemanticRing | 'all'>('all');
@@ -681,7 +684,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
   }, [graph.edges, selectedNode]);
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 md:px-12 pt-4 sm:pt-8 pb-8 sm:pb-12 space-y-4 sm:space-y-6 overflow-x-hidden">
+    <ChamberInterior chamber="graph" className="w-full max-w-7xl mx-auto px-3 sm:px-6 md:px-12 pt-4 sm:pt-8 pb-8 sm:pb-12 space-y-4 sm:space-y-6 overflow-x-hidden">
       {/* Header */}
       <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-nous-border pb-6">
         <div className="space-y-1.5">
@@ -730,6 +733,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('3d')}
+              aria-pressed={viewMode === '3d'}
               className={`px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all ${
                 viewMode === '3d'
                   ? 'bg-[#109E6C] text-white'
@@ -742,6 +746,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('2d')}
+              aria-pressed={viewMode === '2d'}
               className={`px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all ${
                 viewMode === '2d'
                   ? 'bg-[#109E6C] text-white'
@@ -754,6 +759,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('list')}
+              aria-pressed={viewMode === 'list'}
               className={`px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all ${
                 viewMode === 'list'
                   ? 'bg-[#109E6C] text-white'
@@ -1488,6 +1494,6 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
         isOpen={isMioGatewayOpen}
         onClose={() => setIsMioGatewayOpen(false)}
       />
-    </div>
+    </ChamberInterior>
   );
 };
