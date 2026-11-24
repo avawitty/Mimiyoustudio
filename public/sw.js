@@ -1,11 +1,10 @@
-const CACHE_NAME = 'mimi-pocket-shell-v2';
+const CACHE_NAME = 'mimi-pocket-shell-v3';
 const APP_SHELL_ASSETS = [
   '/',
   '/manifest.json',
   '/favicon.ico',
-  '/favicon-32x32.png',
   '/favicon-16x16.png',
-  '/icon.svg',
+  '/favicon-32x32.png',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',

@@ -40,12 +40,7 @@
       "@id": "https://www.mimi.you/#organization",
       "name": "Mimi Studio",
       "url": "https://www.mimi.you/",
-      "logo": {
-        "@type": "ImageObject",
-        "url": "https://www.mimi.you/assets/aistudio/Mimi.You_Logo_be5cddc0.png",
-        "width": 2000,
-        "height": 2000
-      }
+      "logo": "https://www.mimi.you/mimi-logo.png"
     },
     {
       "@type": "Periodical",
