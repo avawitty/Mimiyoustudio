@@ -457,22 +457,37 @@ none is assumed and no credentials are requested in chat.
 - The six-type foundation does not claim every legacy card stack or toolbar has been
   redesigned. Full bespoke per-room layouts remain the staged work in section 2.
 
-### Local evidence for this candidate
+### Validation evidence and verification boundary
 
-- `npm ci` completed using the repository's Node 24 runtime. npm reported seven
-  moderate dependency advisories; no unreviewed dependency upgrades were applied.
-- `npm run lint` (TypeScript) and `npm run build` passed. Build output retains
-  existing large-chunk and ineffective-dynamic-import warnings.
-- Focused persistence, Pocket search, Salon artifact, material reference, local image
-  grant and rendered interior/embed tests: **32 passed**. Save-activity tests:
-  **2 passed**. These include owner isolation, complete pinned text, preservation of
-  proposed state, save-failure handoff gating, private reference permission and
-  suppression of fake embed tokens.
-- A post-build full run passed **468 of 481**, with **13 environment-blocked failures**:
-  twelve missing-emulator/JVM cases and one external pin.it DNS case. The two
-  built-runtime/SPA checks that failed before baseline build passed after compilation.
-  The final save-status UI and its two extra tests are included in a subsequent full
-  run, whose exact result is tracked in the PR body. No checks were weakened/skipped.
-- Exact-head preview screenshots, viewports and exercised paths are tracked in the
-  PR body. Neither unit tests nor screenshots certify authenticated cloud persistence,
-  actual AI output, source-grant revocation or live publication security.
+- `npm ci` completed using Node 24. npm reported seven moderate dependency advisories;
+  no unreviewed dependency upgrades were applied.
+- TypeScript (`npm run lint`) and production builds passed. Existing large-chunk and
+  ineffective-dynamic-import warnings remain.
+- The focused persistence, Pocket search, Salon artifact, material reference, local
+  image grant and rendered interior/embed suite passed 32 tests. Save-activity tests
+  additionally cover owner filtering, unrelated failures and clearing stale collection
+  summaries only when an actual local queue read confirms no pending records.
+- GitHub Actions for implementation head `bc04efa702e93d0582033ec1acb82838e4799bcf`
+  passed all **483 tests**, including Firestore emulator and live metadata checks,
+  after type checking and building. This is not a live production security certificate.
+- The corresponding sandbox full run passed 470/483, with 13 environment failures:
+  twelve missing-emulator/JVM cases and one external pin.it DNS case. No checks were
+  weakened or skipped. The small follow-up save-status correction adds one regression;
+  its final sandbox full run passed **471/484**, with the same thirteen environment
+  failures. Final-head CI status is tracked in the PR body.
+- Desktop browser verification on the exact READY preview of `bc04efa` at 1280 × 800:
+  Studio manual text survived reload; an explicitly created Pocket folder survived
+  reload; “Compose with Pocket” opened the existing reference picker without losing
+  the Studio draft. Empty Pocket had no implicitly accessioned demo artifacts. A
+  screenshot was delivered. No generation or public publication was triggered.
+- A deletion attempt on the newly created test folder timed out (possibly a native
+  confirmation; not established). Its outcome was not confirmed and the action was
+  not repeated. The fixture existed only in the isolated preview browser's guest state.
+- Before mobile and remaining UI checks, managed Vercel access expired: a fresh
+  browser open returned `preview_access_denied`, and CLI discovery confirmed
+  `login_required` / expired saved login. No replacement tokens or login were used.
+  Mobile and final-follow-up browser verification require renewed managed access.
+- The desktop screenshot predates the follow-up save-status correction. It does not
+  verify that later commit, all fourteen room layouts, authenticated cloud persistence,
+  actual AI output, source-grant revocation or live publication security. Production
+  remains unchanged; the implementation is a draft PR, not an asserted finished rollout.
