@@ -321,7 +321,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full max-w-4xl my-auto paper-card bg-nous-surface text-nous-text rounded-3xl border border-nous-border/80 shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div className="relative w-full max-w-5xl my-auto paper-card bg-nous-surface text-nous-text rounded-3xl border border-nous-border/80 shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
         {/* Modal Masthead */}
         <div className="px-6 sm:px-8 pt-5 sm:pt-6 pb-4 border-b border-nous-border/70 flex flex-col gap-3.5 shrink-0">
           <div className="flex items-start justify-between gap-4">
@@ -428,7 +428,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                       : 'text-nous-subtle hover:text-nous-text'
                   }`}
                 >
-                  Annual · Save 21%
+                  Annual · Save up to 22%
                 </button>
               </div>
             )}
@@ -541,14 +541,14 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
 
           {activeTab === 'plans' ? (
             <>
-              {/* Open Baseline Bar (Entry Tier 👻) */}
+              {/* Open Baseline Bar */}
               <div
                 data-testid="patronage-entry-tier-bar"
                 className="pb-4 border-b border-nous-border/60 flex flex-col sm:flex-row sm:items-baseline justify-between gap-2"
               >
                 <p className="font-sans text-xs text-nous-subtle leading-relaxed">
                   <span className="font-mono text-[11px] text-nous-text font-medium">
-                    {FREE_READER_BASELINE.tierEmoji} {FREE_READER_BASELINE.name} ({FREE_READER_BASELINE.priceLabel})
+                    {FREE_READER_BASELINE.name} ({FREE_READER_BASELINE.priceLabel})
                   </span>
                   <span className="mx-2" aria-hidden="true">
                     ·
@@ -556,12 +556,12 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                   <span>{FREE_READER_BASELINE.summary}</span>
                 </p>
                 <span className="font-mono text-[11px] text-nous-subtle whitespace-nowrap shrink-0">
-                  👻 Entry Tier · Always open
+                  Open Baseline · Always free
                 </span>
               </div>
 
-              {/* Recurring Patronage Columns */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+              {/* Recurring Patronage Columns (3-Tier Grid) */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5 items-stretch">
                 {recurringPlans.map((plan) => {
                   const pricing = resolvePlanDisplayPricing(plan, billingInterval);
                   const isBusy = checkoutPlanId === plan.id;
@@ -594,15 +594,31 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                             ) : null}
                           </div>
                           <h3 className="font-serif italic text-2xl text-nous-text leading-snug flex items-center gap-2">
-                            <span>{plan.name}</span>
                             {plan.tierEmoji && (
                               <span
-                                aria-label={plan.id === 'patron' ? 'Highest Tier Swan' : undefined}
-                                title={plan.id === 'patron' ? 'Highest Tier · Swan Patron' : undefined}
+                                aria-label={
+                                  plan.id === 'patron'
+                                    ? 'Highest Tier Swan'
+                                    : plan.id === 'atelier'
+                                    ? 'Atelier Ghost'
+                                    : plan.id === 'corps'
+                                    ? 'The Corps Spider'
+                                    : undefined
+                                }
+                                title={
+                                  plan.id === 'patron'
+                                    ? 'Highest Tier · Swan Patron'
+                                    : plan.id === 'atelier'
+                                    ? 'Atelier Membership · Ghost'
+                                    : plan.id === 'corps'
+                                    ? 'The Corps · Cultural Participant'
+                                    : undefined
+                                }
                               >
                                 {plan.tierEmoji}
                               </span>
                             )}
+                            <span>{plan.name}</span>
                           </h3>
                           <p className="font-sans text-xs text-nous-subtle leading-relaxed min-h-[2.25rem]">
                             {plan.tagline}
@@ -661,9 +677,11 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                               ? 'Active · Founder Swan Discernment 🦢'
                               : isCurrentActivePlan
                               ? `Active · ${plan.name}${plan.tierEmoji ? ` ${plan.tierEmoji}` : ''}`
-                              : plan.recommended
-                              ? 'Continue with Proscenium Patron 🦢'
-                              : 'Continue with Atelier'}
+                              : plan.id === 'corps'
+                              ? 'Join The Corps 🕷️'
+                              : plan.id === 'atelier'
+                              ? 'Continue with Atelier 👻'
+                              : 'Continue with Proscenium Patron 🦢'}
                           </span>
                         </button>
                       </div>
@@ -680,7 +698,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                 <div className="rounded-2xl border border-nous-border/80 bg-nous-base/35 p-6 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
                   <div className="lg:col-span-8 space-y-3">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-nous-subtle">
-                      <span>03</span>
+                      <span>{spotlightPlan.code}</span>
                       <span aria-hidden="true">·</span>
                       <span>{spotlightPlan.kicker}</span>
                       <span aria-hidden="true">·</span>
@@ -748,7 +766,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
               >
                 <div className="max-w-2xl space-y-1.5">
                   <p className="font-mono text-[11px] tracking-wider text-nous-subtle">
-                    04 · Editorial Note on Patronage, Pricing &amp; Fulfillment
+                    05 · Editorial Note on Patronage, Pricing &amp; Fulfillment
                   </p>
                   <h4
                     style={{ textWrap: 'balance' }}
@@ -799,11 +817,13 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                     Commercial tiers govern access to Mimi’s platform services and licensed features
                     rather than restricting independently owned user content—manual creation and
                     PDF/PNG/9:16 exports stay free,{' '}
-                    <strong className="text-nous-text font-medium">Atelier ($14/mo)</strong> covers
-                    individual professional use within tier limits,{' '}
-                    <strong className="text-nous-text font-medium">Patron ($38/mo)</strong> covers
-                    public Proscenium exhibitions, <em>The Edit</em> embeds, and small studios, and
-                    multi-seat teams or bulk automation require organization licensing.
+                    <strong className="text-nous-text font-medium">The Corps 🕷️ ($5/mo)</strong>{' '}
+                    covers cultural participation and aesthetic identity calibration,{' '}
+                    <strong className="text-nous-text font-medium">Atelier 👻 ($14/mo)</strong>{' '}
+                    covers individual professional use within tier limits,{' '}
+                    <strong className="text-nous-text font-medium">Patron 🦢 ($38/mo)</strong>{' '}
+                    covers public Proscenium exhibitions, <em>The Edit</em> embeds, and small
+                    studios, and multi-seat teams or bulk automation require organization licensing.
                   </div>
                 </div>
               </section>
@@ -854,10 +874,12 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                         <span>
                           Plan:{' '}
                           {commerceSnapshot.entitlement.activeTier === 'patron'
-                            ? 'Proscenium Patron'
+                            ? 'Proscenium Patron 🦢'
                             : commerceSnapshot.entitlement.activeTier === 'atelier'
-                              ? 'Atelier Member'
-                              : 'Reader & Local Atelier'}
+                              ? 'Atelier Member 👻'
+                              : commerceSnapshot.entitlement.activeTier === 'corps'
+                                ? 'The Corps 🕷️'
+                                : 'Reader & Local Atelier'}
                         </span>
                       </>
                     )}

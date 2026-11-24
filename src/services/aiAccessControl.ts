@@ -200,8 +200,9 @@ export interface AiAccessControlOptions {
 
 const TIER_RANK: Record<EntitlementTierId, number> = {
   free_reader: 0,
-  atelier: 1,
-  patron: 2,
+  corps: 1,
+  atelier: 2,
+  patron: 3,
 };
 
 const MICROS_PER_USD = 1_000_000;
@@ -596,6 +597,18 @@ export function resolveTierBudgetPolicy(
         allowSearchGrounding: true,
         allowArgonDeepThink: true,
       };
+    case 'corps':
+      return {
+        tier: 'corps',
+        rateLimitPerMinute: 25,
+        maxConcurrent: 2,
+        dailyRequestCap: 150,
+        introLifetimeMicros: 0,
+        dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_CORPS_DAILY_BUDGET_MICROS, 250_000), // $0.25/day
+        monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_CORPS_MONTHLY_BUDGET_MICROS, 1_800_000), // $1.80/mo
+        allowSearchGrounding: true,
+        allowArgonDeepThink: false,
+      };
     case 'free_reader':
     default:
       return {
@@ -635,7 +648,7 @@ export function redactSecrets(input: string): string {
   return input
     .replace(/AIza[A-Za-z0-9_-]{8,}/g, 'AIza***REDACTED***')
     .replace(/mimi_sov_[A-Za-z0-9_-]{6,}/g, 'mimi_sov_***REDACTED***')
-    .replace(/sk_(live|test)_[A-Za-z0-9]{6,}/gi, 'sk_$1_***REDACTED***')
+    .replace(/(sk|rk)_(live|test)_[A-Za-z0-9]{6,}/gi, '$1_$2_***REDACTED***')
     .replace(/whsec_[A-Za-z0-9]{6,}/gi, 'whsec_***REDACTED***')
     .replace(/Bearer\s+[A-Za-z0-9._-]{12,}/gi, 'Bearer ***REDACTED***')
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '[PRIVATE_KEY_REDACTED]');

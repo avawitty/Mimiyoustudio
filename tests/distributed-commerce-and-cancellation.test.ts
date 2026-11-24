@@ -466,18 +466,22 @@ test('2. Pre-dispatch vs post-dispatch user_cancelled accounting & 8-shard globa
   assert.ok(nonEmptyShards.length >= 1, 'Global spend must write to periods_shard_N documents');
 });
 
-test('3. Commercial rights copy preserves 3-way legal distinction and keeps $5 Entry inactive', () => {
+test('3. Commercial rights copy preserves 3-way legal distinction and activates The Corps ($5/mo, $47/yr)', () => {
   assert.match(COMMERCIAL_RIGHTS_SUMMARY.authorshipNote, /materials they write, photograph, upload, and curate/i);
   assert.match(COMMERCIAL_RIGHTS_SUMMARY.authorshipNote, /does not guarantee exclusive copyright protection for purely AI-generated material/i);
   assert.match(COMMERCIAL_RIGHTS_SUMMARY.organizationNote, /platform service permissions/i);
 
-  for (const plan of PATRONAGE_PLANS) {
-    assert.ok(
-      plan.monthlyCents !== 500 && plan.oneTimeCents !== 500,
-      'No $5 Entry tier may be activated before Phase 2 observation'
-    );
-  }
-  for (const offer of ORDERED_COMMERCIAL_OFFERS) {
-    assert.ok(offer.amountCents !== 500, 'No $5 Entry Stripe offer may be active');
-  }
+  const corpsPlan = PATRONAGE_PLANS.find((plan) => plan.id === 'corps');
+  assert.ok(corpsPlan, 'The Corps ($5/mo) patronage plan must be active');
+  assert.equal(corpsPlan.monthlyCents, 500);
+  assert.equal(corpsPlan.annualCents, 4700);
+
+  const corpsMonthlyOffer = ORDERED_COMMERCIAL_OFFERS.find((offer) => offer.offerId === 'corps_monthly');
+  const corpsAnnualOffer = ORDERED_COMMERCIAL_OFFERS.find((offer) => offer.offerId === 'corps_annual');
+  assert.ok(corpsMonthlyOffer, 'corps_monthly Stripe offer must be registered');
+  assert.ok(corpsAnnualOffer, 'corps_annual Stripe offer must be registered');
+  assert.equal(corpsMonthlyOffer.amountCents, 500);
+  assert.equal(corpsAnnualOffer.amountCents, 4700);
+  assert.equal(corpsMonthlyOffer.grantsRecurringTier, 'corps');
+  assert.equal(corpsAnnualOffer.grantsRecurringTier, 'corps');
 });

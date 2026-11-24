@@ -26,6 +26,7 @@ import {
   FEATURE_POLICIES,
   FEATURE_POLICY_VERSION,
   findOfferByStripePriceId,
+  findOfferByStripeProductAndInterval,
   isValidCommercialOfferId,
   isValidStripePriceId,
   MIMI_LEGACY_PRESERVED_WEBHOOK_URL,
@@ -136,6 +137,32 @@ export function isWebhookSigningSecretConfigured(secret?: string | null): boolea
   return true;
 }
 
+export function resolveConfiguredStripeSecretKey(
+  env: Record<string, string | undefined>
+): string {
+  const candidates = [env.STRIPE_SECRET_KEY, env.MIMIYOU_STRIPE_SECRET_KEY];
+  for (const raw of candidates) {
+    const trimmed = (raw || '').trim();
+    if (trimmed && isLiveOrTestStripeSecretConfigured(trimmed).configured) {
+      return trimmed;
+    }
+  }
+  return (env.STRIPE_SECRET_KEY || env.MIMIYOU_STRIPE_SECRET_KEY || '').trim();
+}
+
+export function resolveConfiguredStripeWebhookSecret(
+  env: Record<string, string | undefined>
+): string {
+  const candidates = [env.STRIPE_WEBHOOK_SECRET, env.MIMIYOU_STRIPE_WEBHOOK_SECRET];
+  for (const raw of candidates) {
+    const trimmed = (raw || '').trim();
+    if (trimmed && isWebhookSigningSecretConfigured(trimmed)) {
+      return trimmed;
+    }
+  }
+  return (env.STRIPE_WEBHOOK_SECRET || env.MIMIYOU_STRIPE_WEBHOOK_SECRET || '').trim();
+}
+
 /**
  * Resolves a strictly allowlisted application origin for Stripe redirect URLs (`success_url`,
  * `cancel_url`, and Billing Portal `return_url`), blocking open-redirect header spoofing.
@@ -154,6 +181,10 @@ export function resolveTrustedCommerceOrigin(params: {
     'https://mimi.you',
     'https://www.mimi.you',
   ]);
+  const vercelHost = (params.env.VERCEL_URL || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  if (vercelHost && /^[a-zA-Z0-9.-]+$/.test(vercelHost)) {
+    productionAllowlist.add(`https://${vercelHost}`);
+  }
 
   const candidateOrigin = (params.requestOriginHeader || '').trim().replace(/\/+$/, '');
   if (candidateOrigin) {
@@ -278,10 +309,14 @@ export function deriveCommerceOperationalUiState(params: {
     };
   }
 
-  if (entitlement.activeTier === 'patron' || entitlement.activeTier === 'atelier') {
+  if (
+    entitlement.activeTier === 'patron' ||
+    entitlement.activeTier === 'atelier' ||
+    entitlement.activeTier === 'corps'
+  ) {
     const policy = FEATURE_POLICIES[entitlement.activeTier];
     const isFounderGrant = entitlement.sourceSubscriptionId === FOUNDER_PATRON_SOURCE_ID;
-    const tierSuffix = entitlement.activeTier === 'patron' ? ' 🦢' : '';
+    const tierSuffix = policy.tierEmoji ? ` ${policy.tierEmoji}` : '';
     const activeSub = subscriptions.find((s) => s.subscriptionId === entitlement.sourceSubscriptionId);
     const cancelNote = activeSub?.cancelAtPeriodEnd
       ? ` Scheduled to conclude on ${new Date(activeSub.currentPeriodEnd).toLocaleDateString('en-US', {
@@ -297,6 +332,8 @@ export function deriveCommerceOperationalUiState(params: {
         : `${policy.displayName}${tierSuffix} Active`,
       commentary: isFounderGrant
         ? `Highest-tier ${policy.displayName}${tierSuffix} discernment, Foundational Folio curation rights, Cloud Stand synchronization, and full Mimi Key scopes are active (${entitlement.rateLimitPerMinute} req/min Studio & Scry allowance).`
+        : entitlement.activeTier === 'corps'
+        ? `Your ${policy.displayName}${tierSuffix} cultural participant membership, aesthetic identity calibration, and Mimi network circulation are active (${entitlement.rateLimitPerMinute} req/min Studio & Scry allowance).${cancelNote}`
         : `Your ${policy.displayName}${tierSuffix} privileges, Cloud Stand synchronization, and Mimi Key scopes are active (${entitlement.rateLimitPerMinute} req/min Studio & Scry allowance).${cancelNote}`,
     };
   }
@@ -336,7 +373,7 @@ export function deriveCommerceOperationalUiState(params: {
     state: 'available_for_purchase',
     headline: 'Reader & Local Atelier 👻 · Open Baseline',
     commentary:
-      'Local Studio composition, Pocket & Wardrobe archiving, and the public Field Guide are always free. Choose Atelier, Proscenium Patron 🦢, or a Single-Issue Spotlight whenever your practice calls for cloud permanence or public exhibition.',
+      'Local Studio composition, Pocket & Wardrobe archiving, and the public Field Guide are always free. Join The Corps 🕷️ ($5/mo), Atelier 👻 ($14/mo), Proscenium Patron 🦢 ($38/mo), or reserve a $29 Highlighted Proscenium Edition whenever your practice calls for deeper circulation or public exhibition.',
   };
 }
 
@@ -377,6 +414,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     });
 
   const dynamicPriceLookupCache = new Map<string, string>();
+  const dynamicProductPriceCache = new Map<CommercialOfferId, string>();
   let lastPriceLookupSyncMs = 0;
 
   async function runCommerceTx<T>(fn: (tx: DistributedTxContext) => Promise<T> | T): Promise<T> {
@@ -403,19 +441,21 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     if (options.stripeClientOverride !== undefined) {
       return options.stripeClientOverride;
     }
-    const keyStatus = isLiveOrTestStripeSecretConfigured(env.STRIPE_SECRET_KEY);
+    const configuredSecret = resolveConfiguredStripeSecretKey(env);
+    const keyStatus = isLiveOrTestStripeSecretConfigured(configuredSecret);
     if (!keyStatus.configured) return null;
-    return new Stripe(env.STRIPE_SECRET_KEY!.trim(), {
+    return new Stripe(configuredSecret, {
       apiVersion: '2024-12-18.acacia' as any,
     });
   }
 
   function getStripeMode(): StripeEnvironmentMode {
+    const configuredSecret = resolveConfiguredStripeSecretKey(env);
     if (options.stripeClientOverride) {
-      const explicitKeyStatus = isLiveOrTestStripeSecretConfigured(env.STRIPE_SECRET_KEY);
+      const explicitKeyStatus = isLiveOrTestStripeSecretConfigured(configuredSecret);
       return explicitKeyStatus.configured ? explicitKeyStatus.mode : 'test';
     }
-    return isLiveOrTestStripeSecretConfigured(env.STRIPE_SECRET_KEY).mode;
+    return isLiveOrTestStripeSecretConfigured(configuredSecret).mode;
   }
 
   async function refreshStripeLookupKeysIfNeeded(stripeClient: Stripe | null): Promise<void> {
@@ -436,6 +476,55 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
           dynamicPriceLookupCache.set(price.lookup_key, price.id);
         }
       }
+
+      // Auto-resolve active Stripe catalog prices by linked Product ID (e.g., Vercel Stripe Sandbox)
+      // for any offer not yet explicitly pinned via env vars or lookup_keys.
+      const mode = getStripeMode();
+      const preProductEval = evaluateCatalogPriceMappings(
+        mode,
+        env,
+        dynamicPriceLookupCache,
+        dynamicProductPriceCache
+      );
+      const unmappedOffers = preProductEval.mappings
+        .filter((m) => !m.configuredPriceId)
+        .map((m) => COMMERCIAL_CATALOG[m.offerId])
+        .filter((o): o is CatalogOfferDefinition => Boolean(o?.stripeProductId));
+
+      const uniqueProductIds = Array.from(
+        new Set(unmappedOffers.map((o) => o.stripeProductId!).filter(Boolean))
+      );
+
+      for (const productId of uniqueProductIds) {
+        try {
+          const prodPrices = await stripeClient.prices.list({
+            product: productId,
+            active: true,
+            limit: 20,
+          });
+          const activePrices = (prodPrices.data || []).filter((p) => isValidStripePriceId(p.id));
+          for (const offer of unmappedOffers.filter((o) => o.stripeProductId === productId)) {
+            const intervalMatches = activePrices.filter((p) =>
+              offer.mode === 'payment'
+                ? !p.recurring
+                : p.recurring?.interval === offer.billingInterval
+            );
+            const exactAmountMatch = intervalMatches.find((p) => p.unit_amount === offer.amountCents);
+            const chosen = exactAmountMatch || intervalMatches[0];
+            if (chosen?.id) {
+              dynamicProductPriceCache.set(offer.offerId, chosen.id);
+            }
+          }
+        } catch (prodErr: any) {
+          logEvent({
+            level: 'warn',
+            action: 'stripe_product_price_discovery_skipped',
+            productId,
+            reason: prodErr?.message || 'product_price_lookup_unavailable',
+          });
+        }
+      }
+
       lastPriceLookupSyncMs = now;
     } catch (err: any) {
       logEvent({
@@ -451,7 +540,9 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     const mode = getStripeMode();
     const storeHealthy = backend.backendKind !== 'unconfigured_fail_closed';
     const apiKeyConfigured = Boolean(stripeClient) && mode !== 'unconfigured';
-    const webhookSecretConfigured = isWebhookSigningSecretConfigured(env.STRIPE_WEBHOOK_SECRET);
+    const webhookSecretConfigured = isWebhookSigningSecretConfigured(
+      resolveConfiguredStripeWebhookSecret(env)
+    );
     const allowDevInlinePrices =
       mode === 'test' && String(env.STRIPE_ALLOW_DEV_INLINE_PRICES || '').toLowerCase() === 'true';
 
@@ -459,7 +550,12 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       await refreshStripeLookupKeysIfNeeded(stripeClient);
     }
 
-    const mappingEval = evaluateCatalogPriceMappings(mode, env, dynamicPriceLookupCache);
+    const mappingEval = evaluateCatalogPriceMappings(
+      mode,
+      env,
+      dynamicPriceLookupCache,
+      dynamicProductPriceCache
+    );
     const mappedOfferCount = mappingEval.mappings.filter((m) => Boolean(m.configuredPriceId)).length;
 
     const checkoutReady =
@@ -688,7 +784,8 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
 
     const patronSub = activeSubs.find((s) => s.tier === 'patron');
     const atelierSub = activeSubs.find((s) => s.tier === 'atelier');
-    const winningSub = patronSub || atelierSub || null;
+    const corpsSub = activeSubs.find((s) => s.tier === 'corps');
+    const winningSub = patronSub || atelierSub || corpsSub || null;
 
     const isFounderDiscernment =
       isFounderCuratorEmail(preloaded?.callerEmail, preloaded?.callerEmailVerified) ||
@@ -971,7 +1068,12 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     }
 
     await refreshStripeLookupKeysIfNeeded(stripeClient);
-    const mappingEval = evaluateCatalogPriceMappings(mode, env, dynamicPriceLookupCache);
+    const mappingEval = evaluateCatalogPriceMappings(
+      mode,
+      env,
+      dynamicPriceLookupCache,
+      dynamicProductPriceCache
+    );
     const offerMapping = mappingEval.mappings.find((m) => m.offerId === offer.offerId);
     const configuredPriceId = offerMapping?.configuredPriceId || null;
     const allowDevInlinePrices =
@@ -1015,6 +1117,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       offerId: offer.offerId,
       planGroupId: offer.planGroupId,
       policyVersion: FEATURE_POLICY_VERSION,
+      ...(offer.stripeProductId ? { stripeProductId: offer.stripeProductId } : {}),
       ...(targetZineId ? { targetZineId } : {}),
       ...(targetZineTitle ? { targetZineTitle } : {}),
       ...(mimiKeyPrefix ? { mimiKeyPrefix } : {}),
@@ -1112,7 +1215,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       throw new CommerceHttpError(
         404,
         'BILLING_PROFILE_NOT_FOUND',
-        'No Stripe billing profile is registered for this account yet. Complete an Atelier, Patron, or Spotlight checkout first.'
+        'No Stripe billing profile is registered for this account yet. Complete a Corps, Atelier, Patron, or Spotlight checkout first.'
       );
     }
 
@@ -1158,7 +1261,12 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     }
     const firstItem = sub.items?.data?.[0];
     const priceId = firstItem?.price?.id;
-    const byPrice = findOfferByStripePriceId(priceId, env, dynamicPriceLookupCache);
+    const byPrice = findOfferByStripePriceId(
+      priceId,
+      env,
+      dynamicPriceLookupCache,
+      dynamicProductPriceCache
+    );
     if (byPrice) return byPrice;
 
     const lookupKey = firstItem?.price?.lookup_key;
@@ -1167,12 +1275,39 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       if (byLookup) return byLookup;
     }
 
-    const unitAmount = firstItem?.price?.unit_amount;
     const interval = firstItem?.price?.recurring?.interval;
+    const billingInterval: 'month' | 'year' | null =
+      interval === 'month' ? 'month' : interval === 'year' ? 'year' : null;
+    const rawProduct = firstItem?.price?.product;
+    const productId = typeof rawProduct === 'string' ? rawProduct : rawProduct?.id;
+    const byProduct = findOfferByStripeProductAndInterval(productId, billingInterval);
+    if (byProduct) return byProduct;
+
+    const productTierMeta =
+      rawProduct && typeof rawProduct === 'object' && 'metadata' in rawProduct
+        ? String((rawProduct as Stripe.Product).metadata?.Tier || (rawProduct as Stripe.Product).metadata?.tier || '')
+            .trim()
+            .toLowerCase()
+        : '';
+    if (productTierMeta === 'corps') {
+      return interval === 'year' ? COMMERCIAL_CATALOG.corps_annual : COMMERCIAL_CATALOG.corps_monthly;
+    }
+    if (productTierMeta === 'atelier') {
+      return interval === 'year' ? COMMERCIAL_CATALOG.atelier_annual : COMMERCIAL_CATALOG.atelier_monthly;
+    }
+    if (productTierMeta === 'patron') {
+      return interval === 'year' ? COMMERCIAL_CATALOG.patron_annual : COMMERCIAL_CATALOG.patron_monthly;
+    }
+
+    const unitAmount = firstItem?.price?.unit_amount;
     if (unitAmount === 3800 && interval === 'month') return COMMERCIAL_CATALOG.patron_monthly;
     if (unitAmount === 36000 && interval === 'year') return COMMERCIAL_CATALOG.patron_annual;
     if (unitAmount === 1400 && interval === 'month') return COMMERCIAL_CATALOG.atelier_monthly;
-    if (unitAmount === 13200 && interval === 'year') return COMMERCIAL_CATALOG.atelier_annual;
+    if ((unitAmount === 13300 || unitAmount === 13200) && interval === 'year') {
+      return COMMERCIAL_CATALOG.atelier_annual;
+    }
+    if (unitAmount === 500 && interval === 'month') return COMMERCIAL_CATALOG.corps_monthly;
+    if (unitAmount === 4700 && interval === 'year') return COMMERCIAL_CATALOG.corps_annual;
 
     return null;
   }
@@ -1718,14 +1853,15 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     httpStatus: number;
     body: Record<string, unknown>;
   }> {
-    const webhookSecret = (env.STRIPE_WEBHOOK_SECRET || '').trim();
+    const webhookSecret = resolveConfiguredStripeWebhookSecret(env);
     const stripeClient = getStripeClient();
 
     if (!stripeClient || !isWebhookSigningSecretConfigured(webhookSecret)) {
       return {
         httpStatus: 503,
         body: {
-          error: 'Stripe webhook endpoint is not yet provisioned with STRIPE_WEBHOOK_SECRET.',
+          error:
+            'Stripe webhook endpoint is not yet provisioned with STRIPE_WEBHOOK_SECRET or MIMIYOU_STRIPE_WEBHOOK_SECRET.',
           code: 'WEBHOOK_NOT_CONFIGURED',
         },
       };

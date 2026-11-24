@@ -1,19 +1,24 @@
 export type CommercialOfferId =
+  | 'corps_monthly'
+  | 'corps_annual'
   | 'atelier_monthly'
   | 'atelier_annual'
   | 'patron_monthly'
   | 'patron_annual'
   | 'spotlight_single_issue';
 
-export type PatronagePlanGroupId = 'atelier' | 'patron' | 'spotlight';
+export type PatronagePlanGroupId = 'corps' | 'atelier' | 'patron' | 'spotlight';
 
-export type EntitlementTierId = 'free_reader' | 'atelier' | 'patron';
+export type EntitlementTierId = 'free_reader' | 'corps' | 'atelier' | 'patron';
 
 export type StripeEnvironmentMode = 'live' | 'test' | 'unconfigured';
 
 export type MimiCapability =
   | 'local_studio_drafting'
   | 'public_field_guide_reader'
+  | 'aesthetic_identity_calibration'
+  | 'cultural_reference_linking'
+  | 'cultural_network_circulation'
   | 'deep_research_monographs'
   | 'cloud_archive_sync'
   | 'press_ready_exports'
@@ -86,6 +91,7 @@ export interface CatalogOfferDefinition {
   code: string;
   name: string;
   shortLabel: string;
+  tierEmoji?: string;
   kicker: string;
   mode: 'subscription' | 'payment';
   billingInterval: 'month' | 'year' | null;
@@ -93,6 +99,7 @@ export interface CatalogOfferDefinition {
   monthlyEquivalentCents: number | null;
   advertisedSavingsPercent: number | null;
   currency: 'usd';
+  stripeProductId?: string;
   stripeLookupKey: string;
   livePriceEnvVar: string;
   testPriceEnvVar: string;
@@ -110,6 +117,7 @@ export interface FeaturePolicyDefinition {
   policyVersion: string;
   tier: EntitlementTierId;
   displayName: string;
+  tierEmoji?: string;
   rateLimitPerMinute: number;
   includedMonthlySpotlights: number;
   capabilities: MimiCapability[];
@@ -119,8 +127,9 @@ export interface FeaturePolicyDefinition {
 export interface StripePriceMappingStatus {
   offerId: CommercialOfferId;
   stripeLookupKey: string;
+  stripeProductId?: string;
   configuredPriceId: string | null;
-  source: 'mode_env' | 'shared_env' | 'stripe_lookup_key' | 'unmapped';
+  source: 'mode_env' | 'shared_env' | 'stripe_lookup_key' | 'stripe_product_catalog' | 'unmapped';
 }
 
 export interface StripeOperationalReadiness {

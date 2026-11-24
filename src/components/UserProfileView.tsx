@@ -2105,7 +2105,7 @@ export const UserProfileView: React.FC = () => {
                       : isFounderAccount
                         ? 'Highest-tier Proscenium Patron & House 🦢 discernment, Foundational Folio curation rights, Cloud Stand synchronization, and full Mimi Key scopes are active on this account.'
                         : stripeReadiness?.checkoutReady
-                          ? 'Local Studio drafting, Pocket specimen filing, and Field Guide reading are always free. Upgrade to Atelier or Proscenium Patron for cloud permanence, or reserve a $29 Single-Issue Spotlight for a standalone 30-day feature.'
+                          ? 'Local Studio drafting, Pocket specimen filing, and Field Guide reading are always free. Join The Corps 🕷️ ($5/mo), upgrade to Atelier 👻 ($14/mo) or Proscenium Patron 🦢 ($38/mo) for cloud permanence, or reserve a $29 Highlighted Proscenium Edition for a standalone 30-day feature.'
                           : 'Local Studio drafting, Pocket specimen filing, and Field Guide reading are active on this device. Online membership and Single-Issue Spotlight checkout is currently offline in this environment.'}
                   </p>
                 </div>

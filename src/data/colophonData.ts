@@ -499,8 +499,9 @@ export const COLOPHON_PATRONAGE_AND_KEY_GUIDE = {
         'Subject to applicable law, third-party rights, and service terms, you may use and commercialize eligible outputs within your plan’s permissions. Commercial-use tiers govern access to Mimi’s platform services and licensed features rather than restricting independently owned user content: Atelier supports individual professional work within tier limits, Proscenium Patron supports public exhibition, The Edit commerce embeds, and small studio operations, and multi-seat organizations or automated bulk pipelines require separate organization licensing.',
       operationalNotes: [
         'Reader & Local Atelier (Free): Manual journaling, local-first Studio composition, PDF/PNG/9:16 exports, Pocket/Wardrobe archives, and free private/unlisted sharing.',
-        'Atelier Membership ($14/mo or $132/yr · Save 21%): Deep multi-act research synthesis, Cloud Stand sync, personal Mimi Key issuance, and individual commercial client deliverables within limits.',
-        'Proscenium Patron & House ($38/mo or $360/yr · Save 21%): Adds monthly Highlighted Proscenium staging, The Edit commerce/editorial embeds, and small studio operations (teams require org licensing).',
+        '🕷️ The Corps ($5/mo or $47/yr · Save 22%): Entry-level cultural participant membership with aesthetic identity calibration, cultural reference linking, and active circulation across the Mimi network.',
+        '👻 Atelier Membership ($14/mo or $133/yr · Save 21%): Deep multi-act research synthesis, Cloud Stand sync, personal Mimi Key issuance, Custom Darkroom recipes, and individual commercial client deliverables within limits.',
+        '🦢 Proscenium Patron & House ($38/mo or $360/yr · Save 21%): Adds monthly Highlighted Proscenium staging, The Edit commerce/editorial embeds, and small studio operations (teams require org licensing).',
       ],
       referenceBasis: 'Reader-supported literary monograph patronage · Self-service billing governance',
     },

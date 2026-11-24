@@ -9,10 +9,29 @@ import {
   isLiveOrTestStripeSecretConfigured,
 } from './patronageData';
 
-test('PATRONAGE_PLANS covers recurring subscriptions and one-time Highlighted Proscenium pass', () => {
-  assert.equal(PATRONAGE_PLANS.length, 3);
+test('PATRONAGE_PLANS covers all 3 recurring subscriptions (The Corps, Atelier, Patron) and one-time Highlighted Proscenium pass', () => {
+  assert.equal(PATRONAGE_PLANS.length, 4);
   const ids = PATRONAGE_PLANS.map((p) => p.id);
-  assert.deepEqual(ids, ['atelier', 'patron', 'spotlight']);
+  assert.deepEqual(ids, ['corps', 'atelier', 'patron', 'spotlight']);
+
+  const corps = PATRONAGE_PLANS.find((p) => p.id === 'corps');
+  assert.ok(corps);
+  assert.equal(corps.mode, 'subscription');
+  assert.equal(corps.monthlyCents, 500);
+  assert.equal(corps.annualCents, 4700);
+  assert.equal(corps.tierEmoji, '🕷️');
+
+  const atelier = PATRONAGE_PLANS.find((p) => p.id === 'atelier');
+  assert.ok(atelier);
+  assert.equal(atelier.tierEmoji, '👻');
+  assert.equal(atelier.monthlyCents, 1400);
+  assert.equal(atelier.annualCents, 13300);
+
+  const patron = PATRONAGE_PLANS.find((p) => p.id === 'patron');
+  assert.ok(patron);
+  assert.equal(patron.tierEmoji, '🦢');
+  assert.equal(patron.monthlyCents, 3800);
+  assert.equal(patron.annualCents, 36000);
 
   const spotlight = PATRONAGE_PLANS.find((p) => p.id === 'spotlight');
   assert.ok(spotlight);
@@ -21,15 +40,26 @@ test('PATRONAGE_PLANS covers recurring subscriptions and one-time Highlighted Pr
 });
 
 test('resolvePlanDisplayPricing computes monthly, annual, and one-time pricing accurately', () => {
+  const corps = PATRONAGE_PLANS.find((p) => p.id === 'corps')!;
+  const corpsMonthly = resolvePlanDisplayPricing(corps, 'month');
+  assert.equal(corpsMonthly.primaryPrice, '$5');
+  assert.equal(corpsMonthly.unitAmountCents, 500);
+
+  const corpsAnnual = resolvePlanDisplayPricing(corps, 'year');
+  assert.equal(corpsAnnual.primaryPrice, '$3.92');
+  assert.equal(corpsAnnual.unitAmountCents, 4700);
+  assert.ok(corpsAnnual.billingSubtext.includes('$47 billed annually'));
+  assert.ok(corpsAnnual.billingSubtext.includes('Save 22%'));
+
   const atelier = PATRONAGE_PLANS.find((p) => p.id === 'atelier')!;
   const monthly = resolvePlanDisplayPricing(atelier, 'month');
   assert.equal(monthly.primaryPrice, '$14');
   assert.equal(monthly.unitAmountCents, 1400);
 
   const annual = resolvePlanDisplayPricing(atelier, 'year');
-  assert.equal(annual.primaryPrice, '$11');
-  assert.equal(annual.unitAmountCents, 13200);
-  assert.ok(annual.billingSubtext.includes('$132 billed annually'));
+  assert.equal(annual.primaryPrice, '$11.08');
+  assert.equal(annual.unitAmountCents, 13300);
+  assert.ok(annual.billingSubtext.includes('$133 billed annually'));
 
   const spotlight = PATRONAGE_PLANS.find((p) => p.id === 'spotlight')!;
   const passPricing = resolvePlanDisplayPricing(spotlight, 'year');
@@ -40,6 +70,18 @@ test('resolvePlanDisplayPricing computes monthly, annual, and one-time pricing a
 
 test('resolveStripeCheckoutSpec enforces server-side pricing and rejects unknown plan IDs', () => {
   assert.equal(resolveStripeCheckoutSpec('invalid_plan', 'month'), null);
+
+  const corpsMonthly = resolveStripeCheckoutSpec('corps', 'month');
+  assert.ok(corpsMonthly);
+  assert.equal(corpsMonthly.mode, 'subscription');
+  assert.equal(corpsMonthly.unitAmount, 500);
+  assert.equal(corpsMonthly.recurringInterval, 'month');
+
+  const corpsAnnual = resolveStripeCheckoutSpec('corps', 'year');
+  assert.ok(corpsAnnual);
+  assert.equal(corpsAnnual.mode, 'subscription');
+  assert.equal(corpsAnnual.unitAmount, 4700);
+  assert.equal(corpsAnnual.recurringInterval, 'year');
 
   const patronAnnual = resolveStripeCheckoutSpec('patron', 'year');
   assert.ok(patronAnnual);

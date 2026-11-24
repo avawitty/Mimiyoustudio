@@ -34,10 +34,20 @@ test('Founder curator verification enforces exact email and rejects unverified s
   assert.equal(isFounderCuratorEmail(null, true), false);
 });
 
-test('Highest tier (patron) uses 🦢 and entry tiers use 👻 consistently', () => {
+test('Tier discernment uses 🦢 for Patron, 👻 for Atelier & open baseline, and 🕷️ for The Corps consistently', () => {
   assert.equal(TIER_EMOJIS.highest, '🦢');
+  assert.equal(TIER_EMOJIS.atelier, '👻');
+  assert.equal(TIER_EMOJIS.corps, '🕷️');
   assert.equal(TIER_EMOJIS.entry, '👻');
   assert.equal(FREE_READER_BASELINE.tierEmoji, '👻');
+
+  const corpsPlan = PATRONAGE_PLANS.find((p) => p.id === 'corps');
+  assert.ok(corpsPlan);
+  assert.equal(corpsPlan.tierEmoji, '🕷️');
+
+  const atelierPlan = PATRONAGE_PLANS.find((p) => p.id === 'atelier');
+  assert.ok(atelierPlan);
+  assert.equal(atelierPlan.tierEmoji, '👻');
 
   const patronPlan = PATRONAGE_PLANS.find((p) => p.id === 'patron');
   assert.ok(patronPlan);
@@ -47,6 +57,16 @@ test('Highest tier (patron) uses 🦢 and entry tiers use 👻 consistently', ()
   assert.equal(founderMeta.tier, 'patron');
   assert.equal(founderMeta.emoji, '🦢');
   assert.ok(founderMeta.badgeLabel.includes('🦢'));
+
+  const corpsMeta = getTierDisplayMeta('corps');
+  assert.equal(corpsMeta.tier, 'corps');
+  assert.equal(corpsMeta.emoji, '🕷️');
+  assert.ok(corpsMeta.badgeLabel.includes('🕷️'));
+
+  const atelierMeta = getTierDisplayMeta('atelier');
+  assert.equal(atelierMeta.tier, 'atelier');
+  assert.equal(atelierMeta.emoji, '👻');
+  assert.ok(atelierMeta.badgeLabel.includes('👻'));
 
   const readerMeta = getTierDisplayMeta('free_reader', { isGhost: false });
   assert.equal(readerMeta.emoji, '👻');

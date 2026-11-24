@@ -9,6 +9,8 @@ export const FOUNDER_CURATOR_EMAIL = 'avaawittkop@gmail.com';
 
 export const TIER_EMOJIS = {
   highest: '🦢',
+  atelier: '👻',
+  corps: '🕷️',
   entry: '👻',
 } as const;
 
@@ -81,10 +83,23 @@ export function getTierDisplayMeta(
   if (effectiveTier === 'atelier') {
     return {
       tier: 'atelier',
-      emoji: '',
-      badgeLabel: 'ATELIER TIER',
-      shortLabel: 'Atelier Member',
-      tierName: 'Atelier Membership',
+      emoji: TIER_EMOJIS.atelier,
+      badgeLabel: 'ATELIER TIER 👻',
+      shortLabel: 'Atelier Member 👻',
+      tierName: 'Atelier Membership 👻',
+      isHighestTier: false,
+      isEntryTier: false,
+      isFounderGrant: false,
+    };
+  }
+
+  if (effectiveTier === 'corps') {
+    return {
+      tier: 'corps',
+      emoji: TIER_EMOJIS.corps,
+      badgeLabel: 'THE CORPS 🕷️',
+      shortLabel: 'The Corps 🕷️',
+      tierName: 'The Corps 🕷️',
       isHighestTier: false,
       isEntryTier: false,
       isFounderGrant: false,

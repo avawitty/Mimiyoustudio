@@ -73,7 +73,7 @@ export const SovereignBenefitsDisplay: React.FC<SovereignBenefitsDisplayProps> =
             style={{ textWrap: 'balance' }}
             className="font-serif italic text-2xl sm:text-3xl text-nous-text leading-snug"
           >
-            Atelier Membership, Proscenium Editions &amp; Mimi Keys
+            The Corps, Atelier Membership, Proscenium Editions &amp; Mimi Keys
           </h3>
           <p className="font-sans text-xs text-nous-subtle leading-relaxed">
             {EDITORIAL_PAYMENT_COMMENTARY.comparisonSummary}

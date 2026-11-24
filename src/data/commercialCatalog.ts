@@ -40,15 +40,35 @@ export const FEATURE_POLICIES: Record<EntitlementTierId, FeaturePolicyDefinition
     capabilities: ['local_studio_drafting', 'public_field_guide_reader'],
     permittedKeyScopes: ['scry:discover'],
   },
+  corps: {
+    policyVersion: FEATURE_POLICY_VERSION,
+    tier: 'corps',
+    displayName: 'The Corps',
+    tierEmoji: '🕷️',
+    rateLimitPerMinute: 35,
+    includedMonthlySpotlights: 0,
+    capabilities: [
+      'local_studio_drafting',
+      'public_field_guide_reader',
+      'aesthetic_identity_calibration',
+      'cultural_reference_linking',
+      'cultural_network_circulation',
+    ],
+    permittedKeyScopes: ['scry:discover', 'studio:compose'],
+  },
   atelier: {
     policyVersion: FEATURE_POLICY_VERSION,
     tier: 'atelier',
     displayName: 'Atelier Membership',
+    tierEmoji: '👻',
     rateLimitPerMinute: 60,
     includedMonthlySpotlights: 0,
     capabilities: [
       'local_studio_drafting',
       'public_field_guide_reader',
+      'aesthetic_identity_calibration',
+      'cultural_reference_linking',
+      'cultural_network_circulation',
       'deep_research_monographs',
       'cloud_archive_sync',
       'press_ready_exports',
@@ -66,11 +86,15 @@ export const FEATURE_POLICIES: Record<EntitlementTierId, FeaturePolicyDefinition
     policyVersion: FEATURE_POLICY_VERSION,
     tier: 'patron',
     displayName: 'Proscenium Patron & House',
+    tierEmoji: '🦢',
     rateLimitPerMinute: 120,
     includedMonthlySpotlights: 1,
     capabilities: [
       'local_studio_drafting',
       'public_field_guide_reader',
+      'aesthetic_identity_calibration',
+      'cultural_reference_linking',
+      'cultural_network_circulation',
       'deep_research_monographs',
       'cloud_archive_sync',
       'press_ready_exports',
@@ -93,12 +117,73 @@ export const FEATURE_POLICIES: Record<EntitlementTierId, FeaturePolicyDefinition
 };
 
 export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinition> = {
+  corps_monthly: {
+    offerId: 'corps_monthly',
+    planGroupId: 'corps',
+    code: '01-M',
+    name: 'The Corps (Monthly)',
+    shortLabel: 'The Corps Monthly',
+    tierEmoji: '🕷️',
+    kicker: 'Cultural Participant · Monthly',
+    mode: 'subscription',
+    billingInterval: 'month',
+    amountCents: 500,
+    monthlyEquivalentCents: 500,
+    advertisedSavingsPercent: null,
+    currency: 'usd',
+    stripeProductId: 'prod_VgXtezoQrBPxRv',
+    stripeLookupKey: 'mimi_corps_monthly_v1',
+    livePriceEnvVar: 'STRIPE_LIVE_PRICE_CORPS_MONTHLY',
+    testPriceEnvVar: 'STRIPE_TEST_PRICE_CORPS_MONTHLY',
+    fallbackPriceEnvVar: 'STRIPE_PRICE_CORPS_MONTHLY',
+    grantsRecurringTier: 'corps',
+    createsPublishingPlacement: false,
+    placementDurationDays: null,
+    policyVersion: FEATURE_POLICY_VERSION,
+    editorialPitch:
+      'A society of collectors, observers and cultural intermediaries. Establish your aesthetic identity, connect cultural references and participate in Mimi’s living network of aesthetic intelligence. Collect selectively. Connect deliberately. Circulate meaningfully.',
+    idealFor:
+      'Collectors, observers, and cultural intermediaries building an intentional aesthetic identity and connecting cultural references across Mimi’s network.',
+    fulfillmentNote:
+      'Entitlements activate upon confirmed Stripe subscription settlement under policy 2026.11.v1. Switch cadences or upgrade to Atelier or Proscenium Patron anytime via the Stripe Billing Portal.',
+  },
+  corps_annual: {
+    offerId: 'corps_annual',
+    planGroupId: 'corps',
+    code: '01-Y',
+    name: 'The Corps (Annual)',
+    shortLabel: 'The Corps Annual',
+    tierEmoji: '🕷️',
+    kicker: 'Cultural Participant · Annual (22% Saving)',
+    mode: 'subscription',
+    billingInterval: 'year',
+    amountCents: 4700,
+    monthlyEquivalentCents: 392,
+    advertisedSavingsPercent: 22,
+    currency: 'usd',
+    stripeProductId: 'prod_VgXtezoQrBPxRv',
+    stripeLookupKey: 'mimi_corps_annual_v1',
+    livePriceEnvVar: 'STRIPE_LIVE_PRICE_CORPS_ANNUAL',
+    testPriceEnvVar: 'STRIPE_TEST_PRICE_CORPS_ANNUAL',
+    fallbackPriceEnvVar: 'STRIPE_PRICE_CORPS_ANNUAL',
+    grantsRecurringTier: 'corps',
+    createsPublishingPlacement: false,
+    placementDurationDays: null,
+    policyVersion: FEATURE_POLICY_VERSION,
+    editorialPitch:
+      'A full year inside The Corps — aesthetic identity calibration, cultural reference linking, and living network circulation at $47/year (22% saving over monthly billing).',
+    idealFor:
+      'Regular cultural observers and collectors who want an accessible annual membership in Mimi’s living network of aesthetic intelligence.',
+    fulfillmentNote:
+      'Billed once annually via Stripe Subscription; manage renewal, payment method, or tier upgrades anytime in the Stripe Billing Portal.',
+  },
   atelier_monthly: {
     offerId: 'atelier_monthly',
     planGroupId: 'atelier',
-    code: '01-M',
+    code: '02-M',
     name: 'Atelier Membership (Monthly)',
     shortLabel: 'Atelier Monthly',
+    tierEmoji: '👻',
     kicker: 'Individual Creative Practice · Monthly',
     mode: 'subscription',
     billingInterval: 'month',
@@ -106,6 +191,7 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
     monthlyEquivalentCents: 1400,
     advertisedSavingsPercent: null,
     currency: 'usd',
+    stripeProductId: 'prod_VgXyu2mXj0AuIq',
     stripeLookupKey: 'mimi_atelier_monthly_v1',
     livePriceEnvVar: 'STRIPE_LIVE_PRICE_ATELIER_MONTHLY',
     testPriceEnvVar: 'STRIPE_TEST_PRICE_ATELIER_MONTHLY',
@@ -115,7 +201,7 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
     placementDurationDays: null,
     policyVersion: FEATURE_POLICY_VERSION,
     editorialPitch:
-      'Sustains deep multi-act research synthesis, cross-device Cloud Stand permanence, custom Darkroom optical stocks, personal Mimi Key issuance, and individual professional or commercial client deliverables within tier limits.',
+      'An independent atelier for sustained cultural research, aesthetic development and professional creative production. Compose deeply researched monographs, preserve your evolving archive, develop personalized Darkroom treatments and use eligible outputs in individual commercial and client practice within applicable plan permissions.',
     idealFor:
       'Independent writers, researchers, designers, and solo practitioners using Mimi for personal inquiry or individual client deliverables.',
     fulfillmentNote:
@@ -124,16 +210,18 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
   atelier_annual: {
     offerId: 'atelier_annual',
     planGroupId: 'atelier',
-    code: '01-Y',
+    code: '02-Y',
     name: 'Atelier Membership (Annual)',
     shortLabel: 'Atelier Annual',
+    tierEmoji: '👻',
     kicker: 'Individual Creative & Commercial Practice · Annual (21% Saving)',
     mode: 'subscription',
     billingInterval: 'year',
-    amountCents: 13200,
-    monthlyEquivalentCents: 1100,
+    amountCents: 13300,
+    monthlyEquivalentCents: 1108,
     advertisedSavingsPercent: 21,
     currency: 'usd',
+    stripeProductId: 'prod_VgXyu2mXj0AuIq',
     stripeLookupKey: 'mimi_atelier_annual_v1',
     livePriceEnvVar: 'STRIPE_LIVE_PRICE_ATELIER_ANNUAL',
     testPriceEnvVar: 'STRIPE_TEST_PRICE_ATELIER_ANNUAL',
@@ -143,7 +231,7 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
     placementDurationDays: null,
     policyVersion: FEATURE_POLICY_VERSION,
     editorialPitch:
-      'A full year of Atelier research synthesis, Cloud Stand synchronization, archival exports, Mimi Key provenance, and individual professional commercial deliverables at $11/month equivalent (21% saving over monthly billing).',
+      'A full year of Atelier research synthesis, Cloud Stand synchronization, archival exports, Mimi Key provenance, and individual professional commercial deliverables at $133/year ($11.08/month equivalent · 21% saving over monthly billing).',
     idealFor:
       'Dedicated solo practitioners and independent creatives maintaining a year-round research archive and client or personal Studio output.',
     fulfillmentNote:
@@ -152,9 +240,10 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
   patron_monthly: {
     offerId: 'patron_monthly',
     planGroupId: 'patron',
-    code: '02-M',
+    code: '03-M',
     name: 'Proscenium Patron & House (Monthly)',
     shortLabel: 'Proscenium Patron Monthly',
+    tierEmoji: '🦢',
     kicker: 'Publishers, Curators & Small Houses · Monthly',
     mode: 'subscription',
     billingInterval: 'month',
@@ -162,6 +251,7 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
     monthlyEquivalentCents: 3800,
     advertisedSavingsPercent: null,
     currency: 'usd',
+    stripeProductId: 'prod_VgY3XajY9AoYZ2',
     stripeLookupKey: 'mimi_patron_monthly_v1',
     livePriceEnvVar: 'STRIPE_LIVE_PRICE_PATRON_MONTHLY',
     testPriceEnvVar: 'STRIPE_TEST_PRICE_PATRON_MONTHLY',
@@ -180,9 +270,10 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
   patron_annual: {
     offerId: 'patron_annual',
     planGroupId: 'patron',
-    code: '02-Y',
+    code: '03-Y',
     name: 'Proscenium Patron & House (Annual)',
     shortLabel: 'Proscenium Patron Annual',
+    tierEmoji: '🦢',
     kicker: 'Publishers, Curators & Small Houses · Annual (21% Saving)',
     mode: 'subscription',
     billingInterval: 'year',
@@ -190,6 +281,7 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
     monthlyEquivalentCents: 3000,
     advertisedSavingsPercent: 21,
     currency: 'usd',
+    stripeProductId: 'prod_VgY3XajY9AoYZ2',
     stripeLookupKey: 'mimi_patron_annual_v1',
     livePriceEnvVar: 'STRIPE_LIVE_PRICE_PATRON_ANNUAL',
     testPriceEnvVar: 'STRIPE_TEST_PRICE_PATRON_ANNUAL',
@@ -199,7 +291,7 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
     placementDurationDays: 30,
     policyVersion: FEATURE_POLICY_VERSION,
     editorialPitch:
-      'Year-round publishing, small studio house operations, and exhibition patronage at $30/month equivalent (21% saving over monthly billing), supporting seasonal monographs and external Edit commerce embeds.',
+      'Year-round publishing, small studio house operations, and exhibition patronage at $30/month equivalent ($360/year · 21% saving over monthly billing), supporting seasonal monographs and external Edit commerce embeds.',
     idealFor:
       'Editorial imprints, independent curators, and small design studios running continuous seasonal dispatches and commerce critiques (multi-seat agencies require organization licensing).',
     fulfillmentNote:
@@ -208,9 +300,9 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
   spotlight_single_issue: {
     offerId: 'spotlight_single_issue',
     planGroupId: 'spotlight',
-    code: '03-S',
-    name: 'Single-Issue Spotlight',
-    shortLabel: 'Single-Issue Spotlight',
+    code: '04-S',
+    name: 'Highlighted Proscenium Edition',
+    shortLabel: 'Highlighted Proscenium Edition',
     kicker: 'One-Time Editorial Placement · No Membership Required',
     mode: 'payment',
     billingInterval: null,
@@ -218,6 +310,7 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
     monthlyEquivalentCents: null,
     advertisedSavingsPercent: null,
     currency: 'usd',
+    stripeProductId: 'prod_VgY5fxYQIMKYR2',
     stripeLookupKey: 'mimi_spotlight_single_v1',
     livePriceEnvVar: 'STRIPE_LIVE_PRICE_SPOTLIGHT_SINGLE',
     testPriceEnvVar: 'STRIPE_TEST_PRICE_SPOTLIGHT_SINGLE',
@@ -227,7 +320,7 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
     placementDurationDays: 30,
     policyVersion: FEATURE_POLICY_VERSION,
     editorialPitch:
-      'Commissions a standalone 30-day feature on The Proscenium Stage with a permanent canonical /z/:slug reader link, an embeddable Edit companion card, and verified ?mimi_ref= curator attribution.',
+      'Reserve a 30-day featured exhibition placement on The Proscenium Stage for a single monograph, editorial essay, cultural exhibition or seasonal object capsule. Includes permanent canonical /z/:slug reader hosting and Mimi Key curator attribution.',
     idealFor:
       'Launching a flagship essay, exhibition catalogue, or seasonal object edit without entering a recurring monthly plan.',
     fulfillmentNote:
@@ -236,6 +329,8 @@ export const COMMERCIAL_CATALOG: Record<CommercialOfferId, CatalogOfferDefinitio
 };
 
 export const ORDERED_COMMERCIAL_OFFERS: readonly CatalogOfferDefinition[] = [
+  COMMERCIAL_CATALOG.corps_monthly,
+  COMMERCIAL_CATALOG.corps_annual,
   COMMERCIAL_CATALOG.atelier_monthly,
   COMMERCIAL_CATALOG.atelier_annual,
   COMMERCIAL_CATALOG.patron_monthly,
@@ -249,7 +344,7 @@ export const COMMERCIAL_RIGHTS_SUMMARY = {
   outputRightsNote:
     'As between Mimi and you, Mimi claims no ownership over eligible user-created outputs, and subject to applicable law, third-party rights, and service terms, creators may use and commercialize eligible outputs within their tier permissions.',
   organizationNote:
-    'Subscription tiers govern platform service permissions and licensed instruments—Atelier ($14/mo) for individual professional use, Patron ($38/mo) for public Proscenium staging, Edit embeds, and small creative houses, and organization licensing for multi-seat teams or bulk automation.',
+    'Subscription tiers govern platform service permissions and licensed instruments—The Corps ($5/mo) for collectors and cultural intermediaries, Atelier ($14/mo) for individual professional use, Patron ($38/mo) for public Proscenium staging, Edit embeds, and small creative houses, and organization licensing for multi-seat teams or bulk automation.',
 } as const;
 
 export function isValidCommercialOfferId(candidate: unknown): candidate is CommercialOfferId {
@@ -257,7 +352,7 @@ export function isValidCommercialOfferId(candidate: unknown): candidate is Comme
 }
 
 /**
- * Maps either an explicit `offerId` (`atelier_monthly`, `patron_annual`, `spotlight_single_issue`)
+ * Maps either an explicit `offerId` (`corps_monthly`, `atelier_monthly`, `patron_annual`, `spotlight_single_issue`)
  * or a UI `{ planId, billingInterval }` pair into a validated `CatalogOfferDefinition`.
  * Explicitly rejects retired legacy `$19` `sovereign` identifiers so stale prices cannot execute.
  */
@@ -278,6 +373,7 @@ export function resolveCatalogOffer(input: {
 
   const interval = input.billingInterval === 'year' ? 'year' : 'month';
   const groupMap: Record<PatronagePlanGroupId, CommercialOfferId> = {
+    corps: interval === 'year' ? 'corps_annual' : 'corps_monthly',
     atelier: interval === 'year' ? 'atelier_annual' : 'atelier_monthly',
     patron: interval === 'year' ? 'patron_annual' : 'patron_monthly',
     spotlight: 'spotlight_single_issue',
@@ -301,12 +397,14 @@ export function isValidStripePriceId(value: unknown): value is string {
 
 /**
  * Resolves configured Stripe Price IDs for the active mode (`live` vs `test`), keeping live and test
- * commercial mappings strictly isolated.
+ * commercial mappings strictly isolated. Supports env vars, Stripe lookup keys, and Stripe Sandbox/Live
+ * product catalog resolution via `stripeProductId`.
  */
 export function evaluateCatalogPriceMappings(
   mode: StripeEnvironmentMode,
   env: Record<string, string | undefined>,
-  dynamicLookupCache?: ReadonlyMap<string, string>
+  dynamicLookupCache?: ReadonlyMap<string, string>,
+  dynamicProductCache?: ReadonlyMap<CommercialOfferId, string>
 ): {
   mappings: StripePriceMappingStatus[];
   complete: boolean;
@@ -320,11 +418,13 @@ export function evaluateCatalogPriceMappings(
     const modeSpecificVal = mode !== 'unconfigured' ? env[modeSpecificKey]?.trim() : undefined;
     const fallbackVal = env[offer.fallbackPriceEnvVar]?.trim();
     const cachedLookup = dynamicLookupCache?.get(offer.stripeLookupKey);
+    const cachedByProduct = dynamicProductCache?.get(offer.offerId);
 
     if (isValidStripePriceId(modeSpecificVal)) {
       mappings.push({
         offerId: offer.offerId,
         stripeLookupKey: offer.stripeLookupKey,
+        stripeProductId: offer.stripeProductId,
         configuredPriceId: modeSpecificVal,
         source: 'mode_env',
       });
@@ -332,6 +432,7 @@ export function evaluateCatalogPriceMappings(
       mappings.push({
         offerId: offer.offerId,
         stripeLookupKey: offer.stripeLookupKey,
+        stripeProductId: offer.stripeProductId,
         configuredPriceId: fallbackVal,
         source: 'shared_env',
       });
@@ -339,13 +440,23 @@ export function evaluateCatalogPriceMappings(
       mappings.push({
         offerId: offer.offerId,
         stripeLookupKey: offer.stripeLookupKey,
+        stripeProductId: offer.stripeProductId,
         configuredPriceId: cachedLookup,
         source: 'stripe_lookup_key',
+      });
+    } else if (isValidStripePriceId(cachedByProduct)) {
+      mappings.push({
+        offerId: offer.offerId,
+        stripeLookupKey: offer.stripeLookupKey,
+        stripeProductId: offer.stripeProductId,
+        configuredPriceId: cachedByProduct,
+        source: 'stripe_product_catalog',
       });
     } else {
       mappings.push({
         offerId: offer.offerId,
         stripeLookupKey: offer.stripeLookupKey,
+        stripeProductId: offer.stripeProductId,
         configuredPriceId: null,
         source: 'unmapped',
       });
@@ -363,7 +474,8 @@ export function evaluateCatalogPriceMappings(
 export function findOfferByStripePriceId(
   stripePriceId: string | null | undefined,
   env: Record<string, string | undefined>,
-  dynamicLookupCache?: ReadonlyMap<string, string>
+  dynamicLookupCache?: ReadonlyMap<string, string>,
+  dynamicProductCache?: ReadonlyMap<CommercialOfferId, string>
 ): CatalogOfferDefinition | null {
   if (!stripePriceId) return null;
   const trimmed = stripePriceId.trim();
@@ -373,12 +485,29 @@ export function findOfferByStripePriceId(
       env[offer.testPriceEnvVar]?.trim(),
       env[offer.fallbackPriceEnvVar]?.trim(),
       dynamicLookupCache?.get(offer.stripeLookupKey),
+      dynamicProductCache?.get(offer.offerId),
     ].filter(Boolean);
     if (candidates.includes(trimmed)) {
       return offer;
     }
   }
   return null;
+}
+
+export function findOfferByStripeProductAndInterval(
+  stripeProductId: string | null | undefined,
+  interval?: 'month' | 'year' | null
+): CatalogOfferDefinition | null {
+  if (!stripeProductId) return null;
+  const cleanId = stripeProductId.trim();
+  if (!cleanId) return null;
+  const matching = ORDERED_COMMERCIAL_OFFERS.filter((o) => o.stripeProductId === cleanId);
+  if (matching.length === 0) return null;
+  if (matching.length === 1) return matching[0];
+  if (interval === 'year') {
+    return matching.find((o) => o.billingInterval === 'year') || matching[0];
+  }
+  return matching.find((o) => o.billingInterval === 'month') || matching[0];
 }
 
 export const PLACEMENT_STATUS_COMMENTARY: Record<

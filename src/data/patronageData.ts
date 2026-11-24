@@ -1,4 +1,4 @@
-export type PatronagePlanId = 'atelier' | 'patron' | 'spotlight';
+export type PatronagePlanId = 'corps' | 'atelier' | 'patron' | 'spotlight';
 export type BillingInterval = 'month' | 'year';
 
 export interface PatronagePlanSpec {
@@ -13,6 +13,7 @@ export interface PatronagePlanSpec {
   monthlyCents: number;
   annualCents?: number;
   annualMonthlyEquivalentCents?: number;
+  annualSavingsPercent?: number;
   oneTimeCents?: number;
   rateLimitPerMinute: number;
   recommended?: boolean;
@@ -44,31 +45,57 @@ export const FREE_READER_BASELINE = {
 
 export const PATRONAGE_PLANS: readonly PatronagePlanSpec[] = [
   {
-    id: 'atelier',
+    id: 'corps',
     code: '01',
+    name: 'The Corps',
+    tierEmoji: '🕷️',
+    kicker: 'Cultural Participant · Collectors & Observers',
+    tagline:
+      'A society of collectors, observers and cultural intermediaries. Collect selectively. Connect deliberately. Circulate meaningfully.',
+    audience:
+      'For collectors, observers, and cultural intermediaries establishing an aesthetic identity and linking cultural references in Mimi’s living network.',
+    mode: 'subscription',
+    monthlyCents: 500, // $5.00 / month
+    annualCents: 4700, // $47.00 / year ($3.92/mo, ~22% savings)
+    annualMonthlyEquivalentCents: 392,
+    annualSavingsPercent: 22,
+    rateLimitPerMinute: 35,
+    highlights: [
+      'Establish and refine your evolving aesthetic identity inside Mimi’s living network',
+      'Connect cultural references across Scry discovery, Pocket specimens, and Studio notes',
+      'Expanded managed Studio & Scry monthly synthesis allowance above the free baseline',
+      'Participate in living network circulation and Clique reference exchanges',
+    ],
+    deliverables: 'Cultural participant access · 35 req/min Studio & Scry allowance',
+  },
+  {
+    id: 'atelier',
+    code: '02',
     name: 'Atelier Membership',
+    tierEmoji: '👻',
     kicker: 'Individual Creative & Commercial Practice',
     tagline:
-      'Sustained research synthesis, cross-device archive permanence, and individual professional commercial deliverables.',
+      'Sustained research synthesis, cross-device archive permanence, personalized Darkroom treatments, and individual professional deliverables.',
     audience:
       'For independent writers, researchers, designers, and freelancers using Mimi for personal work or individual commercial client projects within tier limits.',
     mode: 'subscription',
     monthlyCents: 1400, // $14.00 / month
-    annualCents: 13200, // $132.00 / year ($11/mo, ~21% savings)
-    annualMonthlyEquivalentCents: 1100,
+    annualCents: 13300, // $133.00 / year ($11.08/mo, ~21% savings)
+    annualMonthlyEquivalentCents: 1108,
+    annualSavingsPercent: 21,
     rateLimitPerMinute: 60,
     highlights: [
-      'Permitted individual commercial & client use of eligible outputs within tier limits (subject to applicable law & third-party rights)',
+      'Everything in The Corps plus individual commercial & client use of eligible outputs within tier limits',
       'Deep multi-act research monographs with verified claim-level provenance',
       'Cross-device Cloud Archive sync; you retain your rights in original journals & uploads while Mimi claims no ownership of eligible outputs',
       'Custom Darkroom film & stock recipes usable across every issue',
       'Personal Mimi Key (mimi_sov_...) for provenance & metered Studio access',
     ],
-    deliverables: 'Individual commercial use included · 60 req/min Studio & Scry allowance',
+    deliverables: 'Individual commercial use · Cloud Archive & Mimi Key · 60 req/min allowance',
   },
   {
     id: 'patron',
-    code: '02',
+    code: '03',
     name: 'Proscenium Patron & House',
     tierEmoji: '🦢',
     kicker: 'Highest Tier · Publishers, Curators & Small Studios',
@@ -80,11 +107,12 @@ export const PATRONAGE_PLANS: readonly PatronagePlanSpec[] = [
     monthlyCents: 3800, // $38.00 / month
     annualCents: 36000, // $360.00 / year ($30/mo, ~21% savings)
     annualMonthlyEquivalentCents: 3000,
+    annualSavingsPercent: 21,
     rateLimitPerMinute: 120,
     recommended: true,
     highlights: [
       'Everything in Atelier plus small creative house operations & syndication rights',
-      '1 Monthly Highlighted Proscenium Edition staged in the public exhibition feed',
+      '1 Monthly Highlighted Proscenium Edition staged in the public exhibition feed (30-day run)',
       'The Edit embeddable object & affiliate commentary cards for external journals or storefronts',
       'Verified Mimi Key attribution stamps (?mimi_ref=...) on circulated editions and embeds',
       'Multi-capsule Brand & House calibration profiles in The Tailor and Dossier',
@@ -93,7 +121,7 @@ export const PATRONAGE_PLANS: readonly PatronagePlanSpec[] = [
   },
   {
     id: 'spotlight',
-    code: '03',
+    code: '04',
     name: 'Highlighted Proscenium Edition',
     kicker: 'Single-Issue Pass · No Subscription Required',
     tagline: 'Stage a standalone monograph, special report, or curated Edit capsule on The Proscenium.',
@@ -154,7 +182,7 @@ export const EDITORIAL_PAYMENT_COMMENTARY = {
   leadThesis:
     'Independent cultural tools stay honest when readers know what remains free, what sustains deep research compute, and why paid staging never bypasses editorial integrity.',
   comparisonSummary:
-    'Choose Atelier ($14/mo · $132/yr) for sustained personal research and archives, Proscenium Patron ($38/mo · $360/yr) if you publish public issues and annotated Edit capsules regularly, or a Single-Issue Spotlight ($29 once) to feature one flagship monograph for 30 days with zero recurring commitment.',
+    'Join The Corps 🕷️ ($5/mo · $47/yr) for aesthetic identity & cultural reference linking, Atelier 👻 ($14/mo · $133/yr) for sustained research monographs and cloud archives, Proscenium Patron 🦢 ($38/mo · $360/yr) for public exhibitions and annotated Edit embeds, or a Highlighted Proscenium Edition ($29 once) for a standalone 30-day feature.',
   notes: [
     {
       id: 'why-patronage',
@@ -162,15 +190,15 @@ export const EDITORIAL_PAYMENT_COMMENTARY = {
       title: 'Why Patronage Sustains the Instrument',
       summary: 'Reader-funded compute replaces ad feeds while keeping personal creation open.',
       detail:
-        'Manual journaling, local Studio drafting, PDF/PNG/9:16 exports, Pocket filing, and private/unlisted sharing remain free forever. You retain your rights in personal journals, uploads, and original material you provide; as between Mimi and you, Mimi claims no ownership of eligible user-created outputs, and subject to applicable law, third-party rights, and service terms, you may commercialize eligible outputs within your plan permissions. Paid tiers govern access to Mimi’s platform services and licensed features—Atelier ($14/mo) for individual professional use, Patron ($38/mo) for public Proscenium exhibitions, The Edit embeds, and small studios, and organization licensing for multi-seat teams or bulk automation—rather than restricting independently owned user content.',
+        'Manual journaling, local Studio drafting, PDF/PNG/9:16 exports, Pocket filing, and private/unlisted sharing remain free forever. You retain your rights in personal journals, uploads, and original material you provide; as between Mimi and you, Mimi claims no ownership of eligible user-created outputs, and subject to applicable law, third-party rights, and service terms, you may commercialize eligible outputs within your plan permissions. Paid tiers govern access to Mimi’s platform services and licensed features—The Corps ($5/mo) for collectors and cultural intermediaries, Atelier ($14/mo) for individual professional use, Patron ($38/mo) for public Proscenium exhibitions, The Edit embeds, and small studios, and organization licensing for multi-seat teams or bulk automation—rather than restricting independently owned user content.',
     },
     {
       id: 'which-path',
       index: '02',
-      title: 'Membership vs. Single-Issue Spotlight',
+      title: 'Membership vs. Highlighted Proscenium Edition',
       summary: 'Not every writer or house needs another monthly subscription.',
       detail:
-        'Practitioners building a continuous archive choose Atelier or Proscenium Patron (saving 21% annually). Authors launching a seasonal lookbook, special report, or gift guide can reserve a standalone $29 Spotlight pass—receiving 30 days on The Proscenium Stage plus a permanent /z/:slug reader link without recurring billing.',
+        'Collectors and cultural observers begin in The Corps ($5/mo · $47/yr), while practitioners building a continuous archive choose Atelier ($14/mo · $133/yr) or Proscenium Patron ($38/mo · $360/yr). Authors launching a seasonal lookbook, special report, or gift guide can reserve a standalone $29 Highlighted Proscenium Edition—receiving 30 days on The Proscenium Stage plus a permanent /z/:slug reader link without recurring billing.',
     },
     {
       id: 'editorial-fulfillment',
@@ -178,7 +206,7 @@ export const EDITORIAL_PAYMENT_COMMENTARY = {
       title: 'Editorial Review & Scheduled Staging',
       summary: 'Checkout reserves your feature slot; editorial review governs public release.',
       detail:
-        'Payment and publication remain distinct. Recurring memberships unlock Studio, Cloud Stand, and Mimi Key privileges once your billing is confirmed, while Single-Issue Spotlights reserve a 30-day Proscenium placement that goes live only after you submit a bound issue for curatorial review.',
+        'Payment and publication remain distinct. Recurring memberships unlock Corps, Studio, Cloud Stand, and Mimi Key privileges once your billing is confirmed, while Highlighted Proscenium Editions reserve a 30-day Proscenium placement that goes live only after you submit a bound issue for curatorial review.',
     },
     {
       id: 'self-service-portal',
@@ -220,10 +248,11 @@ export function resolvePlanDisplayPricing(
   }
 
   if (interval === 'year' && plan.annualCents && plan.annualMonthlyEquivalentCents) {
+    const savingsPct = plan.annualSavingsPercent ?? 21;
     return {
       primaryPrice: formatUsdWholeOrCents(plan.annualMonthlyEquivalentCents),
       cadenceLabel: '/ mo',
-      billingSubtext: `${formatUsdWholeOrCents(plan.annualCents)} billed annually · Save 21%`,
+      billingSubtext: `${formatUsdWholeOrCents(plan.annualCents)} billed annually · Save ${savingsPct}%`,
       unitAmountCents: plan.annualCents,
     };
   }

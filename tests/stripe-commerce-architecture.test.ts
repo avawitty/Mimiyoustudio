@@ -218,14 +218,16 @@ const TEST_COMMERCE_ENV: Record<string, string | undefined> = {
   APP_ORIGIN: 'https://mimi.you',
   STRIPE_SECRET_KEY: SYNTHETIC_STRIPE_TEST_KEY,
   STRIPE_WEBHOOK_SECRET: SYNTHETIC_WEBHOOK_SECRET,
+  STRIPE_TEST_PRICE_CORPS_MONTHLY: 'price_test_corps_monthly_500',
+  STRIPE_TEST_PRICE_CORPS_ANNUAL: 'price_test_corps_annual_4700',
   STRIPE_TEST_PRICE_ATELIER_MONTHLY: 'price_test_atelier_monthly_1400',
-  STRIPE_TEST_PRICE_ATELIER_ANNUAL: 'price_test_atelier_annual_13200',
+  STRIPE_TEST_PRICE_ATELIER_ANNUAL: 'price_test_atelier_annual_13300',
   STRIPE_TEST_PRICE_PATRON_MONTHLY: 'price_test_patron_monthly_3800',
   STRIPE_TEST_PRICE_PATRON_ANNUAL: 'price_test_patron_annual_36000',
   STRIPE_TEST_PRICE_SPOTLIGHT_SINGLE: 'price_test_spotlight_single_2900',
 };
 
-test('Catalog & Webhook Constants — rejects legacy $19 sovereign tier and preserves dual webhook URLs', () => {
+test('Catalog & Webhook Constants — rejects legacy $19 sovereign tier, maps Stripe Product IDs, and preserves dual webhook URLs', () => {
   assert.equal(MIMI_PRODUCTION_WEBHOOK_URL, 'https://mimi.you/api/stripe-webhook');
   assert.equal(MIMI_LEGACY_PRESERVED_WEBHOOK_URL, 'https://mimizine.app/api/stripe-webhook');
 
@@ -233,14 +235,24 @@ test('Catalog & Webhook Constants — rejects legacy $19 sovereign tier and pres
   assert.equal(resolveCatalogOffer({ planId: 'sovereign' }), null);
   assert.equal(resolveCatalogOffer({ offerId: 'sovereign' }), null);
 
-  // Approved catalog prices and 21% annual savings
+  // Approved catalog prices, savings, and Vercel Stripe Sandbox Product IDs
+  assert.equal(COMMERCIAL_CATALOG.corps_monthly.amountCents, 500);
+  assert.equal(COMMERCIAL_CATALOG.corps_monthly.stripeProductId, 'prod_VgXtezoQrBPxRv');
+  assert.equal(COMMERCIAL_CATALOG.corps_annual.amountCents, 4700);
+  assert.equal(COMMERCIAL_CATALOG.corps_annual.advertisedSavingsPercent, 22);
+  assert.equal(COMMERCIAL_CATALOG.corps_annual.stripeProductId, 'prod_VgXtezoQrBPxRv');
   assert.equal(COMMERCIAL_CATALOG.atelier_monthly.amountCents, 1400);
-  assert.equal(COMMERCIAL_CATALOG.atelier_annual.amountCents, 13200);
+  assert.equal(COMMERCIAL_CATALOG.atelier_monthly.stripeProductId, 'prod_VgXyu2mXj0AuIq');
+  assert.equal(COMMERCIAL_CATALOG.atelier_annual.amountCents, 13300);
   assert.equal(COMMERCIAL_CATALOG.atelier_annual.advertisedSavingsPercent, 21);
+  assert.equal(COMMERCIAL_CATALOG.atelier_annual.stripeProductId, 'prod_VgXyu2mXj0AuIq');
   assert.equal(COMMERCIAL_CATALOG.patron_monthly.amountCents, 3800);
+  assert.equal(COMMERCIAL_CATALOG.patron_monthly.stripeProductId, 'prod_VgY3XajY9AoYZ2');
   assert.equal(COMMERCIAL_CATALOG.patron_annual.amountCents, 36000);
   assert.equal(COMMERCIAL_CATALOG.patron_annual.advertisedSavingsPercent, 21);
+  assert.equal(COMMERCIAL_CATALOG.patron_annual.stripeProductId, 'prod_VgY3XajY9AoYZ2');
   assert.equal(COMMERCIAL_CATALOG.spotlight_single_issue.amountCents, 2900);
+  assert.equal(COMMERCIAL_CATALOG.spotlight_single_issue.stripeProductId, 'prod_VgY5fxYQIMKYR2');
   assert.equal(COMMERCIAL_CATALOG.spotlight_single_issue.grantsRecurringTier, null);
   assert.equal(COMMERCIAL_CATALOG.spotlight_single_issue.createsPublishingPlacement, true);
 });
@@ -877,5 +889,144 @@ test('Public UI & API Separation of Concerns — hides webhook/account internals
   } finally {
     await new Promise<void>((resolve) => confServer.close(() => resolve()));
     confTmp.cleanup();
+  }
+});
+
+test('Vercel-linked MIMIYOU_STRIPE_* env vars auto-resolve Product ID catalog prices and activate The Corps ($5/$47) entitlement via webhook', async () => {
+  const tmp = createTempPaths('corps-vercel-sandbox');
+  const stripeHarness = createMockStripeHarness();
+
+  // Simulate Stripe Sandbox catalog prices linked to the 4 Product IDs without explicit STRIPE_TEST_PRICE_* env vars
+  const sandboxPricesByProduct: Record<string, any[]> = {
+    prod_VgXtezoQrBPxRv: [
+      { id: 'price_sandbox_corps_mo', unit_amount: 500, recurring: { interval: 'month' }, product: 'prod_VgXtezoQrBPxRv' },
+      { id: 'price_sandbox_corps_yr', unit_amount: 4700, recurring: { interval: 'year' }, product: 'prod_VgXtezoQrBPxRv' },
+    ],
+    prod_VgXyu2mXj0AuIq: [
+      { id: 'price_sandbox_atelier_mo', unit_amount: 1400, recurring: { interval: 'month' }, product: 'prod_VgXyu2mXj0AuIq' },
+      { id: 'price_sandbox_atelier_yr', unit_amount: 13300, recurring: { interval: 'year' }, product: 'prod_VgXyu2mXj0AuIq' },
+    ],
+    prod_VgY3XajY9AoYZ2: [
+      { id: 'price_sandbox_patron_mo', unit_amount: 3800, recurring: { interval: 'month' }, product: 'prod_VgY3XajY9AoYZ2' },
+      { id: 'price_sandbox_patron_yr', unit_amount: 36000, recurring: { interval: 'year' }, product: 'prod_VgY3XajY9AoYZ2' },
+    ],
+    prod_VgY5fxYQIMKYR2: [
+      { id: 'price_sandbox_spotlight_once', unit_amount: 2900, recurring: null, product: 'prod_VgY5fxYQIMKYR2' },
+    ],
+  };
+
+  stripeHarness.mockStripe.prices.list = async (params: any) => {
+    if (params?.product && sandboxPricesByProduct[params.product]) {
+      return { data: sandboxPricesByProduct[params.product] };
+    }
+    return { data: [] };
+  };
+
+  const httpServer = await createMimiServer({
+    serveFrontend: false,
+    publicationStorePath: tmp.publicationStorePath,
+    commerceStorePath: tmp.commerceStorePath,
+    commerceStripeOverride: stripeHarness.mockStripe,
+    commerceTokenVerifier: createMockTokenVerifier(),
+    commerceEnvOverride: {
+      NODE_ENV: 'production',
+      APP_ORIGIN: 'https://mimi.you',
+      VERCEL_URL: 'mimiyou-preview.vercel.app',
+      MIMIYOU_STRIPE_SECRET_KEY: SYNTHETIC_STRIPE_TEST_KEY,
+      MIMIYOU_STRIPE_WEBHOOK_SECRET: SYNTHETIC_WEBHOOK_SECRET,
+    },
+  });
+
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const port = (httpServer.address() as AddressInfo).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Public config-status confirms Test Mode checkout is ready via automatic Product ID discovery
+    const statusJson = await (await fetch(`${baseUrl}/api/stripe/config-status`)).json();
+    assert.equal(statusJson.checkoutReady, true);
+    assert.equal(statusJson.mode, 'test');
+
+    // 2. Start The Corps ($5/mo) checkout from VERCEL_URL preview origin
+    const checkoutRes = await fetch(`${baseUrl}/api/stripe/create-checkout-session`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer valid_alice_token',
+        Origin: 'https://mimiyou-preview.vercel.app',
+      },
+      body: JSON.stringify({ planId: 'corps', billingInterval: 'month' }),
+    });
+    assert.equal(checkoutRes.status, 200);
+    const checkoutJson = await checkoutRes.json();
+    assert.equal(checkoutJson.offerId, 'corps_monthly');
+    assert.equal(checkoutJson.mode, 'subscription');
+
+    const createdSession = stripeHarness.checkoutSessions.get(checkoutJson.sessionId);
+    assert.equal(createdSession.line_items[0].price, 'price_sandbox_corps_mo');
+    assert.equal(createdSession.metadata.stripeProductId, 'prod_VgXtezoQrBPxRv');
+    assert.ok(createdSession.success_url.startsWith('https://mimiyou-preview.vercel.app/?stripe_success=true'));
+
+    // 3. Deliver signed customer.subscription.created webhook using only price.product (no offerId metadata)
+    const nowUnix = Math.floor(Date.now() / 1000);
+    const corpsSub = {
+      id: 'sub_sandbox_corps_01',
+      object: 'subscription',
+      customer: createdSession.customer,
+      status: 'active',
+      created: nowUnix,
+      current_period_start: nowUnix,
+      current_period_end: nowUnix + 30 * 24 * 60 * 60,
+      cancel_at_period_end: false,
+      metadata: { uid: 'alice_uid_01' },
+      items: {
+        data: [
+          {
+            price: {
+              id: 'price_sandbox_corps_mo',
+              unit_amount: 500,
+              recurring: { interval: 'month' },
+              product: 'prod_VgXtezoQrBPxRv',
+            },
+          },
+        ],
+      },
+    };
+    stripeHarness.subscriptions.set(corpsSub.id, corpsSub);
+
+    const signed = stripeHarness.signWebhookPayload({
+      id: 'evt_corps_activated_01',
+      object: 'event',
+      type: 'customer.subscription.created',
+      created: nowUnix,
+      livemode: false,
+      data: { object: corpsSub },
+    });
+
+    const hookRes = await fetch(`${baseUrl}/api/stripe-webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'stripe-signature': signed.signature,
+      },
+      body: signed.rawJson,
+    });
+    assert.equal(hookRes.status, 200);
+
+    // 4. Verify Alice now holds authoritative `corps` entitlement with 🕷️ headline and cultural participant capabilities
+    const aliceSnap = await (
+      await fetch(`${baseUrl}/api/commerce/me`, {
+        headers: { Authorization: 'Bearer valid_alice_token' },
+      })
+    ).json();
+    assert.equal(aliceSnap.entitlement.activeTier, 'corps');
+    assert.equal(aliceSnap.entitlement.rateLimitPerMinute, FEATURE_POLICIES.corps.rateLimitPerMinute);
+    assert.ok(aliceSnap.entitlement.capabilities.includes('aesthetic_identity_calibration'));
+    assert.ok(aliceSnap.entitlement.capabilities.includes('cultural_network_circulation'));
+    assert.equal(aliceSnap.operationalState, 'entitlement_activated');
+    assert.ok(aliceSnap.operationalHeadline.includes('🕷️'));
+  } finally {
+    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    tmp.cleanup();
   }
 });
