@@ -1682,6 +1682,21 @@ export interface ResearchFinding {
   queryAlignmentScore?: number;
   noveltyTensionScore?: number;
   matchedZineKeywords?: string[];
+  relevanceSummary?: string;
+  sourceChamber?: string;
+  grounded?: boolean;
+}
+
+export type ScryResultOrigin =
+  | 'live_grounded'
+  | 'live_model'
+  | 'own_archive'
+  | 'shadow_memory'
+  | 'local_fallback';
+
+export interface ScryGroundedSource {
+  title: string;
+  uri: string;
 }
 
 export type ScryKeywordCadence = 'rising' | 'core' | 'dormant_shadow';

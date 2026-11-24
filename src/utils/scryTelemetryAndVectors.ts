@@ -1047,11 +1047,25 @@ export function saveScryInquiryRecord(
   return deduped;
 }
 
+export interface ShadowMemoryCandidate {
+  id: string;
+  sourceId: string;
+  chamberLabel: string;
+  title: string;
+  summary: string;
+  provenance: string;
+  state: string;
+  matchedTerms: string[];
+  relevanceScore: number;
+  matchReason: string;
+  imageUrl?: string;
+}
+
 /**
  * Query- and mode-responsive Dialectical Scry Synthesis Engine across all 3 scopes:
- * - 'web': Synthesizes 3 cultural/architectural/cinematic findings + 3 visual directives tailored to V01 :: V02 and mode.
- * - 'own_items': Synthesizes findings directly from the user's Zines, Pocket specimens, and Approved Anchors.
- * - 'shadow_memory': Synthesizes findings from dormant shadow motifs and unapproved traces.
+ * - 'web': Synthesizes local fallback findings + visual directives tailored to V01 :: V02 and mode.
+ * - 'own_items': Ranks and synthesizes findings directly from the user's Zines, Pocket specimens, Wardrobe, Edits, and Anchors.
+ * - 'shadow_memory': Surfaces relevance-ranked real Shadow Memory records (unpromoted Scry findings, Pocket fragments, drafts, dormant motifs, wardrobe/edit traces).
  */
 export function synthesizeDialecticalScryBundle(params: {
   ownerId?: string;
@@ -1062,10 +1076,14 @@ export function synthesizeDialecticalScryBundle(params: {
   pocket?: PocketItem[];
   anchors?: Anchor[];
   keywords?: ScryKeywordTelemetryItem[];
+  shadowEntries?: ShadowMemoryCandidate[];
+  scryFindings?: ResearchFinding[];
 }): {
   findings: ResearchFinding[];
   directives: VisualDirective[];
   synthesisSummary: string;
+  directAnswer: string;
+  keyTakeaways: string[];
 } {
   const {
     ownerId = 'ghost_user',
@@ -1076,6 +1094,8 @@ export function synthesizeDialecticalScryBundle(params: {
     pocket = [],
     anchors = [],
     keywords = [],
+    shadowEntries = [],
+    scryFindings = [],
   } = params;
 
   const now = Date.now();
@@ -1084,7 +1104,43 @@ export function synthesizeDialecticalScryBundle(params: {
     .map((p) => p.trim())
     .filter(Boolean);
   const primaryConcept = parts[0] || 'Travertine shadow joints';
-  const secondaryConcept = parts[1] || (mode === 'Contrast Discovery' ? 'Specular Chrome Tension' : '35mm Silver-Halide Stillness');
+  const secondaryConcept =
+    parts[1] ||
+    (mode === 'Contrast Discovery'
+      ? 'Specular Chrome Tension'
+      : '35mm Silver-Halide Stillness');
+
+  const queryTokens = Array.from(
+    new Set(
+      query
+        .toLowerCase()
+        .replace(/::/g, ' ')
+        .replace(/[^a-z0-9\s-]/g, ' ')
+        .split(/\s+/)
+        .filter((t) => t.length >= 2)
+    )
+  );
+  const queryVec = computeDeterministicSemanticVector(query, EMBEDDING_DIMENSIONS);
+
+  const scoreTextRelevance = (title: string, body: string) => {
+    const lt = title.toLowerCase();
+    const lb = `${title} ${body}`.toLowerCase();
+    const matched: string[] = [];
+    let score = 0;
+    for (const tok of queryTokens) {
+      if (lt.includes(tok)) {
+        matched.push(tok);
+        score += 24;
+      } else if (lb.includes(tok)) {
+        matched.push(tok);
+        score += 14;
+      }
+    }
+    const vec = computeDeterministicSemanticVector(`${title} ${body}`, EMBEDDING_DIMENSIONS);
+    const cos = Math.max(0, cosineSimilarity(queryVec, vec));
+    score += Math.round(cos * 40);
+    return { score: Math.min(99, score), matched };
+  };
 
   // Identify matching semantic ontology axes for query
   const lowerQuery = query.toLowerCase();
@@ -1095,96 +1151,190 @@ export function synthesizeDialecticalScryBundle(params: {
   const secondaryAxis = matchedAxes[1] || SEMANTIC_ONTOLOGY_AXES[9];
 
   if (searchTarget === 'own_items') {
-    const ownFindings: ResearchFinding[] = [];
-    const matchedZines = zines.filter((z) =>
-      `${z.title} ${z.content?.seedPrompt || ''}`
-        .toLowerCase()
-        .includes(primaryConcept.split(' ')[0].toLowerCase())
-    );
-    const sourceZines = (matchedZines.length > 0 ? matchedZines : zines).slice(0, 2);
+    type RankedOwnCandidate = {
+      score: number;
+      matched: string[];
+      finding: ResearchFinding;
+    };
+    const candidates: RankedOwnCandidate[] = [];
 
-    sourceZines.forEach((z, idx) => {
+    zines.forEach((z, idx) => {
+      const body = [
+        z.content?.seedPrompt,
+        z.content?.culturalContext,
+        z.content?.editorialThesis?.subject,
+        z.content?.expanded_reflection,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const { score, matched } = scoreTextRelevance(z.title, body);
       const title = `${z.title} (Archive Issue)`;
-      ownFindings.push({
-        id: `scry_own_zine_${now}_${idx}`,
-        ownerId,
-        createdAt: now - idx * 1000,
-        updatedAt: now - idx * 1000,
-        schemaVersion: 1,
-        source: 'user_stated',
-        approvalState: 'proposed',
-        visibility: 'private',
-        query,
-        mode,
-        title,
-        creatorOrEra: `Personal Zine Archive · Tone: ${z.tone || 'Editorial'}`,
-        category: 'Personal Issue Lineage',
-        retrievedEvidence:
-          z.content?.seedPrompt ||
-          z.content?.culturalContext ||
-          `Documented personal monograph issue exploring ${primaryConcept}.`,
-        modelInterpretation: `Directly echoes your query vector “${primaryConcept}” and bridges toward “${secondaryConcept}” via ${mode}.`,
-        whyItConnects: `High cosine resonance with your authored Zine corpus (${z.title}).`,
-        sourceTitle: `Own Zine: ${z.title}`,
-        sourceUri: `#zine/${z.id}`,
-        visualPreviewUrl:
-          z.coverImageUrl ||
-          createScryFindingSvgPlate({
-            title,
-            creatorOrEra: `Zine Issue · ${z.tone || 'Monograph'}`,
-            category: 'Own Zine Archive',
-            mode,
-            query,
-            index: idx,
-          }),
-        proposedNodeLabel: z.title.slice(0, 26),
-        proposedRelation: 'Archive Precursor',
+      const matchNote =
+        matched.length > 0
+          ? `Matched “${matched.slice(0, 3).join('”, “')}” in your saved Zine issue.`
+          : `Semantic similarity (${score}%) with your Zine archive.`;
+      candidates.push({
+        score,
+        matched,
+        finding: {
+          id: `scry_own_zine_${now}_${idx}`,
+          ownerId,
+          createdAt: now - idx * 1000,
+          updatedAt: now - idx * 1000,
+          schemaVersion: 1,
+          source: 'user_stated',
+          approvalState: 'proposed',
+          visibility: 'private',
+          query,
+          mode,
+          title,
+          creatorOrEra: `Personal Zine Archive · Tone: ${z.tone || 'Editorial'}`,
+          category: 'Personal Issue Lineage',
+          relevanceSummary: matchNote,
+          retrievedEvidence:
+            z.content?.editorialThesis?.subject ||
+            z.content?.seedPrompt ||
+            z.content?.culturalContext ||
+            `Documented personal monograph issue exploring ${primaryConcept}.`,
+          modelInterpretation: `Echoes your query “${primaryConcept}” and connects to “${secondaryConcept}” via ${mode}.`,
+          whyItConnects: matchNote,
+          sourceTitle: `Own Zine: ${z.title}`,
+          sourceUri: `#zine/${z.id}`,
+          sourceChamber: 'Zine Archive',
+          grounded: true,
+          visualPreviewUrl:
+            z.coverImageUrl ||
+            createScryFindingSvgPlate({
+              title,
+              creatorOrEra: `Zine Issue · ${z.tone || 'Monograph'}`,
+              category: 'Own Zine Archive',
+              mode,
+              query,
+              index: idx,
+            }),
+          proposedNodeLabel: z.title.slice(0, 26),
+          proposedRelation: 'Archive Precursor',
+        },
       });
     });
 
-    const sourcePocket = pocket.slice(0, Math.max(1, 3 - ownFindings.length));
-    sourcePocket.forEach((pkt, idx) => {
+    pocket.forEach((pkt, idx) => {
       const pLabel =
         pkt.content?.zineTitle ||
+        pkt.content?.plateHeadline ||
         pkt.content?.scriptHeadline ||
-        pkt.content?.prompt?.slice(0, 38) ||
+        pkt.content?.prompt?.slice(0, 48) ||
         `Pocket Specimen 0${idx + 1}`;
-      ownFindings.push({
-        id: `scry_own_pkt_${now}_${idx}`,
-        ownerId,
-        createdAt: now - (idx + 2) * 1000,
-        updatedAt: now - (idx + 2) * 1000,
-        schemaVersion: 1,
-        source: 'user_stated',
-        approvalState: 'proposed',
-        visibility: 'private',
-        query,
-        mode,
-        title: `${pLabel} (Pocket Specimen)`,
-        creatorOrEra: `Saved Custody · ${pkt.type.replace('_', ' ')}`,
-        category: 'Pocket Custody',
-        retrievedEvidence:
-          pkt.content?.prompt ||
-          pkt.content?.omenText ||
-          `Saved specimen preserved in personal Pocket custody matching “${primaryConcept}”.`,
-        modelInterpretation: `Provides concrete material evidence from your own library to anchor “${query}” without external drift.`,
-        whyItConnects: `Custodial specimen resonance with ${primaryAxis.canonical}.`,
-        sourceTitle: 'Personal Pocket Cabinet',
-        sourceUri: '#chamber=archive',
-        visualPreviewUrl:
-          pkt.content?.imageUrl ||
-          createScryFindingSvgPlate({
-            title: pLabel,
-            creatorOrEra: 'Personal Pocket Specimen',
-            category: 'Pocket Custody',
-            mode,
-            query,
-            index: idx + 1,
-          }),
-        proposedNodeLabel: pLabel.slice(0, 26),
-        proposedRelation: 'Custodial Specimen',
+      const body = [
+        pkt.content?.prompt,
+        pkt.content?.omenText,
+        pkt.content?.scriptBody,
+        pkt.content?.zineArchetype,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const { score, matched } = scoreTextRelevance(pLabel, body);
+      const matchNote =
+        matched.length > 0
+          ? `Matched “${matched.slice(0, 3).join('”, “')}” in your Pocket custody.`
+          : `Saved Pocket specimen aligned with your query vector (${score}%).`;
+      candidates.push({
+        score,
+        matched,
+        finding: {
+          id: `scry_own_pkt_${now}_${idx}`,
+          ownerId,
+          createdAt: now - (idx + 2) * 1000,
+          updatedAt: now - (idx + 2) * 1000,
+          schemaVersion: 1,
+          source: 'user_stated',
+          approvalState: 'proposed',
+          visibility: 'private',
+          query,
+          mode,
+          title: `${pLabel} (Pocket Specimen)`,
+          creatorOrEra: `Saved Custody · ${pkt.type.replace('_', ' ')}`,
+          category: 'Pocket Custody',
+          relevanceSummary: matchNote,
+          retrievedEvidence:
+            pkt.content?.prompt ||
+            pkt.content?.omenText ||
+            pkt.content?.scriptBody ||
+            `Saved specimen preserved in personal Pocket custody.`,
+          modelInterpretation: `Provides concrete material evidence from your own library to anchor “${query}” without external drift.`,
+          whyItConnects: matchNote,
+          sourceTitle: 'Personal Pocket Cabinet',
+          sourceUri: '#chamber=archive',
+          sourceChamber: 'Pocket',
+          grounded: true,
+          visualPreviewUrl:
+            pkt.content?.imageUrl ||
+            pkt.content?.coverImageUrl ||
+            createScryFindingSvgPlate({
+              title: pLabel,
+              creatorOrEra: 'Personal Pocket Specimen',
+              category: 'Pocket Custody',
+              mode,
+              query,
+              index: idx + 1,
+            }),
+          proposedNodeLabel: pLabel.slice(0, 26),
+          proposedRelation: 'Custodial Specimen',
+        },
       });
     });
+
+    anchors.forEach((anc, idx) => {
+      const { score, matched } = scoreTextRelevance(anc.label, anc.description || '');
+      if (score < 18 && candidates.length >= 3) return;
+      const matchNote =
+        matched.length > 0
+          ? `Matched “${matched.slice(0, 3).join('”, “')}” in your approved Semantic Anchors.`
+          : `Semantic anchor alignment (${score}%) with active query.`;
+      candidates.push({
+        score,
+        matched,
+        finding: {
+          id: `scry_own_anc_${now}_${idx}`,
+          ownerId,
+          createdAt: now - (idx + 4) * 1000,
+          updatedAt: now - (idx + 4) * 1000,
+          schemaVersion: 1,
+          source: 'user_stated',
+          approvalState: 'proposed',
+          visibility: 'private',
+          query,
+          mode,
+          title: `${anc.label} (Semantic Anchor)`,
+          creatorOrEra: `Approved Anchor · ${anc.anchorType.replace('_', ' ')}`,
+          category: 'Semantic Anchor',
+          relevanceSummary: matchNote,
+          retrievedEvidence: anc.description || `Approved semantic anchor: ${anc.label}.`,
+          modelInterpretation: `Reinforces your established aesthetic vocabulary on “${primaryConcept}”.`,
+          whyItConnects: matchNote,
+          sourceTitle: 'Personal Semantic Anchors',
+          sourceUri: '#chamber=taste_graph',
+          sourceChamber: 'Semantic Anchors',
+          grounded: true,
+          visualPreviewUrl: createScryFindingSvgPlate({
+            title: anc.label,
+            creatorOrEra: 'Semantic Anchor',
+            category: anc.anchorType,
+            mode,
+            query,
+            index: idx + 2,
+          }),
+          proposedNodeLabel: anc.label.slice(0, 26),
+          proposedRelation: 'Core Anchor',
+        },
+      });
+    });
+
+    const rankedOwn = candidates
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4);
+
+    const ownFindings = rankedOwn.map((c) => c.finding);
 
     if (ownFindings.length === 0) {
       const anc = anchors[0];
@@ -1203,13 +1353,16 @@ export function synthesizeDialecticalScryBundle(params: {
         title: fallbackTitle,
         creatorOrEra: 'Personal Archive Seed',
         category: 'Semantic Anchor',
+        relevanceSummary: `No saved Zines or Pocket items matched “${query}” yet — created a clean local starting point.`,
         retrievedEvidence:
           anc?.description ||
-          `Primary vector study on “${primaryConcept}” collided with “${secondaryConcept}”.`,
-        modelInterpretation: `Establishes a foundational personal anchor for ${mode}.`,
-        whyItConnects: `Direct alignment with your active query vector.`,
+          `No matching Zine issues or Pocket specimens were found in your local archive for “${query}”.`,
+        modelInterpretation: `Save Zines or Pocket items related to “${primaryConcept}” or switch to Web Archives to research external references first.`,
+        whyItConnects: `Starting frame for your personal library.`,
         sourceTitle: 'Personal Archive Ledger',
         sourceUri: '#chamber=archive',
+        sourceChamber: 'Personal Archive',
+        grounded: false,
         visualPreviewUrl: createScryFindingSvgPlate({
           title: fallbackTitle,
           creatorOrEra: 'Personal Archive Ledger',
@@ -1223,12 +1376,24 @@ export function synthesizeDialecticalScryBundle(params: {
       });
     }
 
+    const exactHitCount = rankedOwn.filter((c) => c.matched.length > 0).length;
+    const directAnswer =
+      exactHitCount > 0
+        ? `Found ${ownFindings.length} relevant item${ownFindings.length === 1 ? '' : 's'} in your personal library for “${query}” (${exactHitCount} direct keyword match${exactHitCount === 1 ? '' : 'es'} across ${zines.length} Zines, ${pocket.length} Pocket items, and ${anchors.length} Anchors).`
+        : zines.length + pocket.length > 0
+        ? `No exact keyword hits for “${query}” in your ${zines.length} Zines and ${pocket.length} Pocket items, so Scry surfaced the ${ownFindings.length} closest semantic neighbor${ownFindings.length === 1 ? '' : 's'}.`
+        : `Your personal Zine and Pocket archive is currently empty for “${query}”. Switch to Web Archives to discover external references and save them to Pocket.`;
+
+    const keyTakeaways = ownFindings
+      .slice(0, 3)
+      .map((f) => `${f.title}: ${f.relevanceSummary || f.whyItConnects}`);
+
     const directives: VisualDirective[] = [
       {
         numberCode: '01',
         title: primaryConcept.slice(0, 24),
         category: 'Archive Materiality',
-        directiveQuote: `“Anchor plate textures in verified personal custody specimens referencing ${primaryConcept}.”`,
+        directiveQuote: `“Anchor new work in verified personal custody records referencing ${primaryConcept}.”`,
         isHighlighted: true,
       },
       {
@@ -1248,139 +1413,268 @@ export function synthesizeDialecticalScryBundle(params: {
     return {
       findings: ownFindings,
       directives,
-      synthesisSummary: `Own Items Vector Scan (${mode}) for “${query}”: Synthesized ${ownFindings.length} concrete reference card(s) from ${zines.length} Zines and ${pocket.length} Pocket specimens.`,
+      synthesisSummary: directAnswer,
+      directAnswer,
+      keyTakeaways,
     };
   }
 
   if (searchTarget === 'shadow_memory' || mode === 'Shadow Memory') {
-    const dormant = keywords.filter((k) => k.cadence === 'dormant_shadow');
-    const shadowMotifA = dormant[0]?.keyword || 'Subterranean Chrome Static';
-    const shadowMotifB = dormant[1]?.keyword || 'Chiaroscuro Threshold';
-    const shadowMotifC = dormant[2]?.keyword || 'Uncatalogued Contact Sheet';
+    const shadowFindings: ResearchFinding[] = [];
 
-    const shadowFindings: ResearchFinding[] = [
-      {
-        id: `scry_shadow_${now}_0`,
+    // 1. Prioritize real relevance-ranked Shadow Memory entries if supplied (from shadowMemoryEngine)
+    const realCandidates: ShadowMemoryCandidate[] = [...shadowEntries];
+
+    // If caller didn't pass pre-computed shadowEntries, build genuine candidates from scryFindings / pocket / zines
+    if (realCandidates.length === 0) {
+      for (const f of scryFindings) {
+        const { score, matched } = scoreTextRelevance(
+          f.title,
+          `${f.retrievedEvidence} ${f.query} ${f.category}`
+        );
+        if (score >= 16 || matched.length > 0) {
+          realCandidates.push({
+            id: `shadow_scry_${f.id}`,
+            sourceId: f.id,
+            chamberLabel: 'Scry',
+            title: f.title,
+            summary: f.retrievedEvidence || f.whyItConnects,
+            provenance: `${f.mode} · ${f.category}`,
+            state: f.approvalState || 'proposed',
+            matchedTerms: matched,
+            relevanceScore: score,
+            matchReason:
+              matched.length > 0
+                ? `Matched “${matched.slice(0, 3).join('”, “')}” in unpromoted Scry findings`
+                : `Semantic trace (${score}%) in saved Scry archive`,
+            imageUrl: f.visualPreviewUrl,
+          });
+        }
+      }
+      for (const pkt of pocket) {
+        const title =
+          pkt.content?.zineTitle ||
+          pkt.content?.plateHeadline ||
+          pkt.content?.prompt?.slice(0, 56) ||
+          `Pocket ${pkt.type}`;
+        const body = pkt.content?.prompt || pkt.content?.omenText || pkt.content?.scriptBody || '';
+        const { score, matched } = scoreTextRelevance(title, body);
+        if (score >= 16 || matched.length > 0) {
+          realCandidates.push({
+            id: `shadow_pkt_${pkt.id}`,
+            sourceId: pkt.id,
+            chamberLabel: 'Pocket',
+            title,
+            summary: body || `Saved ${pkt.type} fragment.`,
+            provenance: `Pocket Custody · ${pkt.type}`,
+            state: pkt.archived ? 'archived' : 'dormant',
+            matchedTerms: matched,
+            relevanceScore: score,
+            matchReason:
+              matched.length > 0
+                ? `Matched “${matched.slice(0, 3).join('”, “')}” in Pocket fragments`
+                : `Dormant Pocket resonance (${score}%)`,
+            imageUrl: pkt.content?.imageUrl || pkt.content?.coverImageUrl,
+          });
+        }
+      }
+      for (const z of zines) {
+        const body = `${z.content?.seedPrompt || ''} ${z.content?.culturalContext || ''}`;
+        const { score, matched } = scoreTextRelevance(z.title, body);
+        if (score >= 16 || matched.length > 0) {
+          realCandidates.push({
+            id: `shadow_z_${z.id}`,
+            sourceId: z.id,
+            chamberLabel: 'Zine Archive',
+            title: z.title,
+            summary: z.content?.seedPrompt || z.content?.culturalContext || `Saved Zine (${z.tone}).`,
+            provenance: `Dormant Zine · ${z.tone || 'Editorial'}`,
+            state: 'dormant',
+            matchedTerms: matched,
+            relevanceScore: score,
+            matchReason:
+              matched.length > 0
+                ? `Matched “${matched.slice(0, 3).join('”, “')}” in earlier Zine issue`
+                : `Archive echo (${score}%) in Zine corpus`,
+            imageUrl: z.coverImageUrl || undefined,
+          });
+        }
+      }
+    }
+
+    const topReal = realCandidates
+      .sort((a, b) => b.relevanceScore - a.relevanceScore)
+      .slice(0, 4);
+
+    topReal.forEach((entry, idx) => {
+      shadowFindings.push({
+        id: `scry_shadow_real_${now}_${idx}`,
         ownerId,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: now - idx * 1000,
+        updatedAt: now - idx * 1000,
         schemaVersion: 1,
-        source: 'ai_inferred',
+        source: 'user_stated',
         approvalState: 'proposed',
         visibility: 'private',
         query,
         mode: 'Shadow Memory',
-        title: `${shadowMotifA} × ${primaryConcept}`,
-        creatorOrEra: 'Dormant Shadow Trace · Unfinished Draft Lineage',
-        category: 'Shadow Memory',
-        retrievedEvidence: `Recurring unapproved trace “${shadowMotifA}” detected in earlier Pocket fragments and dormant vector axes alongside “${primaryConcept}”.`,
-        modelInterpretation: `Re-introducing “${shadowMotifA}” breaks habitual symmetry by colliding an overlooked nocturnal motif against your active thesis.`,
-        whyItConnects: `Surfaces latent tension between ${shadowMotifA} and ${primaryConcept}.`,
-        sourceTitle: 'Shadow Memory Vault',
+        title: entry.title,
+        creatorOrEra: `${entry.chamberLabel} · ${entry.state.toUpperCase()} · ${entry.provenance}`,
+        category: entry.chamberLabel,
+        relevanceSummary: entry.matchReason,
+        retrievedEvidence: entry.summary,
+        modelInterpretation: `Surfaced from your ${entry.chamberLabel} Shadow Memory (${entry.relevanceScore}% relevance) so you can promote, re-examine, or bind it to Studio.`,
+        whyItConnects: entry.matchReason,
+        sourceTitle: `Shadow Memory · ${entry.chamberLabel}`,
         sourceUri: '#chamber=shadow_memory',
-        visualPreviewUrl: createScryFindingSvgPlate({
-          title: `${shadowMotifA} × ${primaryConcept}`,
-          creatorOrEra: 'Shadow Memory Trace',
-          category: 'Dormant Motif',
-          mode: 'Shadow Memory',
-          query,
-          index: 0,
-        }),
-        proposedNodeLabel: shadowMotifA.slice(0, 24),
+        sourceChamber: entry.chamberLabel,
+        grounded: true,
+        visualPreviewUrl:
+          entry.imageUrl && entry.imageUrl.trim().length > 0
+            ? entry.imageUrl
+            : createScryFindingSvgPlate({
+                title: entry.title,
+                creatorOrEra: `Shadow Memory · ${entry.chamberLabel}`,
+                category: entry.chamberLabel,
+                mode: 'Shadow Memory',
+                query,
+                index: idx,
+              }),
+        proposedNodeLabel: entry.title.slice(0, 24),
         proposedRelation: 'Shadow Counterpoint',
-      },
-      {
-        id: `scry_shadow_${now}_1`,
-        ownerId,
-        createdAt: now - 1000,
-        updatedAt: now - 1000,
-        schemaVersion: 1,
-        source: 'ai_inferred',
-        approvalState: 'proposed',
-        visibility: 'private',
-        query,
-        mode: 'Shadow Memory',
-        title: `${shadowMotifB} // ${secondaryConcept}`,
-        creatorOrEra: 'Latent Archive Echo · Negative Space Study',
-        category: 'Optical Shadow',
-        retrievedEvidence: `Dormant optical motif “${shadowMotifB}” preserved in earlier session telemetry prior to recent calibration.`,
-        modelInterpretation: `Acts as an oblique structural hinge linking “${primaryConcept}” and “${secondaryConcept}”.`,
-        whyItConnects: `Restores an abandoned optical threshold from your archive history.`,
-        sourceTitle: 'Shadow Memory Telemetry',
-        sourceUri: '#chamber=shadow_memory',
-        visualPreviewUrl: createScryFindingSvgPlate({
-          title: `${shadowMotifB} // ${secondaryConcept}`,
-          creatorOrEra: 'Latent Archive Echo',
+        matchedZineKeywords: entry.matchedTerms,
+      });
+    });
+
+    // Only if workspace has fewer than 3 real shadow entries (e.g. cold empty workspace),
+    // pad with clearly marked dormant motif prompts so the user sees actionable next steps.
+    if (shadowFindings.length === 0) {
+      const dormant = keywords.filter((k) => k.cadence === 'dormant_shadow');
+      const shadowMotifA = dormant[0]?.keyword || primaryConcept;
+      const shadowMotifB = dormant[1]?.keyword || secondaryConcept;
+      const shadowMotifC = dormant[2]?.keyword || primaryAxis.canonical;
+
+      const fallbackTemplates: Array<{
+        title: string;
+        era: string;
+        category: string;
+        evidence: string;
+        interp: string;
+        connects: string;
+        node: string;
+        rel: string;
+      }> = [
+        {
+          title: `${shadowMotifA} × ${primaryConcept}`,
+          era: 'Dormant Motif Prompt · Empty Shadow Archive',
+          category: 'Shadow Memory',
+          evidence: `No saved Pocket, Draft, or Scry items matched “${query}” yet. Save items across chambers to populate real Shadow Memory recall.`,
+          interp: `Use “${shadowMotifA}” against “${primaryConcept}” as a seed query in Web Archives to start building your Shadow Memory corpus.`,
+          connects: `Starting shadow trace for “${primaryConcept}”.`,
+          node: shadowMotifA.slice(0, 24),
+          rel: 'Shadow Counterpoint',
+        },
+        {
+          title: `${shadowMotifB} · ${secondaryConcept}`,
+          era: 'Latent Counterpoint Prompt',
           category: 'Optical Shadow',
-          mode: 'Shadow Memory',
-          query,
-          index: 1,
-        }),
-        proposedNodeLabel: shadowMotifB.slice(0, 24),
-        proposedRelation: 'Latent Echo',
-      },
-      {
-        id: `scry_shadow_${now}_2`,
-        ownerId,
-        createdAt: now - 2000,
-        updatedAt: now - 2000,
-        schemaVersion: 1,
-        source: 'ai_inferred',
-        approvalState: 'proposed',
-        visibility: 'private',
-        query,
-        mode: 'Shadow Memory',
-        title: `${shadowMotifC}: ${primaryAxis.canonical}`,
-        creatorOrEra: 'Archival Blind Spot · Counter-Index',
-        category: 'Subterranean Lineage',
-        retrievedEvidence: `Unindexed contact-sheet motif bridging ${primaryAxis.canonical} and ${secondaryAxis.canonical}.`,
-        modelInterpretation: `Invites a deliberate departure from polished surfaces toward raw archival proof.`,
-        whyItConnects: `High novelty tension against habitual positive attractors.`,
-        sourceTitle: 'Shadow Memory Index',
-        sourceUri: '#chamber=shadow_memory',
-        visualPreviewUrl: createScryFindingSvgPlate({
+          evidence: `Dormant counterweight pairing “${shadowMotifB}” with “${secondaryConcept}”.`,
+          interp: `Acts as an oblique structural hinge linking “${primaryConcept}” and “${secondaryConcept}”.`,
+          connects: `Bridges your secondary query vector “${secondaryConcept}”.`,
+          node: shadowMotifB.slice(0, 24),
+          rel: 'Latent Echo',
+        },
+        {
           title: `${shadowMotifC}: ${primaryAxis.canonical}`,
-          creatorOrEra: 'Archival Blind Spot',
+          era: 'Archival Blind Spot Prompt',
           category: 'Subterranean Lineage',
-          mode: 'Shadow Memory',
+          evidence: `Suggested counter-axis bridging ${primaryAxis.canonical} and ${secondaryAxis.canonical}.`,
+          interp: `Run a Web Archives Scry or save Pocket fragments to replace these prompts with your own workspace memory.`,
+          connects: `Expands beyond your currently indexed keywords.`,
+          node: shadowMotifC.slice(0, 24),
+          rel: 'Shadow Ancestor',
+        },
+      ];
+
+      fallbackTemplates.forEach((tpl, idx) => {
+        shadowFindings.push({
+          id: `scry_shadow_${now}_${idx}`,
+          ownerId,
+          createdAt: now - idx * 1000,
+          updatedAt: now - idx * 1000,
+          schemaVersion: 1,
+          source: 'ai_inferred',
+          approvalState: 'proposed',
+          visibility: 'private',
           query,
-          index: 2,
-        }),
-        proposedNodeLabel: shadowMotifC.slice(0, 24),
-        proposedRelation: 'Shadow Ancestor',
-      },
-    ];
+          mode: 'Shadow Memory',
+          title: tpl.title,
+          creatorOrEra: tpl.era,
+          category: tpl.category,
+          relevanceSummary: tpl.connects,
+          retrievedEvidence: tpl.evidence,
+          modelInterpretation: tpl.interp,
+          whyItConnects: tpl.connects,
+          sourceTitle: 'Shadow Memory Vault',
+          sourceUri: '#chamber=shadow_memory',
+          sourceChamber: 'Shadow Memory',
+          grounded: false,
+          visualPreviewUrl: createScryFindingSvgPlate({
+            title: tpl.title,
+            creatorOrEra: 'Shadow Memory Trace',
+            category: tpl.category,
+            mode: 'Shadow Memory',
+            query,
+            index: idx,
+          }),
+          proposedNodeLabel: tpl.node,
+          proposedRelation: tpl.rel,
+        });
+      });
+    }
+
+    const realCount = topReal.length;
+    const directAnswer =
+      realCount > 0
+        ? `Shadow Memory Recall for “${query}”: Surfaced ${realCount} matching record${realCount === 1 ? '' : 's'} from your workspace (${Array.from(new Set(topReal.map((r) => r.chamberLabel))).join(', ')}), ranked by keyword match and semantic similarity.`
+        : `Shadow Memory Recall for “${query}”: No saved Shadow Memory traces matched yet — showing ${shadowFindings.length} starter prompt(s). Save Scry findings, Pocket clips, or Worktable drafts to populate personal recall.`;
+
+    const keyTakeaways = shadowFindings
+      .slice(0, 3)
+      .map((f) => `${f.title} (${f.sourceChamber || f.category}): ${f.relevanceSummary || f.whyItConnects}`);
 
     const directives: VisualDirective[] = [
       {
         numberCode: '01',
-        title: shadowMotifA.slice(0, 24),
+        title: (shadowFindings[0]?.title || primaryConcept).slice(0, 24),
         category: 'Shadow Recovery',
-        directiveQuote: `“Re-admit dormant motif ${shadowMotifA} as an intentional structural interruption across plates.”`,
+        directiveQuote: `“Re-admit “${shadowFindings[0]?.title || primaryConcept}” from Shadow Memory as an intentional callback.”`,
         isHighlighted: true,
       },
       {
         numberCode: '02',
-        title: 'Chiaroscuro Seam',
-        category: 'Optical Contrast',
-        directiveQuote: `“Preserve unretouched contact-sheet borders where ${primaryConcept} meets ${secondaryConcept}.”`,
+        title: secondaryConcept.slice(0, 24),
+        category: 'Dialectical Hinge',
+        directiveQuote: `“Test how your overlooked archive fragment contrasts against ${secondaryConcept}.”`,
       },
       {
         numberCode: '03',
-        title: 'Subterranean Cadence',
-        category: 'Editorial Rhythm',
-        directiveQuote: `“Allow one plate to remain sparse and observational without explanatory over-narration.”`,
+        title: 'Approval Gate',
+        category: 'Editorial Discipline',
+        directiveQuote: `“Approve or bind only the traces that actively serve your current issue thesis.”`,
       },
     ];
 
     return {
       findings: shadowFindings,
       directives,
-      synthesisSummary: `Shadow Memory Recall for “${query}”: Surfaced ${shadowFindings.length} dormant motif findings (${shadowMotifA}, ${shadowMotifB}) and ranked them by dialectical tension.`,
+      synthesisSummary: directAnswer,
+      directAnswer,
+      keyTakeaways,
     };
   }
 
-  // Standard 'web' Cultural Discovery tailored to query (primaryConcept :: secondaryConcept) & mode
+  // Standard 'web' local fallback tailored to query (primaryConcept :: secondaryConcept) & mode
   const modeRelation =
     mode === 'Contrast Discovery'
       ? 'Dialectical Counterpoint'
@@ -1407,6 +1701,7 @@ export function synthesizeDialecticalScryBundle(params: {
       title: `${primaryConcept} — ${primaryAxis.canonical} Monograph`,
       creatorOrEra: `${mode} · ${primaryAxis.category.toUpperCase()} ARCHIVE`,
       category: primaryAxis.category.charAt(0).toUpperCase() + primaryAxis.category.slice(1),
+      relevanceSummary: `Local fallback anchor framing “${primaryConcept}” in ${mode} mode.`,
       retrievedEvidence: `Documented formal and material treatise on ${primaryConcept}, emphasizing ${primaryAxis.terms.slice(0, 4).join(', ')} and measured structural proportion.`,
       modelInterpretation:
         mode === 'Contrast Discovery'
@@ -1415,6 +1710,8 @@ export function synthesizeDialecticalScryBundle(params: {
       whyItConnects: `Direct semantic vector alignment with “${primaryConcept}” (${primaryAxis.canonical}).`,
       sourceTitle: `${primaryAxis.canonical} Reference Index`,
       sourceUri: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(primaryConcept)}`,
+      sourceChamber: 'Offline Fallback',
+      grounded: false,
       visualPreviewUrl: createScryFindingSvgPlate({
         title: `${primaryConcept} — ${primaryAxis.canonical}`,
         creatorOrEra: `${mode} · ${primaryAxis.canonical}`,
@@ -1440,6 +1737,7 @@ export function synthesizeDialecticalScryBundle(params: {
       title: `${secondaryConcept} × ${primaryConcept} Dialectical Study`,
       creatorOrEra: `Intersection Vector (::) · ${secondaryAxis.canonical}`,
       category: 'Dialectical Bridge',
+      relevanceSummary: `Pairs your primary pole “${primaryConcept}” with “${secondaryConcept}”.`,
       retrievedEvidence: `Comparative archival pairing of ${primaryConcept} and ${secondaryConcept}, documenting shared surface geometry, optical grain (${secondaryAxis.terms.slice(0, 3).join(', ')}), and spatial intervals.`,
       modelInterpretation:
         mode === 'Contrast Discovery'
@@ -1448,6 +1746,8 @@ export function synthesizeDialecticalScryBundle(params: {
       whyItConnects: `High Hadamard interaction score across V01 (${primaryConcept}) and V02 (${secondaryConcept}).`,
       sourceTitle: `${secondaryAxis.canonical} Curatorial Dossier`,
       sourceUri: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(secondaryConcept)}`,
+      sourceChamber: 'Offline Fallback',
+      grounded: false,
       visualPreviewUrl: createScryFindingSvgPlate({
         title: `${secondaryConcept} × ${primaryConcept}`,
         creatorOrEra: `Dialectical Join :: ${secondaryAxis.canonical}`,
@@ -1470,17 +1770,20 @@ export function synthesizeDialecticalScryBundle(params: {
       visibility: 'private',
       query,
       mode,
-      title: `Carlo Scarpa & Chris Marker: ${primaryConcept} Lineage`,
-      creatorOrEra: 'Venice & Paris (1962–1978) · Canonical Folio',
+      title: `Archival Precedent: ${primaryConcept} Lineage`,
+      creatorOrEra: `Reference Study · ${primaryAxis.canonical}`,
       category: 'Historical Lineage',
-      retrievedEvidence: `Archival Precedent: Honed Istrian stone shadow reveals and 35mm silver-halide photo-roman sequences framing ${primaryConcept}.`,
+      relevanceSummary: `Provides an offline structural reference frame while live web grounding is unavailable.`,
+      retrievedEvidence: `Offline comparative lineage entry for ${primaryConcept} and ${secondaryConcept}. Re-run when live search is available for real-time grounded citations.`,
       modelInterpretation: `Demonstrates how ${primaryConcept} and ${secondaryConcept} operate as structural punctuation rather than decorative ornament.`,
-      whyItConnects: `Connects your active query to verified architectural and cinematic canon.`,
-      sourceTitle: 'Fondazione Querini Stampalia & Cinémathèque',
-      sourceUri: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(primaryConcept + ' architecture cinema')}`,
+      whyItConnects: `Connects your active query to ${primaryAxis.canonical}.`,
+      sourceTitle: `Search Archive for “${primaryConcept}”`,
+      sourceUri: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(primaryConcept)}`,
+      sourceChamber: 'Offline Fallback',
+      grounded: false,
       visualPreviewUrl: createScryFindingSvgPlate({
-        title: `Scarpa & Marker: ${primaryConcept}`,
-        creatorOrEra: 'Venice & Paris (1962–1978)',
+        title: `Lineage: ${primaryConcept}`,
+        creatorOrEra: primaryAxis.canonical,
         category: 'Historical Lineage',
         mode,
         query,
@@ -1496,7 +1799,7 @@ export function synthesizeDialecticalScryBundle(params: {
       numberCode: '01',
       title: primaryConcept.slice(0, 24),
       category: 'Materiality',
-      directiveQuote: `“Ground plate surfaces in ${primaryConcept} with crisp 1px architectural shadow reveals.”`,
+      directiveQuote: `“Ground plate surfaces in ${primaryConcept} with crisp architectural framing.”`,
       isHighlighted: true,
     },
     {
@@ -1513,10 +1816,15 @@ export function synthesizeDialecticalScryBundle(params: {
     },
   ];
 
+  const directAnswer = `Offline Scry synthesis (${mode}) for “${query}”: Compiled ${webFindings.length} structured frames while remote search was unreachable.`;
+  const keyTakeaways = webFindings.map((f) => `${f.title}: ${f.relevanceSummary || f.whyItConnects}`);
+
   return {
     findings: webFindings,
     directives,
-    synthesisSummary: `Dialectical Scry (${mode}) for “${query}”: Synthesized ${webFindings.length} grounded findings and 3 visual directives across cultural archives.`,
+    synthesisSummary: directAnswer,
+    directAnswer,
+    keyTakeaways,
   };
 }
 

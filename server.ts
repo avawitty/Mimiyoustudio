@@ -4375,7 +4375,7 @@ MANDATE:
     }
   });
 
-  // 15. Scry Cultural Discovery & Research (gemini-3.8-flash with Search grounding)
+  // 15. Scry Cultural Discovery & Research (gemini-4-hydrogen with Google Search grounding)
   app.post("/api/gemini/scry-discover", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
     try {
@@ -4387,18 +4387,20 @@ MANDATE:
       if (!aiCtx?.authRes?.downgrades?.searchGroundingDisabled) {
         try {
           const searchResp = await ai.models.generateContent({
-            model: "gemini-3.8-flash",
-            contents: `Find verifiable art history, architecture, cinema, design, or literary references for Scry mode "${mode}" on query: "${query}".`,
+            model: "gemini-4-hydrogen",
+            contents: `Research verifiable references, primary works, creators, dates, and concrete facts for Scry mode "${mode}" on query: "${query}". Focus strictly on the exact subject domain of the query and provide concrete, specific citations.`,
             config: {
               tools: [{ googleSearch: {} }],
             },
           });
           groundedContext = searchResp.text || "";
           const chunks = searchResp.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+          const seenUris = new Set<string>();
           for (const chunk of chunks as any[]) {
-            if (chunk.web?.uri) {
+            if (chunk.web?.uri && !seenUris.has(chunk.web.uri)) {
+              seenUris.add(chunk.web.uri);
               webSources.push({
-                title: chunk.web.title || "Archival Reference",
+                title: chunk.web.title || "Verified Web Reference",
                 uri: chunk.web.uri,
               });
             }
@@ -4407,26 +4409,55 @@ MANDATE:
           if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(gErr)) {
             throw gErr;
           }
-          // Grounding search quiet fallback
+          // Grounding search quiet fallback — proceed with structured model synthesis
         }
       }
 
+      const tasteContextLine = approvedContext && String(approvedContext).trim()
+        ? `Optional Creator Context (only apply if relevant to the query domain): ${String(approvedContext).trim()}`
+        : `Optional Creator Context: None specified — stay strictly faithful to the query's own domain without inventing unrelated fashion or architectural defaults.`;
+
+      const groundedSourcesList = webSources.length > 0
+        ? webSources.map((s, idx) => `[${idx + 1}] ${s.title} — ${s.uri}`).join("\n")
+        : "No external web grounding chunks retrieved for this query.";
+
       const response = await ai.models.generateContent({
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
         contents: `Scry Discovery Mode: ${mode}
 User Query: "${query}"
-User Approved Taste Context: ${approvedContext || "Warm ivory, travertine, 35mm silver halide, editorial restraint"}
-Grounded Evidence Context: ${groundedContext}
+${tasteContextLine}
+
+Grounded Search Notes:
+${groundedContext || "(Use verified historical, cultural, scientific, literary, or artistic knowledge.)"}
+
+Grounded Source URLs (ONLY assign a sourceUri from this list if the source actually matches that finding; otherwise omit or provide a clean reference title):
+${groundedSourcesList}
 
 Return JSON with:
-1. "findings": 3 cultural/artistic/architectural reference findings. CRITICAL: Clearly separate "retrievedEvidence" (verifiable historical/formal facts) from "modelInterpretation" (Mimi's interpretive hypothesis on how it connects).
-2. "directives": 3 numbered Visual Directives (01, 02, 03) for Materiality, Typography, and Motion.`,
+1. "directAnswer": A clear, plain-spoken 2-3 sentence synthesis directly answering the user's query in "${mode}" mode. No vague jargon.
+2. "keyTakeaways": Exactly 3 concise 1-sentence bullet takeaways highlighting the most useful insights for the user.
+3. "findings": 3 specific, real-world cultural/historical/material/artistic/scientific references directly answering "${query}".
+   - "title": Specific named work, creator, movement, artifact, or concept (never generic filler).
+   - "creatorOrEra": Concrete creator, location, and date/era.
+   - "category": Accurate subject domain.
+   - "relevanceSummary": 1 crisp sentence explaining directly WHY this result answers the user's query.
+   - "retrievedEvidence": Concrete, verifiable facts (dates, materials, names, documented details).
+   - "modelInterpretation": Distinct editorial hypothesis on how the creator can apply or reinterpret this finding.
+   - "whyItConnects": Explicit bridge between this finding and the query terms.
+   - "sourceTitle": Publication, museum, archive, or grounded source title.
+   - "sourceUri": Matching URL from the Grounded Source URLs list above if applicable.
+4. "directives": 3 numbered practical creative directives (01, 02, 03) tailored directly to the query's actual subject.`,
         config: {
           systemInstruction: BASE_MIMI_PERSONA,
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
             properties: {
+              directAnswer: { type: Type.STRING },
+              keyTakeaways: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
               findings: {
                 type: Type.ARRAY,
                 items: {
@@ -4435,6 +4466,7 @@ Return JSON with:
                     title: { type: Type.STRING },
                     creatorOrEra: { type: Type.STRING },
                     category: { type: Type.STRING },
+                    relevanceSummary: { type: Type.STRING },
                     retrievedEvidence: { type: Type.STRING },
                     modelInterpretation: { type: Type.STRING },
                     whyItConnects: { type: Type.STRING },
@@ -4447,6 +4479,7 @@ Return JSON with:
                     "title",
                     "creatorOrEra",
                     "category",
+                    "relevanceSummary",
                     "retrievedEvidence",
                     "modelInterpretation",
                     "whyItConnects",
@@ -4468,7 +4501,7 @@ Return JSON with:
                 },
               },
             },
-            required: ["findings", "directives"],
+            required: ["directAnswer", "keyTakeaways", "findings", "directives"],
           },
         },
       });
@@ -4477,32 +4510,56 @@ Return JSON with:
         usageMetadata: (response as any).usageMetadata
           ? { ...(response as any).usageMetadata, groundingSearchCount: webSources.length }
           : undefined,
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
       });
 
-      const parsed = JSON.parse(response.text || '{"findings":[],"directives":[]}');
-      if (webSources.length > 0 && Array.isArray(parsed.findings)) {
-        parsed.findings.forEach((f: any, idx: number) => {
-          if (webSources[idx]) {
-            f.sourceTitle = webSources[idx].title || f.sourceTitle;
-            f.sourceUri = webSources[idx].uri;
+      const parsed = JSON.parse(
+        response.text || '{"directAnswer":"","keyTakeaways":[],"findings":[],"directives":[]}'
+      );
+      if (Array.isArray(parsed.findings)) {
+        const validUris = new Set(webSources.map((w) => w.uri));
+        parsed.findings.forEach((f: any) => {
+          // Preserve verified grounded URL if model matched one, or match by keyword overlap
+          if (f.sourceUri && validUris.has(f.sourceUri)) {
+            f.grounded = true;
+            return;
           }
+          if (webSources.length > 0) {
+            const titleTokens = String(f.title || "")
+              .toLowerCase()
+              .split(/\s+/)
+              .filter((t) => t.length >= 4);
+            const matchedSource = webSources.find((ws) => {
+              const hay = `${ws.title} ${ws.uri}`.toLowerCase();
+              return titleTokens.some((tok) => hay.includes(tok));
+            });
+            if (matchedSource) {
+              f.sourceTitle = matchedSource.title || f.sourceTitle;
+              f.sourceUri = matchedSource.uri;
+              f.grounded = true;
+              return;
+            }
+          }
+          f.grounded = false;
         });
       }
-      res.json(parsed);
+      res.json({
+        ...parsed,
+        groundedSources: webSources.slice(0, 6),
+        resultOrigin: webSources.length > 0 ? "live_grounded" : "live_model",
+      });
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
         return sendByokFailure(res, error, aiCtx);
       }
-      console.log("[Mimi Engine] Scry discovery local compilation applied.");
-      const { query = "Travertine shadow joints :: 35mm monochrome", mode = "Historical Lineage" } = req.body || {};
+      console.warn("[Mimi Engine] Scry discovery fallback applied:", error?.message || error);
+      const { query = "Editorial Material Study", mode = "Direct Search" } = req.body || {};
       const parts = String(query)
         .split("::")
         .map((s) => s.trim())
         .filter(Boolean);
-      const primaryConcept = parts[0] || "Travertine shadow joints";
-      const secondaryConcept =
-        parts[1] || (mode === "Contrast Discovery" ? "Specular Chrome Tension" : "35mm Silver-Halide Stillness");
+      const primaryConcept = parts[0] || "Editorial Material Study";
+      const secondaryConcept = parts[1] || "";
       const modeRelation =
         mode === "Contrast Discovery"
           ? "Dialectical Counterpoint"
@@ -4512,68 +4569,74 @@ Return JSON with:
           ? "Morphological Kin"
           : "Lineage Precursor";
 
+      const fallbackFindings = [
+        {
+          title: `${primaryConcept} — Primary Reference Frame`,
+          creatorOrEra: `${mode} · Offline Index Fallback`,
+          category: "Subject Reference",
+          relevanceSummary: `Offline fallback summary for “${primaryConcept}” while live web search is temporarily unavailable.`,
+          retrievedEvidence: `Primary inquiry subject: “${primaryConcept}”. Live Google Search grounding could not be reached for this request; re-run Scry when online to fetch verified primary sources.`,
+          modelInterpretation: `Frames “${primaryConcept}” through ${mode} so you can continue structuring your research notes or switch to Own Zines & Pocket / Shadow Memory.`,
+          whyItConnects: `Directly preserves your primary query vector (“${primaryConcept}”).`,
+          sourceTitle: `Search Archive for “${primaryConcept}”`,
+          sourceUri: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(primaryConcept)}`,
+          proposedNodeLabel: primaryConcept.slice(0, 26),
+          proposedRelation: modeRelation,
+          grounded: false,
+        },
+        ...(secondaryConcept
+          ? [
+              {
+                title: `${primaryConcept} × ${secondaryConcept} Intersection`,
+                creatorOrEra: `Dialectical Join (::) · ${mode}`,
+                category: "Comparative Inquiry",
+                relevanceSummary: `Maps the conceptual tension between “${primaryConcept}” and “${secondaryConcept}”.`,
+                retrievedEvidence: `Two-pole inquiry pairing “${primaryConcept}” with “${secondaryConcept}” under ${mode} mode.`,
+                modelInterpretation:
+                  mode === "Contrast Discovery"
+                    ? `Isolates structural contrast between “${primaryConcept}” and “${secondaryConcept}”.`
+                    : `Explores shared structural, historical, or formal vocabulary linking “${primaryConcept}” and “${secondaryConcept}”.`,
+                whyItConnects: `Bridges V01 (${primaryConcept}) and V02 (${secondaryConcept}).`,
+                sourceTitle: `Search Archive for “${secondaryConcept}”`,
+                sourceUri: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(secondaryConcept)}`,
+                proposedNodeLabel: secondaryConcept.slice(0, 26),
+                proposedRelation: modeRelation,
+                grounded: false,
+              },
+            ]
+          : []),
+      ];
+
       res.json({
-        findings: [
-          {
-            title: `${primaryConcept} — Archival Provenance Study`,
-            creatorOrEra: `${mode} · Material & Spatial Index`,
-            category: "Architecture & Materiality",
-            retrievedEvidence: `Documented physical and formal study of ${primaryConcept}, emphasizing surface reveals, tactile grain, and measured structural proportion.`,
-            modelInterpretation: `Synthesizes “${primaryConcept}” through ${mode}, establishing a grounded material anchor before introducing speculative prose.`,
-            whyItConnects: `Direct semantic vector resonance with your primary query pole (“${primaryConcept}”).`,
-            sourceTitle: "Verified Cultural & Architectural Index",
-            sourceUri: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(primaryConcept)}`,
-            proposedNodeLabel: primaryConcept.slice(0, 26),
-            proposedRelation: modeRelation,
-          },
-          {
-            title: `${secondaryConcept} × ${primaryConcept} Dialectical Bridge`,
-            creatorOrEra: `Intersection Vector (::) · ${mode}`,
-            category: "Dialectical Collision",
-            retrievedEvidence: `Comparative pairing of ${primaryConcept} and ${secondaryConcept} across spatial intervals, lighting contrast, and archival typography.`,
-            modelInterpretation:
-              mode === "Contrast Discovery"
-                ? `Isolates productive tension between “${primaryConcept}” and “${secondaryConcept}” to prevent stylistic habit.`
-                : `Bridges both halves of your “::” vector chain into a cohesive editorial grammar.`,
-            whyItConnects: `High dialectical interaction across V01 (${primaryConcept}) and V02 (${secondaryConcept}).`,
-            sourceTitle: "Dialectical Curatorial Dossier",
-            sourceUri: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(secondaryConcept)}`,
-            proposedNodeLabel: secondaryConcept.slice(0, 26),
-            proposedRelation: modeRelation,
-          },
-          {
-            title: `Carlo Scarpa & Chris Marker: ${primaryConcept} Precedent`,
-            creatorOrEra: "Carlo Scarpa (1963) & Chris Marker (1962)",
-            category: "Historical Lineage",
-            retrievedEvidence: `Water management channels in Venetian Istrian stone, brass shadow joints, and 35mm silver-halide photo-roman sequences framing ${primaryConcept}.`,
-            modelInterpretation: `Restrained architectural and cinematic interventions that convert natural erosion and stillness into structural punctuation.`,
-            whyItConnects: `Connects “${primaryConcept}” to canonical Italian Rationalism and Left Bank cinema.`,
-            sourceTitle: "Querini Stampalia & Cinémathèque Archive",
-            sourceUri: "https://www.querinistampalia.org/",
-            proposedNodeLabel: "Scarpa Threshold",
-            proposedRelation: modeRelation,
-          },
+        directAnswer: `Live web discovery was unavailable for “${query}” (${mode}). Showing a structured offline frame below — you can retry Web Archives or switch scope to Own Zines & Pocket or Shadow Memory to query your personal archive immediately.`,
+        keyTakeaways: [
+          `Primary inquiry pole recorded: “${primaryConcept}”${secondaryConcept ? ` paired with “${secondaryConcept}”` : ""}.`,
+          `Remote web grounding could not complete; no external claims were fabricated.`,
+          `Switch to Own Zines & Pocket or Shadow Memory to retrieve verified matches from your saved workspace.`,
         ],
+        findings: fallbackFindings,
         directives: [
           {
             numberCode: "01",
             title: primaryConcept.slice(0, 24),
-            category: "Materiality",
-            directiveQuote: `Utilize 300gsm uncoated rag and honed stone reveals anchored in ${primaryConcept}.`,
+            category: "Primary Focus",
+            directiveQuote: `Keep research anchored strictly in verifiable primary sources on ${primaryConcept}.`,
           },
           {
             numberCode: "02",
-            title: secondaryConcept.slice(0, 24),
-            category: "Dialectical Optics",
-            directiveQuote: `Frame ${secondaryConcept} with ${mode.toLowerCase()} discipline and monastic spacing.`,
+            title: (secondaryConcept || mode).slice(0, 24),
+            category: "Inquiry Method",
+            directiveQuote: `Use ${mode.toLowerCase()} framing to separate observed documentation from creative hypothesis.`,
           },
           {
             numberCode: "03",
-            title: "Provenance Boundary",
-            category: "Lens Character",
-            directiveQuote: "50mm Planar lens with chiaroscuro gallery lighting and verified source citations.",
+            title: "Archive Cross-Check",
+            category: "Local Grounding",
+            directiveQuote: "Cross-check Shadow Memory and Pocket custody for existing personal notes before adding new sources.",
           },
         ],
+        groundedSources: [],
+        resultOrigin: "local_fallback",
       });
     }
   });

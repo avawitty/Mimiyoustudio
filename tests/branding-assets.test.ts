@@ -30,6 +30,9 @@ test('social cards reference the supplied public image with its actual dimension
   assert.equal(pngDimensions(url.pathname), `${meta('og:image:width')}x${meta('og:image:height')}`);
   assert.ok(meta('og:image:alt'));
   assert.equal(meta('twitter:image:alt'), meta('og:image:alt'));
+  for (const name of ['og:image', 'og:image:alt', 'twitter:image', 'twitter:image:alt']) {
+    assert.equal([...html.matchAll(new RegExp(`<meta (?:property|name)="${name}"`, 'g'))].length, 1);
+  }
 });
 
 test('favicon, Apple and installable app icons exist at their declared sizes', () => {
@@ -46,7 +49,7 @@ test('favicon, Apple and installable app icons exist at their declared sizes', (
     assert.ok(sw.includes(`'${icon.src}'`), 'install icons are available offline');
   }
   assert.doesNotMatch(html + sw, /\/icon\.svg/);
-  assert.match(sw, /mimi-pocket-shell-v2/);
+  assert.match(sw, /mimi-pocket-shell-v3/);
 });
 
 test('organization metadata uses the supplied full-resolution logo', () => {

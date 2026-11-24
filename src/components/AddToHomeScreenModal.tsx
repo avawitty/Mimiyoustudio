@@ -60,9 +60,9 @@ export const AddToHomeScreenModal: React.FC<AddToHomeScreenModalProps> = ({
 
         {/* Header */}
         <div className="flex items-center gap-4 border-b border-[#E5E0D8] pb-5 shrink-0 pr-8">
-          <div className="w-14 h-14 rounded-2xl bg-[#141413] border border-[#262523] flex items-center justify-center shadow-md shrink-0 overflow-hidden">
+          <div className="w-14 h-14 rounded-2xl bg-[#FDFBF7] border border-[#D8D3CA] flex items-center justify-center shadow-sm shrink-0 overflow-hidden">
             <img
-              src="/pwa-192x192.png"
+              src="/assets/aistudio/Mimi.You_Logo_be5cddc0.png"
               alt="Mimi::you Pocket Edition Icon"
               className="w-full h-full object-cover"
             />

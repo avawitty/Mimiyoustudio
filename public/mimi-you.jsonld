@@ -30,6 +30,7 @@
       "applicationCategory": "DesignApplication",
       "operatingSystem": "Web",
       "description": "An AI-assisted creative studio and zine publishing engine for editorial composition, taste exploration, and visual storytelling.",
+      "image": "https://www.mimi.you/assets/aistudio/Opengraph_f11303ed.png",
       "publisher": {
         "@id": "https://www.mimi.you/#organization"
       }
@@ -60,6 +61,12 @@
       "@id": "https://www.mimi.you/#webpage",
       "url": "https://www.mimi.you/",
       "name": "mimi::you — Taste is infrastructure.",
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "url": "https://www.mimi.you/assets/aistudio/Opengraph_f11303ed.png",
+        "width": 2400,
+        "height": 1260
+      },
       "isPartOf": {
         "@id": "https://www.mimi.you/#website"
       },
