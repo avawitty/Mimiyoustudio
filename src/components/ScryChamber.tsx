@@ -1,29 +1,47 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
+  PocketItem,
   ResearchFinding,
   ScryDiscoveryMode,
+  ScryGroundedSource,
   ScryKeywordCadence,
+  ScryResultOrigin,
   VisualDirective,
+  ZineMetadata,
 } from '../types';
 import { useUser } from '../contexts/UserContext';
 import {
   discoverWithScry,
   generateSemanticEmbeddings,
 } from '../services/geminiService';
-import { addToPocket } from '../services/firebase';
+import {
+  addToPocket,
+  fetchPocketItems,
+  fetchUserZines,
+  isCloudUser,
+} from '../services/firebase';
 import {
   getLocalAnchors,
   getLocalPocket,
+  getLocalSavedEdits,
   getLocalScryFindings,
   getLocalTasteDecisions,
   getLocalTasteGraph,
   getLocalTasteVersions,
+  getLocalWardrobeItems,
+  getLocalWorktableDrafts,
   getLocalZines,
   recordLocalTasteDecision,
   saveLocalAnchors,
   saveLocalScryFindings,
   saveLocalTasteGraph,
 } from '../services/localArchive';
+import { getUnratifiedLexicon } from '../utils/unratifiedLexicon';
+import { getLocalConcordanceMotifs } from '../utils/continuumMotifLineage';
+import {
+  getDismissedShadowIds,
+  queryShadowMemory,
+} from '../utils/shadowMemoryEngine';
 import { buildDefaultVisualDirectives } from '../utils/zineLogic';
 import {
   computeCompositeTasteVector,
@@ -140,6 +158,20 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   const [scryAnalysisOutput, setScryAnalysisOutput] = useState<string | null>(
     null
   );
+  const [activeResults, setActiveResults] = useState<{
+    query: string;
+    mode: ScryDiscoveryMode;
+    searchTarget: 'web' | 'own_items' | 'shadow_memory';
+    directAnswer: string;
+    keyTakeaways: string[];
+    findingIds: string[];
+    groundedSources: ScryGroundedSource[];
+    resultOrigin: ScryResultOrigin;
+    timestamp: number;
+  } | null>(null);
+  const [resultsTab, setResultsTab] = useState<'latest' | 'archive'>('archive');
+  const [cloudZines, setCloudZines] = useState<ZineMetadata[]>([]);
+  const [cloudPocket, setCloudPocket] = useState<PocketItem[]>([]);
   const [shadowCounterpointRationale, setShadowCounterpointRationale] =
     useState<string | null>(null);
 
@@ -160,6 +192,27 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     loadScryInquiryHistory(uid)
   );
 
+  // Hydrate live Firestore Zines & Pocket so Own Items and Shadow Memory reflect real cloud data
+  useEffect(() => {
+    let cancelled = false;
+    if (!isCloudUser(uid)) {
+      setCloudZines([]);
+      setCloudPocket([]);
+      return;
+    }
+    Promise.all([
+      fetchUserZines(uid).catch(() => [] as ZineMetadata[]),
+      fetchPocketItems(uid).catch(() => [] as PocketItem[]),
+    ]).then(([z, p]) => {
+      if (cancelled) return;
+      setCloudZines(Array.isArray(z) ? z : []);
+      setCloudPocket(Array.isArray(p) ? p : []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [uid]);
+
   useEffect(() => {
     if (initialQuery && initialQuery.trim()) {
       const parts = initialQuery
@@ -170,15 +223,42 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     }
   }, [initialQuery]);
 
-  // Load user archive corpus for Zine Keyword Frequency & Taste Vector Centroid
+  // Load unified user archive corpus (Firestore + localArchive + cross-chamber Shadow Memory sources)
   const archiveCorpus = useMemo(() => {
-    const zines = getLocalZines(uid);
-    const pocket = getLocalPocket();
+    const localZines = getLocalZines(uid);
+    const localPocket = getLocalPocket(uid);
+    const zineMap = new Map<string, ZineMetadata>();
+    for (const z of localZines) if (z?.id) zineMap.set(z.id, z);
+    for (const z of cloudZines) if (z?.id) zineMap.set(z.id, z);
+    const pocketMap = new Map<string, PocketItem>();
+    for (const p of localPocket) if (p?.id) pocketMap.set(p.id, p);
+    for (const p of cloudPocket) if (p?.id) pocketMap.set(p.id, p);
+
+    const zines = Array.from(zineMap.values());
+    const pocket = Array.from(pocketMap.values());
     const anchors = getLocalAnchors(uid);
     const tasteDecisions = getLocalTasteDecisions(uid);
     const tasteVersions = getLocalTasteVersions(uid);
-    return { zines, pocket, anchors, tasteDecisions, tasteVersions };
-  }, [uid, archiveTick, findings]);
+    const drafts = getLocalWorktableDrafts(uid);
+    const wardrobeItems = getLocalWardrobeItems(uid);
+    const edits = getLocalSavedEdits(uid);
+    const lexiconTerms = getUnratifiedLexicon(uid);
+    const motifs = getLocalConcordanceMotifs(uid);
+    const dismissedShadowIds = getDismissedShadowIds(uid);
+    return {
+      zines,
+      pocket,
+      anchors,
+      tasteDecisions,
+      tasteVersions,
+      drafts,
+      wardrobeItems,
+      edits,
+      lexiconTerms,
+      motifs,
+      dismissedShadowIds,
+    };
+  }, [uid, archiveTick, findings, cloudZines, cloudPocket]);
 
   // Compute Composite Taste Vector & Active Query Vector
   const tasteVectorSummary = useMemo(() => {
@@ -267,6 +347,22 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     findingSortBy,
   ]);
 
+  // Separate Latest Run findings (exact order from current run) vs Saved Archive findings
+  const latestRunFindings = useMemo(() => {
+    if (!activeResults || activeResults.findingIds.length === 0) return [];
+    const byId = new Map(scoredFindings.map((f) => [f.id, f]));
+    return activeResults.findingIds
+      .map((id) => byId.get(id))
+      .filter((f): f is ResearchFinding => Boolean(f));
+  }, [activeResults, scoredFindings]);
+
+  const displayedFindings = useMemo(() => {
+    if (resultsTab === 'latest' && latestRunFindings.length > 0) {
+      return latestRunFindings;
+    }
+    return scoredFindings;
+  }, [resultsTab, latestRunFindings, scoredFindings]);
+
   // Sync Gemini Embeddings (gemini-embedding-2-preview) for active query & top findings
   const handleSyncGeminiEmbeddings = async (extraTexts: string[] = []) => {
     setIsSyncingEmbeddings(true);
@@ -313,37 +409,76 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     setScryAnalysisOutput(null);
 
     try {
-      if (activeTarget === 'own_items' || activeTarget === 'shadow_memory') {
+      const effectiveTarget: 'web' | 'own_items' | 'shadow_memory' =
+        targetMode === 'Shadow Memory' ? 'shadow_memory' : activeTarget;
+
+      if (effectiveTarget === 'own_items' || effectiveTarget === 'shadow_memory') {
+        const shadowQueryResult =
+          effectiveTarget === 'shadow_memory'
+            ? queryShadowMemory(
+                {
+                  scryFindings: findings,
+                  pocketItems: archiveCorpus.pocket,
+                  zines: archiveCorpus.zines,
+                  drafts: archiveCorpus.drafts,
+                  wardrobeItems: archiveCorpus.wardrobeItems,
+                  edits: archiveCorpus.edits,
+                  anchors: archiveCorpus.anchors,
+                  lexiconTerms: archiveCorpus.lexiconTerms,
+                  motifs: archiveCorpus.motifs,
+                  keywords: keywordTelemetry,
+                  dismissedIds: archiveCorpus.dismissedShadowIds,
+                },
+                { query: targetQuery, limit: 6 }
+              )
+            : null;
+
         const bundle = synthesizeDialecticalScryBundle({
           ownerId: uid,
           query: targetQuery,
           mode: targetMode,
-          searchTarget: activeTarget,
+          searchTarget: effectiveTarget,
           zines: archiveCorpus.zines,
           pocket: archiveCorpus.pocket,
           anchors: archiveCorpus.anchors,
           keywords: keywordTelemetry,
+          scryFindings: findings,
+          shadowEntries: shadowQueryResult?.entries || [],
         });
         const merged = [
           ...bundle.findings,
           ...findings.filter(
             (f) => !bundle.findings.some((nf) => nf.title === f.title)
           ),
-        ].slice(0, 18);
+        ].slice(0, 24);
         setFindings(merged);
         saveLocalScryFindings(merged, uid);
         notifyScryFindingsUpdated(uid);
         if (bundle.directives.length > 0) {
           setDirectives(bundle.directives);
         }
-        setScryAnalysisOutput(bundle.synthesisSummary);
+        setScryAnalysisOutput(bundle.directAnswer || bundle.synthesisSummary);
+        setActiveResults({
+          query: targetQuery,
+          mode: targetMode,
+          searchTarget: effectiveTarget,
+          directAnswer: bundle.directAnswer || bundle.synthesisSummary,
+          keyTakeaways: bundle.keyTakeaways || [],
+          findingIds: bundle.findings.map((f) => f.id),
+          groundedSources: [],
+          resultOrigin:
+            effectiveTarget === 'shadow_memory' ? 'shadow_memory' : 'own_archive',
+          timestamp: Date.now(),
+        });
+        setResultsTab('latest');
+
         const nextHistory = saveScryInquiryRecord(
           {
             id: `scry_inq_${Date.now()}`,
             query: targetQuery,
             inputs: targetQuery.split('::').map((s) => s.trim()).filter(Boolean),
             mode: targetMode,
-            searchTarget: activeTarget,
+            searchTarget: effectiveTarget,
             findingCount: bundle.findings.length,
             topFindingTitle: bundle.findings[0]?.title || targetQuery,
             formulaExpression: tasteVectorSummary.formulaExpression,
@@ -383,23 +518,34 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           ...findings.filter(
             (f) => !enrichedFindings.some((nf) => nf.title === f.title)
           ),
-        ].slice(0, 18);
+        ].slice(0, 24);
         setFindings(merged);
         saveLocalScryFindings(merged, uid);
         notifyScryFindingsUpdated(uid);
         if (res.directives.length > 0) {
           setDirectives(res.directives);
         }
-        setScryAnalysisOutput(
-          `Dialectical Scry (${targetMode}) for “${targetQuery}”: Computed ${tasteVectorSummary.formulaExpression} across cultural archives and ranked ${merged.length} findings by cosine similarity.`
-        );
+        setScryAnalysisOutput(res.directAnswer);
+        setActiveResults({
+          query: targetQuery,
+          mode: targetMode,
+          searchTarget: effectiveTarget,
+          directAnswer: res.directAnswer,
+          keyTakeaways: res.keyTakeaways,
+          findingIds: enrichedFindings.map((f) => f.id),
+          groundedSources: res.groundedSources,
+          resultOrigin: res.resultOrigin,
+          timestamp: Date.now(),
+        });
+        setResultsTab('latest');
+
         const nextHistory = saveScryInquiryRecord(
           {
             id: `scry_inq_${Date.now()}`,
             query: targetQuery,
             inputs: targetQuery.split('::').map((s) => s.trim()).filter(Boolean),
             mode: targetMode,
-            searchTarget: activeTarget,
+            searchTarget: effectiveTarget,
             findingCount: enrichedFindings.length,
             topFindingTitle: enrichedFindings[0]?.title || targetQuery,
             formulaExpression: tasteVectorSummary.formulaExpression,
@@ -964,11 +1110,127 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           </div>
         </div>
 
-        {scryAnalysisOutput && (
+        {activeResults && (
+          <div className="p-5 sm:p-6 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-900 border border-[#109E6C]/45 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 border-b border-nous-border pb-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400">
+                  <span className="font-semibold">Results Return</span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {activeResults.resultOrigin === 'live_grounded'
+                      ? 'Grounded Web Search'
+                      : activeResults.resultOrigin === 'live_model'
+                      ? 'Live Synthesis'
+                      : activeResults.resultOrigin === 'shadow_memory'
+                      ? 'Shadow Memory Recall'
+                      : activeResults.resultOrigin === 'own_archive'
+                      ? 'Personal Archive Match'
+                      : 'Offline Fallback'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums text-nous-subtle">
+                    {latestRunFindings.length} Result{latestRunFindings.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <h2 className="font-serif italic text-xl sm:text-2xl text-nous-text break-words">
+                  “{activeResults.query}”
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {activeResults.resultOrigin === 'local_fallback' && (
+                  <button
+                    type="button"
+                    onClick={() => handleRunScry(activeResults.query, activeResults.mode, 'shadow_memory')}
+                    className="px-3 py-1.5 rounded-lg border border-nous-border bg-white dark:bg-zinc-800 hover:border-[#109E6C] font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer whitespace-nowrap"
+                  >
+                    Try Shadow Memory
+                  </button>
+                )}
+                {activeResults.searchTarget !== 'web' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTarget('web');
+                      handleRunScry(activeResults.query, activeResults.mode, 'web');
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-nous-border bg-white dark:bg-zinc-800 hover:border-[#109E6C] font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer whitespace-nowrap"
+                  >
+                    Search Web Too
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveResults(null);
+                    setScryAnalysisOutput(null);
+                  }}
+                  aria-label="Close results summary"
+                  className="p-1.5 text-nous-subtle hover:text-nous-text cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+
+            {/* Direct Answer */}
+            <p className="font-sans text-sm text-nous-text leading-relaxed max-w-3xl">
+              {activeResults.directAnswer}
+            </p>
+
+            {/* Key Takeaways */}
+            {activeResults.keyTakeaways.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <span className="block font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
+                  Key Takeaways
+                </span>
+                <ol className="space-y-1.5">
+                  {activeResults.keyTakeaways.slice(0, 3).map((point, idx) => (
+                    <li
+                      key={idx}
+                      className="flex items-baseline gap-2.5 font-sans text-xs text-nous-text leading-relaxed"
+                    >
+                      <span className="font-mono text-[10px] font-semibold text-[#0D7A53] dark:text-emerald-400 tabular-nums shrink-0">
+                        0{idx + 1}.
+                      </span>
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+
+            {/* Verified Web Grounding Sources */}
+            {activeResults.groundedSources.length > 0 && (
+              <div className="pt-3 border-t border-nous-border/70 space-y-1.5">
+                <span className="block font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
+                  Verified Web Sources ({activeResults.groundedSources.length})
+                </span>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                  {activeResults.groundedSources.map((src, idx) => (
+                    <a
+                      key={src.uri + idx}
+                      href={src.uri}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-[11px] text-[#0D7A53] dark:text-emerald-400 hover:underline flex items-center gap-1 max-w-xs"
+                    >
+                      <span className="truncate">{src.title}</span>
+                      <ExternalLink size={11} className="shrink-0" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!activeResults && scryAnalysisOutput && (
           <div className="p-4 rounded-2xl bg-[#E6F7F0] dark:bg-zinc-800/80 border border-[#109E6C]/40 space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#0D7A53] font-semibold">
-                Dialectical Synthesis ({searchTarget.replace('_', ' ')})
+                Results Summary ({searchTarget.replace('_', ' ')})
               </span>
               <button
                 type="button"
@@ -978,7 +1240,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                 <X size={13} />
               </button>
             </div>
-            <p className="font-serif italic text-base text-nous-text leading-relaxed">
+            <p className="font-sans text-sm text-nous-text leading-relaxed">
               {scryAnalysisOutput}
             </p>
           </div>
@@ -1450,294 +1712,311 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
 
           {/* Ranked Reference Findings */}
           <section className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-nous-border pb-3">
-              <div>
-                <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
-                  06. Reference Findings ({scoredFindings.length}) · Evidence vs. Hypothesis
-                </span>
-                <span className="font-sans text-xs text-nous-subtle">
-                  Scored via cosine similarity against your Composite Taste Vector and active <code className="font-mono">::</code> query.
-                </span>
-              </div>
+            <div className="flex flex-col gap-3 border-b border-nous-border pb-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
+                    06. Scry Results & Reference Findings
+                  </span>
+                  <span className="font-sans text-xs text-nous-subtle">
+                    {resultsTab === 'latest' && latestRunFindings.length > 0
+                      ? `Showing ${latestRunFindings.length} fresh result${latestRunFindings.length === 1 ? '' : 's'} returned for “${activeResults?.query}”.`
+                      : `Showing ${scoredFindings.length} saved findings ranked against your Taste Vector and active query.`}
+                  </span>
+                </div>
 
-              {/* Sort Controls */}
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border self-start sm:self-auto">
-                {[
-                  { id: 'alignment', label: 'Query Match' },
-                  { id: 'taste', label: 'Taste Resonance' },
-                  { id: 'tension', label: 'Dialectical Tension' },
-                ].map((opt) => (
+                {/* Latest vs Saved Archive Switcher */}
+                <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border self-start sm:self-auto">
                   <button
-                    key={opt.id}
                     type="button"
-                    onClick={() => setFindingSortBy(opt.id as any)}
-                    className={`px-2.5 py-1 rounded-lg font-mono text-[9px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
-                      findingSortBy === opt.id
+                    onClick={() => setResultsTab('latest')}
+                    disabled={latestRunFindings.length === 0}
+                    className={`px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 ${
+                      resultsTab === 'latest' && latestRunFindings.length > 0
+                        ? 'bg-[#109E6C] text-white font-semibold'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    Latest Run ({latestRunFindings.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setResultsTab('archive')}
+                    className={`px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                      resultsTab === 'archive' || latestRunFindings.length === 0
                         ? 'bg-white dark:bg-zinc-900 text-nous-text font-semibold shadow-2xs'
                         : 'text-nous-subtle hover:text-nous-text'
                     }`}
                   >
-                    {opt.label}
+                    All Saved ({scoredFindings.length})
                   </button>
-                ))}
+                </div>
               </div>
+
+              {/* Sort Controls (for Archive browsing) */}
+              {(resultsTab === 'archive' || latestRunFindings.length === 0) && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] text-nous-subtle">
+                    Sort saved findings by:
+                  </span>
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border">
+                    {[
+                      { id: 'alignment', label: 'Query Match' },
+                      { id: 'taste', label: 'Taste Resonance' },
+                      { id: 'tension', label: 'Dialectical Tension' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setFindingSortBy(opt.id as any)}
+                        className={`px-2.5 py-1 rounded-lg font-mono text-[9px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                          findingSortBy === opt.id
+                            ? 'bg-white dark:bg-zinc-900 text-nous-text font-semibold shadow-2xs'
+                            : 'text-nous-subtle hover:text-nous-text'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {scoredFindings.map((finding) => {
-                const isApproved = finding.approvalState === 'approved';
-                const isRejected = finding.approvalState === 'rejected';
-                return (
-                  <article
-                    key={finding.id}
-                    className={`min-w-0 w-full overflow-hidden porcelain-card rounded-3xl p-5 flex flex-col justify-between space-y-4 transition-all ${
-                      isApproved
-                        ? 'ring-2 ring-[#109E6C]'
-                        : isRejected
-                        ? 'opacity-60'
-                        : ''
-                    }`}
-                  >
-                    <div className="space-y-3.5 min-w-0">
-                      {/* Unboxed Metadata & Cosine Similarity Telemetry Header */}
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-2 text-[9px] font-mono uppercase tracking-wider text-nous-subtle">
-                          <span className="truncate">
-                            {finding.mode} · {finding.category}
-                          </span>
-                          <span
-                            className={
-                              isApproved
-                                ? 'text-[#0D7A53] font-semibold'
-                                : isRejected
-                                ? 'text-red-600'
-                                : 'text-nous-subtle'
-                            }
-                          >
-                            {finding.approvalState}
-                          </span>
-                        </div>
-
-                        {/* Cosine Similarity Telemetry Line */}
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-mono tabular-nums text-[#0D7A53]">
-                          <span className="font-semibold">
-                            Taste Resonance: {finding.tasteResonanceScore ?? 84}%
-                          </span>
-                          <span aria-hidden="true" className="text-nous-subtle">
-                            ·
-                          </span>
-                          <span>
-                            Query Match: {finding.queryAlignmentScore ?? 82}%
-                          </span>
-                          <span aria-hidden="true" className="text-nous-subtle">
-                            ·
-                          </span>
-                          <span className="text-nous-subtle">
-                            Tension: {finding.noveltyTensionScore ?? 68}%
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Visual Plate Frame */}
-                      <div className="w-full aspect-[16/10] rounded-2xl overflow-hidden border border-nous-border bg-[#F7F4EE] relative">
-                        <img
-                          src={
-                            finding.visualPreviewUrl &&
-                            finding.visualPreviewUrl.trim().length > 0
-                              ? finding.visualPreviewUrl
-                              : createScryFindingSvgPlate({
-                                  title: finding.title,
-                                  creatorOrEra: finding.creatorOrEra,
-                                  category: finding.category,
-                                  mode: finding.mode,
-                                })
-                          }
-                          onError={(e) => {
-                            const fallback = createScryFindingSvgPlate({
-                              title: finding.title,
-                              creatorOrEra: finding.creatorOrEra,
-                              category: finding.category,
-                              mode: finding.mode,
-                            });
-                            if (e.currentTarget.src !== fallback) {
-                              e.currentTarget.src = fallback;
-                            }
-                          }}
-                          alt={finding.title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover object-center block"
-                        />
-                        <span className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-xs text-white font-mono text-[9px] tracking-wider">
-                          {formatScryTagHandle(finding.title)}
-                        </span>
-                      </div>
-
-                      {/* Title & Era */}
-                      <div className="min-w-0">
-                        <h3 className="font-serif italic text-xl sm:text-2xl text-nous-text leading-snug break-words">
-                          {finding.title}
-                        </h3>
-                        <p className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle mt-0.5 break-words">
-                          {finding.creatorOrEra}
-                        </p>
-                      </div>
-
-                      {/* Matched Zine Keywords (if any) */}
-                      {finding.matchedZineKeywords &&
-                        finding.matchedZineKeywords.length > 0 && (
-                          <div className="text-[9px] font-mono text-nous-subtle">
-                            <span className=" uppercase tracking-wider text-[#0D7A53] font-semibold">
-                              Zine Motif Echoes:{' '}
+            {displayedFindings.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-nous-border bg-[#FBF9F5] dark:bg-zinc-900/50 p-8 text-center space-y-2">
+                <p className="font-serif italic text-lg text-nous-text">
+                  No Scry findings yet.
+                </p>
+                <p className="font-sans text-xs text-nous-subtle">
+                  Enter a query above and click “Run Scry Signal” to return grounded cultural references, personal archive hits, or Shadow Memory matches.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {displayedFindings.map((finding, idx) => {
+                  const isApproved = finding.approvalState === 'approved';
+                  const isRejected = finding.approvalState === 'rejected';
+                  const rankNum = String(idx + 1).padStart(2, '0');
+                  return (
+                    <article
+                      key={finding.id}
+                      className={`min-w-0 w-full overflow-hidden rounded-2xl border bg-white dark:bg-[#141413] p-5 sm:p-6 space-y-4 transition-all ${
+                        isApproved
+                          ? 'border-[#109E6C] ring-1 ring-[#109E6C]/40'
+                          : isRejected
+                          ? 'border-nous-border opacity-60'
+                          : 'border-nous-border'
+                      }`}
+                    >
+                      {/* Clean Result Header: Rank + Scope/Origin + Scores */}
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                            <span className="font-semibold text-[#0D7A53] dark:text-emerald-400 tabular-nums">
+                              {rankNum}
                             </span>
-                            <span>{finding.matchedZineKeywords.join(' · ')}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{finding.sourceChamber || finding.mode}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{finding.category}</span>
+                            {finding.grounded && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                                  Verified Source
+                                </span>
+                              </>
+                            )}
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={
+                                isApproved
+                                  ? 'text-[#0D7A53] dark:text-emerald-400 font-semibold'
+                                  : isRejected
+                                  ? 'text-red-600'
+                                  : ''
+                              }
+                            >
+                              {finding.approvalState || 'proposed'}
+                            </span>
                           </div>
-                        )}
 
-                      {/* Retrieved Evidence (Provenance Fact) */}
-                      <div className="p-3.5 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-800/70 border border-nous-border space-y-1 min-w-0">
-                        <span className="block font-mono text-[8px] font-semibold uppercase tracking-[0.18em] text-[#0D7A53]">
-                          Retrieved Evidence (Provenance Fact)
-                        </span>
-                        <p className="font-sans text-xs text-nous-text leading-relaxed break-words">
-                          {finding.retrievedEvidence}
-                        </p>
+                          <h3 className="font-serif italic text-2xl text-nous-text leading-snug break-words">
+                            {finding.title}
+                          </h3>
+                          <p className="font-mono text-[11px] text-nous-subtle break-words">
+                            {finding.creatorOrEra}
+                          </p>
+                        </div>
+
+                        {/* Compact Thumbnail Preview (if photographic/real image) or Tag Handle */}
+                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                          <span className="font-mono text-[11px] tabular-nums text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                            Match {finding.queryAlignmentScore ?? 84}% · Taste {finding.tasteResonanceScore ?? 82}%
+                          </span>
+                          <span className="font-mono text-[10px] text-nous-subtle">
+                            {formatScryTagHandle(finding.title)}
+                          </span>
+                        </div>
                       </div>
 
-                      {/* Model Interpretation (Labeled Hypothesis) */}
-                      <div className="p-3.5 rounded-2xl bg-[#F7F4EE]/70 dark:bg-zinc-900/50 border border-dashed border-nous-border space-y-1 min-w-0">
-                        <span className="block font-mono text-[8px] uppercase tracking-[0.16em] text-nous-subtle">
-                          Interpretive Hypothesis (Unapproved Until Confirmed)
-                        </span>
-                        <p className="font-serif italic text-sm text-nous-subtle leading-relaxed break-words">
-                          {finding.modelInterpretation}
-                        </p>
+                      {/* Clear "Why This Matches" Line */}
+                      {(finding.relevanceSummary || finding.whyItConnects) && (
+                        <div className="px-3.5 py-2.5 rounded-xl bg-[#E6F7F0]/60 dark:bg-emerald-950/35 border border-[#109E6C]/25">
+                          <p className="font-sans text-xs text-nous-text leading-relaxed">
+                            <span className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 font-semibold mr-2">
+                              Why it matches:
+                            </span>
+                            {finding.relevanceSummary || finding.whyItConnects}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Side-by-Side Verified Evidence vs Interpretive Hypothesis */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                        <div className="p-3.5 rounded-xl bg-[#FBF9F5] dark:bg-zinc-900 border border-nous-border space-y-1.5 min-w-0">
+                          <span className="block font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400">
+                            Verified Evidence & Facts
+                          </span>
+                          <p className="font-sans text-xs text-nous-text leading-relaxed break-words">
+                            {finding.retrievedEvidence}
+                          </p>
+                        </div>
+
+                        <div className="p-3.5 rounded-xl bg-[#F7F4EE]/70 dark:bg-zinc-900/50 border border-dashed border-nous-border space-y-1.5 min-w-0">
+                          <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
+                            Editorial Hypothesis (Unapproved Until Confirmed)
+                          </span>
+                          <p className="font-serif italic text-sm text-nous-subtle leading-relaxed break-words">
+                            {finding.modelInterpretation}
+                          </p>
+                        </div>
                       </div>
 
-                      {/* Source & Relationship Footer */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono pt-1 min-w-0">
+                      {/* Matched Keywords + Source Link Footer */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono pt-1 min-w-0">
                         <a
                           href={finding.sourceUri}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[#109E6C] font-semibold hover:underline flex items-center gap-1 min-w-0 flex-1"
+                          target={finding.sourceUri?.startsWith('#') ? undefined : '_blank'}
+                          rel={finding.sourceUri?.startsWith('#') ? undefined : 'noreferrer'}
+                          className="text-[#0D7A53] dark:text-emerald-400 font-medium hover:underline flex items-center gap-1 min-w-0"
                         >
                           <span className="truncate">
                             Source: {finding.sourceTitle}
                           </span>
-                          <ExternalLink size={11} className="shrink-0" />
+                          {!finding.sourceUri?.startsWith('#') && (
+                            <ExternalLink size={11} className="shrink-0" />
+                          )}
                         </a>
-                        <span className="text-[9px] text-nous-subtle uppercase tracking-wider">
-                          {finding.proposedRelation}
-                        </span>
-                      </div>
-                    </div>
 
-                    {/* Actions: Approve, Reject, Save to Pocket, Collide in ::, Bind #Tag to Studio, Seed Zine */}
-                    <div className="pt-3.5 border-t border-nous-border space-y-2 min-w-0">
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleApproveFinding(finding)}
-                          className={`min-w-0 min-h-[40px] py-2 px-3 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-                            isApproved
-                              ? 'bg-[#109E6C] text-white'
-                              : 'bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C] hover:bg-[#109E6C] hover:text-white'
-                          }`}
-                        >
-                          <Check size={12} className="shrink-0" />
-                          <span>{isApproved ? 'Approved' : 'Approve'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleRejectFinding(finding)}
-                          className="min-w-0 min-h-[40px] py-2 px-3 rounded-full border border-nous-border hover:border-red-400 text-nous-subtle hover:text-red-600 font-sans text-[10px] font-semibold uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
-                        >
-                          <X size={12} className="shrink-0" />
-                          <span>Reject</span>
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSaveFindingToPocket(finding)}
-                          disabled={savedPocketIds[finding.id]}
-                          className="min-w-0 min-h-[38px] py-1.5 px-2 rounded-full border border-nous-border bg-white dark:bg-zinc-900 text-nous-text font-mono text-[8.5px] uppercase tracking-wider flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
-                        >
-                          {savedPocketIds[finding.id] ? (
-                            <Check size={10} className="text-[#109E6C] shrink-0" />
-                          ) : (
-                            <Bookmark size={10} className="shrink-0" />
+                        <div className="flex flex-wrap items-center gap-2 text-[10px] text-nous-subtle">
+                          {finding.matchedZineKeywords && finding.matchedZineKeywords.length > 0 && (
+                            <span>
+                              Echoes: {finding.matchedZineKeywords.slice(0, 3).join(' · ')}
+                            </span>
                           )}
-                          <span className="truncate">
-                            {savedPocketIds[finding.id] ? 'Saved' : 'Pocket'}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleAddFindingToTailorLineage(finding)}
-                          disabled={savedTailorIds[finding.id]}
-                          title="Add surfaced movement or reference to Tailor Cultural Lineage"
-                          className="min-w-0 min-h-[38px] py-1.5 px-2 rounded-full border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] text-nous-text font-mono text-[8.5px] uppercase tracking-wider flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
-                        >
-                          {savedTailorIds[finding.id] ? (
-                            <Check size={10} className="text-[#109E6C] shrink-0" />
-                          ) : (
-                            <Plus size={10} className="text-[#109E6C] shrink-0" />
+                          {finding.proposedRelation && (
+                            <span>{finding.proposedRelation}</span>
                           )}
-                          <span className="truncate">
-                            {savedTailorIds[finding.id] ? 'In Tailor' : 'Tailor'}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleInjectKeywordIntoVectors(
-                              finding.title,
-                              'append_join'
-                            )
-                          }
-                          className="min-w-0 min-h-[38px] py-1.5 px-2 rounded-full border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] text-nous-text font-mono text-[8.5px] uppercase tracking-wider flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
-                        >
-                          <Compass size={10} className="text-[#109E6C] shrink-0" />
-                          <span className="truncate">+ :: Vector</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleBindFindingTagToStudio(finding)}
-                          className="min-w-0 min-h-[38px] py-1.5 px-2 rounded-full border border-[#109E6C]/50 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-mono text-[8.5px] font-semibold uppercase tracking-wider flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer hover:bg-[#109E6C] hover:text-white transition-colors"
-                          title={`Bind ${formatScryTagHandle(finding.title)} as an authorized Studio reference`}
-                        >
-                          <Sparkles size={10} className="shrink-0" />
-                          <span className="truncate">Bind #Tag</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleSeedStudioFromScry(
-                              `Editorial study anchored in ${finding.title} (${finding.creatorOrEra}) ${formatScryTagHandle(finding.title)}: ${finding.retrievedEvidence}`,
-                              finding.title
-                            )
-                          }
-                          className="min-w-0 min-h-[38px] py-1.5 px-2 rounded-full bg-[#141413] text-white font-mono text-[8.5px] uppercase tracking-wider flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer hover:opacity-90"
-                        >
-                          <ArrowUpRight
-                            size={10}
-                            className="text-[#109E6C] shrink-0"
-                          />
-                          <span className="truncate">Seed Zine</span>
-                        </button>
+                        </div>
                       </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+
+                      {/* Clean Action Bar */}
+                      <div className="pt-3.5 border-t border-nous-border flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleApproveFinding(finding)}
+                            className={`min-h-[36px] py-1.5 px-3.5 rounded-lg font-sans text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                              isApproved
+                                ? 'bg-[#109E6C] text-white'
+                                : 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/50 hover:bg-[#109E6C] hover:text-white'
+                            }`}
+                          >
+                            <Check size={13} className="shrink-0" />
+                            <span>{isApproved ? 'Approved' : 'Approve'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRejectFinding(finding)}
+                            className="min-h-[36px] py-1.5 px-3 rounded-lg border border-nous-border hover:border-red-400 text-nous-subtle hover:text-red-600 font-sans text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            <X size={13} className="shrink-0" />
+                            <span>Reject</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSaveFindingToPocket(finding)}
+                            disabled={savedPocketIds[finding.id]}
+                            className="min-h-[36px] py-1.5 px-3 rounded-lg border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                          >
+                            {savedPocketIds[finding.id] ? (
+                              <Check size={11} className="text-[#109E6C] shrink-0" />
+                            ) : (
+                              <Bookmark size={11} className="shrink-0" />
+                            )}
+                            <span>{savedPocketIds[finding.id] ? 'In Pocket' : 'Pocket'}</span>
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleAddFindingToTailorLineage(finding)}
+                            disabled={savedTailorIds[finding.id]}
+                            className="min-h-[34px] py-1 px-2.5 rounded-lg border border-nous-border bg-[#FBF9F5] dark:bg-zinc-900 hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                          >
+                            {savedTailorIds[finding.id] ? (
+                              <Check size={10} className="text-[#109E6C]" />
+                            ) : (
+                              <Plus size={10} className="text-[#109E6C]" />
+                            )}
+                            <span>{savedTailorIds[finding.id] ? 'In Tailor' : 'Tailor'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleInjectKeywordIntoVectors(finding.title, 'append_join')
+                            }
+                            className="min-h-[34px] py-1 px-2.5 rounded-lg border border-nous-border bg-[#FBF9F5] dark:bg-zinc-900 hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                          >
+                            <Compass size={10} className="text-[#109E6C]" />
+                            <span>+ :: Join</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleBindFindingTagToStudio(finding)}
+                            className="min-h-[34px] py-1 px-2.5 rounded-lg border border-[#109E6C]/50 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:bg-[#109E6C] hover:text-white transition-colors"
+                          >
+                            <Sparkles size={10} />
+                            <span>Bind #Tag</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSeedStudioFromScry(
+                                `Editorial study anchored in ${finding.title} (${finding.creatorOrEra}) ${formatScryTagHandle(finding.title)}: ${finding.retrievedEvidence}`,
+                                finding.title
+                              )
+                            }
+                            className="min-h-[34px] py-1 px-3 rounded-lg bg-[#141413] dark:bg-[#109E6C] text-white font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:opacity-90"
+                          >
+                            <ArrowUpRight size={11} />
+                            <span>Seed Studio</span>
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </div>
       </div>

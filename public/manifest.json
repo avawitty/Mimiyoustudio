@@ -5,8 +5,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#FAF8F5",
-  "theme_color": "#141413",
+  "background_color": "#FDFBF7",
+  "theme_color": "#FDFBF7",
   "description": "Pretentiously minimalist AI editor and sovereign folio that reframes raw thought into cinematic zines, style sheets, and Axis 10 brand identity systems.",
   "icons": [
     {
@@ -26,6 +26,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    },
+    {
+      "src": "/assets/aistudio/Mimi.You_Logo_be5cddc0.png",
+      "sizes": "2000x2000",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

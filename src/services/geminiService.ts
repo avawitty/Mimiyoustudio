@@ -1886,11 +1886,22 @@ export const discoverWithScry = async (params: {
   query: string;
   mode: ScryDiscoveryMode;
   approvedContext?: string;
-}): Promise<{ findings: ResearchFinding[]; directives: VisualDirective[] }> => {
+}): Promise<{
+  findings: ResearchFinding[];
+  directives: VisualDirective[];
+  directAnswer: string;
+  keyTakeaways: string[];
+  groundedSources: { title: string; uri: string }[];
+  resultOrigin: 'live_grounded' | 'live_model' | 'local_fallback';
+}> => {
   try {
     const data = await requestEditorial<{
+      directAnswer?: string;
+      keyTakeaways?: string[];
       findings: Omit<ResearchFinding, 'id' | 'createdAt' | 'mode' | 'query'>[];
       directives: VisualDirective[];
+      groundedSources?: { title: string; uri: string }[];
+      resultOrigin?: 'live_grounded' | 'live_model' | 'local_fallback';
     }>('scry-discover', params);
     const now = Date.now();
     const rawFindings = data.findings || [];
@@ -1901,47 +1912,75 @@ export const discoverWithScry = async (params: {
         mode: params.mode,
         searchTarget: 'web',
       });
-      return { findings: localBundle.findings, directives: localBundle.directives };
+      return {
+        findings: localBundle.findings,
+        directives: localBundle.directives,
+        directAnswer: localBundle.directAnswer || localBundle.synthesisSummary,
+        keyTakeaways: localBundle.keyTakeaways || [],
+        groundedSources: [],
+        resultOrigin: 'local_fallback',
+      };
     }
+    const mappedFindings: ResearchFinding[] = rawFindings.map((finding, i) => ({
+      ...finding,
+      id: `scry_${now}_${i}`,
+      ownerId: params.ownerId,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+      source: 'ai_inferred',
+      approvalState: 'proposed',
+      visibility: 'private',
+      mode: params.mode,
+      query: params.query,
+      creatorOrEra: finding.creatorOrEra || `${params.mode} · Archival Provenance`,
+      category: finding.category || 'Cultural Lineage',
+      relevanceSummary:
+        finding.relevanceSummary ||
+        finding.whyItConnects ||
+        `Addresses “${params.query}” in ${params.mode} mode.`,
+      whyItConnects:
+        finding.whyItConnects ||
+        `Connects to “${params.query}” via ${params.mode}.`,
+      sourceTitle: finding.sourceTitle || 'Verified Cultural Index',
+      sourceUri:
+        finding.sourceUri ||
+        `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(
+          finding.title || params.query
+        )}`,
+      visualPreviewUrl:
+        finding.visualPreviewUrl ||
+        createScryFindingSvgPlate({
+          title: finding.title || params.query,
+          creatorOrEra: finding.creatorOrEra || params.mode,
+          category: finding.category || 'Archival Study',
+          mode: params.mode,
+          query: params.query,
+          index: i,
+        }),
+      proposedNodeLabel:
+        finding.proposedNodeLabel || (finding.title || params.query).slice(0, 26),
+      proposedRelation: finding.proposedRelation || 'Lineage Precursor',
+      sourceChamber: 'Web Archives',
+      grounded: Boolean(finding.grounded),
+    }));
+    const groundedSources = Array.isArray(data.groundedSources) ? data.groundedSources : [];
+    const resultOrigin =
+      data.resultOrigin || (groundedSources.length > 0 ? 'live_grounded' : 'live_model');
     return {
-      findings: rawFindings.map((finding, i) => ({
-        ...finding,
-        id: `scry_${now}_${i}`,
-        ownerId: params.ownerId,
-        createdAt: now,
-        updatedAt: now,
-        schemaVersion: 1,
-        source: 'ai_inferred',
-        approvalState: 'proposed',
-        visibility: 'private',
-        mode: params.mode,
-        query: params.query,
-        creatorOrEra: finding.creatorOrEra || `${params.mode} · Archival Provenance`,
-        category: finding.category || 'Cultural Lineage',
-        whyItConnects:
-          finding.whyItConnects ||
-          `Connects to “${params.query}” via ${params.mode}.`,
-        sourceTitle: finding.sourceTitle || 'Verified Cultural Index',
-        sourceUri:
-          finding.sourceUri ||
-          `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(
-            finding.title || params.query
-          )}`,
-        visualPreviewUrl:
-          finding.visualPreviewUrl ||
-          createScryFindingSvgPlate({
-            title: finding.title || params.query,
-            creatorOrEra: finding.creatorOrEra || params.mode,
-            category: finding.category || 'Archival Study',
-            mode: params.mode,
-            query: params.query,
-            index: i,
-          }),
-        proposedNodeLabel:
-          finding.proposedNodeLabel || (finding.title || params.query).slice(0, 26),
-        proposedRelation: finding.proposedRelation || 'Lineage Precursor',
-      })),
+      findings: mappedFindings,
       directives: data.directives || [],
+      directAnswer:
+        data.directAnswer ||
+        `Surfaced ${mappedFindings.length} reference${mappedFindings.length === 1 ? '' : 's'} for “${params.query}” (${params.mode}).`,
+      keyTakeaways:
+        Array.isArray(data.keyTakeaways) && data.keyTakeaways.length > 0
+          ? data.keyTakeaways
+          : mappedFindings
+              .slice(0, 3)
+              .map((f) => `${f.title}: ${f.relevanceSummary || f.whyItConnects}`),
+      groundedSources,
+      resultOrigin,
     };
   } catch {
     const localBundle = synthesizeDialecticalScryBundle({
@@ -1950,7 +1989,14 @@ export const discoverWithScry = async (params: {
       mode: params.mode,
       searchTarget: 'web',
     });
-    return { findings: localBundle.findings, directives: localBundle.directives };
+    return {
+      findings: localBundle.findings,
+      directives: localBundle.directives,
+      directAnswer: localBundle.directAnswer || localBundle.synthesisSummary,
+      keyTakeaways: localBundle.keyTakeaways || [],
+      groundedSources: [],
+      resultOrigin: 'local_fallback',
+    };
   }
 };
 
