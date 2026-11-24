@@ -1835,17 +1835,42 @@ export function buildDeterministicSynthesisFromPackage(
   }
 
   // Evidence-Backed or Preliminary Intelligence built strictly from real observed clusters
+  const complementaryCluster =
+    pkg.clusters.find(
+      (c) => c.id !== topCluster.id && c.dimension !== topCluster.dimension
+    ) || secondCluster;
+
   const leadTitle =
-    secondCluster && secondCluster.dimension !== topCluster.dimension
-      ? `${topCluster.canonicalLabel} & ${secondCluster.canonicalLabel}`
+    complementaryCluster && complementaryCluster.id !== topCluster.id
+      ? `${topCluster.canonicalLabel} & ${complementaryCluster.canonicalLabel}`
       : topCluster.canonicalLabel;
 
   const sampleTitles = topCluster.artifactIds
     .slice(0, 3)
     .map((id) => artifactTitleById.get(id))
-    .filter(Boolean);
+    .filter((t): t is string => Boolean(t));
 
-  const highestSaturation = [...pkg.clusters].sort((a, b) => b.saturationRisk - a.saturationRisk)[0] || topCluster;
+  const formattedTitles =
+    sampleTitles.length >= 2
+      ? `${sampleTitles
+          .slice(0, -1)
+          .map((t) => `“${t}”`)
+          .join(', ')} and “${sampleTitles[sampleTitles.length - 1]}”`
+      : sampleTitles.length === 1
+      ? `“${sampleTitles[0]}”`
+      : 'the current exhibition floor';
+
+  const vocabPreview = Array.from(
+    new Set([
+      ...topCluster.relatedTerms.slice(0, 3),
+      ...(complementaryCluster?.relatedTerms.slice(0, 2) || []),
+    ])
+  )
+    .slice(0, 4)
+    .join(', ');
+
+  const highestSaturation =
+    [...pkg.clusters].sort((a, b) => b.saturationRisk - a.saturationRisk)[0] || topCluster;
   const counterPair = pkg.contradictionPairs[0];
   const fallbackCounter = !counterPair
     ? pkg.clusters.find(
@@ -1862,7 +1887,9 @@ export function buildDeterministicSynthesisFromPackage(
     countercurrents.push({
       id: `cc_${counterPair.counter.id}`,
       title: counterPair.counter.canonicalLabel,
-      thesis: `Direct formal/material counterpoint to ${counterPair.primary.canonicalLabel}, observed across ${counterPair.counter.artifactIds.length} artifact(s) (${counterPair.counter.relatedTerms.slice(0, 4).join(', ')}).`,
+      thesis: `A direct formal counterpoint to ${counterPair.primary.canonicalLabel}, leaning into ${counterPair.counter.relatedTerms
+        .slice(0, 4)
+        .join(', ')} across ${counterPair.counter.artifactIds.length} observed work(s).`,
       contrastAxis: counterPair.axis,
       temporalStatus: counterPair.counter.temporalStatus,
       evidenceReferences: counterPair.counter.artifactIds,
@@ -1872,7 +1899,9 @@ export function buildDeterministicSynthesisFromPackage(
     countercurrents.push({
       id: `cc_${fallbackCounter.id}`,
       title: fallbackCounter.canonicalLabel,
-      thesis: `Divergent signal within the ${fallbackCounter.dimension} dimension appearing in non-overlapping works (${fallbackCounter.relatedTerms.slice(0, 4).join(', ')}).`,
+      thesis: `An independent pull within the ${fallbackCounter.dimension} register, expressed through ${fallbackCounter.relatedTerms
+        .slice(0, 4)
+        .join(', ')} in distinct works.`,
       contrastAxis: `${topCluster.canonicalLabel} vs. ${fallbackCounter.canonicalLabel}`,
       temporalStatus: fallbackCounter.temporalStatus,
       evidenceReferences: fallbackCounter.artifactIds,
@@ -1880,21 +1909,27 @@ export function buildDeterministicSynthesisFromPackage(
     });
   }
 
-  const semioticRegister: SeasonalSemioticTerm[] = topClusters.map((c, idx) => ({
-    id: `sem_${idx}_${c.id}`,
-    term: c.canonicalLabel,
-    canonicalClusterId: c.id,
-    dimension: c.dimension,
-    originalTerms: c.relatedTerms,
-    editorialNote: `${c.temporalStatus.replace(/_/g, ' ')} · ${c.artifactIds.length} artifact(s) across ${Math.max(1, c.contributorCount)} contributor(s).`,
-    supportingArtifactIds: c.artifactIds,
-    origin:
-      c.externalBackedCount > 0 && c.externalBackedCount < c.artifactIds.length
-        ? 'hybrid'
-        : c.externalBackedCount > 0
-        ? 'external_research'
-        : 'mimi_internal',
-  }));
+  const semioticRegister: SeasonalSemioticTerm[] = topClusters.map((c, idx) => {
+    const termsNote =
+      c.relatedTerms.length > 0 ? `Surfaced through ${c.relatedTerms.slice(0, 3).join(', ')}. ` : '';
+    return {
+      id: `sem_${idx}_${c.id}`,
+      term: c.canonicalLabel,
+      canonicalClusterId: c.id,
+      dimension: c.dimension,
+      originalTerms: c.relatedTerms,
+      editorialNote: `${termsNote}${c.temporalStatus.replace(/_/g, ' ')} across ${
+        c.artifactIds.length
+      } work(s) from ${Math.max(1, c.contributorCount)} contributor(s).`,
+      supportingArtifactIds: c.artifactIds,
+      origin:
+        c.externalBackedCount > 0 && c.externalBackedCount < c.artifactIds.length
+          ? 'hybrid'
+          : c.externalBackedCount > 0
+          ? 'external_research'
+          : 'mimi_internal',
+    };
+  });
 
   const culturalLineage: SeasonalCulturalLineageItem[] = [
     ...pkg.verifiedExternalSources.slice(0, 4).map((ext, idx) => ({
@@ -1925,6 +1960,46 @@ export function buildDeterministicSynthesisFromPackage(
     topCluster.mimiInfluencedCount > 0 &&
     topCluster.mimiInfluencedCount >= Math.ceil(topCluster.artifactIds.length / 2);
 
+  const sharePercent = Math.round(highestSaturation.prevalenceByPeriod.currentWindowRate * 100);
+  const activeThesis = complementaryCluster && complementaryCluster.id !== topCluster.id
+    ? `Across ${formattedTitles}, current work converges around ${topCluster.canonicalLabel.toLowerCase()} paired with ${complementaryCluster.canonicalLabel.toLowerCase()}. The shared vocabulary centers on ${
+        vocabPreview || topCluster.canonicalLabel.toLowerCase()
+      }, favoring intentional structure and legible craft over decorative noise.`
+    : `Across ${formattedTitles}, current work gravitates toward ${topCluster.canonicalLabel.toLowerCase()}, articulated through ${
+        vocabPreview || topCluster.canonicalLabel.toLowerCase()
+      }. ${
+        pkg.coldStartState === 'preliminary_intelligence'
+          ? 'Early signals point toward a cohesive visual discipline, though broader contributor volume will confirm its staying power.'
+          : 'Sustained recurrence across independent contributors marks this as a defining seasonal sensibility.'
+      }`;
+
+  const critiqueHeadline =
+    highestSaturation.saturationRisk >= 60
+      ? `The Over-Refined ${highestSaturation.canonicalLabel.split('&')[0].trim()}`
+      : countercurrents[0]
+      ? `Friction Between ${topCluster.canonicalLabel.split('&')[0].trim()} & ${countercurrents[0].title.split('&')[0].trim()}`
+      : `The Narrowing Grammar of ${topCluster.canonicalLabel.split('&')[0].trim()}`;
+
+  const critiqueSummary =
+    highestSaturation.saturationRisk >= 60
+      ? `${highestSaturation.canonicalLabel} appears in ${sharePercent}% of recent works. Repeating ${
+          highestSaturation.relatedTerms.slice(0, 3).join(', ') || 'the same tonal cues'
+        } without material friction risks turning a sharp editorial stance into a predictable house mannerism.`
+      : countercurrents[0]
+      ? `While ${topCluster.canonicalLabel} leads recent output, ${countercurrents[0].title} is pulling in the opposite direction. Works that hedge between the two risk losing both clarity and conviction.`
+      : `${topCluster.canonicalLabel} anchors recent selections, yet most references draw from a compact circle of ${topCluster.artifactIds.length} work(s). Introducing outside material evidence will keep the aesthetic from echoing itself.`;
+
+  const mandateProposition = countercurrents[0]
+    ? `Hold ${topCluster.canonicalLabel.toLowerCase()} in deliberate tension with ${countercurrents[0].title.toLowerCase()}; let one unpolished detail break the symmetry.`
+    : complementaryCluster && complementaryCluster.id !== topCluster.id
+    ? `Strip back excess framing; let ${topCluster.canonicalLabel.toLowerCase()} and ${complementaryCluster.canonicalLabel.toLowerCase()} carry the argument on their own.`
+    : `Say less and show the primary material; test ${topCluster.canonicalLabel.toLowerCase()} against one unexpected historical citation.`;
+
+  const mandateRationale = `Grounded in ${pkg.manifest.eligibleArtifactCount} eligible work(s) across ${Math.max(
+    1,
+    pkg.manifest.distinctContributorCount
+  )} contributor(s) during ${pkg.observationWindow.label}.`;
+
   return {
     id: `sie_${pkg.scope}_${pkg.manifest.inputSnapshotHash}_${editionNumber}`,
     edition: formatEditionLabel(editionNumber, nowMs),
@@ -1940,11 +2015,7 @@ export function buildDeterministicSynthesisFromPackage(
     coldStartState: pkg.coldStartState,
     activeCurrent: {
       title: leadTitle,
-      thesis: `Observed across ${topCluster.artifactIds.length} eligible artifact(s) (${sampleTitles.map((t) => `“${t}”`).join(', ')}) during ${pkg.observationWindow.label}. Original vocabulary centers on ${topCluster.relatedTerms.slice(0, 4).join(', ')}.${
-        pkg.coldStartState === 'preliminary_intelligence'
-          ? ' Marked as Preliminary Intelligence due to compact observation volume.'
-          : ''
-      }`,
+      thesis: activeThesis,
       supportingMotifs: topClusters.slice(0, 5).map((c) => c.canonicalLabel),
       temporalStatus: topCluster.temporalStatus,
       evidenceReferences: topCluster.artifactIds,
@@ -1953,21 +2024,9 @@ export function buildDeterministicSynthesisFromPackage(
       isMimiInfluenced: isMimiInfluencedLead,
     },
     editorialCritique: {
-      headline:
-        highestSaturation.saturationRisk >= 60
-          ? `Approaching Convention: ${highestSaturation.canonicalLabel}`
-          : `Unresolved Tension Around ${topCluster.canonicalLabel}`,
-      summary:
-        highestSaturation.saturationRisk >= 60
-          ? `“${highestSaturation.canonicalLabel}” appears in ${Math.round(
-              highestSaturation.prevalenceByPeriod.currentWindowRate * 100
-            )}% of observed artifacts in this window. Without deliberate friction, repeated reliance on ${highestSaturation.relatedTerms
-              .slice(0, 3)
-              .join(', ')} risks flattening distinct subject matter into a single house mannerism.`
-          : `While ${topCluster.canonicalLabel} anchors the window, supporting material remains concentrated across ${topCluster.artifactIds.length} artifact(s). Expanding source diversity and documented citations will sharpen whether this represents a durable shift or an isolated motif.`,
-      saturationPoint: `${Math.round(
-        highestSaturation.prevalenceByPeriod.currentWindowRate * 100
-      )}% window share · saturation risk ${highestSaturation.saturationRisk}/100`,
+      headline: critiqueHeadline,
+      summary: critiqueSummary,
+      saturationPoint: `${sharePercent}% window share · saturation risk ${highestSaturation.saturationRisk}/100`,
       saturationRiskScore: highestSaturation.saturationRisk,
       observedGroundings: highestSaturation.artifactIds
         .slice(0, 3)
@@ -1975,10 +2034,8 @@ export function buildDeterministicSynthesisFromPackage(
       evidenceReferences: highestSaturation.artifactIds,
     },
     curatorialMandate: {
-      proposition: countercurrents[0]
-        ? `Hold “${topCluster.canonicalLabel}” in deliberate tension with “${countercurrents[0].title}” — introduce one structural interruption where convention feels predictable.`
-        : `Interrogate “${topCluster.canonicalLabel}” through primary material evidence and one unexpected cross-domain reference.`,
-      rationale: `Derived from ${pkg.manifest.eligibleArtifactCount} eligible artifact(s) to preserve authorship while resisting stylistic homogenization.`,
+      proposition: mandateProposition,
+      rationale: mandateRationale,
       applications: {
         studio: `Anchor your next prompt in “${topCluster.canonicalLabel}” (${topCluster.relatedTerms.slice(0, 3).join(', ')}) while explicitly forbidding decorative clichés.`,
         darkroom: `Build a visual treatment emphasizing ${topCluster.dimension === 'chromatic' ? topCluster.canonicalLabel : 'tactile contrast and restrained grain'} without flattening detail.`,

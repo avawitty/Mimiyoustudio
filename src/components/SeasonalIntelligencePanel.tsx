@@ -150,7 +150,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
   onBridgeToScry,
   onOpenCirculationComposer,
 }) => {
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(true);
   const [panelMode, setPanelMode] = useState<PanelViewMode>('current');
   const [scope, setScope] = useState<SeasonalScope>('stage_public');
   const [windowKey, setWindowKey] = useState<ObservationWindowKey>('90d');
@@ -325,11 +325,6 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
     });
   }, [quantitativePackage, almanacEditions]);
 
-  // Resolve active edition to display in the main folio:
-  // 1) Explicit user-inspected edition from The Almanac
-  // 2) Latest approved edition matching current scope & window
-  // 3) Latest approved edition for current scope (if window matches or default 90d)
-  // 4) Live deterministic evidence-backed baseline for current window
   const latestApprovedEdition = useMemo(
     () => almanacEditions.find((e) => e.status === 'approved') || null,
     [almanacEditions]
@@ -587,7 +582,6 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
         },
       };
 
-      // Client-side double validation against EvidenceManifest
       const allowedArtifactIds = new Set(
         quantitativePackage.manifest.evidenceReferences.map((r) => r.artifactId)
       );
@@ -616,19 +610,16 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
         setCompareNewerId(updatedAlmanac[0].id);
         setCompareOlderId(updatedAlmanac[1].id);
       }
-      showNotice('Draft synthesized from verified evidence. Review or approve in Curator Desk.');
+      showNotice('Fresh editorial synthesis drafted from verified evidence.');
     } catch (err: any) {
-      // Preserve last valid approved edition on failure (Section 18)
       const message = err?.message || 'Synthesis request could not complete.';
-      setSynthesisError(
-        `${message} Previous valid edition remains intact.`
-      );
+      setSynthesisError(`${message} Previous valid edition remains intact.`);
     } finally {
       setIsSynthesizing(false);
     }
   };
 
-  // Ingest Verified External Research via Google Search Grounding (Section 09)
+  // Ingest Verified External Research via Google Search Grounding
   const handleIngestExternalResearch = async () => {
     setIsResearching(true);
     setResearchNotice(null);
@@ -658,7 +649,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
       setExternalSources(merged);
       setResearchQueryInput('');
       setResearchNotice(
-        `Ingested ${res.sources.length} URL-verified external research source(s). Rebuild or synthesize to incorporate into an edition.`
+        `Ingested ${res.sources.length} URL-verified external research source(s). Synthesize a fresh draft to weave them into the edition.`
       );
     } catch (err: any) {
       setResearchNotice(err?.message || 'External research ingestion failed.');
@@ -667,7 +658,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
     }
   };
 
-  // Curator Actions (Section 15)
+  // Curator Actions
   const handleApproveEdition = (edition: SeasonalSynthesis) => {
     if (!canCurateCurrentScope) return;
     const approved: SeasonalSynthesis = {
@@ -675,7 +666,10 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
       status: 'approved',
       approvedAt: new Date().toISOString(),
       approvedBy: `@${userHandle}`,
-      supersedesId: latestApprovedEdition && latestApprovedEdition.id !== edition.id ? latestApprovedEdition.id : edition.supersedesId,
+      supersedesId:
+        latestApprovedEdition && latestApprovedEdition.id !== edition.id
+          ? latestApprovedEdition.id
+          : edition.supersedesId,
       curatorInterventions: [
         ...edition.curatorInterventions,
         {
@@ -812,7 +806,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
     showNotice(`Split “${splitTermInput.trim()}” into “${splitNewLabel.trim()}”.`);
   };
 
-  // Creative Interoperability Bridges (Section 12)
+  // Creative Interoperability Bridges
   const buildBridgePayload = (applicationNote: string): SeasonalStudioBridgePayload => ({
     editionId: displayedEdition.id,
     editionLabel: displayedEdition.edition,
@@ -909,7 +903,6 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
     }
   };
 
-  // Almanac 2-edition comparison computation
   const editionComparison = useMemo(() => {
     if (!compareOlderId || !compareNewerId || compareOlderId === compareNewerId) return null;
     const older = almanacEditions.find((e) => e.id === compareOlderId);
@@ -947,208 +940,46 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
 
   return (
     <section
-      aria-label="Seasonal Intelligence Engine"
-      className="border border-nous-border bg-nous-surface text-nous-text transition-colors"
+      aria-label="AI Seasonal Trend Synthesis"
+      className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card overflow-hidden transition-all shadow-xs text-nous-text"
     >
       {/* =====================================================================
-          COLLAPSED HEADER BAR — Always quiet, scannable, museum-editorial
+          HEADER BAR — Serene, rounded, matching Proscenium Stage editorial card
           ===================================================================== */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-4 sm:px-6 sm:py-5">
-        <button
-          type="button"
-          onClick={() => setIsExpanded((v) => !v)}
-          aria-expanded={isExpanded}
-          className="flex-1 text-left group cursor-pointer focus:outline-none"
-        >
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E1E24] dark:text-[#D799A1]">
-            <span>SEASONAL CURRENT</span>
-            <span className="text-nous-border" aria-hidden="true">·</span>
-            <span className="text-nous-subtle">{displayedEdition.edition}</span>
-            <span className="text-nous-border" aria-hidden="true">·</span>
-            <span className="text-nous-subtle">{displayedEdition.observationPeriod.label}</span>
-            <span className="text-nous-border" aria-hidden="true">·</span>
-            <span className="text-nous-subtle">
-              {formatColdStartLabel(displayedEdition.coldStartState)}
-            </span>
-          </div>
-
-          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h2 className="font-serif italic text-xl sm:text-2xl text-nous-text group-hover:text-[#6E1E24] dark:group-hover:text-[#D799A1] transition-colors">
-              {displayedEdition.activeCurrent.title}
-            </h2>
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle tabular-nums">
-              {displayedEdition.evidenceManifest.eligibleArtifactCount} artifacts ·{' '}
-              {displayedEdition.activeCurrent.confidence} confidence · updated{' '}
-              {formatShortDate(displayedEdition.generatedAt)}
-            </span>
-          </div>
-        </button>
-
-        <div className="flex items-center gap-3 shrink-0">
-          {displayedEdition.status === 'needs_review' && (
-            <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#6E1E24] dark:text-[#D799A1]">
-              NEEDS REVIEW
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => setIsExpanded((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text whitespace-nowrap transition-colors cursor-pointer"
-          >
-            <span>{isExpanded ? 'Collapse' : 'Inspect Folio'}</span>
-            {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-          </button>
+      <button
+        type="button"
+        onClick={() => setIsExpanded((v) => !v)}
+        aria-expanded={isExpanded}
+        className="w-full px-5 py-4 sm:px-6 sm:py-5 flex items-center justify-between gap-4 text-left hover:bg-nous-base/40 transition-colors cursor-pointer"
+      >
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <Sparkles
+            size={14}
+            className="text-[#6E1E24] dark:text-[#C48B92] shrink-0 mt-0.5 sm:mt-0"
+          />
+          <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-text leading-relaxed">
+            AI SEASONAL TREND SYNTHESIS · {displayedEdition.activeCurrent.title.toUpperCase()}
+          </span>
         </div>
-      </div>
+        <div className="flex items-center gap-1.5 font-mono text-[10px] text-nous-subtle uppercase tracking-[0.16em] shrink-0 whitespace-nowrap">
+          <span>{isExpanded ? 'COLLAPSE INTEL' : 'EXPAND INTEL'}</span>
+          {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </div>
+      </button>
 
       {/* =====================================================================
-          EXPANDED FOLIO — Progressive Disclosure Architecture
+          EXPANDED EDITORIAL CARD — Clean 01–03 Summaries + Progressive Depth
           ===================================================================== */}
       {isExpanded && (
-        <div className="border-t border-nous-border">
-          {/* Control Strip: Scope · Window · Mode */}
-          <div className="px-5 py-3.5 sm:px-6 bg-nous-base/60 border-b border-nous-border flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            {/* Scope Isolation Selector */}
-            <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-1" role="tablist" aria-label="Intelligence Scope">
-                {(['stage_public', 'clique_collective', 'my_current'] as SeasonalScope[]).map(
-                  (s) => {
-                    const active = scope === s;
-                    return (
-                      <button
-                        key={s}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setScope(s)}
-                        className={`px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
-                          active
-                            ? 'border-[#6E1E24] dark:border-[#D799A1] text-nous-text font-semibold'
-                            : 'border-transparent text-nous-subtle hover:text-nous-text'
-                        }`}
-                      >
-                        {SCOPE_META[s].shortLabel}
-                      </button>
-                    );
-                  }
-                )}
-              </div>
-
-              <span className="hidden sm:inline text-nous-border" aria-hidden="true">|</span>
-
-              {/* Observation Window */}
-              <div className="flex items-center gap-1" aria-label="Observation Window">
-                {WINDOW_OPTIONS.map((w) => {
-                  const active = windowKey === w.key;
-                  return (
-                    <button
-                      key={w.key}
-                      type="button"
-                      onClick={() => setWindowKey(w.key)}
-                      className={`px-2 py-1 font-mono text-[10px] uppercase tracking-[0.14em] tabular-nums whitespace-nowrap border transition-colors cursor-pointer ${
-                        active
-                          ? 'border-nous-text bg-nous-text text-nous-base font-semibold'
-                          : 'border-nous-border/70 bg-transparent text-nous-subtle hover:text-nous-text'
-                      }`}
-                    >
-                      {w.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Panel Sub-View Switcher: Current Folio · The Almanac · Curator Desk */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setPanelMode('current')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 border font-mono text-[10px] uppercase tracking-[0.18em] whitespace-nowrap transition-colors cursor-pointer ${
-                  panelMode === 'current'
-                    ? 'border-[#6E1E24] bg-[#6E1E24] text-white'
-                    : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                <Compass size={12} />
-                <span>Current Folio</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPanelMode('almanac')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 border font-mono text-[10px] uppercase tracking-[0.18em] whitespace-nowrap transition-colors cursor-pointer ${
-                  panelMode === 'almanac'
-                    ? 'border-[#6E1E24] bg-[#6E1E24] text-white'
-                    : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                <Archive size={12} />
-                <span>The Almanac ({almanacEditions.length})</span>
-              </button>
-              {canCurateCurrentScope && (
-                <button
-                  type="button"
-                  onClick={() => setPanelMode('curator')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 border font-mono text-[10px] uppercase tracking-[0.18em] whitespace-nowrap transition-colors cursor-pointer ${
-                    panelMode === 'curator'
-                      ? 'border-[#6E1E24] bg-[#6E1E24] text-white'
-                      : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  <Sliders size={12} />
-                  <span>Curator Desk</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Custom Date Range Selector (visible when Custom window active) */}
-          {windowKey === 'custom' && (
-            <div className="px-5 py-3 sm:px-6 bg-nous-base/40 border-b border-nous-border flex flex-wrap items-center gap-4 font-mono text-[10px] uppercase tracking-[0.16em]">
-              <span className="text-nous-subtle">Custom Period</span>
-              <label className="flex items-center gap-2 text-nous-text">
-                <span>From</span>
-                <input
-                  type="date"
-                  value={customStartDate}
-                  onChange={(e) => setCustomStartDate(e.target.value)}
-                  className="px-2 py-1 border border-nous-border bg-nous-surface text-nous-text font-mono text-xs"
-                />
-              </label>
-              <label className="flex items-center gap-2 text-nous-text">
-                <span>To</span>
-                <input
-                  type="date"
-                  value={customEndDate}
-                  onChange={(e) => setCustomEndDate(e.target.value)}
-                  className="px-2 py-1 border border-nous-border bg-nous-surface text-nous-text font-mono text-xs"
-                />
-              </label>
-            </div>
-          )}
-
-          {/* Scope Privacy & Status Bar */}
-          <div className="px-5 py-2.5 sm:px-6 border-b border-nous-border/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <p className="font-sans text-[11.5px] text-nous-subtle">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text mr-2">
-                {SCOPE_META[scope].label}
-              </span>
-              {SCOPE_META[scope].description}
-            </p>
-            <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle tabular-nums">
-              <span>Status: {displayedEdition.status.replace(/_/g, ' ')}</span>
-              <span>·</span>
-              <span>Model: {displayedEdition.modelVersion}</span>
-            </div>
-          </div>
-
+        <div className="border-t border-nous-border/60 animate-in fade-in duration-200">
           {/* Live Notices / Error Banner */}
           {actionFeedback && (
             <div
               role="status"
-              className="px-5 py-2.5 sm:px-6 bg-nous-base border-b border-nous-border flex items-center justify-between text-xs text-nous-text"
+              className="px-6 py-2.5 bg-nous-base/60 border-b border-nous-border/60 flex items-center justify-between text-xs text-nous-text"
             >
               <span className="inline-flex items-center gap-2">
-                <Check size={13} className="text-[#6E1E24] dark:text-[#D799A1]" />
+                <Check size={13} className="text-[#6E1E24] dark:text-[#C48B92]" />
                 <span>{actionFeedback}</span>
               </span>
               <button
@@ -1165,7 +996,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
           {synthesisError && (
             <div
               role="alert"
-              className="px-5 py-3 sm:px-6 bg-[#6E1E24]/8 dark:bg-[#6E1E24]/25 border-b border-[#6E1E24]/30 flex items-center justify-between gap-3 text-xs text-nous-text"
+              className="px-6 py-3 bg-[#6E1E24]/8 dark:bg-[#6E1E24]/25 border-b border-[#6E1E24]/25 flex items-center justify-between gap-3 text-xs text-nous-text"
             >
               <span>{synthesisError}</span>
               <button
@@ -1180,852 +1011,752 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
           )}
 
           {/* =================================================================
-              VIEW A: CURRENT FOLIO (01–03 Immediate · 04–07 Progressive)
+              VIEW A: CURRENT FOLIO (Clean 01–03 Editorial Summary First)
               ================================================================= */}
           {panelMode === 'current' && (
-            <div className="divide-y divide-nous-border">
-              {/* Cold-Start Transparency Notice when applicable */}
-              {displayedEdition.coldStartState !== 'evidence_backed_synthesis' && (
-                <div className="px-5 py-3.5 sm:px-6 bg-nous-base/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#D799A1]">
-                      {formatColdStartLabel(displayedEdition.coldStartState)}
-                    </p>
-                    <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                      {displayedEdition.evidenceManifest.coldStartRationale}
-                    </p>
-                  </div>
-                  {canCurateCurrentScope && (
-                    <button
-                      type="button"
-                      disabled={isSynthesizing}
-                      onClick={handleRunLiveSynthesis}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.18em] text-nous-text whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-                    >
-                      {isSynthesizing ? (
-                        <Loader2 size={12} className="animate-spin" />
-                      ) : (
-                        <Sparkles size={12} />
-                      )}
-                      <span>{isSynthesizing ? 'Synthesizing…' : 'Synthesize Draft'}</span>
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* IMMEDIATELY VISIBLE SECTIONS: 01, 02, 03 */}
-              <div className="grid lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-nous-border">
+            <div>
+              {/* CORE THREE-PART EDITORIAL SYNTHESIS (Airy, generous spacing) */}
+              <div className="p-6 sm:p-7 grid md:grid-cols-3 gap-7 md:gap-8">
                 {/* 01 · ACTIVE SEASONAL CURRENT */}
-                <article className="lg:col-span-4 p-5 sm:p-6 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E1E24] dark:text-[#D799A1]">
-                      01 · ACTIVE SEASONAL CURRENT
-                    </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle">
-                      {formatTemporalStatus(displayedEdition.activeCurrent.temporalStatus)}
-                    </span>
-                  </div>
-
-                  <h3 className="font-serif italic text-2xl sm:text-[26px] leading-snug text-nous-text">
+                <article className="space-y-2.5">
+                  <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#C48B92]">
+                    01 · ACTIVE SEASONAL CURRENT
+                  </span>
+                  <h3 className="font-serif italic text-xl sm:text-2xl text-nous-text leading-snug">
                     {displayedEdition.activeCurrent.title}
                   </h3>
-
-                  <p className="font-sans text-[13.5px] leading-relaxed text-nous-text/90">
+                  <p className="font-sans text-[13px] text-nous-subtle leading-relaxed">
                     {displayedEdition.activeCurrent.thesis}
                   </p>
-
-                  {displayedEdition.activeCurrent.isMimiInfluenced && (
-                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#6E1E24] dark:text-[#D799A1]">
-                      Note: Partially Mimi-Influenced Lineage (flagged against self-referential amplification)
+                  {displayedEdition.activeCurrent.supportingMotifs.length > 0 && (
+                    <p className="pt-1 font-mono text-[10px] text-nous-subtle/90 leading-relaxed">
+                      <span className="uppercase tracking-[0.14em] text-nous-text/80 mr-1.5">
+                        Motifs:
+                      </span>
+                      {displayedEdition.activeCurrent.supportingMotifs.slice(0, 4).join(' · ')}
                     </p>
                   )}
-
-                  {displayedEdition.activeCurrent.supportingMotifs.length > 0 && (
-                    <div className="pt-2 border-t border-nous-border/70 space-y-1.5">
-                      <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
-                        Supporting Motifs
-                      </span>
-                      <p className="font-serif italic text-sm text-nous-text leading-relaxed">
-                        {displayedEdition.activeCurrent.supportingMotifs.join(' · ')}
-                      </p>
-                    </div>
+                  {displayedEdition.activeCurrent.isMimiInfluenced && (
+                    <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#6E1E24] dark:text-[#C48B92]">
+                      Includes Mimi-influenced lineage
+                    </p>
                   )}
-
-                  <div className="pt-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle tabular-nums">
-                    <span>
-                      Evidence: {displayedEdition.activeCurrent.evidenceReferences.length} cited
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenSections((prev) => ({ ...prev, ledger: true }))
-                      }
-                      className="text-nous-text underline underline-offset-4 hover:text-[#6E1E24] dark:hover:text-[#D799A1] cursor-pointer"
-                    >
-                      Inspect Ledger
-                    </button>
-                  </div>
                 </article>
 
                 {/* 02 · EDITORIAL CRITIQUE & RISK */}
-                <article className="lg:col-span-4 p-5 sm:p-6 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E1E24] dark:text-[#D799A1]">
-                      02 · EDITORIAL CRITIQUE & RISK
-                    </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
-                      Saturation {displayedEdition.editorialCritique.saturationRiskScore}/100
-                    </span>
-                  </div>
-
-                  <h3 className="font-serif italic text-xl sm:text-2xl leading-snug text-nous-text">
+                <article className="space-y-2.5">
+                  <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#C48B92]">
+                    02 · EDITORIAL CRITIQUE & RISK
+                  </span>
+                  <h3 className="font-serif italic text-lg sm:text-xl text-nous-text leading-snug">
                     {displayedEdition.editorialCritique.headline}
                   </h3>
-
-                  <p className="font-sans text-[13.5px] leading-relaxed text-nous-text/90">
+                  <p className="font-sans text-[13px] text-nous-subtle leading-relaxed">
                     {displayedEdition.editorialCritique.summary}
                   </p>
-
-                  <div className="pt-2 border-t border-nous-border/70 space-y-2">
-                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
-                      Saturation Point · {displayedEdition.editorialCritique.saturationPoint}
-                    </span>
-                    {displayedEdition.editorialCritique.observedGroundings.length > 0 && (
-                      <ul className="space-y-1">
-                        {displayedEdition.editorialCritique.observedGroundings.map((g, i) => (
-                          <li
-                            key={i}
-                            className="font-sans text-xs text-nous-subtle leading-relaxed"
-                          >
-                            — {g}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
+                  {displayedEdition.editorialCritique.observedGroundings.length > 0 && (
+                    <p className="pt-1 font-mono text-[10px] text-nous-subtle/90 leading-relaxed">
+                      {displayedEdition.editorialCritique.observedGroundings[0]} · Saturation{' '}
+                      {displayedEdition.editorialCritique.saturationRiskScore}/100
+                    </p>
+                  )}
                 </article>
 
-                {/* 03 · CURATORIAL MANDATE + CREATIVE INTEROPERABILITY */}
-                <article className="lg:col-span-4 p-5 sm:p-6 flex flex-col justify-between space-y-5">
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E1E24] dark:text-[#D799A1]">
-                        03 · CURATORIAL MANDATE
-                      </span>
-                      {canCurateCurrentScope &&
-                        displayedEdition.coldStartState === 'evidence_backed_synthesis' && (
-                          <button
-                            type="button"
-                            disabled={isSynthesizing}
-                            onClick={handleRunLiveSynthesis}
-                            className="inline-flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle hover:text-nous-text cursor-pointer disabled:opacity-50"
-                          >
-                            {isSynthesizing ? (
-                              <Loader2 size={11} className="animate-spin" />
-                            ) : (
-                              <RefreshCw size={11} />
-                            )}
-                            <span>{isSynthesizing ? 'Synthesizing…' : 'New Draft'}</span>
-                          </button>
-                        )}
-                    </div>
-
-                    <blockquote className="font-serif italic text-xl leading-snug text-nous-text">
-                      “{displayedEdition.curatorialMandate.proposition}”
-                    </blockquote>
-
-                    <p className="font-sans text-xs leading-relaxed text-nous-subtle">
+                {/* 03 · CURATORIAL MANDATE */}
+                <article className="space-y-2.5 flex flex-col justify-between">
+                  <div className="space-y-2.5">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#C48B92]">
+                      03 · CURATORIAL MANDATE
+                    </span>
+                    <p className="font-serif italic text-lg sm:text-xl text-nous-text leading-snug">
+                      {displayedEdition.curatorialMandate.proposition}
+                    </p>
+                    <p className="font-sans text-[13px] text-nous-subtle leading-relaxed">
                       {displayedEdition.curatorialMandate.rationale}
                     </p>
                   </div>
 
-                  {/* Structured Creative Interoperability Actions (Section 12) */}
-                  <div className="pt-4 border-t border-nous-border/70 space-y-2.5">
-                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
-                      Creative Interoperability
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleApplyToStudio('studio')}
-                        className="inline-flex items-center justify-between gap-1.5 px-3 py-2 border border-nous-text bg-nous-text text-nous-base hover:opacity-90 font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-opacity cursor-pointer"
-                      >
-                        <span>Apply to Studio</span>
-                        <ArrowUpRight size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleApplyToStudio('zine')}
-                        className="inline-flex items-center justify-between gap-1.5 px-3 py-2 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer"
-                      >
-                        <span>Reference in Zine</span>
-                        <Layers size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleCreateDarkroomTreatment}
-                        className="inline-flex items-center justify-between gap-1.5 px-3 py-2 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer"
-                      >
-                        <span>Darkroom Study</span>
-                        <Wand2 size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSaveToPocket}
-                        className="inline-flex items-center justify-between gap-1.5 px-3 py-2 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer"
-                      >
-                        <span>Save to Pocket</span>
-                        <BookmarkPlus size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleResearchInAtlas()}
-                        className="inline-flex items-center justify-between gap-1.5 px-3 py-2 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer"
-                      >
-                        <span>Cultural Atlas</span>
-                        <Search size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onOpenCirculationComposer) {
-                            onOpenCirculationComposer();
-                          } else {
-                            showNotice('Open My Circulation tab to publish a circulation object.');
-                          }
-                        }}
-                        className="inline-flex items-center justify-between gap-1.5 px-3 py-2 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer"
-                      >
-                        <span>Circulation Object</span>
-                        <ArrowUpRight size={11} />
-                      </button>
-                    </div>
+                  {/* Compact Rounded Creative Handoffs */}
+                  <div className="pt-3 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleApplyToStudio('studio')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-opacity cursor-pointer"
+                    >
+                      <span>Apply to Studio</span>
+                      <ArrowUpRight size={11} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyToStudio('zine')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer"
+                    >
+                      <Layers size={10} />
+                      <span>Zine</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCreateDarkroomTreatment}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer"
+                    >
+                      <Wand2 size={10} />
+                      <span>Darkroom</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveToPocket}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer"
+                    >
+                      <BookmarkPlus size={10} />
+                      <span>Pocket</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleResearchInAtlas()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer"
+                    >
+                      <Search size={10} />
+                      <span>Atlas</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onOpenCirculationComposer) {
+                          onOpenCirculationComposer();
+                        } else {
+                          showNotice('Open My Circulation tab to publish a circulation object.');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer"
+                    >
+                      <span>Circulate</span>
+                    </button>
                   </div>
                 </article>
               </div>
 
-              {/* =============================================================
-                  PROGRESSIVE DISCLOSURE 04 · EMERGING COUNTERCURRENT
-                  ============================================================= */}
-              <div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setOpenSections((prev) => ({
-                      ...prev,
-                      countercurrent: !prev.countercurrent,
-                    }))
-                  }
-                  aria-expanded={openSections.countercurrent}
-                  className="w-full px-5 py-3.5 sm:px-6 flex items-center justify-between text-left hover:bg-nous-base/40 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E1E24] dark:text-[#D799A1]">
-                      04 · EMERGING COUNTERCURRENT
-                    </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
-                      {displayedEdition.countercurrents.length > 0
-                        ? `${displayedEdition.countercurrents.length} documented opposition(s)`
-                        : 'None documented in window'}
-                    </span>
-                  </div>
-                  {openSections.countercurrent ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
+              {/* QUIET EDITION & SCOPE CONTEXT STRIP (Rounded, Secondary) */}
+              <div className="px-6 py-3.5 border-t border-nous-border/60 bg-nous-base/40 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle tabular-nums">
+                  <span className="text-nous-text">{displayedEdition.edition}</span>
+                  <span>·</span>
+                  <span>{displayedEdition.observationPeriod.label}</span>
+                  <span>·</span>
+                  <span>{formatColdStartLabel(displayedEdition.coldStartState)}</span>
+                  <span>·</span>
+                  <span>
+                    {displayedEdition.evidenceManifest.eligibleArtifactCount} artifacts /{' '}
+                    {displayedEdition.evidenceManifest.distinctContributorCount} contributor(s)
+                  </span>
+                  <span>·</span>
+                  <span>{displayedEdition.activeCurrent.confidence} confidence</span>
+                  <span>·</span>
+                  <span>{formatShortDate(displayedEdition.generatedAt)}</span>
+                </div>
 
-                {openSections.countercurrent && (
-                  <div className="px-5 pb-5 sm:px-6 pt-1 space-y-4">
-                    {displayedEdition.countercurrents.length === 0 ? (
-                      <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                        {displayedEdition.countercurrentDisclosure ||
-                          'No sufficiently documented opposing current was observed in this window; Mimi does not fabricate countercurrents without supporting evidence.'}
-                      </p>
+                {canCurateCurrentScope && (
+                  <button
+                    type="button"
+                    disabled={isSynthesizing}
+                    onClick={handleRunLiveSynthesis}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 self-start lg:self-auto"
+                  >
+                    {isSynthesizing ? (
+                      <Loader2 size={11} className="animate-spin" />
                     ) : (
-                      <div className="grid md:grid-cols-2 gap-4">
-                        {displayedEdition.countercurrents.map((cc) => (
-                          <div
-                            key={cc.id}
-                            className="p-4 border border-nous-border bg-nous-base/50 space-y-2"
-                          >
-                            <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
-                              <span>{cc.contrastAxis}</span>
-                              <span>
-                                {formatTemporalStatus(cc.temporalStatus)} · {cc.confidence}
-                              </span>
-                            </div>
-                            <h4 className="font-serif italic text-lg text-nous-text">{cc.title}</h4>
-                            <p className="font-sans text-xs leading-relaxed text-nous-text/85">
-                              {cc.thesis}
-                            </p>
-                            <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
-                              Supporting IDs: {cc.evidenceReferences.length}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
+                      <RefreshCw size={11} />
                     )}
-                  </div>
+                    <span>{isSynthesizing ? 'Synthesizing…' : 'Refresh with Gemini'}</span>
+                  </button>
                 )}
               </div>
 
-              {/* =============================================================
-                  PROGRESSIVE DISCLOSURE 05 · SEMIOTIC REGISTER
-                  ============================================================= */}
-              <div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setOpenSections((prev) => ({ ...prev, semiotic: !prev.semiotic }))
-                  }
-                  aria-expanded={openSections.semiotic}
-                  className="w-full px-5 py-3.5 sm:px-6 flex items-center justify-between text-left hover:bg-nous-base/40 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E1E24] dark:text-[#D799A1]">
-                      05 · SEMIOTIC REGISTER
-                    </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
-                      {displayedEdition.semioticRegister.length} canonical term(s) · click any term to inspect evidence
-                    </span>
-                  </div>
-                  {openSections.semiotic ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
+              {/* PROGRESSIVE DISCLOSURE SECTIONS (04–07) */}
+              <div className="border-t border-nous-border/60 divide-y divide-nous-border/50">
+                {/* 04 · EMERGING COUNTERCURRENT */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenSections((prev) => ({
+                        ...prev,
+                        countercurrent: !prev.countercurrent,
+                      }))
+                    }
+                    aria-expanded={openSections.countercurrent}
+                    className="w-full px-6 py-3.5 flex items-center justify-between text-left hover:bg-nous-base/40 transition-colors cursor-pointer"
+                  >
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#C48B92]">
+                        04 · EMERGING COUNTERCURRENT
+                      </span>
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
+                        {displayedEdition.countercurrents.length > 0
+                          ? `${displayedEdition.countercurrents.length} documented opposition(s)`
+                          : 'None documented in window'}
+                      </span>
+                    </div>
+                    {openSections.countercurrent ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
 
-                {openSections.semiotic && (
-                  <div className="px-5 pb-5 sm:px-6 pt-1 space-y-4">
-                    {displayedEdition.semioticRegister.length === 0 ? (
-                      <p className="font-sans text-xs text-nous-subtle">
-                        No recurring semiotic terms have reached threshold in this observation period.
-                      </p>
-                    ) : (
-                      <>
-                        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                          {displayedEdition.semioticRegister.map((term) => {
-                            const selected = selectedSemioticId === term.id;
-                            return (
-                              <button
-                                key={term.id}
-                                type="button"
-                                onClick={() =>
-                                  setSelectedSemioticId(selected ? null : term.id)
-                                }
-                                className={`p-3.5 text-left border transition-colors cursor-pointer ${
-                                  selected
-                                    ? 'border-[#6E1E24] dark:border-[#D799A1] bg-nous-base'
-                                    : 'border-nous-border bg-nous-surface hover:border-nous-text/50'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
-                                  <span>{term.dimension}</span>
-                                  <span className="tabular-nums">
-                                    {term.supportingArtifactIds.length} ref(s)
-                                  </span>
-                                </div>
-                                <div className="mt-1 flex items-center justify-between gap-2">
-                                  <span className="font-serif italic text-base text-nous-text">
-                                    {term.term}
-                                  </span>
-                                  <ChevronRight
-                                    size={13}
-                                    className={`text-nous-subtle transition-transform ${
-                                      selected ? 'rotate-90 text-[#6E1E24] dark:text-[#D799A1]' : ''
-                                    }`}
-                                  />
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {selectedSemioticTerm && (
-                          <div className="p-4 border border-nous-border bg-nous-base/60 space-y-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div>
-                                <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#D799A1]">
-                                  {selectedSemioticTerm.dimension} ·{' '}
-                                  {selectedSemioticTerm.origin.replace(/_/g, ' ')}
+                  {openSections.countercurrent && (
+                    <div className="px-6 pb-5 pt-1 space-y-3">
+                      {displayedEdition.countercurrents.length === 0 ? (
+                        <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                          {displayedEdition.countercurrentDisclosure ||
+                            'No sufficiently documented opposing current was observed in this window; Mimi does not fabricate countercurrents without supporting evidence.'}
+                        </p>
+                      ) : (
+                        <div className="grid md:grid-cols-2 gap-3.5">
+                          {displayedEdition.countercurrents.map((cc) => (
+                            <div
+                              key={cc.id}
+                              className="p-4 rounded-2xl border border-nous-border/70 bg-nous-base/50 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                                <span>{cc.contrastAxis}</span>
+                                <span>
+                                  {formatTemporalStatus(cc.temporalStatus)} · {cc.confidence}
                                 </span>
-                                <h4 className="font-serif italic text-xl text-nous-text">
-                                  {selectedSemioticTerm.term}
-                                </h4>
                               </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => handleResearchInAtlas(selectedSemioticTerm.term)}
-                                  className="px-3 py-1.5 border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text whitespace-nowrap cursor-pointer"
-                                >
-                                  Query Atlas
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const payload = buildBridgePayload(
-                                      `Investigate semiotic motif “${selectedSemioticTerm.term}” (${selectedSemioticTerm.originalTerms.join(', ')}).`
-                                    );
-                                    if (onBridgeToStudio) {
-                                      onBridgeToStudio(payload, 'studio');
-                                    } else {
-                                      handleApplyToStudio('studio');
-                                    }
-                                  }}
-                                  className="px-3 py-1.5 border border-nous-text bg-nous-text text-nous-base font-mono text-[9.5px] uppercase tracking-[0.16em] whitespace-nowrap cursor-pointer"
-                                >
-                                  Send to Studio
-                                </button>
-                              </div>
-                            </div>
-
-                            <p className="font-sans text-xs leading-relaxed text-nous-text/90">
-                              {selectedSemioticTerm.editorialNote}
-                            </p>
-
-                            {selectedSemioticTerm.originalTerms.length > 0 && (
-                              <p className="font-mono text-[10px] text-nous-subtle">
-                                <span className="uppercase tracking-[0.16em] text-nous-text mr-2">
-                                  Preserved Original Vocabulary:
-                                </span>
-                                {selectedSemioticTerm.originalTerms.join(' · ')}
+                              <h4 className="font-serif italic text-lg text-nous-text">{cc.title}</h4>
+                              <p className="font-sans text-xs leading-relaxed text-nous-subtle">
+                                {cc.thesis}
                               </p>
-                            )}
-
-                            {selectedSemioticTerm.supportingArtifactIds.length > 0 && (
-                              <div className="pt-2 border-t border-nous-border/60 space-y-1.5">
-                                <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
-                                  Supporting Artifacts
-                                </span>
-                                <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-                                  {selectedSemioticTerm.supportingArtifactIds.map((artId) => {
-                                    const meta = artifactLookup.get(artId);
-                                    const zine = zineById.get(artId);
-                                    return zine && onSelectZine ? (
-                                      <button
-                                        key={artId}
-                                        type="button"
-                                        onClick={() => onSelectZine(zine)}
-                                        className="font-sans text-xs text-nous-text underline underline-offset-4 hover:text-[#6E1E24] dark:hover:text-[#D799A1] cursor-pointer"
-                                      >
-                                        {meta?.title || zine.title}
-                                      </button>
-                                    ) : meta?.sourceUrl && isSafeHttpUrl(meta.sourceUrl) ? (
-                                      <a
-                                        key={artId}
-                                        href={meta.sourceUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 font-sans text-xs text-nous-text underline underline-offset-4 hover:text-[#6E1E24] dark:hover:text-[#D799A1]"
-                                      >
-                                        <span>{meta.title}</span>
-                                        <ExternalLink size={10} />
-                                      </a>
-                                    ) : (
-                                      <span key={artId} className="font-sans text-xs text-nous-subtle">
-                                        {meta?.title || artId}
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* =============================================================
-                  PROGRESSIVE DISCLOSURE 06 · CULTURAL LINEAGE & VERIFIED RESEARCH
-                  ============================================================= */}
-              <div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setOpenSections((prev) => ({ ...prev, lineage: !prev.lineage }))
-                  }
-                  aria-expanded={openSections.lineage}
-                  className="w-full px-5 py-3.5 sm:px-6 flex items-center justify-between text-left hover:bg-nous-base/40 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E1E24] dark:text-[#D799A1]">
-                      06 · CULTURAL LINEAGE
-                    </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
-                      {verifiedLineageItems.length} verified source(s) ·{' '}
-                      {speculativeLineageItems.length} speculative comparison(s)
-                    </span>
-                  </div>
-                  {openSections.lineage ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
-
-                {openSections.lineage && (
-                  <div className="px-5 pb-5 sm:px-6 pt-1 space-y-5">
-                    {/* Verified External Cultural Research Ingestion Bar */}
-                    <div className="p-4 border border-nous-border bg-nous-base/50 space-y-2.5">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text">
-                          Grounded External Cultural Research
-                        </span>
-                        <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
-                          Dated, URL-verified museum, exhibition, and design press citations
-                        </span>
-                      </div>
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="text"
-                          value={researchQueryInput}
-                          onChange={(e) => setResearchQueryInput(e.target.value)}
-                          placeholder="Optional research inquiry (e.g. Venetian travertine architecture, postwar Japanese print monographs)…"
-                          className="flex-1 px-3 py-2 border border-nous-border bg-nous-surface text-xs text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-nous-text"
-                        />
-                        <button
-                          type="button"
-                          disabled={isResearching}
-                          onClick={handleIngestExternalResearch}
-                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-nous-text bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-[0.18em] whitespace-nowrap cursor-pointer disabled:opacity-50"
-                        >
-                          {isResearching ? (
-                            <Loader2 size={12} className="animate-spin" />
-                          ) : (
-                            <FileSearch size={12} />
-                          )}
-                          <span>{isResearching ? 'Verifying Sources…' : 'Ingest Verified Research'}</span>
-                        </button>
-                      </div>
-                      {researchNotice && (
-                        <p className="font-sans text-xs text-nous-subtle">{researchNotice}</p>
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </div>
+                  )}
+                </div>
 
-                    <div className="grid lg:grid-cols-2 gap-5">
-                      {/* Verified Historical & Contemporary Research */}
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between border-b border-nous-border pb-2">
-                          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text">
-                            Verified Historical & Cultural Research
+                {/* 05 · SEMIOTIC REGISTER */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenSections((prev) => ({ ...prev, semiotic: !prev.semiotic }))
+                    }
+                    aria-expanded={openSections.semiotic}
+                    className="w-full px-6 py-3.5 flex items-center justify-between text-left hover:bg-nous-base/40 transition-colors cursor-pointer"
+                  >
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#C48B92]">
+                        05 · SEMIOTIC REGISTER
+                      </span>
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
+                        {displayedEdition.semioticRegister.length} canonical term(s)
+                      </span>
+                    </div>
+                    {openSections.semiotic ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
+
+                  {openSections.semiotic && (
+                    <div className="px-6 pb-5 pt-1 space-y-4">
+                      {displayedEdition.semioticRegister.length === 0 ? (
+                        <p className="font-sans text-xs text-nous-subtle">
+                          No recurring semiotic terms have reached threshold in this observation period.
+                        </p>
+                      ) : (
+                        <>
+                          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                            {displayedEdition.semioticRegister.map((term) => {
+                              const selected = selectedSemioticId === term.id;
+                              return (
+                                <button
+                                  key={term.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedSemioticId(selected ? null : term.id)
+                                  }
+                                  className={`p-3.5 rounded-2xl text-left border transition-colors cursor-pointer ${
+                                    selected
+                                      ? 'border-[#6E1E24] dark:border-[#C48B92] bg-nous-base'
+                                      : 'border-nous-border/70 bg-nous-surface hover:border-nous-text/50'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                                    <span>{term.dimension}</span>
+                                    <span className="tabular-nums">
+                                      {term.supportingArtifactIds.length} ref(s)
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 flex items-center justify-between gap-2">
+                                    <span className="font-serif italic text-base text-nous-text">
+                                      {term.term}
+                                    </span>
+                                    <ChevronRight
+                                      size={13}
+                                      className={`text-nous-subtle transition-transform ${
+                                        selected ? 'rotate-90 text-[#6E1E24] dark:text-[#C48B92]' : ''
+                                      }`}
+                                    />
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {selectedSemioticTerm && (
+                            <div className="p-4 rounded-2xl border border-nous-border/80 bg-nous-base/60 space-y-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#6E1E24] dark:text-[#C48B92]">
+                                    {selectedSemioticTerm.dimension} ·{' '}
+                                    {selectedSemioticTerm.origin.replace(/_/g, ' ')}
+                                  </span>
+                                  <h4 className="font-serif italic text-xl text-nous-text">
+                                    {selectedSemioticTerm.term}
+                                  </h4>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResearchInAtlas(selectedSemioticTerm.term)}
+                                    className="px-3 py-1.5 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-text whitespace-nowrap cursor-pointer"
+                                  >
+                                    Query Atlas
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const payload = buildBridgePayload(
+                                        `Investigate semiotic motif “${selectedSemioticTerm.term}” (${selectedSemioticTerm.originalTerms.join(', ')}).`
+                                      );
+                                      if (onBridgeToStudio) {
+                                        onBridgeToStudio(payload, 'studio');
+                                      } else {
+                                        handleApplyToStudio('studio');
+                                      }
+                                    }}
+                                    className="px-3 py-1.5 rounded-xl bg-nous-text text-nous-base font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap cursor-pointer"
+                                  >
+                                    Send to Studio
+                                  </button>
+                                </div>
+                              </div>
+
+                              <p className="font-sans text-xs leading-relaxed text-nous-text/90">
+                                {selectedSemioticTerm.editorialNote}
+                              </p>
+
+                              {selectedSemioticTerm.originalTerms.length > 0 && (
+                                <p className="font-mono text-[10px] text-nous-subtle">
+                                  <span className="uppercase tracking-[0.14em] text-nous-text mr-2">
+                                    Original Vocabulary:
+                                  </span>
+                                  {selectedSemioticTerm.originalTerms.join(' · ')}
+                                </p>
+                              )}
+
+                              {selectedSemioticTerm.supportingArtifactIds.length > 0 && (
+                                <div className="pt-2 border-t border-nous-border/60 space-y-1.5">
+                                  <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                                    Supporting Artifacts
+                                  </span>
+                                  <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                                    {selectedSemioticTerm.supportingArtifactIds.map((artId) => {
+                                      const meta = artifactLookup.get(artId);
+                                      const zine = zineById.get(artId);
+                                      return zine && onSelectZine ? (
+                                        <button
+                                          key={artId}
+                                          type="button"
+                                          onClick={() => onSelectZine(zine)}
+                                          className="font-sans text-xs text-nous-text underline underline-offset-4 hover:text-[#6E1E24] dark:hover:text-[#C48B92] cursor-pointer"
+                                        >
+                                          {meta?.title || zine.title}
+                                        </button>
+                                      ) : meta?.sourceUrl && isSafeHttpUrl(meta.sourceUrl) ? (
+                                        <a
+                                          key={artId}
+                                          href={meta.sourceUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 font-sans text-xs text-nous-text underline underline-offset-4 hover:text-[#6E1E24] dark:hover:text-[#C48B92]"
+                                        >
+                                          <span>{meta.title}</span>
+                                          <ExternalLink size={10} />
+                                        </a>
+                                      ) : (
+                                        <span key={artId} className="font-sans text-xs text-nous-subtle">
+                                          {meta?.title || artId}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 06 · CULTURAL LINEAGE & VERIFIED RESEARCH */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenSections((prev) => ({ ...prev, lineage: !prev.lineage }))
+                    }
+                    aria-expanded={openSections.lineage}
+                    className="w-full px-6 py-3.5 flex items-center justify-between text-left hover:bg-nous-base/40 transition-colors cursor-pointer"
+                  >
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#C48B92]">
+                        06 · CULTURAL LINEAGE
+                      </span>
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
+                        {verifiedLineageItems.length} verified · {speculativeLineageItems.length}{' '}
+                        speculative
+                      </span>
+                    </div>
+                    {openSections.lineage ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
+
+                  {openSections.lineage && (
+                    <div className="px-6 pb-5 pt-1 space-y-4">
+                      <div className="p-4 rounded-2xl border border-nous-border/70 bg-nous-base/50 space-y-2.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                          <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-text">
+                            Grounded External Cultural Research
                           </span>
-                          <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
-                            {verifiedLineageItems.length}
+                          <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-nous-subtle">
+                            URL-verified museum, exhibition & design press citations
                           </span>
                         </div>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={researchQueryInput}
+                            onChange={(e) => setResearchQueryInput(e.target.value)}
+                            placeholder="Optional research inquiry (e.g. brutalist travertine exhibitions, postwar print monographs)…"
+                            className="flex-1 px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-xs text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-nous-text"
+                          />
+                          <button
+                            type="button"
+                            disabled={isResearching}
+                            onClick={handleIngestExternalResearch}
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[9.5px] uppercase tracking-[0.16em] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                          >
+                            {isResearching ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <FileSearch size={12} />
+                            )}
+                            <span>{isResearching ? 'Verifying…' : 'Ingest Research'}</span>
+                          </button>
+                        </div>
+                        {researchNotice && (
+                          <p className="font-sans text-xs text-nous-subtle">{researchNotice}</p>
+                        )}
+                      </div>
 
-                        {verifiedLineageItems.length === 0 ? (
-                          <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                            No verified external publications are attached to this edition yet. Use
-                            the research ingestion control above to anchor this synthesis in dated
-                            museum, exhibition, or editorial citations.
-                          </p>
-                        ) : (
-                          <div className="space-y-3">
-                            {verifiedLineageItems.map((item) => (
-                              <div
-                                key={item.id}
-                                className="p-3.5 border border-nous-border bg-nous-surface space-y-1.5"
-                              >
-                                <div className="flex items-start justify-between gap-2">
+                      <div className="grid lg:grid-cols-2 gap-4">
+                        <div className="space-y-2.5">
+                          <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-text">
+                            Verified Historical & Cultural Research ({verifiedLineageItems.length})
+                          </span>
+                          {verifiedLineageItems.length === 0 ? (
+                            <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                              No verified external publications attached yet. Use the research bar
+                              above to anchor this edition in dated museum or editorial citations.
+                            </p>
+                          ) : (
+                            <div className="space-y-2.5">
+                              {verifiedLineageItems.map((item) => (
+                                <div
+                                  key={item.id}
+                                  className="p-3.5 rounded-2xl border border-nous-border/70 bg-nous-surface space-y-1.5"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <h4 className="font-serif italic text-base text-nous-text">
+                                      {item.referenceTitle}
+                                    </h4>
+                                    {item.sourceUrl && isSafeHttpUrl(item.sourceUrl) && (
+                                      <a
+                                        href={item.sourceUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#6E1E24] dark:text-[#C48B92] hover:underline shrink-0"
+                                      >
+                                        <span>Source</span>
+                                        <ExternalLink size={10} />
+                                      </a>
+                                    )}
+                                  </div>
+                                  <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                                    {item.movementOrContext}
+                                    {item.publishedAt ? ` · ${item.publishedAt}` : ''}
+                                  </p>
+                                  <p className="font-sans text-xs leading-relaxed text-nous-subtle">
+                                    {item.explanation}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-2.5">
+                          <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
+                            Speculative Comparisons ({speculativeLineageItems.length})
+                          </span>
+                          {speculativeLineageItems.length === 0 ? (
+                            <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                              No speculative historical comparisons proposed for this window.
+                            </p>
+                          ) : (
+                            <div className="space-y-2.5">
+                              {speculativeLineageItems.map((item) => (
+                                <div
+                                  key={item.id}
+                                  className="p-3.5 rounded-2xl border border-dashed border-nous-border bg-nous-base/40 space-y-1.5"
+                                >
                                   <h4 className="font-serif italic text-base text-nous-text">
                                     {item.referenceTitle}
                                   </h4>
-                                  {item.sourceUrl && isSafeHttpUrl(item.sourceUrl) && (
-                                    <a
-                                      href={item.sourceUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#6E1E24] dark:text-[#D799A1] hover:underline shrink-0"
-                                    >
-                                      <span>Source</span>
-                                      <ExternalLink size={10} />
-                                    </a>
-                                  )}
-                                </div>
-                                <p className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
-                                  {item.movementOrContext}
-                                  {item.publishedAt ? ` · ${item.publishedAt}` : ''}
-                                </p>
-                                <p className="font-sans text-xs leading-relaxed text-nous-text/85">
-                                  {item.explanation}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Speculative Comparisons (Clearly Separated) */}
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between border-b border-nous-border pb-2">
-                          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
-                            Speculative Comparisons (Unverified Hypotheses)
-                          </span>
-                          <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
-                            {speculativeLineageItems.length}
-                          </span>
-                        </div>
-
-                        {speculativeLineageItems.length === 0 ? (
-                          <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                            No speculative historical comparisons proposed for this window.
-                          </p>
-                        ) : (
-                          <div className="space-y-3">
-                            {speculativeLineageItems.map((item) => (
-                              <div
-                                key={item.id}
-                                className="p-3.5 border border-dashed border-nous-border bg-nous-base/40 space-y-1.5"
-                              >
-                                <h4 className="font-serif italic text-base text-nous-text">
-                                  {item.referenceTitle}
-                                </h4>
-                                <p className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
-                                  {item.movementOrContext}
-                                </p>
-                                <p className="font-sans text-xs leading-relaxed text-nous-subtle">
-                                  {item.explanation}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* =============================================================
-                  PROGRESSIVE DISCLOSURE 07 · THE LEDGER (Evidence & Methodology)
-                  ============================================================= */}
-              <div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setOpenSections((prev) => ({ ...prev, ledger: !prev.ledger }))
-                  }
-                  aria-expanded={openSections.ledger}
-                  className="w-full px-5 py-3.5 sm:px-6 flex items-center justify-between text-left hover:bg-nous-base/40 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E1E24] dark:text-[#D799A1]">
-                      07 · THE LEDGER
-                    </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
-                      {displayedEdition.evidenceManifest.eligibleArtifactCount} artifacts ·{' '}
-                      {displayedEdition.evidenceManifest.distinctContributorCount} contributor(s) ·{' '}
-                      hash {displayedEdition.evidenceManifest.inputSnapshotHash}
-                    </span>
-                  </div>
-                  {openSections.ledger ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
-
-                {openSections.ledger && (
-                  <div className="px-5 pb-6 sm:px-6 pt-2 space-y-5">
-                    {/* Quantitative Integrity Ledger Grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 border border-nous-border divide-y sm:divide-y-0 sm:divide-x divide-nous-border bg-nous-base/40">
-                      <div className="p-3">
-                        <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
-                          Eligible Artifacts
-                        </span>
-                        <span className="font-mono text-lg text-nous-text tabular-nums">
-                          {displayedEdition.evidenceManifest.eligibleArtifactCount}
-                        </span>
-                      </div>
-                      <div className="p-3">
-                        <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
-                          Contributors
-                        </span>
-                        <span className="font-mono text-lg text-nous-text tabular-nums">
-                          {displayedEdition.evidenceManifest.distinctContributorCount}
-                        </span>
-                      </div>
-                      <div className="p-3">
-                        <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
-                          Internal / External
-                        </span>
-                        <span className="font-mono text-lg text-nous-text tabular-nums">
-                          {displayedEdition.evidenceManifest.internalArtifactCount} /{' '}
-                          {displayedEdition.evidenceManifest.externalSourceCount}
-                        </span>
-                      </div>
-                      <div className="p-3">
-                        <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
-                          Excluded Unreviewed AI
-                        </span>
-                        <span className="font-mono text-lg text-nous-text tabular-nums">
-                          {displayedEdition.evidenceManifest.excludedUnreviewedAiCount}
-                        </span>
-                      </div>
-                      <div className="p-3">
-                        <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
-                          Deduplicated Lineages
-                        </span>
-                        <span className="font-mono text-lg text-nous-text tabular-nums">
-                          {displayedEdition.evidenceManifest.deduplicatedLineageCount}
-                        </span>
-                      </div>
-                      <div className="p-3">
-                        <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
-                          Mimi-Influenced
-                        </span>
-                        <span className="font-mono text-lg text-nous-text tabular-nums">
-                          {displayedEdition.evidenceManifest.mimiInfluencedArtifactCount}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Scoring Weights & Source Distribution */}
-                    <div className="grid md:grid-cols-2 gap-5">
-                      <div className="space-y-2">
-                        <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
-                          Scoring Methodology ({displayedEdition.evidenceManifest.scoringVersion})
-                        </span>
-                        <p className="font-sans text-[11.5px] text-nous-subtle">
-                          Salience is an editorial prioritization index, never a probability of
-                          mainstream adoption.
-                        </p>
-                        <div className="space-y-1 font-mono text-[10.5px] text-nous-text tabular-nums">
-                          <div className="flex justify-between">
-                            <span>Motif Recurrence</span>
-                            <span>
-                              {Math.round(
-                                displayedEdition.evidenceManifest.scoringWeights.motifRecurrence * 100
-                              )}
-                              %
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Recent Normalized Growth</span>
-                            <span>
-                              {Math.round(
-                                displayedEdition.evidenceManifest.scoringWeights
-                                  .recentNormalizedGrowth * 100
-                              )}
-                              %
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Contributor Diversity</span>
-                            <span>
-                              {Math.round(
-                                displayedEdition.evidenceManifest.scoringWeights
-                                  .contributorDiversity * 100
-                              )}
-                              %
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Documented Cultural Relevance</span>
-                            <span>
-                              {Math.round(
-                                displayedEdition.evidenceManifest.scoringWeights
-                                  .documentedCulturalRelevance * 100
-                              )}
-                              %
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Editorial Novelty</span>
-                            <span>
-                              {Math.round(
-                                displayedEdition.evidenceManifest.scoringWeights.editorialNovelty *
-                                  100
-                              )}
-                              %
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
-                          Inclusion & Exclusion Safeguards
-                        </span>
-                        <ul className="space-y-1 font-sans text-xs text-nous-subtle">
-                          {displayedEdition.evidenceManifest.inclusionCriteria.map((c, i) => (
-                            <li key={`inc_${i}`}>+ {c}</li>
-                          ))}
-                          {displayedEdition.evidenceManifest.exclusionCriteria.map((c, i) => (
-                            <li key={`exc_${i}`}>− {c}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-
-                    {/* Traceable Evidence References Table */}
-                    <div className="space-y-2">
-                      <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
-                        Traceable Source Evidence ({displayedEdition.evidenceManifest.evidenceReferences.length})
-                      </span>
-                      {displayedEdition.evidenceManifest.evidenceReferences.length === 0 ? (
-                        <p className="font-sans text-xs text-nous-subtle">
-                          No eligible artifacts observed in this window.
-                        </p>
-                      ) : (
-                        <div className="border border-nous-border divide-y divide-nous-border max-h-72 overflow-y-auto">
-                          {displayedEdition.evidenceManifest.evidenceReferences.map((ref) => {
-                            const zine = zineById.get(ref.artifactId);
-                            return (
-                              <div
-                                key={ref.artifactId}
-                                className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-nous-base/40"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                    {zine && onSelectZine ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => onSelectZine(zine)}
-                                        className="font-serif italic text-sm text-nous-text underline underline-offset-4 hover:text-[#6E1E24] dark:hover:text-[#D799A1] cursor-pointer text-left"
-                                      >
-                                        {ref.title}
-                                      </button>
-                                    ) : ref.sourceUrl && isSafeHttpUrl(ref.sourceUrl) ? (
-                                      <a
-                                        href={ref.sourceUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 font-serif italic text-sm text-nous-text underline underline-offset-4 hover:text-[#6E1E24] dark:hover:text-[#D799A1]"
-                                      >
-                                        <span>{ref.title}</span>
-                                        <ExternalLink size={10} />
-                                      </a>
-                                    ) : (
-                                      <span className="font-serif italic text-sm text-nous-text">
-                                        {ref.title}
-                                      </span>
-                                    )}
-                                    <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
-                                      {ref.artifactType.replace(/_/g, ' ')}
-                                    </span>
-                                    {ref.mimiInfluenced && (
-                                      <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#6E1E24] dark:text-[#D799A1]">
-                                        Mimi-Influenced
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="font-mono text-[9.5px] text-nous-subtle tabular-nums">
-                                    {ref.provenanceType.replace(/_/g, ' ')} ·{' '}
-                                    {formatShortDate(ref.observedAt)}
+                                  <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                                    {item.movementOrContext}
+                                  </p>
+                                  <p className="font-sans text-xs leading-relaxed text-nous-subtle">
+                                    {item.explanation}
                                   </p>
                                 </div>
-
-                                {canCurateCurrentScope && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleWithdrawSource(ref.artifactId)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 border border-nous-border hover:border-[#6E1E24] font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle hover:text-[#6E1E24] dark:hover:text-[#D799A1] whitespace-nowrap cursor-pointer"
-                                  >
-                                    <Trash2 size={10} />
-                                    <span>Withdraw</span>
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })}
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      )}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
+
+                {/* 07 · THE LEDGER */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenSections((prev) => ({ ...prev, ledger: !prev.ledger }))
+                    }
+                    aria-expanded={openSections.ledger}
+                    className="w-full px-6 py-3.5 flex items-center justify-between text-left hover:bg-nous-base/40 transition-colors cursor-pointer"
+                  >
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#C48B92]">
+                        07 · THE LEDGER
+                      </span>
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
+                        {displayedEdition.evidenceManifest.eligibleArtifactCount} artifacts ·{' '}
+                        {displayedEdition.evidenceManifest.distinctContributorCount} contributor(s) ·{' '}
+                        {displayedEdition.evidenceManifest.externalSourceCount} external
+                      </span>
+                    </div>
+                    {openSections.ledger ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
+
+                  {openSections.ledger && (
+                    <div className="px-6 pb-6 pt-2 space-y-5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 rounded-2xl border border-nous-border/70 divide-y sm:divide-y-0 sm:divide-x divide-nous-border/60 bg-nous-base/40 overflow-hidden">
+                        <div className="p-3">
+                          <span className="block font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle">
+                            Eligible Artifacts
+                          </span>
+                          <span className="font-mono text-lg text-nous-text tabular-nums">
+                            {displayedEdition.evidenceManifest.eligibleArtifactCount}
+                          </span>
+                        </div>
+                        <div className="p-3">
+                          <span className="block font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle">
+                            Contributors
+                          </span>
+                          <span className="font-mono text-lg text-nous-text tabular-nums">
+                            {displayedEdition.evidenceManifest.distinctContributorCount}
+                          </span>
+                        </div>
+                        <div className="p-3">
+                          <span className="block font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle">
+                            Internal / External
+                          </span>
+                          <span className="font-mono text-lg text-nous-text tabular-nums">
+                            {displayedEdition.evidenceManifest.internalArtifactCount} /{' '}
+                            {displayedEdition.evidenceManifest.externalSourceCount}
+                          </span>
+                        </div>
+                        <div className="p-3">
+                          <span className="block font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle">
+                            Excluded AI
+                          </span>
+                          <span className="font-mono text-lg text-nous-text tabular-nums">
+                            {displayedEdition.evidenceManifest.excludedUnreviewedAiCount}
+                          </span>
+                        </div>
+                        <div className="p-3">
+                          <span className="block font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle">
+                            Deduped Lineages
+                          </span>
+                          <span className="font-mono text-lg text-nous-text tabular-nums">
+                            {displayedEdition.evidenceManifest.deduplicatedLineageCount}
+                          </span>
+                        </div>
+                        <div className="p-3">
+                          <span className="block font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle">
+                            Mimi-Influenced
+                          </span>
+                          <span className="font-mono text-lg text-nous-text tabular-nums">
+                            {displayedEdition.evidenceManifest.mimiInfluencedArtifactCount}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid md:grid-cols-2 gap-5">
+                        <div className="space-y-2">
+                          <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
+                            Scoring Weights ({displayedEdition.evidenceManifest.scoringVersion})
+                          </span>
+                          <div className="space-y-1 font-mono text-[10.5px] text-nous-text tabular-nums">
+                            <div className="flex justify-between">
+                              <span>Motif Recurrence</span>
+                              <span>
+                                {Math.round(
+                                  displayedEdition.evidenceManifest.scoringWeights.motifRecurrence * 100
+                                )}
+                                %
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>Recent Normalized Growth</span>
+                              <span>
+                                {Math.round(
+                                  displayedEdition.evidenceManifest.scoringWeights
+                                    .recentNormalizedGrowth * 100
+                                )}
+                                %
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>Contributor Diversity</span>
+                              <span>
+                                {Math.round(
+                                  displayedEdition.evidenceManifest.scoringWeights
+                                    .contributorDiversity * 100
+                                )}
+                                %
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>Documented Cultural Relevance</span>
+                              <span>
+                                {Math.round(
+                                  displayedEdition.evidenceManifest.scoringWeights
+                                    .documentedCulturalRelevance * 100
+                                )}
+                                %
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>Editorial Novelty</span>
+                              <span>
+                                {Math.round(
+                                  displayedEdition.evidenceManifest.scoringWeights.editorialNovelty *
+                                    100
+                                )}
+                                %
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
+                            Scope & Integrity Rules
+                          </span>
+                          <ul className="space-y-1 font-sans text-xs text-nous-subtle">
+                            {displayedEdition.evidenceManifest.inclusionCriteria.map((c, i) => (
+                              <li key={`inc_${i}`}>+ {c}</li>
+                            ))}
+                            {displayedEdition.evidenceManifest.exclusionCriteria.map((c, i) => (
+                              <li key={`exc_${i}`}>− {c}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
+                          Traceable Evidence ({displayedEdition.evidenceManifest.evidenceReferences.length})
+                        </span>
+                        {displayedEdition.evidenceManifest.evidenceReferences.length === 0 ? (
+                          <p className="font-sans text-xs text-nous-subtle">
+                            No eligible artifacts observed in this window.
+                          </p>
+                        ) : (
+                          <div className="rounded-2xl border border-nous-border/70 divide-y divide-nous-border/60 max-h-64 overflow-y-auto">
+                            {displayedEdition.evidenceManifest.evidenceReferences.map((ref) => {
+                              const zine = zineById.get(ref.artifactId);
+                              return (
+                                <div
+                                  key={ref.artifactId}
+                                  className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-nous-base/40"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                      {zine && onSelectZine ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => onSelectZine(zine)}
+                                          className="font-serif italic text-sm text-nous-text underline underline-offset-4 hover:text-[#6E1E24] dark:hover:text-[#C48B92] cursor-pointer text-left"
+                                        >
+                                          {ref.title}
+                                        </button>
+                                      ) : ref.sourceUrl && isSafeHttpUrl(ref.sourceUrl) ? (
+                                        <a
+                                          href={ref.sourceUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 font-serif italic text-sm text-nous-text underline underline-offset-4 hover:text-[#6E1E24] dark:hover:text-[#C48B92]"
+                                        >
+                                          <span>{ref.title}</span>
+                                          <ExternalLink size={10} />
+                                        </a>
+                                      ) : (
+                                        <span className="font-serif italic text-sm text-nous-text">
+                                          {ref.title}
+                                        </span>
+                                      )}
+                                      <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                                        {ref.artifactType.replace(/_/g, ' ')}
+                                      </span>
+                                    </div>
+                                    <p className="font-mono text-[9.5px] text-nous-subtle tabular-nums">
+                                      {ref.provenanceType.replace(/_/g, ' ')} ·{' '}
+                                      {formatShortDate(ref.observedAt)}
+                                    </p>
+                                  </div>
+
+                                  {canCurateCurrentScope && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleWithdrawSource(ref.artifactId)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-nous-border hover:border-[#6E1E24] font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle hover:text-[#6E1E24] dark:hover:text-[#C48B92] whitespace-nowrap cursor-pointer"
+                                    >
+                                      <Trash2 size={10} />
+                                      <span>Withdraw</span>
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -2034,10 +1765,10 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
               VIEW B: THE ALMANAC (Versioned Archive & 2-Edition Comparison)
               ================================================================= */}
           {panelMode === 'almanac' && (
-            <div className="p-5 sm:p-6 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-nous-border pb-4">
+            <div className="p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-nous-border/60 pb-4">
                 <div>
-                  <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E1E24] dark:text-[#D799A1]">
+                  <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#C48B92]">
                     THE ALMANAC · HISTORICAL SYNTHESIS ARCHIVE
                   </span>
                   <h3 className="font-serif italic text-2xl text-nous-text mt-1">
@@ -2049,7 +1780,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                     type="button"
                     disabled={isSynthesizing}
                     onClick={handleRunLiveSynthesis}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-nous-text bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-[0.18em] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-[0.16em] whitespace-nowrap cursor-pointer disabled:opacity-50"
                   >
                     {isSynthesizing ? (
                       <Loader2 size={12} className="animate-spin" />
@@ -2062,13 +1793,9 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
               </div>
 
               {almanacEditions.length === 0 ? (
-                <div className="p-6 border border-dashed border-nous-border text-center space-y-3">
+                <div className="p-6 rounded-2xl border border-dashed border-nous-border text-center space-y-3">
                   <p className="font-serif italic text-xl text-nous-subtle">
                     No editions have been archived in The Almanac for {SCOPE_META[scope].shortLabel} yet.
-                  </p>
-                  <p className="font-sans text-xs text-nous-subtle max-w-lg mx-auto">
-                    Save a deterministic baseline or synthesize a live editorial draft to begin
-                    tracking aesthetic evolution across seasons.
                   </p>
                   <button
                     type="button"
@@ -2078,27 +1805,26 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                       setActiveEditionId(deterministicBaseline.id);
                       showNotice(`Archived ${deterministicBaseline.edition} in The Almanac.`);
                     }}
-                    className="px-4 py-2 border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.18em] text-nous-text cursor-pointer"
+                    className="px-4 py-2 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text cursor-pointer"
                   >
                     Archive Current Baseline
                   </button>
                 </div>
               ) : (
                 <>
-                  {/* Historical Editions List */}
-                  <div className="border border-nous-border divide-y divide-nous-border">
+                  <div className="rounded-2xl border border-nous-border/70 divide-y divide-nous-border/60 overflow-hidden">
                     {almanacEditions.map((ed) => {
                       const isCurrent = displayedEdition.id === ed.id;
                       return (
                         <div
                           key={ed.id}
                           className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                            isCurrent ? 'bg-nous-base/70' : 'bg-nous-surface'
+                            isCurrent ? 'bg-nous-base/60' : 'bg-nous-surface'
                           }`}
                         >
                           <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[10px] uppercase tracking-[0.18em]">
-                              <span className="text-[#6E1E24] dark:text-[#D799A1]">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[9.5px] uppercase tracking-[0.16em]">
+                              <span className="text-[#6E1E24] dark:text-[#C48B92]">
                                 {ed.edition}
                               </span>
                               <span className="text-nous-border">·</span>
@@ -2118,7 +1844,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                               {ed.activeCurrent.title}
                             </h4>
                             <p className="font-sans text-xs text-nous-subtle line-clamp-1">
-                              Mandate: {ed.curatorialMandate.proposition}
+                              {ed.curatorialMandate.proposition}
                             </p>
                           </div>
 
@@ -2129,7 +1855,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                                 setActiveEditionId(ed.id);
                                 setPanelMode('current');
                               }}
-                              className="px-3 py-1.5 border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text whitespace-nowrap cursor-pointer"
+                              className="px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-text whitespace-nowrap cursor-pointer"
                             >
                               Inspect Folio
                             </button>
@@ -2137,7 +1863,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                               <button
                                 type="button"
                                 onClick={() => handleApproveEdition(ed)}
-                                className="px-3 py-1.5 border border-[#6E1E24] bg-[#6E1E24] text-white font-mono text-[9.5px] uppercase tracking-[0.16em] whitespace-nowrap cursor-pointer"
+                                className="px-3 py-1.5 rounded-xl bg-[#6E1E24] text-white font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap cursor-pointer"
                               >
                                 Approve
                               </button>
@@ -2148,13 +1874,12 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                     })}
                   </div>
 
-                  {/* Two-Edition Side-by-Side Comparison */}
                   {almanacEditions.length >= 2 && (
-                    <div className="border border-nous-border p-5 bg-nous-base/40 space-y-4">
+                    <div className="rounded-2xl border border-nous-border/70 p-5 bg-nous-base/40 space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="flex items-center gap-2">
-                          <GitCompare size={14} className="text-[#6E1E24] dark:text-[#D799A1]" />
-                          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text">
+                          <GitCompare size={14} className="text-[#6E1E24] dark:text-[#C48B92]" />
+                          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-text">
                             Two-Edition Comparison
                           </span>
                         </div>
@@ -2163,11 +1888,11 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                             aria-label="Older edition"
                             value={compareOlderId}
                             onChange={(e) => setCompareOlderId(e.target.value)}
-                            className="px-2.5 py-1.5 border border-nous-border bg-nous-surface text-nous-text font-mono text-[10px]"
+                            className="px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-mono text-[10px]"
                           >
                             {almanacEditions.map((ed) => (
                               <option key={ed.id} value={ed.id}>
-                                Earlier: {ed.edition} · {ed.activeCurrent.title.slice(0, 28)}
+                                Earlier: {ed.edition} · {ed.activeCurrent.title.slice(0, 26)}
                               </option>
                             ))}
                           </select>
@@ -2176,11 +1901,11 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                             aria-label="Newer edition"
                             value={compareNewerId}
                             onChange={(e) => setCompareNewerId(e.target.value)}
-                            className="px-2.5 py-1.5 border border-nous-border bg-nous-surface text-nous-text font-mono text-[10px]"
+                            className="px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-mono text-[10px]"
                           >
                             {almanacEditions.map((ed) => (
                               <option key={ed.id} value={ed.id}>
-                                Later: {ed.edition} · {ed.activeCurrent.title.slice(0, 28)}
+                                Later: {ed.edition} · {ed.activeCurrent.title.slice(0, 26)}
                               </option>
                             ))}
                           </select>
@@ -2192,9 +1917,9 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                           <p className="font-serif italic text-base text-nous-text">
                             {editionComparison.mandateShiftSummary}
                           </p>
-                          <div className="grid sm:grid-cols-3 gap-4 border-t border-nous-border pt-4">
+                          <div className="grid sm:grid-cols-3 gap-4 border-t border-nous-border/60 pt-4">
                             <div>
-                              <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#6E1E24] dark:text-[#D799A1]">
+                              <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#6E1E24] dark:text-[#C48B92]">
                                 Emerged ({editionComparison.emerged.length})
                               </span>
                               <p className="mt-1 font-sans text-xs text-nous-text">
@@ -2204,7 +1929,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                               </p>
                             </div>
                             <div>
-                              <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-text">
+                              <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text">
                                 Persisted ({editionComparison.persisted.length})
                               </span>
                               <p className="mt-1 font-sans text-xs text-nous-text">
@@ -2214,7 +1939,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                               </p>
                             </div>
                             <div>
-                              <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
+                              <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
                                 Declined ({editionComparison.declined.length})
                               </span>
                               <p className="mt-1 font-sans text-xs text-nous-subtle">
@@ -2224,44 +1949,6 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                               </p>
                             </div>
                           </div>
-
-                          <div className="grid sm:grid-cols-2 gap-4 border-t border-nous-border pt-4 text-xs">
-                            <div>
-                              <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
-                                Originated Inside Mimi
-                              </span>
-                              <p className="mt-1 font-sans text-nous-text">
-                                {editionComparison.originatedInMimi.length > 0
-                                  ? editionComparison.originatedInMimi.join(' · ')
-                                  : 'None'}
-                              </p>
-                            </div>
-                            <div>
-                              <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
-                                Originated / Backed by External Research
-                              </span>
-                              <p className="mt-1 font-sans text-nous-text">
-                                {editionComparison.originatedFromExternalResearch.length > 0
-                                  ? editionComparison.originatedFromExternalResearch.join(' · ')
-                                  : 'None'}
-                              </p>
-                            </div>
-                          </div>
-
-                          {editionComparison.changedMeaning.length > 0 && (
-                            <div className="border-t border-nous-border pt-4 space-y-2">
-                              <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
-                                Changed Meaning Across Editions
-                              </span>
-                              {editionComparison.changedMeaning.map((cm, idx) => (
-                                <p key={idx} className="font-sans text-xs text-nous-text">
-                                  <strong className="font-serif italic">{cm.term}:</strong>{' '}
-                                  <span className="text-nous-subtle">{cm.olderContext}</span> →{' '}
-                                  <span>{cm.newerContext}</span>
-                                </p>
-                              ))}
-                            </div>
-                          )}
                         </div>
                       ) : (
                         <p className="font-sans text-xs text-nous-subtle">
@@ -2280,11 +1967,10 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
               VIEW C: CURATOR DESK (Governance, Weights, Cluster Ops, Telemetry)
               ================================================================= */}
           {panelMode === 'curator' && canCurateCurrentScope && (
-            <div className="p-5 sm:p-6 space-y-6">
-              {/* Top Governance Row */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-nous-border pb-4">
+            <div className="p-6 space-y-6">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-nous-border/60 pb-4">
                 <div>
-                  <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E1E24] dark:text-[#D799A1]">
+                  <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#C48B92]">
                     CURATOR DESK · GOVERNANCE & METHODOLOGY
                   </span>
                   <h3 className="font-serif italic text-2xl text-nous-text mt-1">
@@ -2296,7 +1982,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                     type="button"
                     disabled={isSynthesizing}
                     onClick={handleRunLiveSynthesis}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-nous-text bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-[0.16em] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-[0.14em] whitespace-nowrap cursor-pointer disabled:opacity-50"
                   >
                     {isSynthesizing ? (
                       <Loader2 size={12} className="animate-spin" />
@@ -2308,71 +1994,35 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                   <button
                     type="button"
                     onClick={openFramingEditor}
-                    className="px-3.5 py-2 border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text whitespace-nowrap cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.14em] text-nous-text whitespace-nowrap cursor-pointer"
                   >
                     Edit Framing
                   </button>
                   <button
                     type="button"
                     onClick={() => handleApproveEdition(displayedEdition)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#6E1E24] bg-[#6E1E24] text-white font-mono text-[10px] uppercase tracking-[0.16em] whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#6E1E24] text-white font-mono text-[10px] uppercase tracking-[0.14em] whitespace-nowrap cursor-pointer"
                   >
                     <ShieldCheck size={12} />
-                    <span>Approve Edition</span>
+                    <span>Approve</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleRejectEdition(displayedEdition)}
-                    className="px-3 py-2 border border-nous-border bg-nous-surface hover:border-[#6E1E24] font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle hover:text-[#6E1E24] dark:hover:text-[#D799A1] whitespace-nowrap cursor-pointer"
+                    className="px-3 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-[#6E1E24] font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle hover:text-[#6E1E24] dark:hover:text-[#C48B92] whitespace-nowrap cursor-pointer"
                   >
                     Reject
                   </button>
                 </div>
               </div>
 
-              {/* Draft vs Approved Preview */}
-              <div className="grid md:grid-cols-2 gap-4">
-                <div className="p-4 border border-nous-border bg-nous-base/40 space-y-1.5">
-                  <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
-                    Currently Inspected ({displayedEdition.status.replace(/_/g, ' ')})
-                  </span>
-                  <h4 className="font-serif italic text-lg text-nous-text">
-                    {displayedEdition.activeCurrent.title}
-                  </h4>
-                  <p className="font-sans text-xs text-nous-subtle line-clamp-2">
-                    {displayedEdition.activeCurrent.thesis}
-                  </p>
-                </div>
-                <div className="p-4 border border-nous-border bg-nous-surface space-y-1.5">
-                  <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#6E1E24] dark:text-[#D799A1]">
-                    Last Approved Edition (Preserved Fallback)
-                  </span>
-                  {latestApprovedEdition ? (
-                    <>
-                      <h4 className="font-serif italic text-lg text-nous-text">
-                        {latestApprovedEdition.edition} · {latestApprovedEdition.activeCurrent.title}
-                      </h4>
-                      <p className="font-mono text-[10px] text-nous-subtle">
-                        Approved {latestApprovedEdition.approvedAt ? formatShortDate(latestApprovedEdition.approvedAt) : '—'} by{' '}
-                        {latestApprovedEdition.approvedBy || 'Curator'}
-                      </p>
-                    </>
-                  ) : (
-                    <p className="font-sans text-xs text-nous-subtle">
-                      No edition approved yet for {SCOPE_META[scope].shortLabel}.
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Editorial Framing Form (when toggled open) */}
               {isEditingFraming && (
                 <form
                   onSubmit={handleSaveFramingEdit}
-                  className="p-5 border border-[#6E1E24]/50 bg-nous-base/60 space-y-4"
+                  className="p-5 rounded-2xl border border-[#6E1E24]/40 bg-nous-base/60 space-y-4"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#D799A1]">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#6E1E24] dark:text-[#C48B92]">
                       Curator Framing Override (Logged to Audit Trail)
                     </span>
                     <button
@@ -2385,7 +2035,7 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                   </div>
                   <div className="grid md:grid-cols-2 gap-4">
                     <label className="space-y-1 block">
-                      <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
                         Active Current Title
                       </span>
                       <input
@@ -2394,11 +2044,11 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                         onChange={(e) =>
                           setFramingForm((prev) => ({ ...prev, title: e.target.value }))
                         }
-                        className="w-full px-3 py-2 border border-nous-border bg-nous-surface text-sm text-nous-text"
+                        className="w-full px-3 py-2 rounded-xl border border-nous-border bg-nous-surface text-sm text-nous-text"
                       />
                     </label>
                     <label className="space-y-1 block">
-                      <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
                         Editorial Critique Headline
                       </span>
                       <input
@@ -2410,13 +2060,13 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                             critiqueHeadline: e.target.value,
                           }))
                         }
-                        className="w-full px-3 py-2 border border-nous-border bg-nous-surface text-sm text-nous-text"
+                        className="w-full px-3 py-2 rounded-xl border border-nous-border bg-nous-surface text-sm text-nous-text"
                       />
                     </label>
                   </div>
                   <label className="space-y-1 block">
-                    <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
-                      Active Current Thesis
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                      Active Current Summary
                     </span>
                     <textarea
                       rows={2}
@@ -2424,11 +2074,11 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                       onChange={(e) =>
                         setFramingForm((prev) => ({ ...prev, thesis: e.target.value }))
                       }
-                      className="w-full px-3 py-2 border border-nous-border bg-nous-surface text-xs text-nous-text"
+                      className="w-full px-3 py-2 rounded-xl border border-nous-border bg-nous-surface text-xs text-nous-text"
                     />
                   </label>
                   <label className="space-y-1 block">
-                    <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
                       Editorial Critique Summary
                     </span>
                     <textarea
@@ -2437,12 +2087,12 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                       onChange={(e) =>
                         setFramingForm((prev) => ({ ...prev, critiqueSummary: e.target.value }))
                       }
-                      className="w-full px-3 py-2 border border-nous-border bg-nous-surface text-xs text-nous-text"
+                      className="w-full px-3 py-2 rounded-xl border border-nous-border bg-nous-surface text-xs text-nous-text"
                     />
                   </label>
                   <label className="space-y-1 block">
-                    <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
-                      Curatorial Mandate Proposition
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                      Curatorial Mandate
                     </span>
                     <input
                       type="text"
@@ -2453,20 +2103,20 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                           mandateProposition: e.target.value,
                         }))
                       }
-                      className="w-full px-3 py-2 border border-nous-border bg-nous-surface text-sm text-nous-text"
+                      className="w-full px-3 py-2 rounded-xl border border-nous-border bg-nous-surface text-sm text-nous-text"
                     />
                   </label>
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => setIsEditingFraming(false)}
-                      className="px-3.5 py-2 border border-nous-border font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle cursor-pointer"
+                      className="px-3.5 py-2 rounded-xl border border-nous-border font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle cursor-pointer"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="px-4 py-2 border border-nous-text bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-[0.16em] cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-[0.14em] cursor-pointer"
                     >
                       Save Framing Edit
                     </button>
@@ -2474,21 +2124,19 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                 </form>
               )}
 
-              {/* Scoring Weights & Cluster Operations */}
-              <div className="grid lg:grid-cols-2 gap-6">
-                {/* 5 Scoring Weight Controls */}
-                <div className="p-4 border border-nous-border bg-nous-surface space-y-3">
+              <div className="grid lg:grid-cols-2 gap-5">
+                <div className="p-4 rounded-2xl border border-nous-border/70 bg-nous-surface space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-nous-text">
                       <Scale size={12} />
-                      <span>Scoring Weights (Total {totalWeightPercent}%)</span>
+                      <span>Scoring Weights ({totalWeightPercent}%)</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => setWeights(DEFAULT_SEASONAL_SCORING_WEIGHTS)}
                       className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text underline cursor-pointer"
                     >
-                      Reset 25/25/20/15/15
+                      Reset
                     </button>
                   </div>
                   <div className="space-y-2.5">
@@ -2517,24 +2165,18 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                   </div>
                 </div>
 
-                {/* Merge / Split Clusters */}
-                <div className="p-4 border border-nous-border bg-nous-surface space-y-4">
-                  <span className="block font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text">
+                <div className="p-4 rounded-2xl border border-nous-border/70 bg-nous-surface space-y-4">
+                  <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-nous-text">
                     Cluster Governance (Merge / Split)
                   </span>
-
-                  {/* Merge */}
                   <div className="space-y-2">
-                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
-                      Merge Cluster Into Target
-                    </span>
                     <div className="grid sm:grid-cols-2 gap-2">
                       <select
                         value={mergeSourceLabel}
                         onChange={(e) => setMergeSourceLabel(e.target.value)}
-                        className="px-2.5 py-1.5 border border-nous-border bg-nous-base text-xs text-nous-text"
+                        className="px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-base text-xs text-nous-text"
                       >
-                        <option value="">Select source cluster…</option>
+                        <option value="">Source cluster…</option>
                         {quantitativePackage.clusters.map((c) => (
                           <option key={`src_${c.id}`} value={c.canonicalLabel}>
                             {c.canonicalLabel}
@@ -2544,9 +2186,9 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                       <select
                         value={mergeTargetLabel}
                         onChange={(e) => setMergeTargetLabel(e.target.value)}
-                        className="px-2.5 py-1.5 border border-nous-border bg-nous-base text-xs text-nous-text"
+                        className="px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-base text-xs text-nous-text"
                       >
-                        <option value="">Into target cluster…</option>
+                        <option value="">Into target…</option>
                         {quantitativePackage.clusters.map((c) => (
                           <option key={`tgt_${c.id}`} value={c.canonicalLabel}>
                             {c.canonicalLabel}
@@ -2558,22 +2200,18 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                       type="button"
                       disabled={!mergeSourceLabel || !mergeTargetLabel || mergeSourceLabel === mergeTargetLabel}
                       onClick={handleAddClusterMerge}
-                      className="px-3 py-1.5 border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text cursor-pointer disabled:opacity-40"
+                      className="px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-text cursor-pointer disabled:opacity-40"
                     >
                       Apply Merge
                     </button>
                   </div>
 
-                  {/* Split */}
-                  <div className="pt-3 border-t border-nous-border/70 space-y-2">
-                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
-                      Split Term Out of Cluster
-                    </span>
+                  <div className="pt-3 border-t border-nous-border/60 space-y-2">
                     <div className="grid sm:grid-cols-3 gap-2">
                       <select
                         value={splitClusterLabel}
                         onChange={(e) => setSplitClusterLabel(e.target.value)}
-                        className="px-2 py-1.5 border border-nous-border bg-nous-base text-xs text-nous-text"
+                        className="px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-base text-xs text-nous-text"
                       >
                         <option value="">Cluster…</option>
                         {quantitativePackage.clusters.map((c) => (
@@ -2587,21 +2225,21 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                         placeholder="Term to split"
                         value={splitTermInput}
                         onChange={(e) => setSplitTermInput(e.target.value)}
-                        className="px-2 py-1.5 border border-nous-border bg-nous-base text-xs text-nous-text"
+                        className="px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-base text-xs text-nous-text"
                       />
                       <input
                         type="text"
-                        placeholder="New cluster label"
+                        placeholder="New label"
                         value={splitNewLabel}
                         onChange={(e) => setSplitNewLabel(e.target.value)}
-                        className="px-2 py-1.5 border border-nous-border bg-nous-base text-xs text-nous-text"
+                        className="px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-base text-xs text-nous-text"
                       />
                     </div>
                     <button
                       type="button"
                       disabled={!splitClusterLabel || !splitTermInput.trim() || !splitNewLabel.trim()}
                       onClick={handleAddClusterSplit}
-                      className="px-3 py-1.5 border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text cursor-pointer disabled:opacity-40"
+                      className="px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-text cursor-pointer disabled:opacity-40"
                     >
                       Apply Split
                     </button>
@@ -2609,53 +2247,149 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                 </div>
               </div>
 
-              {/* Telemetry & Curator Audit Trail */}
-              <div className="grid md:grid-cols-2 gap-6 border-t border-nous-border pt-5">
-                <div className="space-y-2">
-                  <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
+              <div className="grid md:grid-cols-2 gap-5 border-t border-nous-border/60 pt-4">
+                <div className="space-y-1.5 font-mono text-[10px] text-nous-subtle tabular-nums">
+                  <span className="block uppercase tracking-[0.18em] text-nous-text">
                     Generation Telemetry
                   </span>
-                  <div className="font-mono text-[10.5px] text-nous-text space-y-1 tabular-nums">
-                    <p>Origin: {displayedEdition.generationTelemetry?.origin || 'deterministic_evidence_engine'}</p>
-                    <p>Model: {displayedEdition.modelVersion}</p>
-                    <p>Methodology: {displayedEdition.methodologyVersion} · Prompt {displayedEdition.promptVersion}</p>
-                    {displayedEdition.generationTelemetry?.latencyMs !== undefined && (
-                      <p>Latency: {displayedEdition.generationTelemetry.latencyMs}ms</p>
-                    )}
-                    {displayedEdition.generationTelemetry?.estimatedTokens !== undefined && (
-                      <p>Estimated Tokens: {displayedEdition.generationTelemetry.estimatedTokens}</p>
-                    )}
-                    {displayedEdition.generationTelemetry?.validationStrippedIds !== undefined && (
-                      <p>
-                        Unverified Citations Stripped:{' '}
-                        {displayedEdition.generationTelemetry.validationStrippedIds}
-                      </p>
-                    )}
-                  </div>
+                  <p>Origin: {displayedEdition.generationTelemetry?.origin || 'deterministic_evidence_engine'}</p>
+                  <p>Model: {displayedEdition.modelVersion}</p>
+                  {displayedEdition.generationTelemetry?.latencyMs !== undefined && (
+                    <p>Latency: {displayedEdition.generationTelemetry.latencyMs}ms</p>
+                  )}
                 </div>
-
-                <div className="space-y-2">
-                  <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
-                    Curator Audit Trail ({displayedEdition.curatorInterventions.length})
+                <div className="space-y-1.5">
+                  <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-nous-text">
+                    Audit Trail ({displayedEdition.curatorInterventions.length})
                   </span>
                   {displayedEdition.curatorInterventions.length === 0 ? (
-                    <p className="font-sans text-xs text-nous-subtle">
-                      No manual curator interventions recorded on this edition yet.
-                    </p>
+                    <p className="font-sans text-xs text-nous-subtle">No manual interventions yet.</p>
                   ) : (
-                    <ul className="space-y-1.5 max-h-40 overflow-y-auto">
+                    <ul className="space-y-1 max-h-32 overflow-y-auto text-xs text-nous-subtle">
                       {displayedEdition.curatorInterventions.map((rec) => (
-                        <li key={rec.id} className="font-sans text-xs text-nous-text">
-                          <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle mr-2">
-                            {formatShortDate(rec.timestamp)} · {rec.curatorLabel}
+                        <li key={rec.id}>
+                          <span className="font-mono text-[9.5px] text-nous-text mr-1.5">
+                            {formatShortDate(rec.timestamp)}
                           </span>
-                          <span>{rec.summary}</span>
+                          {rec.summary}
                         </li>
                       ))}
                     </ul>
                   )}
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* =================================================================
+              QUIET ROUNDED FOOTER CONTROL BAR (Scope · Window · Almanac · Desk)
+              ================================================================= */}
+          <div className="px-5 py-3.5 sm:px-6 bg-nous-base/50 border-t border-nous-border/60 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {(['stage_public', 'clique_collective', 'my_current'] as SeasonalScope[]).map(
+                (s) => {
+                  const active = scope === s;
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setScope(s)}
+                      className={`px-3 py-1 rounded-xl font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#6E1E24] text-white border-[#6E1E24] font-semibold'
+                          : 'bg-nous-surface text-nous-subtle border-nous-border/80 hover:text-nous-text'
+                      }`}
+                    >
+                      {SCOPE_META[s].shortLabel}
+                    </button>
+                  );
+                }
+              )}
+
+              <span className="text-nous-border mx-1" aria-hidden="true">·</span>
+
+              {WINDOW_OPTIONS.map((w) => {
+                const active = windowKey === w.key;
+                return (
+                  <button
+                    key={w.key}
+                    type="button"
+                    onClick={() => setWindowKey(w.key)}
+                    className={`px-2.5 py-1 rounded-xl font-mono text-[9.5px] uppercase tracking-[0.12em] tabular-nums whitespace-nowrap border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-nous-text text-nous-base border-nous-text font-semibold'
+                        : 'bg-nous-surface text-nous-subtle border-nous-border/80 hover:text-nous-text'
+                    }`}
+                  >
+                    {w.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPanelMode('current')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer ${
+                  panelMode === 'current'
+                    ? 'border-nous-text bg-nous-text text-nous-base'
+                    : 'border-nous-border/80 bg-nous-surface text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                <Compass size={11} />
+                <span>Synthesis</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanelMode('almanac')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer ${
+                  panelMode === 'almanac'
+                    ? 'border-nous-text bg-nous-text text-nous-base'
+                    : 'border-nous-border/80 bg-nous-surface text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                <Archive size={11} />
+                <span>Almanac ({almanacEditions.length})</span>
+              </button>
+              {canCurateCurrentScope && (
+                <button
+                  type="button"
+                  onClick={() => setPanelMode('curator')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-mono text-[9.5px] uppercase tracking-[0.14em] whitespace-nowrap transition-colors cursor-pointer ${
+                    panelMode === 'curator'
+                      ? 'border-nous-text bg-nous-text text-nous-base'
+                      : 'border-nous-border/80 bg-nous-surface text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <Sliders size={11} />
+                  <span>Curator Desk</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {windowKey === 'custom' && (
+            <div className="px-6 py-3 bg-nous-base/40 border-t border-nous-border/60 flex flex-wrap items-center gap-4 font-mono text-[10px] uppercase tracking-[0.14em]">
+              <span className="text-nous-subtle">Custom Period</span>
+              <label className="flex items-center gap-2 text-nous-text">
+                <span>From</span>
+                <input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(e) => setCustomStartDate(e.target.value)}
+                  className="px-2.5 py-1 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-mono text-xs"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-nous-text">
+                <span>To</span>
+                <input
+                  type="date"
+                  value={customEndDate}
+                  onChange={(e) => setCustomEndDate(e.target.value)}
+                  className="px-2.5 py-1 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-mono text-xs"
+                />
+              </label>
             </div>
           )}
         </div>

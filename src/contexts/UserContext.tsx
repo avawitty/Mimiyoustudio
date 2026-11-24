@@ -10,6 +10,13 @@ import {
   saveUserProfile,
   signInWithGoogle,
   linkGoogleAccount,
+  signInWithEmail,
+  signUpWithEmail,
+  requestPasswordReset,
+  requestEmailUpdate,
+  changeAccountPassword,
+  resendVerificationEmail,
+  signOutAccount,
 } from '../services/firebase';
 import { reconcileProfile, serializeProfile, writeSavedState } from '../services/userStatePersistence';
 import { migrateTailorIdentity } from '../services/tailorPersistence';
@@ -26,6 +33,7 @@ interface UserContextType {
     isAnonymous: boolean;
     email?: string | null;
     emailVerified?: boolean;
+    providerIds?: string[];
   } | null;
   profile: UserProfile | null;
   loading: boolean;
@@ -36,6 +44,13 @@ interface UserContextType {
   isOnboardingOpen: boolean;
   setIsOnboardingOpen: (open: boolean) => void;
   login: () => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<void>;
+  registerWithEmail: (email: string, password: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
+  updateAccountEmail: (newEmail: string, currentPassword?: string) => Promise<void>;
+  updateAccountPassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  resendEmailVerification: () => Promise<void>;
+  logout: () => Promise<void>;
   ghostLogin: (customHandle?: string) => Promise<void>;
   linkAccount: () => Promise<void>;
   isEnvironmentRestricted: boolean;
@@ -97,6 +112,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isAnonymous: boolean;
     email?: string | null;
     emailVerified?: boolean;
+    providerIds?: string[];
   } | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -185,6 +201,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           isAnonymous: fbUser.isAnonymous,
           email: fbUser.email,
           emailVerified: fbUser.emailVerified,
+          providerIds: fbUser.providerData.map((p) => p.providerId),
         });
         saveProfileLocally(normalized);
         setSyncStatus(next.syncStatus === 'local' || next.syncStatus === 'failed' ? 'local' : 'synced');
@@ -207,6 +224,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
             isAnonymous: fbUser.isAnonymous,
             email: fbUser.email,
             emailVerified: fbUser.emailVerified,
+            providerIds: fbUser.providerData.map((p) => p.providerId),
           });
           hydrationFailed.current = !retained;
           setSyncStatus('failed');
@@ -280,6 +298,44 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const loginWithEmail = async (email: string, password: string) => {
+    const guest = profileRef.current;
+    const result = await signInWithEmail(email, password);
+    if (guest?.uid.startsWith('ghost_')) {
+      await migrateTailorIdentity(guest.uid, result.user.uid);
+      await migrateWorkspaceIdentity(guest.uid, result.user.uid);
+    }
+  };
+
+  const registerWithEmail = async (email: string, password: string) => {
+    const guest = profileRef.current;
+    const result = await signUpWithEmail(email, password);
+    if (guest?.uid.startsWith('ghost_')) {
+      await migrateTailorIdentity(guest.uid, result.user.uid);
+      await migrateWorkspaceIdentity(guest.uid, result.user.uid);
+    }
+  };
+
+  const resetPassword = async (email: string) => {
+    await requestPasswordReset(email);
+  };
+
+  const updateAccountEmail = async (newEmail: string, currentPassword?: string) => {
+    await requestEmailUpdate(newEmail, currentPassword);
+  };
+
+  const updateAccountPassword = async (currentPassword: string, newPassword: string) => {
+    await changeAccountPassword(currentPassword, newPassword);
+  };
+
+  const resendEmailVerification = async () => {
+    await resendVerificationEmail();
+  };
+
+  const logout = async () => {
+    await signOutAccount();
+  };
+
   const ghostLogin = async (customHandle?: string) => {
     const existing = profileRef.current;
     const guest = existing?.uid.startsWith('ghost_')
@@ -287,7 +343,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       : createDefaultGhostProfile(customHandle);
     saveProfileLocally(guest);
     presentProfile(guest);
-    setUser({ uid: guest.uid, isAnonymous: true });
+    setUser({ uid: guest.uid, isAnonymous: true, providerIds: [] });
     setSyncStatus('local');
   };
 
@@ -320,6 +376,13 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isOnboardingOpen,
         setIsOnboardingOpen,
         login,
+        loginWithEmail,
+        registerWithEmail,
+        resetPassword,
+        updateAccountEmail,
+        updateAccountPassword,
+        resendEmailVerification,
+        logout,
         ghostLogin,
         linkAccount,
         isEnvironmentRestricted,

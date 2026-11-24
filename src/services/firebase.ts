@@ -3,10 +3,18 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  EmailAuthProvider,
   signInWithPopup,
   linkWithPopup,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  sendEmailVerification,
+  verifyBeforeUpdateEmail,
+  updatePassword,
+  signOut as firebaseSignOut,
 } from 'firebase/auth';
 import {
   initializeFirestore,
@@ -1475,12 +1483,157 @@ export const saveDossierToCloud = async (
   }
 };
 
+export function formatFirebaseAuthError(error: unknown): string {
+  const code = (error as { code?: string } | null)?.code || '';
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled. Please contact support.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Email or password is incorrect. You can also use Reset Password below.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Try signing in or resetting your password.';
+    case 'auth/weak-password':
+      return 'Password is too weak. Please use at least 8 characters.';
+    case 'auth/operation-not-allowed':
+      return 'Email & Password sign-in is not yet enabled in this Firebase project. Enable it under Firebase Console → Authentication → Sign-in method → Email/Password.';
+    case 'auth/requires-recent-login':
+      return 'For your security, please re-enter your current password or sign in again before changing your email or password.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a moment before trying again.';
+    case 'auth/popup-blocked':
+      return 'Sign-in popup was blocked by your browser. Please allow popups for this site and try again.';
+    case 'auth/popup-closed-by-user':
+      return 'Sign-in was canceled before completion.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not yet authorized in Firebase Authentication settings.';
+    case 'auth/network-request-failed':
+      return 'Network error while reaching Firebase Authentication. Check your connection and retry.';
+    default:
+      if (error instanceof Error && error.message) {
+        return error.message.replace(/^Firebase:\s*/i, '').replace(/\s*\(auth\/[^)]+\)\.?$/i, '').trim() || 'Authentication request failed.';
+      }
+      return 'Authentication request failed. Please try again.';
+  }
+}
+
 export async function signInWithEmail(email: string, pass: string) {
-  return signInWithEmailAndPassword(auth, email, pass);
+  try {
+    return await signInWithEmailAndPassword(auth, email.trim(), pass);
+  } catch (error) {
+    throw new Error(formatFirebaseAuthError(error));
+  }
 }
 
 export async function signUpWithEmail(email: string, pass: string) {
-  return createUserWithEmailAndPassword(auth, email, pass);
+  try {
+    const credential = await createUserWithEmailAndPassword(auth, email.trim(), pass);
+    try {
+      await sendEmailVerification(credential.user);
+    } catch {
+      // Non-fatal if verification email is rate-limited; user can resend from Identity Vault.
+    }
+    return credential;
+  } catch (error) {
+    throw new Error(formatFirebaseAuthError(error));
+  }
+}
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Please enter a valid email address.');
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail);
+  } catch (error) {
+    throw new Error(formatFirebaseAuthError(error));
+  }
+}
+
+export async function resendVerificationEmail(): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.email) {
+    throw new Error('Sign in with an account email before requesting verification.');
+  }
+  try {
+    await sendEmailVerification(currentUser);
+  } catch (error) {
+    throw new Error(formatFirebaseAuthError(error));
+  }
+}
+
+export async function requestEmailUpdate(
+  newEmail: string,
+  currentPassword?: string
+): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || currentUser.isAnonymous) {
+    throw new Error('Sign in to a cloud account before updating your email address.');
+  }
+  const cleanNewEmail = newEmail.trim();
+  if (!cleanNewEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanNewEmail)) {
+    throw new Error('Please enter a valid new email address.');
+  }
+  if (currentUser.email && currentUser.email.toLowerCase() === cleanNewEmail.toLowerCase()) {
+    throw new Error('That email address is already linked to your account.');
+  }
+
+  const providerIds = currentUser.providerData.map((p) => p.providerId);
+  const hasPasswordProvider = providerIds.includes('password');
+  const hasGoogleProvider = providerIds.includes('google.com');
+
+  try {
+    if (hasPasswordProvider && currentUser.email) {
+      if (!currentPassword) {
+        throw new Error('Please enter your current password to confirm this email change.');
+      }
+      const cred = EmailAuthProvider.credential(currentUser.email, currentPassword);
+      await reauthenticateWithCredential(currentUser, cred);
+    } else if (hasGoogleProvider) {
+      await reauthenticateWithPopup(currentUser, new GoogleAuthProvider());
+    }
+    await verifyBeforeUpdateEmail(currentUser, cleanNewEmail);
+  } catch (error) {
+    if (error instanceof Error && !('code' in error)) {
+      throw error;
+    }
+    throw new Error(formatFirebaseAuthError(error));
+  }
+}
+
+export async function changeAccountPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.email || currentUser.isAnonymous) {
+    throw new Error('Sign in with an email and password account to change your password.');
+  }
+  if (!currentPassword) {
+    throw new Error('Please enter your current password.');
+  }
+  if (newPassword.length < 8) {
+    throw new Error('New password must be at least 8 characters long.');
+  }
+  try {
+    const cred = EmailAuthProvider.credential(currentUser.email, currentPassword);
+    await reauthenticateWithCredential(currentUser, cred);
+    await updatePassword(currentUser, newPassword);
+  } catch (error) {
+    throw new Error(formatFirebaseAuthError(error));
+  }
+}
+
+export async function signOutAccount(): Promise<void> {
+  try {
+    await firebaseSignOut(auth);
+  } catch (error) {
+    throw new Error(formatFirebaseAuthError(error));
+  }
 }
 
 export async function generateApiKey(

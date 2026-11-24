@@ -407,18 +407,28 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
 
           {/* Right Column: Flex-1 Clean Action Icons Group with Desktop Inline Icons & Mobile Overflow */}
           <div className="flex-1 flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 min-w-0 relative">
-            {/* Desktop Only: Visitor Handle */}
+            {/* Desktop & Tablet: Direct Identity Vault Access */}
             <button
               type="button"
-              onClick={onOpenIdentityShare}
-              aria-label={`Open Identity Badge for @${userHandle}`}
-              title={`Visitor Identity: @${userHandle}`}
-              className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-nous-border bg-nous-panel text-nous-text hover:border-nous-text transition-colors shadow-2xs font-mono text-xs truncate max-w-[180px] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
+              data-testid="header-identity-vault-btn"
+              onClick={() => {
+                triggerHaptic('selection');
+                onResetAppState();
+                onSelectView('profile');
+              }}
+              aria-label={`Open Identity Vault for @${userHandle}`}
+              title={`Open Identity Vault (@${userHandle})`}
+              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full border transition-colors shadow-2xs font-mono text-xs truncate max-w-[190px] cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                activeView === 'profile'
+                  ? 'border-[#109E6C] bg-[#109E6C]/12 text-[#0D7A53] dark:text-emerald-300'
+                  : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
+              }`}
             >
               {profile?.photoURL ? (
                 <img
                   src={profile.photoURL}
                   alt={userHandle}
+                  referrerPolicy="no-referrer"
                   className="w-4 h-4 rounded-full object-cover shrink-0 border border-[#109E6C]/50"
                 />
               ) : (
@@ -433,6 +443,37 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                 >
                   {headerTierEmoji}
                 </span>
+              )}
+            </button>
+
+            {/* Mobile: Direct 1-Tap Identity Vault Button */}
+            <button
+              type="button"
+              data-testid="mobile-header-identity-vault-btn"
+              onClick={() => {
+                triggerHaptic('selection');
+                setIsMobileOverflowOpen(false);
+                setIsDrawerOpen(false);
+                onResetAppState();
+                onSelectView('profile');
+              }}
+              aria-label="Open Identity Vault"
+              title={`Identity Vault (@${userHandle})`}
+              className={`sm:hidden w-8 h-8 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer overflow-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                activeView === 'profile'
+                  ? 'border-[#109E6C] bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300'
+                  : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
+              }`}
+            >
+              {profile?.photoURL ? (
+                <img
+                  src={profile.photoURL}
+                  alt={userHandle}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <User size={14} className="text-nous-text" />
               )}
             </button>
 
@@ -605,18 +646,37 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                     </button>
                   )}
 
-                  {/* Identity / User Profile */}
+                  {/* Identity Vault Direct Access */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileOverflowOpen(false);
+                      onResetAppState();
+                      onSelectView('profile');
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer border-t border-nous-border/50 pt-2.5 mt-1"
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      <User size={14} className="text-[#109E6C] shrink-0" />
+                      <span className="truncate">
+                        {isGhostEntry ? 'Identity Vault · Sign In' : 'Identity Vault'}
+                      </span>
+                    </span>
+                    <ArrowRight size={12} className="text-nous-subtle shrink-0" />
+                  </button>
+
+                  {/* Share Identity Card */}
                   <button
                     type="button"
                     onClick={() => {
                       setIsMobileOverflowOpen(false);
                       onOpenIdentityShare();
                     }}
-                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer border-t border-nous-border/50 pt-2 mt-1"
+                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-subtle hover:text-nous-text cursor-pointer"
                   >
                     <span className="flex items-center gap-2 truncate">
-                      <User size={14} />
-                      <span className="truncate">@{userHandle}</span>
+                      <Share2 size={13} className="shrink-0" />
+                      <span className="truncate">Share @{userHandle}</span>
                     </span>
                   </button>
                 </motion.div>
@@ -766,10 +826,6 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                       </div>
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span
-                            className="w-2 h-2 rounded-full animate-pulse"
-                            style={{ backgroundColor: 'var(--color-accent)' }}
-                          />
                           <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-nous-text">
                             VOICE ENGINE: MIMI::YOU
                           </span>
@@ -783,25 +839,56 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-nous-border/70">
-                      <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-nous-border/70">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <button
+                          type="button"
+                          data-testid="drawer-identity-vault-btn"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setIsDrawerOpen(false);
+                            onResetAppState();
+                            onSelectView('profile');
+                          }}
+                          title={`Open Identity Vault for @${userHandle}`}
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] transition-colors font-mono text-[10px] font-semibold min-w-0 max-w-full cursor-pointer"
+                        >
+                          {profile?.photoURL ? (
+                            <img
+                              src={profile.photoURL}
+                              alt={userHandle}
+                              referrerPolicy="no-referrer"
+                              className="w-4 h-4 rounded-full object-cover shrink-0 border border-[#109E6C]/50"
+                            />
+                          ) : (
+                            <User size={11} className="text-[#109E6C] shrink-0" />
+                          )}
+                          <span className="truncate">@{userHandle}</span>
+                          {headerTierEmoji && <span className="shrink-0">{headerTierEmoji}</span>}
+                          <span className="text-nous-subtle shrink-0">·</span>
+                          <span className="text-[#0D7A53] dark:text-[#109E6C] uppercase tracking-wider text-[9px] shrink-0 whitespace-nowrap">
+                            {isGhostEntry ? 'Vault · Sign In' : 'Vault'}
+                          </span>
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => {
                             setIsDrawerOpen(false);
                             onOpenIdentityShare();
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text transition-colors font-mono text-[10px] font-semibold truncate cursor-pointer"
+                          aria-label="Open Identity and Share Card"
+                          title="Share Identity Card"
+                          className="w-8 h-8 rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text hover:border-nous-text flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                         >
-                          <User size={11} className="text-nous-text shrink-0" />
-                          <span className="truncate">@{userHandle}</span>
-                          {headerTierEmoji && <span className="shrink-0">{headerTierEmoji}</span>}
+                          <Share2 size={12} />
                         </button>
+
                         {(hasActiveSovereignToken(user?.uid || profile?.uid || 'ghost_user') ||
                           (typeof window !== 'undefined' && Boolean(localStorage.getItem('mimi_active_sovereign_key_id')))) && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#109E6C]/20 border border-[#109E6C]/40 text-emerald-400 font-mono text-[8px] uppercase tracking-wider font-bold">
+                          <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 font-semibold whitespace-nowrap">
                             <Shield size={10} />
-                            MIMI KEY
+                            Mimi Key
                           </span>
                         )}
                       </div>

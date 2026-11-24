@@ -285,14 +285,11 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
           {/* Mimi Voice Engine Console */}
           <div className="p-4 rounded-2xl border border-nous-border bg-nous-surface space-y-3 shadow-2xs">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-[#109E6C] animate-pulse" />
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text">
-                  VOICE ENGINE: MIMI
-                </span>
-              </div>
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text">
+                VOICE ENGINE: MIMI
+              </span>
               <span className="font-mono text-[9px] uppercase tracking-widest text-[#0D7A53] dark:text-emerald-300">
-                24KHZ WAV // CHIC & INTELLIGENT
+                24KHZ WAV
               </span>
             </div>
 
@@ -300,29 +297,43 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
               “Hello darling, I’m Mimi. Not quite a muse, not quite a machine... Think of me as a private atelier for the things you cannot quite explain about yourself.”
             </p>
 
-            <button
-              type="button"
-              onClick={handleTestMimiVoice}
-              disabled={isLoadingMimi}
-              className="w-full py-2.5 px-4 rounded-full bg-nous-text text-nous-base font-sans text-[10px] font-semibold uppercase tracking-[0.22em] flex items-center justify-center gap-2 hover:opacity-95 transition-opacity"
-            >
-              {isLoadingMimi ? (
-                <>
-                  <Loader2 size={13} className="animate-spin text-[#109E6C]" />
-                  <span>LOADING SIGNATURE VOICE...</span>
-                </>
-              ) : isPlayingMimi ? (
-                <>
-                  <Square size={11} />
-                  <span>STOP MIMI’S INTRO (4:42)</span>
-                </>
-              ) : (
-                <>
-                  <Volume2 size={13} />
-                  <span>SAMPLE MIMI’S VOICE (4:42 INTRO)</span>
-                </>
-              )}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectView('profile');
+                  onClose();
+                }}
+                className="px-3.5 py-2.5 rounded-full border border-nous-border bg-nous-base text-nous-text hover:border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <User size={12} className="text-[#109E6C]" />
+                <span>Identity Vault</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleTestMimiVoice}
+                disabled={isLoadingMimi}
+                className="flex-1 py-2.5 px-4 rounded-full bg-nous-text text-nous-base font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:opacity-95 transition-opacity cursor-pointer"
+              >
+                {isLoadingMimi ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin text-[#109E6C]" />
+                    <span>LOADING...</span>
+                  </>
+                ) : isPlayingMimi ? (
+                  <>
+                    <Square size={11} />
+                    <span>STOP INTRO</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 size={13} />
+                    <span>SAMPLE VOICE</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           {/* Sonic Decoupling Ambient Logic */}

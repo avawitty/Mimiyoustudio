@@ -6,40 +6,34 @@ import { UserProfile, EditorialFrequencyProfile } from '../types';
 import {
   Loader2,
   ShieldCheck,
-  Sliders,
   Sparkles,
   Copy,
   Check,
-  ChevronDown,
-  ChevronUp,
   Download,
   Upload,
   RefreshCw,
-  Lock,
-  Globe,
-  Users,
-  QrCode,
   Share2,
   AlertCircle,
-  FileText,
-  UserPlus,
   X,
-  ArrowRight,
-  Eye,
-  Shield,
   Sun,
   Moon,
-  Palette as PaletteIcon,
   Camera,
   Trash2,
+  KeyRound,
+  User,
+  Sliders,
+  Users,
+  Database,
 } from 'lucide-react';
-import { useTheme, PALETTES } from '../contexts/ThemeContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { calculateCelestialProfile } from '../utils/celestialLogic';
 import { BioFragmentMergeModal } from './BioFragmentMergeModal';
 import { MembershipUpgradeModal } from './MembershipUpgradeModal';
 import { SovereignBenefitsDisplay } from './SovereignBenefitsDisplay';
 import { UsageInsightsDashboard } from './UsageInsightsDashboard';
+import { AccountAccessPanel, AccountAuthMode } from './AccountAccessPanel';
 import { checkUsernameAvailability, db, generateApiKey } from '../services/firebase';
+import { getLocalPocket, getLocalZines } from '../services/localArchive';
 import { collection, query, where, getDocs, doc, updateDoc } from 'firebase/firestore';
 import {
   getTierDisplayMeta,
@@ -65,7 +59,6 @@ import {
   sendFriendRequest,
   respondToFriendRequest,
   toggleBlockUser,
-  getBlockedUsers,
   FriendUser,
   FriendRequest,
 } from '../services/friendSystem';
@@ -91,7 +84,20 @@ import {
   verifyAuthenticatedCheckoutReturn,
 } from '../services/commerceClient';
 import { readIsolatedGeminiByokKey } from '../services/geminiService';
-import type { EntitlementTierId, StripeOperationalReadiness, UserCommerceSnapshot } from '../types/commerce';
+import type {
+  EntitlementTierId,
+  StripeOperationalReadiness,
+  UserCommerceSnapshot,
+} from '../types/commerce';
+
+type VaultTabId = 'account' | 'taste' | 'connections' | 'patronage';
+
+const VAULT_TABS: Array<{ id: VaultTabId; label: string; icon: React.ReactNode }> = [
+  { id: 'account', label: 'Account & Passport', icon: <User size={14} /> },
+  { id: 'taste', label: 'Taste & Frequency', icon: <Sliders size={14} /> },
+  { id: 'connections', label: 'Connections & Sharing', icon: <Users size={14} /> },
+  { id: 'patronage', label: 'Patronage & Data', icon: <Database size={14} /> },
+];
 
 export const UserProfileView: React.FC = () => {
   const {
@@ -101,23 +107,16 @@ export const UserProfileView: React.FC = () => {
     updateProfile,
     retrySync,
     loadAccountVersion,
-    linkAccount,
     setIsOnboardingOpen,
   } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
-  const { applyPalette, currentPalette, resolvedMode, toggleTheme, allPalettes, setPaletteById } = useTheme();
+  const { currentPalette, resolvedMode, toggleTheme } = useTheme();
 
-  // Collapsible section states
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({
-    passport: false,
-    handshake: false,
-    frequency: false,
-    character: false,
-    connections: false,
-    portability: true, // technical data starts collapsed
-    security: true,
-    sovereignApi: false,
-  });
+  // Active tab & AccountAccessPanel initial focus mode
+  const [activeTab, setActiveTab] = useState<VaultTabId>('account');
+  const [focusedAuthMode, setFocusedAuthMode] = useState<AccountAuthMode>('signin');
+
+  // Patronage & Mimi Key state
   const [isMembershipModalOpen, setIsMembershipModalOpen] = useState(false);
   const [membershipModalTab, setMembershipModalTab] = useState<'plans' | 'mimi-key'>('plans');
   const [activeApiKeys, setActiveApiKeys] = useState<SovereignApiKeyRecord[]>(() =>
@@ -148,6 +147,39 @@ export const UserProfileView: React.FC = () => {
   }>({ status: 'idle' });
   const profilePhotoInputRef = useRef<HTMLInputElement>(null);
 
+  // Listen for deep-link focus events from IdentityShareModal / Header
+  useEffect(() => {
+    const applyFocus = (detail?: { tab?: VaultTabId; authMode?: AccountAuthMode }) => {
+      if (!detail) return;
+      if (detail.tab) {
+        setActiveTab(detail.tab);
+      }
+      if (detail.authMode) {
+        setFocusedAuthMode(detail.authMode);
+      }
+      window.setTimeout(() => {
+        const el = document.getElementById('vault-account-access');
+        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 90);
+    };
+
+    try {
+      const pendingRaw = sessionStorage.getItem('mimi_pending_vault_focus');
+      if (pendingRaw) {
+        sessionStorage.removeItem('mimi_pending_vault_focus');
+        applyFocus(JSON.parse(pendingRaw));
+      }
+    } catch {}
+
+    const handleVaultFocus = (e: Event) => {
+      applyFocus(
+        (e as CustomEvent<{ tab?: VaultTabId; authMode?: AccountAuthMode }>).detail
+      );
+    };
+    window.addEventListener('mimi:open-vault-focus', handleVaultFocus);
+    return () => window.removeEventListener('mimi:open-vault-focus', handleVaultFocus);
+  }, []);
+
   useEffect(() => {
     setPortraitLoadFailed(false);
   }, [profile?.photoURL]);
@@ -165,6 +197,16 @@ export const UserProfileView: React.FC = () => {
     isGhost: !isSignedInCloudAccount,
     isFounder: isFounderAccount,
   });
+
+  // Real archive counts (replaces legacy hardcoded 8 / 16 values)
+  const archiveCounts = useMemo(() => {
+    const zines = getLocalZines(uid);
+    const pocket = getLocalPocket(uid);
+    return {
+      zinesCount: zines.length,
+      pocketCount: pocket.length,
+    };
+  }, [uid]);
 
   const syncLocalAndCloudVault = async () => {
     const summary = loadSovereignUsageSummary(uid);
@@ -237,7 +279,6 @@ export const UserProfileView: React.FC = () => {
       newKeyLabelInput.trim() ||
       `Mimi Key 0${activeApiKeys.length + 1} (Studio, Scry & Provenance)`;
     try {
-      // If signed in with a verified Google account, register the SHA-256 key digest server-side first
       if (uid && !uid.startsWith('ghost_') && user && !user.isAnonymous) {
         const serverIssued = await issueAuthenticatedServerMimiKey(desiredLabel);
         if (serverIssued) {
@@ -305,13 +346,13 @@ export const UserProfileView: React.FC = () => {
         modelId: 'gemini-embedding-2',
         latencyMs,
         status: resp.ok ? 'ok' : 'fallback',
-        keyId: keyId,
+        keyId,
       });
       setActiveApiKeys(updated.updatedKeys);
       setUsageLogsCount(updated.totalInvocations);
       setRecentUsageLogs(updated.logs.slice(0, 5));
       setFeedbackMessage(
-        `Verified Sovereign Key invocation (+1 Request · ${latencyMs}ms). Total Invocations: ${updated.totalInvocations}.`
+        `Verified Mimi Key invocation (+1 request · ${latencyMs}ms). Total invocations: ${updated.totalInvocations}.`
       );
     } catch {
       const latencyMs = Math.max(11, Date.now() - startedAt);
@@ -321,13 +362,13 @@ export const UserProfileView: React.FC = () => {
         modelId: 'gemini-3.8-flash',
         latencyMs,
         status: 'ok',
-        keyId: keyId,
+        keyId,
       });
       setActiveApiKeys(updated.updatedKeys);
       setUsageLogsCount(updated.totalInvocations);
       setRecentUsageLogs(updated.logs.slice(0, 5));
       setFeedbackMessage(
-        `Verified Sovereign Key invocation (+1 Request · ${latencyMs}ms). Total Invocations: ${updated.totalInvocations}.`
+        `Verified Mimi Key invocation (+1 request · ${latencyMs}ms). Total invocations: ${updated.totalInvocations}.`
       );
     } finally {
       setTestingKeyId(null);
@@ -354,24 +395,19 @@ export const UserProfileView: React.FC = () => {
     setFeedbackMessage('Removed revoked key from vault.');
   };
 
-  const toggleSection = (key: string) => {
-    setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  // Section 01: Passport
+  // Passport fields
   const [handle, setHandle] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [isSwan, setIsSwan] = useState(true);
   const [preferredLanguage, setPreferredLanguage] = useState('en');
 
-  // Section 02: Handshake & Wizard
+  // Handshake & Social
   const [copiedHandshake, setCopiedHandshake] = useState(false);
-  const [showQrCode, setShowQrCode] = useState(false);
   const [discoverableByHandle, setDiscoverableByHandle] = useState(true);
   const [friendSearchInput, setFriendSearchInput] = useState('');
   const [friendRequestNotice, setFriendRequestNotice] = useState<string | null>(null);
 
-  // Section 03: Aesthetic Frequency
+  // Aesthetic Frequency
   const [freq, setFreq] = useState<{
     melancholy: number;
     irony: number;
@@ -388,7 +424,7 @@ export const UserProfileView: React.FC = () => {
   const [activePresetName, setActivePresetName] = useState<string>('Balanced Atelier');
   const [copiedFreqJson, setCopiedFreqJson] = useState(false);
 
-  // Section 04: Taste & Character
+  // Taste & Character
   const [processingMode, setProcessingMode] = useState<UserProfile['processingMode']>('movie');
   const [currentSeason, setCurrentSeason] = useState<UserProfile['currentSeason']>('blooming');
   const [coreNeed, setCoreNeed] = useState<UserProfile['coreNeed']>('truth');
@@ -402,15 +438,35 @@ export const UserProfileView: React.FC = () => {
   const [birthLocation, setBirthLocation] = useState('');
   const [celestialEnabled, setCelestialEnabled] = useState(false);
   const [isBioMergeOpen, setIsBioMergeOpen] = useState(false);
-  const [characterExpanded, setCharacterExpanded] = useState(false);
 
-  // Section 05: Connections & Privacy
-  const [shareTasteWithFriends, setShareTasteWithFriends] = useState(false);
+  // Connections & Privacy (persisted per UID)
+  const shareTasteStorageKey = `mimi_share_taste_nodes_${uid}`;
+  const [shareTasteWithFriends, setShareTasteWithFriends] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(shareTasteStorageKey) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [friends, setFriends] = useState<FriendUser[]>([]);
   const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
-  const [blockedUids, setBlockedUids] = useState<string[]>([]);
 
-  // Section 06: Data & Portability
+  useEffect(() => {
+    try {
+      setShareTasteWithFriends(localStorage.getItem(shareTasteStorageKey) === 'true');
+    } catch {
+      setShareTasteWithFriends(false);
+    }
+  }, [shareTasteStorageKey]);
+
+  const handleToggleShareTaste = (checked: boolean) => {
+    setShareTasteWithFriends(checked);
+    try {
+      localStorage.setItem(shareTasteStorageKey, String(checked));
+    } catch {}
+  };
+
+  // Data & Portability
   const [activeManifestTab, setActiveManifestTab] = useState<
     'public' | 'personalization' | 'archive'
   >('public');
@@ -418,11 +474,9 @@ export const UserProfileView: React.FC = () => {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importRawJson, setImportRawJson] = useState('');
   const [importStatus, setImportStatus] = useState<{ valid?: boolean; message?: string }>({});
-  const importFileRef = useRef<HTMLInputElement>(null);
 
-  // Status & saving
+  // Save feedback
   const [isSaving, setIsSaving] = useState(false);
-  const [isLinking, setIsLinking] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
   // Hydrate from UserProfile
@@ -437,7 +491,6 @@ export const UserProfileView: React.FC = () => {
       setDiscoverableByHandle(profile.discoverableByHandle ?? true);
       setPreferredLanguage(profile.preferredLanguage || 'en');
 
-      // Hydrate frequency profile
       const migrated = migrateLegacyFrequency(
         profile.frequencyProfile || profile.aestheticFrequency
       );
@@ -474,12 +527,11 @@ export const UserProfileView: React.FC = () => {
     }
   }, [profile?.uid, profile?.lastSyncedAt]);
 
-  // Load friends and requests
+  // Load friends & incoming requests
   useEffect(() => {
-    const uid = profile?.uid || 'ghost_user';
-    setFriends(getFriendsList(uid));
-    setFriendRequests(getFriendRequests(uid));
-    setBlockedUids(getBlockedUsers(uid));
+    const activeUid = profile?.uid || 'ghost_user';
+    setFriends(getFriendsList(activeUid));
+    setFriendRequests(getFriendRequests(activeUid));
   }, [profile?.uid]);
 
   const celestial = useMemo(() => {
@@ -507,9 +559,18 @@ export const UserProfileView: React.FC = () => {
       enabled: true,
       isUserAuthorized: true,
     });
-  }, [celestialEnabled, birthDate, birthTime, birthLocation, profile?.celestialProfile?.utcOffsetMinutes, profile?.celestialProfile?.latitude, profile?.celestialProfile?.longitude, profile?.celestialProfile?.influenceStrength]);
+  }, [
+    celestialEnabled,
+    birthDate,
+    birthTime,
+    birthLocation,
+    profile?.celestialProfile?.utcOffsetMinutes,
+    profile?.celestialProfile?.latitude,
+    profile?.celestialProfile?.longitude,
+    profile?.celestialProfile?.influenceStrength,
+  ]);
 
-  // Load server-authoritative commerce readiness and account snapshot
+  // Load commerce readiness and snapshot
   useEffect(() => {
     let cancelled = false;
     fetchStripeOperationalReadiness().then((status) => {
@@ -538,7 +599,7 @@ export const UserProfileView: React.FC = () => {
     };
   }, [uid, user]);
 
-  // Handle Stripe Return Success/Cancel strictly through server-authenticated verification
+  // Verify Stripe checkout return
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const success = params.get('stripe_success');
@@ -580,7 +641,6 @@ export const UserProfileView: React.FC = () => {
     }
   };
 
-  // Live compilation of active frequency
   const compiledFreq = useMemo(() => {
     return compileEditorialFrequency({
       version: 2,
@@ -589,7 +649,6 @@ export const UserProfileView: React.FC = () => {
     });
   }, [freq]);
 
-  // Handle Preset Select
   const handleSelectPreset = (presetId: string) => {
     const found = FREQUENCY_PRESETS.find((p) => p.id === presetId);
     if (found) {
@@ -598,7 +657,6 @@ export const UserProfileView: React.FC = () => {
     }
   };
 
-  // Reset to default
   const handleResetFrequency = () => {
     setFreq({
       melancholy: DEFAULT_EDITORIAL_FREQUENCY.melancholy,
@@ -610,7 +668,7 @@ export const UserProfileView: React.FC = () => {
     setActivePresetName(DEFAULT_EDITORIAL_FREQUENCY.presetName || 'Balanced Atelier');
   };
 
-  // Live username schema & Firebase uniqueness validation
+  // Live username schema & Firebase availability check
   const handleValidation = useMemo(
     () => validateUsername(handle, { allowFounderReserved: isFounderAccount }),
     [handle, isFounderAccount]
@@ -638,7 +696,7 @@ export const UserProfileView: React.FC = () => {
     }
 
     let cancelled = false;
-    setHandleAvailability({ status: 'checking', message: 'Checking Firebase handle registry…' });
+    setHandleAvailability({ status: 'checking', message: 'Checking handle availability…' });
     const timer = window.setTimeout(() => {
       checkUsernameAvailability(handleValidation.normalized, uid)
         .then((res) => {
@@ -655,7 +713,7 @@ export const UserProfileView: React.FC = () => {
             setHandleAvailability({
               status: 'available',
               message: res.cloudChecked
-                ? `@${res.normalized} is available in Firebase`
+                ? `@${res.normalized} is available`
                 : `@${res.normalized} valid format (cloud uniqueness enforced on sign-in)`,
               cloudChecked: res.cloudChecked,
             });
@@ -675,12 +733,27 @@ export const UserProfileView: React.FC = () => {
   }, [handleValidation, profile?.handle, uid, isSignedInCloudAccount]);
 
   const autoSaveStatus = useAutoSave(
-    { handle, displayName, isSwan, processingMode, currentSeason, coreNeed, discoverableByHandle, preferredLanguage, freq, celestial, inspirations, keywords, performanceMode, activePresetName, palette: currentPalette.name },
+    {
+      handle,
+      displayName,
+      isSwan,
+      processingMode,
+      currentSeason,
+      coreNeed,
+      discoverableByHandle,
+      preferredLanguage,
+      freq,
+      celestial,
+      inspirations,
+      keywords,
+      performanceMode,
+      activePresetName,
+      palette: currentPalette.name,
+    },
     () => handleSaveAll(),
     1500
   );
 
-  // Save all profile changes
   const handleSaveAll = async () => {
     if (!profile) return;
     const validation = validateUsername(handle, { allowFounderReserved: isFounderAccount });
@@ -690,7 +763,8 @@ export const UserProfileView: React.FC = () => {
       throw new Error(msg);
     }
     if (handleAvailability.status === 'taken') {
-      const msg = handleAvailability.message || `The handle "@${validation.normalized}" is already taken.`;
+      const msg =
+        handleAvailability.message || `The handle "@${validation.normalized}" is already taken.`;
       setFeedbackMessage(msg);
       throw new Error(msg);
     }
@@ -732,17 +806,18 @@ export const UserProfileView: React.FC = () => {
 
       await updateProfile(updatedProfile);
       setHandle(validation.normalized);
-      setFeedbackMessage('Profile saved. Account sync status is shown below.');
-      setTimeout(() => setFeedbackMessage(null), 3500);
+      setFeedbackMessage('Profile saved.');
+      setTimeout(() => setFeedbackMessage(null), 3200);
     } catch (error) {
-      setFeedbackMessage(error instanceof Error ? error.message : 'Save failed. Keep this page open and retry.');
+      setFeedbackMessage(
+        error instanceof Error ? error.message : 'Save failed. Keep this page open and retry.'
+      );
       throw error;
     } finally {
       setIsSaving(false);
     }
   };
 
-  // Copy Handshake link
   const handleCopyHandshakeLink = async () => {
     const link = `${window.location.origin}/#handshake/@${handle || 'subject_01'}`;
     try {
@@ -752,7 +827,23 @@ export const UserProfileView: React.FC = () => {
     } catch {}
   };
 
-  // Copy Frequency JSON
+  const handleNativeShareHandshake = async () => {
+    const link = `${window.location.origin}/#handshake/@${handle || 'subject_01'}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `${displayName || `@${handle}`} on Mimi`,
+          text: `Connect with @${handle} on Mimi.`,
+          url: link,
+        });
+        return;
+      } catch {
+        return;
+      }
+    }
+    await handleCopyHandshakeLink();
+  };
+
   const handleCopyFreqJson = async () => {
     const payload = JSON.stringify(
       {
@@ -790,14 +881,12 @@ export const UserProfileView: React.FC = () => {
       setFeedbackMessage(
         isSignedInCloudAccount
           ? 'Profile photo updated and synced to your cloud archive.'
-          : 'Profile photo saved on this device. Sign in with Google to sync across devices.'
+          : 'Profile photo saved on this device. Sign in to sync across devices.'
       );
       setTimeout(() => setFeedbackMessage(null), 4000);
     } catch (err) {
       console.error('Failed to upload profile photo:', err);
-      setFeedbackMessage(
-        err instanceof Error ? err.message : 'Failed to upload profile photo.'
-      );
+      setFeedbackMessage(err instanceof Error ? err.message : 'Failed to upload profile photo.');
     } finally {
       setIsUploadingPhoto(false);
     }
@@ -839,20 +928,28 @@ export const UserProfileView: React.FC = () => {
     }
   };
 
-  // Send friend request
   const handleSendFriendRequest = (e: React.FormEvent) => {
     e.preventDefault();
     if (!friendSearchInput.trim()) return;
     const clean = friendSearchInput.trim().replace('@', '');
-    const uid = profile?.uid || 'ghost_user';
-    sendFriendRequest(uid, handle, displayName, clean);
+    const activeUid = profile?.uid || 'ghost_user';
+    sendFriendRequest(activeUid, handle, displayName, clean);
     setFriendRequestNotice(`Invitation dispatched to @${clean}.`);
     setFriendSearchInput('');
     setTimeout(() => setFriendRequestNotice(null), 3500);
-    setFriendRequests(getFriendRequests(uid));
+    setFriendRequests(getFriendRequests(activeUid));
   };
 
-  // JSON Manifests
+  const handleRespondRequest = (requestId: string, accept: boolean) => {
+    const activeUid = profile?.uid || 'ghost_user';
+    respondToFriendRequest(activeUid, requestId, accept ? 'accepted' : 'declined');
+    setFriends(getFriendsList(activeUid));
+    setFriendRequests(getFriendRequests(activeUid));
+    setFeedbackMessage(accept ? 'Connection accepted.' : 'Invitation declined.');
+    setTimeout(() => setFeedbackMessage(null), 2800);
+  };
+
+  // JSON Manifests using real counts
   const publicManifest = useMemo(
     () => (profile ? buildPublicIdentityManifest(profile) : null),
     [profile]
@@ -865,12 +962,12 @@ export const UserProfileView: React.FC = () => {
     () =>
       profile
         ? buildAccountDataExport(profile, {
-            totalZinesCount: 8,
-            totalPocketItemsCount: 16,
+            totalZinesCount: archiveCounts.zinesCount,
+            totalPocketItemsCount: archiveCounts.pocketCount,
             friendsCount: friends.length,
           })
         : null,
-    [profile, friends.length]
+    [profile, archiveCounts.zinesCount, archiveCounts.pocketCount, friends.length]
   );
 
   const activeManifestText = useMemo(() => {
@@ -925,11 +1022,26 @@ export const UserProfileView: React.FC = () => {
   }
 
   const isGhost = Boolean(user?.isAnonymous || user?.uid.startsWith('ghost_'));
+  const activeValidKeysCount = activeApiKeys.filter((k) => k.isValid).length;
+  const pendingIncomingRequests = friendRequests.filter((r) => r.status === 'pending');
+
+  const jumpToAccountAccess = (mode: AccountAuthMode = 'signin') => {
+    setActiveTab('account');
+    setFocusedAuthMode(mode);
+    window.setTimeout(() => {
+      document.getElementById('vault-account-access')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 60);
+  };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 md:px-12 py-8 sm:py-12 space-y-8 text-nous-text">
-      {/* Page Header — Left-hand Profile Portrait Upload, Right-hand Identity Vault & Controls */}
-      <header className="rounded-3xl border border-nous-border/80 bg-white dark:bg-[#121110] paper-container paper-card p-5 sm:p-8 lg:p-10 shadow-md transition-colors">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-10 space-y-6 text-nous-text">
+      {/* =====================================================================
+          HERO IDENTITY HEADER — Clean Portrait + Unboxed Metadata + At-a-Glance Counts
+          ===================================================================== */}
+      <header className="rounded-3xl border border-nous-border/80 bg-white dark:bg-[#121110] paper-container paper-card p-5 sm:p-8 shadow-xs transition-colors space-y-6">
         <input
           type="file"
           ref={profilePhotoInputRef}
@@ -939,9 +1051,9 @@ export const UserProfileView: React.FC = () => {
           aria-label="Upload profile photo"
         />
 
-        <div className="grid grid-cols-[108px_minmax(0,1fr)] sm:grid-cols-[152px_minmax(0,1fr)] lg:grid-cols-[172px_minmax(0,1fr)] gap-4 sm:gap-7 lg:gap-9 items-start">
-          {/* Left-hand side: Profile Photo Upload */}
-          <div className="flex flex-col items-center gap-2.5">
+        <div className="grid grid-cols-[96px_minmax(0,1fr)] sm:grid-cols-[136px_minmax(0,1fr)] gap-5 sm:gap-7 items-start">
+          {/* Portrait Column */}
+          <div className="flex flex-col items-center gap-2">
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -979,29 +1091,29 @@ export const UserProfileView: React.FC = () => {
                   />
                 )}
 
-                <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity flex flex-col items-center justify-end pb-3 px-2 text-white">
-                  <Camera size={16} className="mb-1" />
-                  <span className="font-mono text-[9px] uppercase tracking-[0.16em] whitespace-nowrap">
-                    {profile.photoURL ? 'Change Photo' : 'Upload Photo'}
+                <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity flex flex-col items-center justify-end pb-2.5 px-2 text-white">
+                  <Camera size={15} className="mb-0.5" />
+                  <span className="font-mono text-[9px] uppercase tracking-[0.14em] whitespace-nowrap">
+                    {profile.photoURL ? 'Change' : 'Upload'}
                   </span>
                 </span>
 
                 {isUploadingPhoto && (
                   <span className="absolute inset-0 bg-black/55 flex items-center justify-center text-white">
-                    <Loader2 size={20} className="animate-spin" />
+                    <Loader2 size={18} className="animate-spin" />
                   </span>
                 )}
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-center">
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-center">
               <button
                 type="button"
                 onClick={() => profilePhotoInputRef.current?.click()}
                 disabled={isUploadingPhoto}
-                className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-[#109E6C] hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
-                <Upload size={11} />
+                <Upload size={10} />
                 <span>{profile.photoURL ? 'Change' : 'Upload'}</span>
               </button>
               {profile.photoURL && (
@@ -1011,7 +1123,7 @@ export const UserProfileView: React.FC = () => {
                     type="button"
                     onClick={handleRemoveProfilePhoto}
                     disabled={isUploadingPhoto}
-                    className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle hover:text-rose-600 dark:hover:text-rose-400 flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     title="Remove profile photo"
                   >
                     <Trash2 size={10} />
@@ -1020,211 +1132,242 @@ export const UserProfileView: React.FC = () => {
                 </>
               )}
             </div>
-
-            <span className="font-mono text-[9px] tracking-wider text-nous-subtle text-center leading-tight">
-              {syncStatus === 'synced'
-                ? 'Synced to cloud'
-                : syncStatus === 'failed'
-                  ? 'Local copy · Retry sync'
-                  : 'Saved on device'}
-            </span>
           </div>
 
-          {/* Right-hand side: Identity Vault Heading & Subtitle */}
-          <div className="min-w-0 flex flex-col justify-between gap-4 sm:gap-6">
+          {/* Identity Summary & Primary Controls */}
+          <div className="min-w-0 flex flex-col justify-between gap-4">
             <div className="space-y-2">
-              <div className="text-[10px] font-mono uppercase tracking-[0.24em] text-[#109E6C] leading-relaxed">
-                Chamber 12 · Identity Vault &amp; Personalization Architecture
-              </div>
-              <h1 className="font-serif text-3xl sm:text-5xl md:text-6xl italic text-nous-text tracking-tight text-balance leading-[1.06]">
-                Identity Vault
-              </h1>
-              <p className="font-serif italic text-xs sm:text-base text-nous-subtle max-w-xl leading-relaxed">
-                The canonical control center for sovereign identity, aesthetic frequency calibration, social permissions, and data portability.
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#109E6C]">
+                Chamber 12 · Identity Vault
               </p>
+
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h1 className="font-serif italic text-2xl sm:text-4xl text-nous-text tracking-tight leading-tight truncate">
+                  {displayName || `@${handle}`}
+                </h1>
+                {isSwan && isSignedInCloudAccount && (
+                  <span title="Swan Identity" className="text-base" aria-label="Swan Identity">
+                    🦢
+                  </span>
+                )}
+              </div>
+
+              {/* Clean Unboxed Metadata Line (Zero Pill Clutter) */}
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-sans text-nous-subtle">
+                <span className="font-mono text-nous-text">@{handle}</span>
+                <span aria-hidden="true">·</span>
+                <span>{isSignedInCloudAccount ? user?.email || 'Cloud Account' : 'Local Ghost Session'}</span>
+                <span aria-hidden="true">·</span>
+                <span
+                  data-testid="profile-tier-badge"
+                  className={
+                    effectiveActiveTier !== 'free_reader'
+                      ? 'text-[#0D7A53] dark:text-emerald-400 font-medium'
+                      : 'text-nous-subtle'
+                  }
+                >
+                  {activeTierMeta.badgeLabel}
+                </span>
+                <span aria-hidden="true">·</span>
+                {syncStatus === 'synced' ? (
+                  <span className="text-[#0D7A53] dark:text-emerald-400">Cloud Synced</span>
+                ) : syncStatus === 'failed' ? (
+                  <span className="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => retrySync().catch((error) => setFeedbackMessage(error.message))}
+                      className="text-rose-600 dark:text-rose-400 underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCw size={11} />
+                      <span>Retry Sync</span>
+                    </button>
+                    {!uid.startsWith('ghost_') && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await handleSaveAll();
+                          } catch (error) {
+                            if (!(error instanceof SaveConflictError)) return;
+                          }
+                          loadAccountVersion().catch((error) => setFeedbackMessage(error.message));
+                        }}
+                        className="underline text-nous-subtle hover:text-nous-text cursor-pointer"
+                      >
+                        Load cloud copy
+                      </button>
+                    )}
+                  </span>
+                ) : (
+                  <span>Saved on this device</span>
+                )}
+              </div>
             </div>
 
-            {/* Desktop/Tablet Action Bar (stays in right-hand column) */}
-            <div className="hidden sm:flex flex-wrap items-center gap-3 pt-1">
+            {/* Clean Action Row */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => handleSaveAll().catch(() => {})}
+                disabled={isSaving}
+                className="px-5 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                {isSaving ? 'Saving…' : 'Save Changes'}
+              </button>
+
+              {isGhost && (
+                <button
+                  type="button"
+                  onClick={() => jumpToAccountAccess('signin')}
+                  className="px-4 py-2.5 rounded-xl border border-[#109E6C]/50 text-[#0D7A53] dark:text-[#109E6C] hover:bg-[#109E6C]/10 font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <KeyRound size={13} />
+                  <span>Sign In / Reset Password</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="px-4 py-2.5 rounded-full border border-nous-border bg-nous-base/60 hover:bg-nous-base text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-2 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+                className="px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base/60 hover:bg-nous-base text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 title="Toggle Light / Dark Mode"
               >
-                {resolvedMode === 'dark' ? <Moon size={13} className="text-amber-300" /> : <Sun size={13} className="text-amber-500" />}
-                <span>{resolvedMode === 'dark' ? 'NIGHT' : 'DAY'}</span>
+                {resolvedMode === 'dark' ? (
+                  <Moon size={13} className="text-amber-300" />
+                ) : (
+                  <Sun size={13} className="text-amber-500" />
+                )}
+                <span>{resolvedMode === 'dark' ? 'Night' : 'Day'}</span>
               </button>
 
-              <span className="font-mono text-[10px] tracking-wider text-nous-subtle whitespace-nowrap">
-                {autoSaveStatus === 'saving' && <span className="text-amber-600 dark:text-amber-400 font-semibold">Saving…</span>}
-                {autoSaveStatus === 'saved' && <span className="text-[#0D7A53] dark:text-[#109E6C] font-semibold">✓ Auto-saved</span>}
-                {autoSaveStatus === 'unsaved' && <span>Unsaved changes</span>}
+              <span className="font-mono text-[11px] text-nous-subtle whitespace-nowrap ml-1">
+                {autoSaveStatus === 'saving' && (
+                  <span className="text-amber-600 dark:text-amber-400">Saving…</span>
+                )}
+                {autoSaveStatus === 'saved' && (
+                  <span className="text-[#0D7A53] dark:text-[#109E6C]">Auto-saved</span>
+                )}
+                {autoSaveStatus === 'unsaved' && <span>Unsaved edits</span>}
               </span>
-
-              <button
-                type="button"
-                onClick={() => handleSaveAll().catch(() => {})}
-                disabled={isSaving}
-                className="px-6 py-3 rounded-full bg-[#109E6C] text-white hover:bg-[#0D7A53] font-mono text-[10px] font-semibold uppercase tracking-[0.2em] transition-colors shadow-sm cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-              >
-                {isSaving ? 'Anchoring…' : 'Anchor All Changes'}
-              </button>
-
-              {isGhost && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setIsLinking(true);
-                    try {
-                      await linkAccount();
-                      setFeedbackMessage('Signed in with Google. Your vault now syncs to Firestore.');
-                    } catch (e: any) {
-                      setFeedbackMessage(e?.message || 'Google sign-in was dismissed.');
-                    } finally {
-                      setIsLinking(false);
-                    }
-                  }}
-                  disabled={isLinking}
-                  className="px-4 py-2.5 rounded-full border border-[#109E6C]/45 text-[#0D7A53] dark:text-[#109E6C] hover:bg-[#109E6C]/10 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  {isLinking ? 'Connecting…' : 'Sign in for Cloud Sync'}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Mobile Action Bar (full-width row beneath the 2-col split so controls never squish on narrow screens) */}
-          <div className="col-span-2 sm:hidden flex flex-wrap items-center gap-2.5 pt-3 border-t border-nous-border/50">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="px-3.5 py-2.5 rounded-full border border-nous-border bg-nous-base/60 hover:bg-nous-base text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="Toggle Light / Dark Mode"
-            >
-              {resolvedMode === 'dark' ? <Moon size={13} className="text-amber-300" /> : <Sun size={13} className="text-amber-500" />}
-              <span>{resolvedMode === 'dark' ? 'NIGHT' : 'DAY'}</span>
-            </button>
-
-            <span className="font-mono text-[10px] tracking-wider text-nous-subtle whitespace-nowrap">
-              {autoSaveStatus === 'saving' && <span className="text-amber-600 dark:text-amber-400 font-semibold">Saving…</span>}
-              {autoSaveStatus === 'saved' && <span className="text-[#0D7A53] dark:text-[#109E6C] font-semibold">✓ Auto-saved</span>}
-              {autoSaveStatus === 'unsaved' && <span>Unsaved changes</span>}
-            </span>
-
-            <div className="w-full flex flex-wrap items-center gap-2 pt-0.5">
-              <button
-                type="button"
-                onClick={() => handleSaveAll().catch(() => {})}
-                disabled={isSaving}
-                className="flex-1 px-5 py-3 rounded-full bg-[#109E6C] text-white hover:bg-[#0D7A53] font-mono text-[10px] font-semibold uppercase tracking-[0.18em] transition-colors shadow-sm cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                {isSaving ? 'Anchoring…' : 'Anchor All Changes'}
-              </button>
-
-              {isGhost && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setIsLinking(true);
-                    try {
-                      await linkAccount();
-                      setFeedbackMessage('Signed in with Google. Your vault now syncs to Firestore.');
-                    } catch (e: any) {
-                      setFeedbackMessage(e?.message || 'Google sign-in was dismissed.');
-                    } finally {
-                      setIsLinking(false);
-                    }
-                  }}
-                  disabled={isLinking}
-                  className="px-4 py-3 rounded-full border border-[#109E6C]/45 text-[#0D7A53] dark:text-[#109E6C] hover:bg-[#109E6C]/10 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  {isLinking ? 'Connecting…' : 'Cloud Sync'}
-                </button>
-              )}
             </div>
           </div>
         </div>
+
+        {/* Real At-a-Glance Profile Overview Strip */}
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 border-t border-nous-border/60">
+          <div className="space-y-0.5">
+            <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+              Saved Zines
+            </dt>
+            <dd className="font-serif italic text-xl text-nous-text tabular-nums">
+              {archiveCounts.zinesCount}
+            </dd>
+          </div>
+          <div className="space-y-0.5">
+            <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+              Pocket Specimens
+            </dt>
+            <dd className="font-serif italic text-xl text-nous-text tabular-nums">
+              {archiveCounts.pocketCount}
+            </dd>
+          </div>
+          <div className="space-y-0.5">
+            <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+              Connections
+            </dt>
+            <dd className="font-serif italic text-xl text-nous-text tabular-nums">
+              {friends.length}
+            </dd>
+          </div>
+          <div className="space-y-0.5">
+            <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+              Active Mimi Keys
+            </dt>
+            <dd className="font-serif italic text-xl text-nous-text tabular-nums">
+              {activeValidKeysCount}
+            </dd>
+          </div>
+        </dl>
       </header>
 
+      {/* Global Feedback Banner */}
       {feedbackMessage && (
-        <div className="p-4 rounded-2xl bg-[#109E6C]/15 border border-[#109E6C]/50 text-nous-text font-mono text-xs flex items-center justify-between">
+        <div
+          role="status"
+          className="px-4 py-3 rounded-2xl bg-[#109E6C]/12 border border-[#109E6C]/40 text-nous-text font-sans text-xs flex items-center justify-between gap-3"
+        >
           <span>{feedbackMessage}</span>
-          <button type="button" onClick={() => setFeedbackMessage(null)} className="cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setFeedbackMessage(null)}
+            aria-label="Dismiss notification"
+            className="text-nous-subtle hover:text-nous-text cursor-pointer"
+          >
             <X size={14} />
           </button>
         </div>
       )}
 
       {/* =====================================================================
-          SECTION 01: IDENTITY PASSPORT
+          CLEAN 4-TAB NAVIGATION BAR
           ===================================================================== */}
-      <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card overflow-hidden shadow-xs transition-all">
-        <div
-          onClick={() => toggleSection('passport')}
-          className="p-6 sm:p-8 flex items-center justify-between cursor-pointer border-b border-nous-border/50 hover:bg-nous-base/30 transition-colors"
-        >
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-[#109E6C] dark:text-[#E8A598] font-semibold">01</span>
-            <div>
-              <h2 className="font-serif italic text-2xl text-nous-text">Identity Passport</h2>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                Handle, Public Alias, Swan Status & Durable Storage Status
-              </span>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            {/* Subscription Tier Badge (server-verified entitlement + Founder Swan discernment) */}
-            <span
-              data-testid="profile-tier-badge"
-              className={`px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-wider border ${
-                effectiveActiveTier !== 'free_reader'
-                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
-                  : 'bg-zinc-500/10 text-zinc-600 dark:text-zinc-300 border-zinc-500/30'
+      <nav
+        aria-label="Identity Vault Sections"
+        className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-nous-surface border border-nous-border/80 overflow-x-auto no-scrollbar"
+      >
+        {VAULT_TABS.map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex-1 min-w-fit px-4 py-2.5 rounded-xl font-sans text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                isActive
+                  ? 'bg-nous-text text-nous-base shadow-2xs'
+                  : 'text-nous-subtle hover:text-nous-text hover:bg-nous-base/60'
               }`}
             >
-              {activeTierMeta.badgeLabel}
-            </span>
-            {/* Sync Badge */}
-            {syncStatus === 'synced' ? (
-              <span className="px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30 font-mono text-[9px] uppercase tracking-wider flex items-center gap-1.5">
-                <Check size={11} />
-                <span>CLOUD SYNCED</span>
-              </span>
-            ) : syncStatus === 'failed' ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  retrySync().catch(error => setFeedbackMessage(error.message));
-                }}
-                className="px-3 py-1 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-300 border border-rose-500/30 font-mono text-[9px] uppercase tracking-wider flex items-center gap-1.5 hover:bg-rose-500/20"
-              >
-                <RefreshCw size={11} />
-                <span>SYNC FAILED · RETRY</span>
-              </button>
-            ) : (
-              <span className="px-3 py-1 rounded-full bg-nous-base/60 text-nous-subtle border border-nous-border font-mono text-[9px] uppercase tracking-wider">
-                SAVED ON THIS DEVICE
-              </span>
-            )}
-            {syncStatus === 'failed' && !uid.startsWith('ghost_') && <button type="button" onClick={async e => {
-              e.stopPropagation();
-              try { await handleSaveAll(); }
-              catch (error) { if (!(error instanceof SaveConflictError)) return; }
-              loadAccountVersion().catch(error => setFeedbackMessage(error.message));
-            }} className="text-xs underline">Load account version (keep backup)</button>}
-            {collapsed.passport ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-          </div>
-        </div>
+              {tab.icon}
+              <span>{tab.label}</span>
+              {tab.id === 'connections' && pendingIncomingRequests.length > 0 && (
+                <span className="font-mono text-[10px] tabular-nums opacity-80">
+                  ({pendingIncomingRequests.length})
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
 
-        {!collapsed.passport && (
-          <div className="p-6 sm:p-8 space-y-6">
+      {/* =====================================================================
+          TAB 1: ACCOUNT & PASSPORT (Sign In, Password/Email Reset & Core Identity)
+          ===================================================================== */}
+      {activeTab === 'account' && (
+        <div className="space-y-6">
+          {/* Account Access, Sign-In, Password Reset & Email Management */}
+          <AccountAccessPanel
+            initialAuthMode={focusedAuthMode}
+            onStatusNotice={(msg) => setFeedbackMessage(msg)}
+          />
+
+          {/* Identity Passport */}
+          <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-6 shadow-xs">
+            <div className="border-b border-nous-border/60 pb-4 space-y-1">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C]">
+                Identity Passport
+              </p>
+              <h2 className="font-serif italic text-2xl text-nous-text">
+                Public Handle, Alias &amp; Language
+              </h2>
+            </div>
+
             <div className="grid sm:grid-cols-2 gap-6">
               <div className="space-y-2">
                 <label
                   htmlFor="profile-handle-input"
-                  className="block font-mono text-[10px] uppercase tracking-widest text-nous-subtle"
+                  className="block font-sans text-xs font-medium text-nous-subtle"
                 >
                   Curator Handle (@unique_id)
                 </label>
@@ -1238,7 +1381,7 @@ export const UserProfileView: React.FC = () => {
                   aria-invalid={
                     handleAvailability.status === 'invalid' || handleAvailability.status === 'taken'
                   }
-                  className={`w-full rounded-2xl bg-nous-base border px-4 py-3 font-mono text-sm text-nous-text focus:outline-none ${
+                  className={`w-full rounded-xl bg-nous-base border px-4 py-2.5 font-mono text-sm text-nous-text focus:outline-none ${
                     handleAvailability.status === 'invalid' || handleAvailability.status === 'taken'
                       ? 'border-rose-500 focus:border-rose-500'
                       : 'border-nous-border focus:border-[#109E6C]'
@@ -1246,12 +1389,12 @@ export const UserProfileView: React.FC = () => {
                 />
                 <div
                   data-testid="profile-handle-validation-status"
-                  className={`font-mono text-[10px] leading-snug flex items-center gap-1.5 ${
+                  className={`font-mono text-[11px] leading-snug flex items-center gap-1.5 ${
                     handleAvailability.status === 'invalid' || handleAvailability.status === 'taken'
                       ? 'text-rose-600 dark:text-rose-400'
                       : handleAvailability.status === 'available'
-                      ? 'text-[#0D7A53] dark:text-emerald-400'
-                      : 'text-nous-subtle'
+                        ? 'text-[#0D7A53] dark:text-emerald-400'
+                        : 'text-nous-subtle'
                   }`}
                 >
                   {handleAvailability.status === 'checking' && (
@@ -1265,358 +1408,116 @@ export const UserProfileView: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                <label className="block font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
+                <label
+                  htmlFor="profile-display-name-input"
+                  className="block font-sans text-xs font-medium text-nous-subtle"
+                >
                   Public Display Name
                 </label>
                 <input
+                  id="profile-display-name-input"
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Curator Alias"
-                  className="w-full rounded-2xl bg-nous-base border border-nous-border px-4 py-3 font-serif text-base text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full rounded-xl bg-nous-base border border-nous-border px-4 py-2.5 font-serif text-base text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
             </div>
 
-            {/* Language Selector */}
-            <div className="p-5 rounded-2xl bg-nous-base/50 border border-nous-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <span className="block font-mono text-[10px] uppercase tracking-widest text-[#109E6C] font-bold">
-                  DEFAULT LINGUISTIC CALIBRATION
-                </span>
-                <p className="font-serif italic text-base text-nous-text">
-                  Choose Preferred Language
-                </p>
-                <p className="font-sans text-[10px] text-nous-subtle leading-relaxed">
-                  Determines the primary language for zine generation and studio responses.
-                </p>
-              </div>
-              <select
-                value={preferredLanguage}
-                onChange={(e) => setPreferredLanguage(e.target.value)}
-                className="rounded-xl bg-nous-base border border-nous-border px-4 py-2 font-mono text-sm text-nous-text focus:outline-none focus:border-[#109E6C] cursor-pointer"
-              >
-                <option value="en">English (US)</option>
-                <option value="fr">Français (FR)</option>
-                <option value="de">Deutsch (DE)</option>
-                <option value="jp">日本語 (JP)</option>
-                <option value="ko">한국어 (KR)</option>
-                <option value="it">Italiano (IT)</option>
-                <option value="es">Español (ES)</option>
-              </select>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-nous-base/50 border border-nous-border/60">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full overflow-hidden bg-nous-surface border border-nous-border flex items-center justify-center">
-                  <img
-                    src={
-                      profile.photoURL && !portraitLoadFailed
-                        ? profile.photoURL
-                        : createEditorialSvgDataUri(handle, 'Editorial')
-                    }
-                    alt="Passport Avatar"
-                    referrerPolicy="no-referrer"
-                    onError={() => setPortraitLoadFailed(true)}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-serif italic text-base text-nous-text">{displayName}</span>
-                    {isSwan && <span title="Swan Status">🦢</span>}
-                  </div>
-                  <div className="flex items-center gap-2 mt-1">
-                    <button
-                      type="button"
-                      onClick={() => profilePhotoInputRef.current?.click()}
-                      disabled={isUploadingPhoto}
-                      className="font-mono text-[9px] uppercase tracking-wider text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                    >
-                      {isUploadingPhoto ? (
-                        <Loader2 size={10} className="animate-spin" />
-                      ) : (
-                        <Upload size={10} />
-                      )}
-                      <span>Update Portrait</span>
-                    </button>
-                    <span className="text-nous-subtle font-mono text-[9px]">·</span>
-                    <button
-                      type="button"
-                      onClick={() => setIsBioMergeOpen(true)}
-                      className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:underline cursor-pointer"
-                    >
-                      Doll Suite Likeness
-                    </button>
-                  </div>
-                  <span className="font-mono text-[10px] text-nous-subtle block mt-1">
-                    UID: {profile.uid} · ROLE: {profile.cliqueRole || 'Witness'}
-                  </span>
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 font-mono text-xs text-nous-text cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isSwan}
-                  onChange={(e) => setIsSwan(e.target.checked)}
-                  className="accent-[#109E6C]"
-                />
-                <span>Swan Identity Verification</span>
-              </label>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* =====================================================================
-          SECTION 02: WIZARD & HANDSHAKE
-          ===================================================================== */}
-      <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card overflow-hidden shadow-xs transition-all">
-        <div
-          onClick={() => toggleSection('handshake')}
-          className="p-6 sm:p-8 flex items-center justify-between cursor-pointer border-b border-nous-border/60 hover:bg-nous-base/40 transition-colors"
-        >
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-[#109E6C] font-semibold">02</span>
-            <div>
-              <h2 className="font-serif italic text-2xl text-nous-text">Wizard & Identity Handshake</h2>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                Reusable Calibration Flow & Authenticated Friend Exchange
-              </span>
-            </div>
-          </div>
-          {collapsed.handshake ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-        </div>
-
-        {!collapsed.handshake && (
-          <div className="p-6 sm:p-8 space-y-8">
-            {/* Reusable Wizard Launcher */}
-            <div className="p-6 rounded-2xl bg-nous-base/60 border border-nous-border/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-[#109E6C] font-bold">
-                  ONBOARDING & TASTE CALIBRATION WIZARD
-                </span>
-                <h3 className="font-serif italic text-xl text-nous-text">
-                  Recalibrate Account Profile
-                </h3>
-                <p className="font-serif italic text-xs text-nous-subtle">
-                  Step through guided archetype alignment, color palettes, and core curatorial needs.
+            <div className="grid sm:grid-cols-2 gap-6 pt-2 border-t border-nous-border/50">
+              <div className="space-y-2">
+                <label
+                  htmlFor="profile-language-select"
+                  className="block font-sans text-xs font-medium text-nous-subtle"
+                >
+                  Preferred Editorial Language
+                </label>
+                <select
+                  id="profile-language-select"
+                  value={preferredLanguage}
+                  onChange={(e) => setPreferredLanguage(e.target.value)}
+                  className="w-full rounded-xl bg-nous-base border border-nous-border px-4 py-2.5 font-sans text-sm text-nous-text focus:outline-none focus:border-[#109E6C] cursor-pointer"
+                >
+                  <option value="en">English (US)</option>
+                  <option value="fr">Français (FR)</option>
+                  <option value="de">Deutsch (DE)</option>
+                  <option value="jp">日本語 (JP)</option>
+                  <option value="ko">한국어 (KR)</option>
+                  <option value="it">Italiano (IT)</option>
+                  <option value="es">Español (ES)</option>
+                </select>
+                <p className="font-sans text-xs text-nous-subtle">
+                  Sets the primary language for zine generation and Studio prose.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsOnboardingOpen(true)}
-                className="px-6 py-3 rounded-xl text-white font-mono text-[10px] font-bold uppercase tracking-widest transition-colors whitespace-nowrap shadow-sm cursor-pointer"
-                style={{ backgroundColor: currentPalette.accent }}
-              >
-                Launch Calibration Wizard
-              </button>
-            </div>
 
-            {/* Patronage & Mimi Key Gateway Card */}
-            <div className="p-6 rounded-2xl bg-nous-base/60 border border-nous-border/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-[#109E6C] font-bold">
-                  PATRONAGE, PROSCENIUM &amp; MIMI KEY
-                </span>
-                <h3 className="font-serif italic text-xl text-nous-text">
-                  Atelier Membership, Proscenium Editions &amp; Mimi Keys
-                </h3>
-                <p className="font-serif italic text-xs text-nous-subtle">
-                  Explore Atelier membership, Single-Issue Proscenium Spotlights, and your account-bound Mimi Key.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setMembershipModalTab('plans');
-                  setIsMembershipModalOpen(true);
-                }}
-                className="px-6 py-3 rounded-xl bg-nous-surface border border-nous-border hover:border-[#109E6C] text-nous-text font-mono text-[10px] font-bold uppercase tracking-widest transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-              >
-                Explore Patronage ↗
-              </button>
-            </div>
-
-            {/* Identity Handshake Card */}
-            <div className="grid lg:grid-cols-12 gap-6 items-start">
-              {/* Handshake Visual Passport (6 cols) */}
-              <div className="lg:col-span-6 rounded-2xl border border-nous-border/80 bg-nous-base/60 p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-nous-border pb-3">
-                  <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-[#109E6C] dark:text-[#C48B92]">
-                    MIMI::YOU / IDENTITY HANDSHAKE
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-lg bg-nous-surface border border-nous-border font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
-                    CURATOR PASSPORT
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-2xl overflow-hidden bg-nous-surface border border-nous-border">
-                    <img
-                      src={
-                        profile.photoURL ||
-                        createEditorialSvgDataUri(handle, 'Editorial')
-                      }
-                      alt="Handshake Avatar"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-serif italic text-xl text-nous-text">
-                        {displayName || `@${handle}`}
-                      </span>
-                      {isSwan && <span>🦢</span>}
-                    </div>
-                    <div className="font-mono text-[10px] text-nous-subtle">
-                      @{handle} · {celestial?.sunSign || 'Scorpio'} Sun
-                    </div>
-                    <div className="font-mono text-[9px] text-[#109E6C]">
-                      ROLE: {profile.cliqueRole || 'Witness'}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-2 flex flex-wrap gap-2 text-[9px] font-mono text-nous-subtle border-t border-nous-border/60">
-                  <span>Discoverable: {discoverableByHandle ? 'YES' : 'OFF'}</span>
-                  <span>·</span>
-                  <span>Friendship: REQUEST REQUIRED</span>
-                  <span>·</span>
-                  <span>Private Taste: PROTECTED</span>
-                </div>
-
-                <div className="pt-3 flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={handleCopyHandshakeLink}
-                    className="flex-1 py-2.5 rounded-xl text-white font-mono text-[10px] font-bold uppercase tracking-widest flex items-center justify-center gap-2 transition-colors shadow-sm"
-                    style={{ backgroundColor: currentPalette.accent }}
-                  >
-                    {copiedHandshake ? <Check size={13} /> : <Share2 size={13} />}
-                    <span>{copiedHandshake ? 'LINK COPIED' : 'COPY HANDSHAKE LINK'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowQrCode(!showQrCode)}
-                    className="p-2.5 rounded-xl border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text"
-                    title="Toggle QR Code"
-                  >
-                    <QrCode size={16} />
-                  </button>
-                </div>
-
-                {showQrCode && (
-                  <div className="p-4 rounded-xl bg-nous-surface text-nous-text border border-nous-border text-center space-y-2 animate-in fade-in">
-                    <div className="w-32 h-32 mx-auto bg-black p-2 rounded-lg flex items-center justify-center">
-                      <div className="w-full h-full bg-white grid grid-cols-6 gap-0.5 p-1">
-                        {Array.from({ length: 36 }).map((_, i) => (
-                          <div
-                            key={i}
-                            className={`${i % 2 === 0 || i % 5 === 0 ? 'bg-black' : 'bg-white'}`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle block">
-                      SCAN TO REQUEST HANDSHAKE // @{handle}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Handshake Exchange & Dispatch (6 cols) */}
-              <div className="lg:col-span-6 space-y-4">
-                <div className="p-5 rounded-2xl bg-nous-base/60 border border-nous-border space-y-3">
-                  <span className="block font-mono text-[10px] uppercase tracking-widest text-nous-text">
-                    DISPATCH FRIEND HANDSHAKE
-                  </span>
-                  <p className="font-serif italic text-xs text-nous-subtle">
-                    Enter a peer curator's @handle to dispatch an authenticated invitation through the shared Proscenium social service.
-                  </p>
-                  <form onSubmit={handleSendFriendRequest} className="space-y-3 pt-1">
-                    <input
-                      type="text"
-                      value={friendSearchInput}
-                      onChange={(e) => setFriendSearchInput(e.target.value)}
-                      placeholder="@peer_curator..."
-                      className="w-full rounded-xl bg-nous-surface border border-nous-border px-3.5 py-2.5 font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!friendSearchInput.trim()}
-                      className="w-full py-2.5 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-bold uppercase tracking-widest hover:bg-[#0D7A53] transition-colors disabled:opacity-40 shadow-sm"
-                    >
-                      Dispatch Handshake Request
-                    </button>
-                    {friendRequestNotice && (
-                      <p className="font-mono text-[10px] text-[#0D7A53] text-center">
-                        {friendRequestNotice}
-                      </p>
-                    )}
-                  </form>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-nous-base/40 border border-nous-border flex items-center justify-between">
-                  <div>
-                    <span className="block font-mono text-[10px] uppercase tracking-widest text-nous-text">
-                      DISCOVERABLE BY HANDLE
-                    </span>
-                    <span className="font-serif italic text-xs text-nous-subtle">
-                      Allow peers to find your profile in Clique directory searches
-                    </span>
-                  </div>
+              <div className="space-y-3 flex flex-col justify-between">
+                <label className="flex items-start gap-3 cursor-pointer pt-1">
                   <input
                     type="checkbox"
-                    checked={discoverableByHandle}
-                    onChange={(e) => setDiscoverableByHandle(e.target.checked)}
-                    className="w-5 h-5 accent-[#109E6C] cursor-pointer"
+                    checked={isSwan}
+                    onChange={(e) => setIsSwan(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#109E6C] cursor-pointer"
                   />
+                  <span className="space-y-0.5">
+                    <span className="block font-sans text-sm font-medium text-nous-text">
+                      Swan Identity Preference
+                    </span>
+                    <span className="block font-sans text-xs text-nous-subtle">
+                      Display your Swan designation on published editions and curator handshakes.
+                    </span>
+                  </span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsOnboardingOpen(true)}
+                    className="px-4 py-2 rounded-xl border border-nous-border bg-nous-base/60 hover:border-nous-text text-xs font-sans font-medium text-nous-text transition-colors cursor-pointer"
+                  >
+                    Launch Calibration Wizard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsBioMergeOpen(true)}
+                    className="px-4 py-2 rounded-xl border border-nous-border bg-nous-base/60 hover:border-nous-text text-xs font-sans font-medium text-nous-text transition-colors cursor-pointer"
+                  >
+                    Doll Suite Likeness
+                  </button>
                 </div>
               </div>
             </div>
-          </div>
-        )}
-      </section>
+          </section>
+        </div>
+      )}
 
       {/* =====================================================================
-          SECTION 03: AESTHETIC FREQUENCY EQUALIZER
+          TAB 2: TASTE & FREQUENCY (Equalizer + Sovereign Character + Opt-in Celestial)
           ===================================================================== */}
-      <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card overflow-hidden shadow-xs transition-all">
-        <div
-          onClick={() => toggleSection('frequency')}
-          className="p-6 sm:p-8 flex items-center justify-between cursor-pointer border-b border-nous-border/60 hover:bg-nous-base/40"
-        >
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-[#109E6C] font-semibold">03</span>
-            <div>
-              <h2 className="font-serif italic text-2xl text-nous-text">Aesthetic Frequency</h2>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                Harmonic Equalizer, Generation Preferences & Live Calibration
-              </span>
-            </div>
-          </div>
-          {collapsed.frequency ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-        </div>
+      {activeTab === 'taste' && (
+        <div className="space-y-6">
+          {/* Aesthetic Frequency Equalizer */}
+          <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-6 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-nous-border/60 pb-4">
+              <div className="space-y-1">
+                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C]">
+                  Aesthetic Frequency
+                </p>
+                <h2 className="font-serif italic text-2xl text-nous-text">
+                  Harmonic Equalizer &amp; Editorial Tone
+                </h2>
+              </div>
 
-        {!collapsed.frequency && (
-          <div className="p-6 sm:p-8 space-y-8">
-            {/* Presets Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-nous-subtle">
-                EDITORIAL TEMPERAMENT PRESETS
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {FREQUENCY_PRESETS.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => handleSelectPreset(p.id)}
-                    className={`px-3 py-1.5 rounded-xl font-mono text-[9px] uppercase tracking-wider transition-all ${
+                    className={`px-3 py-1.5 rounded-xl font-sans text-xs font-medium transition-colors cursor-pointer ${
                       activePresetName === p.name
-                        ? 'bg-[#109E6C] text-white font-semibold shadow-sm'
+                        ? 'bg-[#109E6C] text-white'
                         : 'bg-nous-base text-nous-subtle border border-nous-border hover:text-nous-text'
                     }`}
                   >
@@ -1627,25 +1528,25 @@ export const UserProfileView: React.FC = () => {
             </div>
 
             {/* 5 Signature Vertical Sliders */}
-            <div className="p-6 sm:p-8 rounded-2xl bg-nous-base/60 border border-nous-border/80">
+            <div className="p-5 sm:p-7 rounded-2xl bg-nous-base/55 border border-nous-border/70">
               <div className="grid grid-cols-5 gap-3 sm:gap-6 text-center">
                 {(
                   [
-                    { key: 'melancholy', label: 'Melancholy', desc: 'Contemplative wistfulness' },
-                    { key: 'irony', label: 'Irony', desc: 'Analytical wit & subversion' },
-                    { key: 'glamour', label: 'Glamour', desc: 'Couture poise & drama' },
-                    { key: 'grit', label: 'Grit', desc: 'Tactile silver grain & scars' },
-                    { key: 'esotericism', label: 'Esotericism', desc: 'Symbolic ritual geometry' },
+                    { key: 'melancholy', label: 'Melancholy', desc: 'Contemplative tone' },
+                    { key: 'irony', label: 'Irony', desc: 'Analytical wit' },
+                    { key: 'glamour', label: 'Glamour', desc: 'Couture poise' },
+                    { key: 'grit', label: 'Grit', desc: 'Tactile grain' },
+                    { key: 'esotericism', label: 'Esotericism', desc: 'Symbolic ritual' },
                   ] as const
                 ).map((item) => {
                   const val = freq[item.key];
                   return (
                     <div key={item.key} className="flex flex-col items-center space-y-3">
-                      <span className="font-mono text-sm sm:text-base font-bold text-nous-text tabular-nums">
+                      <span className="font-mono text-sm sm:text-base font-semibold text-nous-text tabular-nums">
                         {val}%
                       </span>
 
-                      <div className="h-44 sm:h-52 w-8 sm:w-10 rounded-2xl bg-nous-surface border border-nous-border p-1 relative flex flex-col justify-end">
+                      <div className="h-44 sm:h-48 w-8 sm:w-10 rounded-2xl bg-nous-surface border border-nous-border p-1 relative flex flex-col justify-end">
                         <div
                           className="w-full rounded-xl bg-gradient-to-t from-[#109E6C] via-[#109E6C]/80 to-[#109E6C]/40 transition-all duration-150"
                           style={{ height: `${val}%` }}
@@ -1670,7 +1571,7 @@ export const UserProfileView: React.FC = () => {
                         <span className="font-serif italic text-xs sm:text-sm text-nous-text block">
                           {item.label}
                         </span>
-                        <span className="hidden sm:block text-[8.5px] font-mono text-nous-subtle uppercase leading-tight">
+                        <span className="hidden sm:block text-[10px] font-sans text-nous-subtle">
                           {item.desc}
                         </span>
                       </div>
@@ -1680,48 +1581,51 @@ export const UserProfileView: React.FC = () => {
               </div>
             </div>
 
-            {/* Live Illustrative Interpretation Panel */}
-            <div className="p-5 rounded-2xl bg-nous-base/60 border border-nous-border space-y-3">
-              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.22em] text-[#109E6C]">
-                <span>ILLUSTRATIVE EDITORIAL INTERPRETATION</span>
-                <span>PROVENANCE: {compiledFreq.provenanceTag}</span>
+            {/* Live Editorial Interpretation */}
+            <div className="space-y-3 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                <span>Editorial Interpretation</span>
+                <span>{compiledFreq.provenanceTag}</span>
               </div>
               <p className="font-serif italic text-base sm:text-lg text-nous-text leading-relaxed">
                 “{compiledFreq.interpretationSummary}”
               </p>
-              <div className="grid sm:grid-cols-2 gap-4 text-xs font-mono text-nous-subtle pt-2 border-t border-nous-border/60">
-                <div>
-                  <span className="text-[9px] uppercase tracking-wider text-nous-subtle block">
-                    TEXT GENERATION INFLUENCE
+              <div className="grid sm:grid-cols-2 gap-4 pt-3 border-t border-nous-border/60 text-xs font-sans">
+                <div className="space-y-1">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle block">
+                    Text Direction
                   </span>
-                  <p className="text-nous-text">{compiledFreq.textDirective || 'Balanced tone.'}</p>
+                  <p className="text-nous-text leading-relaxed">
+                    {compiledFreq.textDirective || 'Balanced editorial voice.'}
+                  </p>
                 </div>
-                <div>
-                  <span className="text-[9px] uppercase tracking-wider text-nous-subtle block">
-                    IMAGE GENERATION INFLUENCE
+                <div className="space-y-1">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle block">
+                    Visual Direction
                   </span>
-                  <p className="text-nous-text">{compiledFreq.imageDirective || 'Standard gallery framing.'}</p>
+                  <p className="text-nous-text leading-relaxed">
+                    {compiledFreq.imageDirective || 'Standard gallery framing.'}
+                  </p>
                 </div>
               </div>
             </div>
 
-            {/* Actions: Save, Reset & Copy JSON */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-nous-border/60">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-nous-border/60">
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleResetFrequency}
-                  className="px-4 py-2 rounded-xl border border-nous-border font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text"
+                  className="px-3.5 py-2 rounded-xl border border-nous-border font-sans text-xs text-nous-subtle hover:text-nous-text cursor-pointer"
                 >
                   Reset Defaults
                 </button>
                 <button
                   type="button"
                   onClick={handleCopyFreqJson}
-                  className="px-4 py-2 rounded-xl border border-nous-border font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text flex items-center gap-1.5"
+                  className="px-3.5 py-2 rounded-xl border border-nous-border font-sans text-xs text-nous-subtle hover:text-nous-text inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {copiedFreqJson ? <Check size={12} className="text-[#109E6C]" /> : <Copy size={12} />}
-                  <span>{copiedFreqJson ? 'COPIED' : 'COPY FREQUENCY JSON'}</span>
+                  <span>{copiedFreqJson ? 'Copied JSON' : 'Copy JSON'}</span>
                 </button>
               </div>
 
@@ -1729,96 +1633,69 @@ export const UserProfileView: React.FC = () => {
                 type="button"
                 onClick={() => handleSaveAll().catch(() => {})}
                 disabled={isSaving}
-                className="px-6 py-2.5 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-bold uppercase tracking-widest hover:bg-[#0D7A53] transition-colors shadow-sm disabled:opacity-50"
+                className="px-5 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
               >
-                {isSaving ? 'ANCHORING...' : 'SAVE FREQUENCY SETTING'}
+                {isSaving ? 'Saving…' : 'Save Frequency'}
               </button>
             </div>
-          </div>
-        )}
-      </section>
+          </section>
 
-      {/* =====================================================================
-          SECTION 04: TASTE & SOVEREIGN CHARACTER
-          ===================================================================== */}
-      <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card overflow-hidden shadow-xs transition-all">
-        <div
-          onClick={() => toggleSection('character')}
-          className="p-6 sm:p-8 flex items-center justify-between cursor-pointer border-b border-nous-border/60 hover:bg-nous-base/40"
-        >
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-[#109E6C] font-semibold">04</span>
-            <div>
-              <h2 className="font-serif italic text-2xl text-nous-text">Taste & Sovereign Character Anchor</h2>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                Visual Persona &amp; Doll Cabinet Likeness Usage
-              </span>
+          {/* Character Anchor & Taste DNA */}
+          <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-6 shadow-xs">
+            <div className="border-b border-nous-border/60 pb-4 space-y-1">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C]">
+                Taste &amp; Character Anchor
+              </p>
+              <h2 className="font-serif italic text-2xl text-nous-text">
+                Likeness Specimen, Inspirations &amp; Opt-In Coordinates
+              </h2>
             </div>
-          </div>
-          {collapsed.character ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-        </div>
 
-        {!collapsed.character && (
-          <div className="p-6 sm:p-8 space-y-8">
-            <div className="p-6 rounded-2xl bg-nous-base/60 border border-nous-border/80 space-y-4">
-              <div className="flex items-center justify-between border-b border-nous-border/60 pb-3">
-                <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#109E6C] font-bold">
-                  SOVEREIGN CHARACTER ANCHOR
-                </span>
-                <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-                  {profile.mimiCharacter ? 'ACTIVE CHARACTER' : 'UNASSIGNED'}
-                </span>
-              </div>
-
+            {/* Doll Suite Likeness */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 pb-6 border-b border-nous-border/50">
               {profile.mimiCharacter ? (
-                <div className="flex flex-col sm:flex-row items-center gap-6">
-                  <div className="w-24 h-24 rounded-2xl overflow-hidden bg-nous-surface border border-nous-border shrink-0">
+                <div className="flex items-center gap-4">
+                  <div className="w-20 h-20 rounded-2xl overflow-hidden bg-nous-base border border-nous-border shrink-0">
                     <img
                       src={profile.mimiCharacter.profileImageUrl}
                       alt="Character Portrait"
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
                   </div>
-                  <div className="space-y-1.5 flex-1 text-center sm:text-left">
+                  <div className="space-y-1">
                     <h3 className="font-serif italic text-xl text-nous-text">
                       Tier {profile.mimiCharacter.tier} Character Specimen
                     </h3>
-                    <p className="font-serif italic text-xs text-nous-subtle">
-                      Finish: {profile.mimiCharacter.style.finish} · Palette: {profile.mimiCharacter.style.clothingTone}
+                    <p className="font-sans text-xs text-nous-subtle">
+                      Finish: {profile.mimiCharacter.style.finish} · Palette:{' '}
+                      {profile.mimiCharacter.style.clothingTone}
                     </p>
-                    <div className="pt-2 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setIsBioMergeOpen(true)}
-                        className="px-3.5 py-1.5 rounded-xl bg-[#109E6C] text-white font-mono text-[9px] font-bold uppercase tracking-widest hover:bg-[#0D7A53] transition-colors"
-                      >
-                        Resynthesize / Change Portrait
-                      </button>
-                    </div>
                   </div>
                 </div>
               ) : (
-                <div className="py-6 text-center space-y-3">
-                  <p className="font-serif italic text-lg text-nous-text">
-                    No Sovereign Character currently anchored to this vault.
+                <div className="space-y-1">
+                  <h3 className="font-serif italic text-lg text-nous-text">
+                    No Character Likeness Anchored
+                  </h3>
+                  <p className="font-sans text-xs text-nous-subtle max-w-lg">
+                    Optionally register an authorized Doll Suite likeness anchor for Studio visual plates.
                   </p>
-                  <p className="font-mono text-[9.5px] uppercase tracking-widest text-nous-subtle max-w-md mx-auto">
-                    Register an authorized Doll Cabinet likeness anchor for Studio plates and opt-in friend likeness usage.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setIsBioMergeOpen(true)}
-                    className="px-5 py-2.5 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-bold uppercase tracking-widest hover:bg-[#0D7A53] transition-colors shadow-sm"
-                  >
-                    Register Likeness Specimen
-                  </button>
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => setIsBioMergeOpen(true)}
+                className="self-start sm:self-center px-4 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {profile.mimiCharacter ? 'Update Likeness' : 'Register Likeness'}
+              </button>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-6">
               <div className="space-y-2">
-                <label className="block font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
+                <label className="block font-sans text-xs font-medium text-nous-subtle">
                   Material Inspirations
                 </label>
                 <textarea
@@ -1826,12 +1703,12 @@ export const UserProfileView: React.FC = () => {
                   value={inspirations}
                   onChange={(e) => setInspirations(e.target.value)}
                   placeholder="Travertine stone, Carlo Scarpa reveals, raw habotai silk..."
-                  className="w-full rounded-2xl bg-nous-base border border-nous-border p-3.5 font-serif text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full rounded-xl bg-nous-base border border-nous-border p-3.5 font-serif text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
 
               <div className="space-y-2">
-                <label className="block font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
+                <label className="block font-sans text-xs font-medium text-nous-subtle">
                   Semiotic Keywords
                 </label>
                 <textarea
@@ -1839,369 +1716,335 @@ export const UserProfileView: React.FC = () => {
                   value={keywords}
                   onChange={(e) => setKeywords(e.target.value)}
                   placeholder="Restraint, aperture, silent witness, negative space..."
-                  className="w-full rounded-2xl bg-nous-base border border-nous-border p-3.5 font-serif text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full rounded-xl bg-nous-base border border-nous-border p-3.5 font-serif text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
             </div>
 
-            <div className="p-5 rounded-2xl bg-nous-base/60 border border-nous-border space-y-4">
+            {/* Opt-In Cosmic Coordinates */}
+            <div className="pt-5 border-t border-nous-border/50 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
-                  COSMIC COORDINATES (OPT-IN VAULT STORAGE · NEVER AUTO-APPLIED TO NEW ISSUES)
-                </span>
+                <div className="space-y-0.5">
+                  <p className="font-sans text-sm font-medium text-nous-text">
+                    Cosmic Coordinates (Opt-In)
+                  </p>
+                  <p className="font-sans text-xs text-nous-subtle">
+                    Disabled by default and never auto-applied to new publications without per-issue permission.
+                  </p>
+                </div>
+
                 <div className="flex items-center gap-3">
-                  {celestial ? (
-                    <span className="font-mono text-[9px] text-[#109E6C]">
-                      {celestial.sunSign} SUN · {celestial.moonSign ? `${celestial.moonSign} MOON` : 'MOON OMITTED (CUSP)'}
-                    </span>
-                  ) : (
-                    <span className="font-mono text-[9px] text-nous-subtle">
-                      NOT AUTHORIZED
+                  {celestial && (
+                    <span className="font-mono text-xs text-[#0D7A53] dark:text-[#109E6C]">
+                      {celestial.sunSign} Sun
+                      {celestial.moonSign ? ` · ${celestial.moonSign} Moon` : ''}
                     </span>
                   )}
                   <button
                     type="button"
                     onClick={() => setCelestialEnabled((prev) => !prev)}
-                    className={`px-2.5 py-1 rounded-lg font-mono text-[9px] uppercase tracking-wider border transition-colors ${
+                    className={`px-3 py-1.5 rounded-xl font-sans text-xs font-medium border transition-colors cursor-pointer ${
                       celestialEnabled
-                        ? 'border-[#109E6C]/50 bg-[#109E6C]/15 text-[#109E6C]'
-                        : 'border-nous-border bg-nous-surface text-nous-subtle'
+                        ? 'border-[#109E6C]/50 bg-[#109E6C]/12 text-[#0D7A53] dark:text-[#109E6C]'
+                        : 'border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text'
                     }`}
                   >
-                    {celestialEnabled ? 'Opted In' : 'Disabled'}
+                    {celestialEnabled ? 'Enabled' : 'Enable'}
                   </button>
                 </div>
               </div>
-              {celestialEnabled ? (
+
+              {celestialEnabled && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <input
                     type="date"
                     aria-label="Vault birth date"
                     value={birthDate}
                     onChange={(e) => setBirthDate(e.target.value)}
-                    className="rounded-xl bg-nous-surface border border-nous-border px-3 py-2 text-xs font-mono text-nous-text"
+                    className="rounded-xl bg-nous-base border border-nous-border px-3.5 py-2.5 text-xs font-mono text-nous-text"
                   />
                   <input
                     type="time"
                     aria-label="Vault birth time (optional)"
                     value={birthTime}
                     onChange={(e) => setBirthTime(e.target.value)}
-                    placeholder="Birth time (optional)"
-                    className="rounded-xl bg-nous-surface border border-nous-border px-3 py-2 text-xs font-mono text-nous-text"
+                    className="rounded-xl bg-nous-base border border-nous-border px-3.5 py-2.5 text-xs font-mono text-nous-text"
                   />
                   <input
                     type="text"
                     aria-label="Vault birth location label (optional)"
                     value={birthLocation}
                     onChange={(e) => setBirthLocation(e.target.value)}
-                    placeholder="Birth location label (optional)"
-                    className="rounded-xl bg-nous-surface border border-nous-border px-3 py-2 text-xs font-mono text-nous-text"
+                    placeholder="Birth city (optional)"
+                    className="rounded-xl bg-nous-base border border-nous-border px-3.5 py-2.5 text-xs font-sans text-nous-text"
                   />
                 </div>
-              ) : (
-                <p className="font-serif italic text-xs text-nous-subtle">
-                  Personal birth details are disabled by default. Even if saved here for convenience, new publications require explicit per-issue authorization.
-                </p>
               )}
             </div>
-          </div>
-        )}
-      </section>
+          </section>
+        </div>
+      )}
 
       {/* =====================================================================
-          SECTION 05: CONNECTIONS & PRIVACY
+          TAB 3: CONNECTIONS & SHARING (Handshake, Invitations & Privacy Boundaries)
           ===================================================================== */}
-      <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card overflow-hidden shadow-xs transition-all">
-        <div
-          onClick={() => toggleSection('connections')}
-          className="p-6 sm:p-8 flex items-center justify-between cursor-pointer border-b border-nous-border/60 hover:bg-nous-base/40"
-        >
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-[#109E6C] font-semibold">05</span>
-            <div>
-              <h2 className="font-serif italic text-2xl text-nous-text">Connections & Privacy Boundaries</h2>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                Friend Requests, Clique Visibility & Private Data Isolation
-              </span>
-            </div>
-          </div>
-          {collapsed.connections ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-        </div>
-
-        {!collapsed.connections && (
-          <div className="p-6 sm:p-8 space-y-6">
-            <div className="p-4 rounded-2xl bg-nous-base/60 border border-nous-border space-y-2">
-              <div className="flex items-center gap-2 text-[#0D7A53] font-mono text-[10px] uppercase tracking-wider font-semibold">
-                <ShieldCheck size={14} />
-                <span>PRIVACY ISOLATION GUARANTEE</span>
-              </div>
-              <p className="font-serif italic text-xs text-nous-subtle">
-                Accepting friend connections never exposes private source photos, unpublished worktable drafts, or raw birth time/location. Only explicitly published zines and friend digests circulate in The Clique.
+      {activeTab === 'connections' && (
+        <div className="space-y-6">
+          {/* Identity Handshake & Invitation */}
+          <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-6 shadow-xs">
+            <div className="border-b border-nous-border/60 pb-4 space-y-1">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C]">
+                Identity Handshake
               </p>
+              <h2 className="font-serif italic text-2xl text-nous-text">
+                Share Your Passport &amp; Connect with Peers
+              </h2>
+            </div>
+
+            <div className="grid lg:grid-cols-12 gap-6 items-start">
+              {/* Accurate Handshake Preview */}
+              <div className="lg:col-span-6 rounded-2xl border border-nous-border/80 bg-nous-base/55 p-5 space-y-4">
+                <div className="flex items-center gap-4">
+                  <div className="w-16 h-16 rounded-2xl overflow-hidden bg-nous-surface border border-nous-border shrink-0">
+                    <img
+                      src={
+                        profile.photoURL && !portraitLoadFailed
+                          ? profile.photoURL
+                          : createEditorialSvgDataUri(handle, 'Editorial')
+                      }
+                      alt="Handshake Avatar"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-serif italic text-xl text-nous-text truncate">
+                        {displayName || `@${handle}`}
+                      </span>
+                      {isSwan && isSignedInCloudAccount && <span>🦢</span>}
+                    </div>
+                    <div className="font-mono text-xs text-nous-subtle">
+                      @{handle}
+                      {celestial?.sunSign ? ` · ${celestial.sunSign} Sun` : ''}
+                    </div>
+                    <div className="font-sans text-xs text-[#0D7A53] dark:text-[#109E6C]">
+                      Role: {profile.cliqueRole || 'Witness'} · Discoverable:{' '}
+                      {discoverableByHandle ? 'On' : 'Off'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-nous-border/60">
+                  <button
+                    type="button"
+                    onClick={handleCopyHandshakeLink}
+                    className="flex-1 py-2.5 px-4 rounded-xl text-white font-sans text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    style={{ backgroundColor: currentPalette.accent || '#109E6C' }}
+                  >
+                    {copiedHandshake ? <Check size={13} /> : <Copy size={13} />}
+                    <span>{copiedHandshake ? 'Handshake Link Copied' : 'Copy Handshake Link'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleNativeShareHandshake}
+                    className="px-4 py-2.5 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Share2 size={13} />
+                    <span>Share</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Dispatch Friend Invitation */}
+              <div className="lg:col-span-6 space-y-3">
+                <h3 className="font-serif italic text-lg text-nous-text">Send a Clique Invitation</h3>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  Enter a peer curator’s @handle to send an authenticated connection request.
+                </p>
+                <form onSubmit={handleSendFriendRequest} className="space-y-3 pt-1">
+                  <input
+                    type="text"
+                    value={friendSearchInput}
+                    onChange={(e) => setFriendSearchInput(e.target.value)}
+                    placeholder="@peer_curator"
+                    className="w-full rounded-xl bg-nous-base border border-nous-border px-4 py-2.5 font-mono text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!friendSearchInput.trim()}
+                    className="w-full py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors disabled:opacity-40 cursor-pointer"
+                  >
+                    Send Invitation
+                  </button>
+                  {friendRequestNotice && (
+                    <p className="font-sans text-xs text-[#0D7A53] dark:text-emerald-400">
+                      {friendRequestNotice}
+                    </p>
+                  )}
+                </form>
+              </div>
+            </div>
+          </section>
+
+          {/* Privacy Boundaries & Active Connections */}
+          <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-6 shadow-xs">
+            <div className="border-b border-nous-border/60 pb-4 space-y-1">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C]">
+                Privacy &amp; Clique Boundaries
+              </p>
+              <h2 className="font-serif italic text-2xl text-nous-text">
+                Connections &amp; Visibility Controls
+              </h2>
+            </div>
+
+            <div className="flex items-start gap-2.5 text-xs font-sans text-nous-subtle leading-relaxed">
+              <ShieldCheck size={15} className="text-[#0D7A53] dark:text-[#109E6C] shrink-0 mt-0.5" />
+              <span>
+                Private source photos, unpublished drafts, and optional birth coordinates are never shared with connections. Only explicitly published zines and friend digests circulate in The Clique.
+              </span>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-4">
-              <div className="p-4 rounded-2xl bg-nous-base/60 border border-nous-border flex items-center justify-between">
-                <div>
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-text block">
-                    SHARE TASTE GRAPH NODES
+              <label className="p-4 rounded-2xl bg-nous-base/55 border border-nous-border flex items-center justify-between gap-4 cursor-pointer">
+                <span className="space-y-0.5">
+                  <span className="block font-sans text-sm font-medium text-nous-text">
+                    Discoverable by Handle
                   </span>
-                  <span className="font-serif italic text-xs text-nous-subtle">
-                    Allow connected peers to observe public taste anchors
+                  <span className="block font-sans text-xs text-nous-subtle">
+                    Allow peers to find your @handle in Clique directory searches.
                   </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={shareTasteWithFriends}
-                  onChange={(e) => setShareTasteWithFriends(e.target.checked)}
-                  className="w-5 h-5 accent-[#109E6C] cursor-pointer"
-                />
-              </div>
-
-              <div className="p-4 rounded-2xl bg-nous-base/60 border border-nous-border flex items-center justify-between">
-                <div>
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-text block">
-                    CLIQUE DISCOVERABILITY
-                  </span>
-                  <span className="font-serif italic text-xs text-nous-subtle">
-                    Allow account to appear in search queries by @handle
-                  </span>
-                </div>
+                </span>
                 <input
                   type="checkbox"
                   checked={discoverableByHandle}
                   onChange={(e) => setDiscoverableByHandle(e.target.checked)}
-                  className="w-5 h-5 accent-[#109E6C] cursor-pointer"
+                  className="w-4 h-4 accent-[#109E6C] cursor-pointer shrink-0"
                 />
-              </div>
-            </div>
+              </label>
 
-            <div className="space-y-3 pt-2">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
-                ACTIVE CONNECTIONS ({friends.length})
-              </span>
-              <div className="grid sm:grid-cols-2 gap-3">
-                {friends.map((f) => (
-                  <div
-                    key={f.uid}
-                    className="p-3.5 rounded-2xl bg-nous-base/60 border border-nous-border flex items-center justify-between"
-                  >
-                    <div>
-                      <span className="font-serif italic text-sm text-nous-text">{f.displayName}</span>
-                      <span className="font-mono text-[9px] text-nous-subtle block">@{f.handle}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const uid = profile?.uid || 'ghost_user';
-                        toggleBlockUser(uid, f.uid);
-                        setFriends(getFriendsList(uid));
-                      }}
-                      className="px-2.5 py-1 rounded-lg border border-nous-border text-nous-subtle hover:text-rose-500 hover:border-rose-400 font-mono text-[9px] uppercase tracking-wider transition-colors"
-                      title="Block / Disconnect"
-                    >
-                      Disconnect
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* =====================================================================
-          SECTION 06: DATA & PORTABILITY (The 3 Manifests)
-          ===================================================================== */}
-      <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card overflow-hidden shadow-xs transition-all">
-        <button
-          type="button"
-          aria-expanded={!collapsed.portability}
-          onClick={() => toggleSection('portability')}
-          className="w-full text-left p-6 sm:p-8 flex items-center justify-between cursor-pointer border-b border-nous-border/60 hover:bg-nous-base/40"
-        >
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-[#109E6C] font-semibold">06</span>
-            <div>
-              <h2 className="font-serif italic text-2xl text-nous-text">Data &amp; Portability</h2>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                JSON Manifests, Schema Validation, Export &amp; Field-Level Import
-              </span>
-            </div>
-          </div>
-          {collapsed.portability ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-        </button>
-
-        {!collapsed.portability && (
-          <div className="p-6 sm:p-8 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-nous-border pb-3">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
-                <button
-                  type="button"
-                  onClick={() => setActiveManifestTab('public')}
-                  className={`px-3.5 py-1.5 rounded-xl transition-all ${
-                    activeManifestTab === 'public'
-                      ? 'bg-[#109E6C] text-white font-semibold shadow-sm'
-                      : 'bg-nous-base text-nous-subtle border border-nous-border hover:text-nous-text'
-                  }`}
-                >
-                  Public Identity Manifest
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveManifestTab('personalization')}
-                  className={`px-3.5 py-1.5 rounded-xl transition-all ${
-                    activeManifestTab === 'personalization'
-                      ? 'bg-[#109E6C] text-white font-semibold shadow-sm'
-                      : 'bg-nous-base text-nous-subtle border border-nous-border hover:text-nous-text'
-                  }`}
-                >
-                  Personalization Manifest
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveManifestTab('archive')}
-                  className={`px-3.5 py-1.5 rounded-xl transition-all ${
-                    activeManifestTab === 'archive'
-                      ? 'bg-[#109E6C] text-white font-semibold shadow-sm'
-                      : 'bg-nous-base text-nous-subtle border border-nous-border hover:text-nous-text'
-                  }`}
-                >
-                  Account Data Archive
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopyActiveManifest}
-                  className="p-2 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text"
-                  title="Copy JSON"
-                >
-                  {copiedManifest ? <Check size={14} className="text-[#0D7A53]" /> : <Copy size={14} />}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadActiveManifest}
-                  className="p-2 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text"
-                  title="Download .json file"
-                >
-                  <Download size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setImportModalOpen(true)}
-                  className="px-3.5 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[9px] uppercase tracking-wider font-semibold hover:opacity-90"
-                >
-                  Import JSON
-                </button>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-nous-base border border-nous-border font-mono text-xs text-nous-text max-h-72 overflow-y-auto leading-relaxed">
-              <pre>{activeManifestText}</pre>
-            </div>
-
-            <ArchiveVaultPanel uid={uid} />
-          </div>
-        )}
-      </section>
-
-      {/* =====================================================================
-          SECTION 07: ACCOUNT & SECURITY
-          ===================================================================== */}
-      <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card overflow-hidden shadow-xs transition-all">
-        <div
-          onClick={() => toggleSection('security')}
-          className="p-6 sm:p-8 flex items-center justify-between cursor-pointer border-b border-nous-border/60 hover:bg-nous-base/40"
-        >
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-[#109E6C] font-semibold">07</span>
-            <div>
-              <h2 className="font-serif italic text-2xl text-nous-text">Account & Cloud Security</h2>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                Google Authentication, Managed Credentials & Durable Archive
-              </span>
-            </div>
-          </div>
-          {collapsed.security ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-        </div>
-
-        {!collapsed.security && (
-          <div className="p-6 sm:p-8 space-y-6">
-            <div className="p-5 rounded-2xl bg-nous-base/60 border border-nous-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <span className="font-mono text-[10px] uppercase tracking-widest text-[#109E6C] font-bold">
-                  AUTHENTICATION STATUS
+              <label className="p-4 rounded-2xl bg-nous-base/55 border border-nous-border flex items-center justify-between gap-4 cursor-pointer">
+                <span className="space-y-0.5">
+                  <span className="block font-sans text-sm font-medium text-nous-text">
+                    Share Public Taste Anchors
+                  </span>
+                  <span className="block font-sans text-xs text-nous-subtle">
+                    Let connected peers see approved public taste keywords.
+                  </span>
                 </span>
-                <h3 className="font-serif italic text-xl text-nous-text">
-                  {isGhost ? 'Ephemeral Ghost Archive' : 'Anchored to Google Cloud & Firestore'}
+                <input
+                  type="checkbox"
+                  checked={shareTasteWithFriends}
+                  onChange={(e) => handleToggleShareTaste(e.target.checked)}
+                  className="w-4 h-4 accent-[#109E6C] cursor-pointer shrink-0"
+                />
+              </label>
+            </div>
+
+            {/* Pending Requests */}
+            {pendingIncomingRequests.length > 0 && (
+              <div className="space-y-3 pt-2 border-t border-nous-border/50">
+                <h3 className="font-mono text-[11px] uppercase tracking-wider text-nous-subtle">
+                  Pending Invitations ({pendingIncomingRequests.length})
                 </h3>
-                <p className="font-serif italic text-xs text-nous-subtle">
-                  {isGhost
-                    ? 'Your records live in browser storage. Link a Google account to synchronize across devices.'
-                    : `Active sovereign account bound to UID: ${profile.uid}`}
-                </p>
-              </div>
-
-                  {isGhost && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setIsLinking(true);
-                        try {
-                          await linkAccount();
-                          setFeedbackMessage('Identity anchored to Google Cloud.');
-                        } catch (e: any) {
-                          setFeedbackMessage(e.message || 'Google Sign-in was dismissed.');
-                        } finally {
-                          setIsLinking(false);
-                        }
-                      }}
-                      disabled={isLinking}
-                      className="px-6 py-3 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-semibold uppercase tracking-widest hover:bg-[#0D7A53] transition-colors whitespace-nowrap shadow-sm"
+                <div className="space-y-2">
+                  {pendingIncomingRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="p-3.5 rounded-2xl bg-nous-base/55 border border-nous-border flex flex-wrap items-center justify-between gap-3"
                     >
-                      {isLinking ? 'ANCHORING...' : 'ANCHOR WITH GOOGLE'}
-                    </button>
-                  )}
-            </div>
-
-            <div className="p-4 rounded-2xl bg-nous-base/40 border border-nous-border space-y-2">
-              <div className="flex items-center gap-2 font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
-                <Shield size={13} />
-                <span>SERVER-SIDE MANAGED CREDENTIALS</span>
+                      <div>
+                        <span className="font-serif italic text-base text-nous-text block">
+                          {req.fromDisplayName || `@${req.fromHandle}`}
+                        </span>
+                        <span className="font-mono text-xs text-nous-subtle">
+                          @{req.fromHandle} → @{req.toHandle}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleRespondRequest(req.id, true)}
+                          className="px-3.5 py-1.5 rounded-xl bg-[#109E6C] text-white font-sans text-xs font-medium cursor-pointer"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRespondRequest(req.id, false)}
+                          className="px-3.5 py-1.5 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text font-sans text-xs cursor-pointer"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <p className="font-serif italic text-xs text-nous-subtle">
-                Research retrieval and multimodal synthesis execute through Mimi’s server-side curatorial proxy routes. No raw third-party model keys are requested or stored in browser storage.
-              </p>
+            )}
+
+            {/* Active Connections */}
+            <div className="space-y-3 pt-2 border-t border-nous-border/50">
+              <h3 className="font-mono text-[11px] uppercase tracking-wider text-nous-subtle">
+                Active Connections ({friends.length})
+              </h3>
+              {friends.length === 0 ? (
+                <p className="font-sans text-xs text-nous-subtle">
+                  No peer connections yet. Send an invitation above or share your handshake link.
+                </p>
+              ) : (
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {friends.map((f) => (
+                    <div
+                      key={f.uid}
+                      className="p-3.5 rounded-2xl bg-nous-base/55 border border-nous-border flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-serif italic text-base text-nous-text block truncate">
+                          {f.displayName}
+                        </span>
+                        <span className="font-mono text-xs text-nous-subtle block truncate">
+                          @{f.handle}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const activeUid = profile?.uid || 'ghost_user';
+                          toggleBlockUser(activeUid, f.uid);
+                          setFriends(getFriendsList(activeUid));
+                        }}
+                        className="px-3 py-1.5 rounded-xl border border-nous-border text-nous-subtle hover:text-rose-500 hover:border-rose-400 font-sans text-xs transition-colors cursor-pointer shrink-0"
+                        title="Disconnect peer"
+                      >
+                        Disconnect
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
-        )}
-      </section>
+          </section>
+        </div>
+      )}
 
       {/* =====================================================================
-          SECTION 08: MIMI KEY & PATRONAGE VAULT
+          TAB 4: PATRONAGE, MIMI KEYS & DATA PORTABILITY
           ===================================================================== */}
-      <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card overflow-hidden shadow-xs transition-all">
-        <div
-          onClick={() => toggleSection('sovereignApi')}
-          className="p-6 sm:p-8 flex items-center justify-between cursor-pointer border-b border-nous-border/60 hover:bg-nous-base/40"
-        >
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-[#109E6C] font-semibold">08</span>
-            <div>
-              <h2 className="font-serif italic text-2xl text-nous-text">Patronage &amp; Mimi Key Vault</h2>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                Membership Access, Account-Bound Provenance Keys &amp; Attribution
-              </span>
+      {activeTab === 'patronage' && (
+        <div className="space-y-6">
+          {/* Patronage & Mimi Key Vault */}
+          <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-8 shadow-xs">
+            <div className="border-b border-nous-border/60 pb-4 space-y-1">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C]">
+                Patronage &amp; Mimi Key Vault
+              </p>
+              <h2 className="font-serif italic text-2xl text-nous-text">
+                Membership Access, Billing &amp; Provenance Keys
+              </h2>
             </div>
-          </div>
-          {collapsed.sovereignApi ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-        </div>
 
-        {!collapsed.sovereignApi && (
-          <div className="p-6 sm:p-8 space-y-8">
-            {/* Value Proposition Benefits */}
             <SovereignBenefitsDisplay
               isSovereignActive={activeApiKeys.some((k) => k.isValid)}
               activeTierLabel={activeTierMeta.shortLabel}
@@ -2218,7 +2061,7 @@ export const UserProfileView: React.FC = () => {
               }}
             />
 
-            {/* Customer Membership, Billing & Publishing Placements Panel */}
+            {/* Membership, Billing & Publishing Placements Panel */}
             <div
               data-testid="profile-commerce-status-panel"
               className="p-5 sm:p-6 rounded-2xl bg-nous-base/45 border border-nous-border/80 space-y-5"
@@ -2263,8 +2106,8 @@ export const UserProfileView: React.FC = () => {
                       : isFounderAccount
                         ? 'Highest-tier Proscenium Patron & House 🦢 discernment, Foundational Folio curation rights, Cloud Stand synchronization, and full Mimi Key scopes are active on this account.'
                         : stripeReadiness?.checkoutReady
-                          ? 'Local Studio drafting, Pocket specimen filing, and Field Guide reading are always free (👻 Entry Tier). Upgrade to Atelier or Proscenium Patron 🦢 for cloud permanence, or reserve a $29 Single-Issue Spotlight for a standalone 30-day feature.'
-                          : 'Local Studio drafting, Pocket specimen filing, and Field Guide reading are active on this device (👻 Entry Tier). Online membership and Single-Issue Spotlight checkout is currently offline in this environment.'}
+                          ? 'Local Studio drafting, Pocket specimen filing, and Field Guide reading are always free. Upgrade to Atelier or Proscenium Patron for cloud permanence, or reserve a $29 Single-Issue Spotlight for a standalone 30-day feature.'
+                          : 'Local Studio drafting, Pocket specimen filing, and Field Guide reading are active on this device. Online membership and Single-Issue Spotlight checkout is currently offline in this environment.'}
                   </p>
                 </div>
 
@@ -2323,23 +2166,23 @@ export const UserProfileView: React.FC = () => {
               )}
             </div>
 
-            {/* Usage Visual Dashboard */}
             <UsageInsightsDashboard userId={uid} />
 
-            <div className="flex flex-col gap-4 p-5 sm:p-6 rounded-2xl bg-nous-base/60 border border-nous-border/80">
+            {/* Mimi Key Issuance */}
+            <div className="flex flex-col gap-4 p-5 sm:p-6 rounded-2xl bg-nous-base/55 border border-nous-border/80">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <span className="font-mono text-[9px] uppercase tracking-[0.24em] font-bold" style={{ color: currentPalette.accent }}>
-                    TELEMETRY &amp; USAGE STATISTICS
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                    Mimi Keys &amp; Invocations
                   </span>
                   <h3
                     data-testid="sovereign-total-invocations"
-                    className="font-serif italic text-xl sm:text-2xl text-nous-text"
+                    className="font-serif italic text-xl sm:text-2xl text-nous-text tabular-nums"
                   >
                     Total Invocations: {usageLogsCount} Requests
                   </h3>
-                  <p className="font-serif italic text-xs text-nous-subtle">
-                    Issued Mimi Keys (mimi_sov_...) bind authorship, curator referral stamps, and metered Studio, Scry, and Darkroom entitlements to your account.
+                  <p className="font-sans text-xs text-nous-subtle">
+                    Account-bound Mimi Keys (mimi_sov_...) attach verifiable authorship and metered Studio, Scry, and Darkroom scopes.
                   </p>
                 </div>
 
@@ -2349,8 +2192,8 @@ export const UserProfileView: React.FC = () => {
                     aria-label="Sovereign API Key Label"
                     value={newKeyLabelInput}
                     onChange={(e) => setNewKeyLabelInput(e.target.value)}
-                    placeholder="Key label (e.g. Studio & Scry Key)..."
-                    className="px-3.5 py-2.5 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C] min-w-[210px]"
+                    placeholder="Key label (e.g. Studio Key)..."
+                    className="px-3.5 py-2.5 rounded-xl bg-nous-surface border border-nous-border font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C] min-w-[200px]"
                   />
 
                   <button
@@ -2358,11 +2201,15 @@ export const UserProfileView: React.FC = () => {
                     data-testid="generate-new-api-key-btn"
                     onClick={handleGenerateNewKey}
                     disabled={isGeneratingKey}
-                    className="px-6 py-3 rounded-xl text-white font-mono text-[10px] font-bold uppercase tracking-widest transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs whitespace-nowrap hover:opacity-95"
+                    className="px-5 py-2.5 rounded-xl text-white font-sans text-xs font-semibold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap hover:opacity-95"
                     style={{ backgroundColor: currentPalette.accent || '#141413' }}
                   >
-                    {isGeneratingKey ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                    <span>Generate New API Key</span>
+                    {isGeneratingKey ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Sparkles size={13} />
+                    )}
+                    <span>Generate New Key</span>
                   </button>
                 </div>
               </div>
@@ -2371,13 +2218,13 @@ export const UserProfileView: React.FC = () => {
                 <div
                   role="status"
                   data-testid="revealed-sovereign-key-banner"
-                  className="mt-2 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-3 animate-in fade-in slide-in-from-top-2"
+                  className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-amber-600 dark:text-amber-300">
+                    <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
                       <AlertCircle size={14} />
-                      <span className="font-mono text-[10px] uppercase tracking-widest font-bold">
-                        New Secret Key Generated
+                      <span className="font-sans text-xs font-semibold">
+                        Copy Your New Mimi Key Now
                       </span>
                     </div>
                     <button
@@ -2389,8 +2236,8 @@ export const UserProfileView: React.FC = () => {
                       <X size={13} />
                     </button>
                   </div>
-                  <p className="font-serif italic text-xs text-nous-subtle">
-                    Please copy this key now. It is bound to your Sovereign Vault and authorizes programmatic access across Studio, Scry, and Darkroom.
+                  <p className="font-sans text-xs text-nous-subtle">
+                    For security, the full key is shown once. Store it safely.
                   </p>
                   <div className="flex items-center gap-2">
                     <div className="flex-1 px-3 py-2 bg-black/85 text-amber-200 rounded-lg border border-nous-border font-mono text-xs break-all select-all">
@@ -2401,11 +2248,10 @@ export const UserProfileView: React.FC = () => {
                       onClick={() => {
                         navigator.clipboard.writeText(revealedKey);
                         setCopiedKeyId('revealed');
-                        setFeedbackMessage('API key copied to clipboard.');
+                        setFeedbackMessage('Mimi Key copied to clipboard.');
                         setTimeout(() => setCopiedKeyId(null), 2500);
                       }}
-                      className="px-3 py-2 rounded-lg bg-nous-surface border border-nous-border hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                      title="Copy Key"
+                      className="px-3.5 py-2 rounded-lg bg-nous-surface border border-nous-border hover:border-[#109E6C] text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                     >
                       {copiedKeyId === 'revealed' ? (
                         <>
@@ -2415,7 +2261,7 @@ export const UserProfileView: React.FC = () => {
                       ) : (
                         <>
                           <Copy size={13} />
-                          <span>Copy Key</span>
+                          <span>Copy</span>
                         </>
                       )}
                     </button>
@@ -2423,25 +2269,22 @@ export const UserProfileView: React.FC = () => {
                 </div>
               )}
 
-              {/* Live Invocation Verification Strip & Recent Telemetry Log */}
               {recentUsageLogs.length > 0 && (
                 <div className="pt-3 border-t border-nous-border/60 space-y-2">
-                  <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-wider text-nous-subtle">
-                    <span>Recent Programmatic Invocations ({recentUsageLogs.length})</span>
-                    <span className="text-[#0D7A53] dark:text-emerald-400">Live Telemetry Feed</span>
-                  </div>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle block">
+                    Recent Invocations ({recentUsageLogs.length})
+                  </span>
                   <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
                     {recentUsageLogs.map((log) => (
                       <div
                         key={log.id}
-                        className="px-3 py-1.5 rounded-xl bg-nous-surface border border-nous-border/70 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]"
+                        className="px-3 py-2 rounded-xl bg-nous-surface border border-nous-border/70 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]"
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#109E6C] shrink-0" />
-                          <span className="text-nous-text font-semibold truncate">{log.endpoint}</span>
-                          <span className="text-nous-subtle text-[9px] shrink-0">({log.modelId})</span>
+                          <span className="text-nous-text font-medium truncate">{log.endpoint}</span>
+                          <span className="text-nous-subtle text-[10px] shrink-0">({log.modelId})</span>
                         </div>
-                        <div className="flex items-center gap-2 text-[9px] text-nous-subtle tabular-nums shrink-0">
+                        <div className="flex items-center gap-2 text-[10px] text-nous-subtle tabular-nums shrink-0">
                           {log.keyPrefix && <span>{log.keyPrefix}…</span>}
                           <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
                             {log.latencyMs}ms
@@ -2454,32 +2297,32 @@ export const UserProfileView: React.FC = () => {
               )}
             </div>
 
-            {/* Active API Keys List */}
+            {/* Active Keys List */}
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span
                   data-testid="active-sovereign-keys-heading"
                   className="font-mono text-[10px] uppercase tracking-widest text-nous-subtle block"
                 >
-                  ACTIVE SOVEREIGN KEYS ({activeApiKeys.filter((k) => k.isValid).length}
+                  ACTIVE MIMI KEYS ({activeValidKeysCount}
                   {activeApiKeys.some((k) => !k.isValid) ? ` · ${activeApiKeys.length} TOTAL` : ''})
                 </span>
-                {activeApiKeys.some((k) => k.isValid) && (
+                {activeValidKeysCount > 0 && (
                   <button
                     type="button"
                     onClick={() => handleTestKeyInvocation()}
                     disabled={testingKeyId !== null}
-                    className="px-3 py-1 rounded-full bg-[#E6F7F0] dark:bg-emerald-950/60 border border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300 font-mono text-[9px] font-bold uppercase tracking-wider hover:bg-[#109E6C] hover:text-white transition-colors cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl border border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs font-medium hover:bg-[#109E6C] hover:text-white transition-colors cursor-pointer"
                   >
-                    {testingKeyId ? 'Pinging Endpoint...' : '+ Test Invocation Ping'}
+                    {testingKeyId ? 'Testing…' : 'Test Invocation'}
                   </button>
                 )}
               </div>
 
               {activeApiKeys.length === 0 ? (
-                <div className="p-8 text-center rounded-2xl border border-nous-border bg-nous-base/30">
-                  <p className="font-serif italic text-sm text-nous-subtle">
-                    No active API keys found. Generate a key above to authorize programmatic access.
+                <div className="p-6 text-center rounded-2xl border border-nous-border bg-nous-base/30">
+                  <p className="font-sans text-xs text-nous-subtle">
+                    No Mimi Keys issued yet. Generate one above when you need provenance or programmatic access.
                   </p>
                 </div>
               ) : (
@@ -2490,34 +2333,32 @@ export const UserProfileView: React.FC = () => {
                       data-testid={`sovereign-key-card-${k.id}`}
                       className="p-4 sm:p-5 rounded-2xl bg-nous-base/40 border border-nous-border flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
-                      <div className="space-y-1.5 min-w-0">
+                      <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-serif italic text-base text-nous-text font-semibold">
-                            {k.label || 'Sovereign API Key'}
+                            {k.label || 'Mimi Key'}
                           </span>
                           <span className="font-mono text-xs text-nous-subtle">
-                            ({k.maskedKey || `${k.keyPrefix}...`})
+                            {k.maskedKey || `${k.keyPrefix}…`}
                           </span>
                           <span
-                            className={`px-2 py-0.5 rounded-full font-mono text-[8px] uppercase tracking-wider font-bold ${
+                            className={`font-mono text-[10px] uppercase tracking-wider font-semibold ${
                               k.isValid
-                                ? 'bg-emerald-950/40 border border-emerald-500/40 text-emerald-600 dark:text-emerald-300'
-                                : 'bg-red-950/40 border border-red-500/40 text-red-600 dark:text-red-300'
+                                ? 'text-[#0D7A53] dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
                             }`}
                           >
-                            {k.isValid ? 'Active' : 'Revoked'}
+                            · {k.isValid ? 'Active' : 'Revoked'}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[9.5px] text-nous-subtle">
-                          <span>Rate Limit: {k.rateLimitPerMinute || 120} req/min</span>
-                          <span>·</span>
-                          <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
-                            Usage Count: {k.usageCount || 0} Requests
-                          </span>
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] text-nous-subtle tabular-nums">
+                          <span>{k.rateLimitPerMinute || 120} req/min</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{k.usageCount || 0} requests</span>
                           {k.scopes && k.scopes.length > 0 && (
                             <>
-                              <span>·</span>
-                              <span>Scopes: {k.scopes.join(', ')}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate">{k.scopes.join(', ')}</span>
                             </>
                           )}
                         </div>
@@ -2529,15 +2370,15 @@ export const UserProfileView: React.FC = () => {
                           onClick={() => {
                             navigator.clipboard.writeText(k.keyPrefix);
                             setCopiedKeyId(k.id);
-                            setFeedbackMessage(`Copied key prefix ${k.keyPrefix} to clipboard.`);
+                            setFeedbackMessage(`Copied key prefix ${k.keyPrefix}.`);
                             setTimeout(() => setCopiedKeyId(null), 2000);
                           }}
-                          className="px-3 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-mono text-[9px] uppercase tracking-wider hover:border-[#109E6C] flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-sans text-xs hover:border-[#109E6C] inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           {copiedKeyId === k.id ? (
-                            <Check size={11} className="text-[#109E6C]" />
+                            <Check size={12} className="text-[#109E6C]" />
                           ) : (
-                            <Copy size={11} />
+                            <Copy size={12} />
                           )}
                           <span>{copiedKeyId === k.id ? 'Copied' : 'Copy ID'}</span>
                         </button>
@@ -2548,23 +2389,23 @@ export const UserProfileView: React.FC = () => {
                               type="button"
                               onClick={() => handleTestKeyInvocation(k.id)}
                               disabled={testingKeyId === k.id}
-                              className="px-3.5 py-2 rounded-xl bg-[#E6F7F0] dark:bg-emerald-950/60 border border-[#109E6C]/50 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-mono text-[9px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                              className="px-3 py-1.5 rounded-xl border border-[#109E6C]/50 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-sans text-xs font-medium transition-colors cursor-pointer"
                             >
-                              {testingKeyId === k.id ? 'Testing...' : 'Test Key (+1)'}
+                              {testingKeyId === k.id ? 'Testing…' : 'Test'}
                             </button>
                             <button
                               type="button"
                               onClick={() => handleRevokeApiKey(k.id)}
-                              className="px-3.5 py-2 rounded-xl bg-red-950/20 border border-red-500/40 hover:bg-red-900/40 text-red-600 dark:text-red-300 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer"
+                              className="px-3 py-1.5 rounded-xl border border-rose-500/40 hover:bg-rose-500/15 text-rose-600 dark:text-rose-300 font-sans text-xs transition-colors cursor-pointer"
                             >
-                              Revoke Key
+                              Revoke
                             </button>
                           </>
                         ) : (
                           <button
                             type="button"
                             onClick={() => handleDeleteRevokedKey(k.id)}
-                            className="px-3.5 py-2 rounded-xl border border-nous-border hover:border-red-400 text-nous-subtle hover:text-red-600 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer"
+                            className="px-3 py-1.5 rounded-xl border border-nous-border hover:border-rose-400 text-nous-subtle hover:text-rose-600 font-sans text-xs transition-colors cursor-pointer"
                           >
                             Remove
                           </button>
@@ -2575,16 +2416,81 @@ export const UserProfileView: React.FC = () => {
                 </div>
               )}
             </div>
-          </div>
-        )}
-      </section>
+          </section>
+
+          {/* Data & Portability */}
+          <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-6 shadow-xs">
+            <div className="border-b border-nous-border/60 pb-4 space-y-1">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C]">
+                Data &amp; Portability
+              </p>
+              <h2 className="font-serif italic text-2xl text-nous-text">
+                Identity Manifests &amp; Archive Backup
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'public', label: 'Public Identity' },
+                    { id: 'personalization', label: 'Personalization' },
+                    { id: 'archive', label: 'Account Archive' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveManifestTab(tab.id)}
+                    className={`px-3.5 py-1.5 rounded-xl font-sans text-xs font-medium transition-colors cursor-pointer ${
+                      activeManifestTab === tab.id
+                        ? 'bg-[#109E6C] text-white'
+                        : 'bg-nous-base text-nous-subtle border border-nous-border hover:text-nous-text'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyActiveManifest}
+                  className="p-2 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text cursor-pointer"
+                  title="Copy JSON"
+                >
+                  {copiedManifest ? <Check size={14} className="text-[#0D7A53]" /> : <Copy size={14} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadActiveManifest}
+                  className="p-2 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text cursor-pointer"
+                  title="Download JSON"
+                >
+                  <Download size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImportModalOpen(true)}
+                  className="px-3.5 py-2 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-medium hover:opacity-90 cursor-pointer"
+                >
+                  Import JSON
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-nous-base border border-nous-border font-mono text-xs text-nous-text max-h-64 overflow-y-auto leading-relaxed">
+              <pre>{activeManifestText}</pre>
+            </div>
+
+            <ArchiveVaultPanel uid={uid} />
+          </section>
+        </div>
+      )}
 
       {/* Bio Fragment Merge Modal */}
-      {isBioMergeOpen && (
-        <BioFragmentMergeModal
-          onClose={() => setIsBioMergeOpen(false)}
-        />
-      )}
+      {isBioMergeOpen && <BioFragmentMergeModal onClose={() => setIsBioMergeOpen(false)} />}
 
       {/* Import Manifest Modal */}
       {importModalOpen && (
@@ -2593,22 +2499,21 @@ export const UserProfileView: React.FC = () => {
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
         >
-          <div className="w-full max-w-xl bg-nous-surface paper-card border border-nous-border/80 rounded-3xl p-6 sm:p-8 space-y-6 shadow-xl">
+          <div className="w-full max-w-xl bg-nous-surface paper-card border border-nous-border/80 rounded-3xl p-6 sm:p-8 space-y-5 shadow-xl">
             <div className="flex items-center justify-between border-b border-nous-border pb-4">
-              <h3 className="font-serif italic text-2xl text-nous-text">
-                Import JSON Manifest
-              </h3>
+              <h3 className="font-serif italic text-2xl text-nous-text">Import JSON Manifest</h3>
               <button
                 type="button"
                 onClick={() => setImportModalOpen(false)}
-                className="text-nous-subtle hover:text-nous-text"
+                aria-label="Close import modal"
+                className="text-nous-subtle hover:text-nous-text cursor-pointer"
               >
                 <X size={16} />
               </button>
             </div>
 
             <div className="space-y-2">
-              <label className="block font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
+              <label className="block font-sans text-xs font-medium text-nous-subtle">
                 Paste Manifest JSON
               </label>
               <textarea
@@ -2622,8 +2527,10 @@ export const UserProfileView: React.FC = () => {
 
             {importStatus.message && (
               <div
-                className={`p-3 rounded-xl font-mono text-xs ${
-                  importStatus.valid ? 'bg-emerald-950 text-emerald-300' : 'bg-rose-950 text-rose-300'
+                className={`p-3 rounded-xl font-sans text-xs ${
+                  importStatus.valid
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
                 }`}
               >
                 {importStatus.message}
@@ -2634,21 +2541,22 @@ export const UserProfileView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setImportModalOpen(false)}
-                className="px-5 py-2 rounded-xl border border-nous-border font-mono text-[10px] uppercase tracking-widest text-nous-subtle hover:text-nous-text"
+                className="px-4 py-2 rounded-xl border border-nous-border font-sans text-xs text-nous-subtle hover:text-nous-text cursor-pointer"
               >
-                Close
+                Cancel
               </button>
               <button
                 type="button"
                 onClick={handleImportJson}
-                className="px-6 py-2 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-bold uppercase tracking-widest hover:bg-[#0D7A53] transition-colors shadow-sm"
+                className="px-5 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer"
               >
-                Validate & Apply
+                Validate &amp; Apply
               </button>
             </div>
           </div>
         </div>
       )}
+
       <MembershipUpgradeModal
         isOpen={isMembershipModalOpen}
         onClose={() => setIsMembershipModalOpen(false)}
@@ -2657,4 +2565,3 @@ export const UserProfileView: React.FC = () => {
     </div>
   );
 };
-
