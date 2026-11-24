@@ -1408,3 +1408,13 @@ test('Wardrobe and Edit record families preserve owner-only access and immutable
     await assertFails(updateDoc(ref, { revision: 2, updatedAt: serverTimestamp() }));
   }
 });
+
+test('server publication controls and route capabilities cannot be read or forged through client rules', async () => {
+  for (const database of [authedDb('publication_attacker'), testEnv.unauthenticatedContext().firestore()]) {
+    for (const family of ['publication_controls_v1', 'publication_routes_v1']) {
+      await assertFails(setDoc(doc(database, family, 'forged'), { ownerId: 'publication_attacker', visibility: 'public' }));
+      await assertFails(getDoc(doc(database, family, 'forged')));
+      await assertFails(getDocs(collection(database, family)));
+    }
+  }
+});

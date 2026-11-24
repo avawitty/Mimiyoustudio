@@ -40,7 +40,7 @@ import {
   resolveSafeInstrumentFallbacks,
 } from '../src/utils/creativeInstruments';
 import { mimiIntelligenceService } from '../src/services/mimiIntelligenceService';
-import { createMimiServer } from '../server';
+import { createPublicationFixtureServer as createMimiServer, publishFixture } from './publication-fixtures';
 
 function makeSampleZine(overrides: Partial<ZineMetadata> = {}): ZineMetadata {
   const base: ZineMetadata = {
@@ -413,7 +413,7 @@ test('MIMI-02 & MIMI-03: Live Express server serves canonical semantic.jsonld ON
     isPublic: false,
   });
 
-  const pubRes = await fetch(`${baseUrl}/api/publications/publish`, {
+  const pubRes = await publishFixture(`${baseUrl}/api/publications/publish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -424,7 +424,7 @@ test('MIMI-02 & MIMI-03: Live Express server serves canonical semantic.jsonld ON
   });
   assert.equal(pubRes.status, 200);
 
-  const privRes = await fetch(`${baseUrl}/api/publications/publish`, {
+  const privRes = await publishFixture(`${baseUrl}/api/publications/publish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -447,9 +447,9 @@ test('MIMI-02 & MIMI-03: Live Express server serves canonical semantic.jsonld ON
   );
   assert.ok(!JSON.stringify(semJson).includes('PRIVATE_SEED_PROMPT_SHOULD_NEVER_LEAK'));
 
-  // Private edition returns 403 and emits zero private metadata
+  // Private edition returns 404 (no existence oracle) and emits zero private metadata
   const semPrivRes = await fetch(`${baseUrl}/api/publications/private-diary-notes/semantic.jsonld`);
-  assert.equal(semPrivRes.status, 403);
+  assert.equal(semPrivRes.status, 404);
   const privBody = await semPrivRes.text();
   assert.ok(!privBody.includes('Private Studio Diary'));
 

@@ -1,3 +1,4 @@
+import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
 import React, { useState, useRef, useEffect } from 'react';
 import { ChatMessage } from '../types';
 import {
@@ -5,7 +6,9 @@ import {
   generateEditorialVideo,
   generateAmbientMusic,
 } from '../services/geminiService';
-import { savePocketItemLocally } from '../services/localArchive';
+import { saveCompletePocketItem } from '../services/workspaceRecords';
+import { useUser } from '../contexts/UserContext';
+import { buildSalonPocketItem } from '../utils/salonArtifact';
 import {
   Send,
   Loader2,
@@ -62,6 +65,8 @@ const PRESET_CURATORIAL_PROMPTS = [
 ];
 
 export const CuratorialSalon: React.FC = () => {
+  const { user } = useUser();
+  const uid = user?.uid || 'ghost_user';
   // Multi-turn Chatbot State
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -69,7 +74,7 @@ export const CuratorialSalon: React.FC = () => {
       role: 'model',
       text: 'Welcome to the Curatorial Salon. Bring me a rough draft, a visual reference, or an architectural question. How shall we structure your next issue?',
       timestamp: Date.now(),
-      modelUsed: 'gemini-3.8-flash',
+      modelUsed: 'Institutional welcome · not generated',
     },
   ]);
   const [chatInput, setChatInput] = useState('');
@@ -156,18 +161,9 @@ export const CuratorialSalon: React.FC = () => {
         groundingSources: res.groundingSources,
       };
       setMessages((prev) => [...prev, replyMsg]);
-    } catch (err: any) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `msg_${Date.now() + 1}`,
-          role: 'model',
-          text:
-            'In editorial practice, restraint begins by removing every sentence that merely explains what the image already implies.',
-          timestamp: Date.now(),
-          modelUsed: chatMode === 'deep' ? 'gemini-4-argon' : 'gemini-3.8-flash',
-        },
-      ]);
+    } catch {
+      setChatValidationError('Mimi could not reply. Your message remains in this session; retry when the provider is available, or copy it into Studio.');
+      if (!promptOverride) setChatInput(textToSend);
     } finally {
       setIsSendingChat(false);
     }
@@ -336,32 +332,17 @@ export const CuratorialSalon: React.FC = () => {
     }
   };
 
-  const handlePinToPocket = (item: { type: string; title: string; url?: string; description?: string }) => {
-    const res = savePocketItemLocally(
-      {
-        id: `pocket_salon_${Date.now()}`,
-        userId: 'curator_user',
-        type: (item.type as any) || 'zine_card',
-        savedAt: Date.now(),
-        content: {
-          zineTitle: item.title,
-          zineArchetype: item.description || 'Curatorial Salon output',
-          imageUrl: item.url,
-        },
-      },
-      'curator_user'
-    );
-    if (!res.ok) {
-      showNotice(
-        `Storage failure (${res.error?.reason || 'write_failed'}): previous Pocket items retained.`
-      );
-      return;
+  const handlePinToPocket = async (item: { type: string; title: string; url?: string; description?: string }) => {
+    try {
+      await saveCompletePocketItem(uid, buildSalonPocketItem(uid, item));
+      showNotice(item.url ? 'Saved a media reference to your Pocket. Linked media depends on source availability.' : `Saved “${item.title}” to your Pocket.`);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Pocket could not save this artifact. Keep this session open and retry.');
     }
-    showNotice(`Pinned "${item.title}" to Pocket Archive.`);
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-8 md:px-12 pt-6 sm:pt-10 pb-12 sm:pb-16 space-y-8 sm:space-y-12">
+    <ChamberInterior chamber="salon" className="w-full max-w-7xl mx-auto px-4 sm:px-8 md:px-12 pt-6 sm:pt-10 pb-12 sm:pb-16 space-y-8 sm:space-y-12">
       {/* Magazine Spread Grid Header */}
       <header className="border-b border-nous-border pb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="space-y-2">
@@ -373,7 +354,7 @@ export const CuratorialSalon: React.FC = () => {
             The Curatorial Salon.
           </h1>
           <p className="font-sans text-xs sm:text-sm text-nous-subtle max-w-2xl leading-relaxed">
-            An interactive editorial dialogue and generative media workspace powered by Gemini 3.8 Flash, Live Voice, Omni Flash video synthesis, and Lyria soundscapes.
+            An editorial conversation with Mimi. Pin useful responses to Pocket before leaving; unpinned conversation remains in this session. Voice and generative media are optional instruments.
           </p>
         </div>
 
@@ -435,7 +416,7 @@ export const CuratorialSalon: React.FC = () => {
       {/* Magazine Spread Grid */}
       <div className="grid lg:grid-cols-12 gap-6 sm:gap-8 items-start">
         {/* Left 7 Cols: Multi-Turn Gemini Chatbot & Preset Prompts */}
-        <section className="lg:col-span-7 border border-nous-border/80 bg-nous-surface paper-card rounded-3xl flex flex-col h-[700px] shadow-md overflow-hidden">
+        <section aria-label="Editorial conversation" className="lg:col-span-8 border border-nous-border/80 bg-nous-surface paper-card rounded-3xl flex flex-col h-[700px] shadow-md overflow-hidden">
           <div className="p-5 border-b border-nous-border flex flex-wrap items-center justify-between gap-3 bg-nous-panel">
             <div>
               <h2 className="font-serif text-2xl italic text-nous-text">
@@ -635,7 +616,8 @@ export const CuratorialSalon: React.FC = () => {
         </section>
 
         {/* Right 5 Cols: Live Voice API + Video & Music Atelier */}
-        <aside className="lg:col-span-5 space-y-6">
+        <aside className="lg:col-span-4 min-w-0">
+          <ChamberInstruments label={isLiveActive ? "Voice session active · open Salon instruments to stop" : "Salon instruments · live voice, moving image & sound"}>
           {/* 1. Gemini 3.8 Live Real-Time Voice Conversation */}
           <div className="border border-nous-border/80 bg-nous-surface paper-card rounded-3xl p-6 space-y-4 shadow-xs">
             <div className="flex items-center justify-between gap-2">
@@ -780,7 +762,7 @@ export const CuratorialSalon: React.FC = () => {
                   className="w-full py-2 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase text-nous-text hover:border-[#109E6C] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <BookmarkPlus size={12} />
-                  <span>Pin Video to Pocket Archive</span>
+                  <span>Save Video Reference to Pocket</span>
                 </button>
               </div>
             )}
@@ -874,13 +856,14 @@ export const CuratorialSalon: React.FC = () => {
                   className="w-full py-2 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase text-nous-text hover:border-[#109E6C] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <BookmarkPlus size={12} />
-                  <span>Pin Track to Pocket Archive</span>
+                  <span>Save Track Reference to Pocket</span>
                 </button>
               </div>
             )}
           </div>
+          </ChamberInstruments>
         </aside>
       </div>
-    </div>
+    </ChamberInterior>
   );
 };

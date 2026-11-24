@@ -49,7 +49,7 @@ test('favicon, Apple and installable app icons exist at their declared sizes', (
     assert.ok(sw.includes(`'${icon.src}'`), 'install icons are available offline');
   }
   assert.doesNotMatch(html + sw, /\/icon\.svg/);
-  assert.match(sw, /mimi-pocket-shell-v3/);
+  assert.match(sw, /mimi-pocket-shell-v4/);
 });
 
 test('organization metadata uses the supplied full-resolution logo', () => {

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { createMimiServer } from '../../server';
+import { createPublicationFixtureServer as createMimiServer, publishFixture } from '../../tests/publication-fixtures';
 import { buildDefaultCelestialPlate, buildFallbackZine } from './zineLogic';
 import { calculateCelestialProfile } from './celestialLogic';
 import {
@@ -216,7 +216,7 @@ test('Phase 0A-2: /api/celestial/calibrate validates inputs/authorization and /a
         celestialCalibration: calibratedPlate, // authorized, but includedInPublication === false!
       },
     };
-    const pubHiddenRes = await fetch(`${baseUrl}/api/publications/publish`, {
+    const pubHiddenRes = await publishFixture(`${baseUrl}/api/publications/publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ zine: privateCelZine, visibility: 'public' }),
@@ -254,7 +254,7 @@ test('Phase 0A-2: /api/celestial/calibrate validates inputs/authorization and /a
         },
       },
     };
-    const pubOptInRes = await fetch(`${baseUrl}/api/publications/publish`, {
+    const pubOptInRes = await publishFixture(`${baseUrl}/api/publications/publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ zine: optInPubZine, visibility: 'public' }),

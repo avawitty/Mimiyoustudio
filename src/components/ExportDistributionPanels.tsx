@@ -78,7 +78,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
   const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
 
   const canonicalSlug = manifest.slug || manifest.zineId || manifest.editionId || 'edition';
-  const shareToken = manifest.shareToken || `shr_${manifest.zineId || manifest.editionId}`;
+  const shareToken = manifest.shareToken || '';
   const liveRoutePath =
     visibility === 'private'
       ? `/#zine/${manifest.zineId || manifest.editionId}`
@@ -101,7 +101,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
     isPersisted && manifest.visibility === visibility && visibility !== 'private';
 
   const handleCopyLiveUrlOnly = async () => {
-    if (visibility === 'private') return;
+    if (!isActiveVisibilityPublished) return;
     try {
       await navigator.clipboard?.writeText(liveShareUrl);
       setCopiedLiveUrl(true);
@@ -264,7 +264,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
             data-testid="live-share-url-preview"
             className="flex-1 min-w-0 font-mono text-xs text-nous-text break-all font-semibold select-all"
           >
-            {liveShareUrl}
+            {isActiveVisibilityPublished ? liveShareUrl : 'A share route is issued only after server confirmation.'}
           </div>
           {isActiveVisibilityPublished && (
             <button
@@ -278,7 +278,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
           )}
         </div>
 
-        {isDifferentHost && visibility !== 'private' && (
+        {isDifferentHost && isActiveVisibilityPublished && (
           <div className="font-mono text-[10px] text-nous-subtle break-all">
             Canonical slug: {canonicalMimiUrl}
           </div>

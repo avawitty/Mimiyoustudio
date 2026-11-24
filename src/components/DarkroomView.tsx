@@ -1,3 +1,4 @@
+import { ChamberInterior } from './ChamberInterior';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   MediaFile,
@@ -267,7 +268,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen w-full bg-nous-base text-nous-text py-8 px-4 sm:px-6 md:px-12 space-y-10 transition-colors duration-300">
+    <ChamberInterior chamber="darkroom" className="min-h-screen w-full bg-nous-base text-nous-text py-8 px-4 sm:px-6 md:px-12 space-y-10 transition-colors duration-300">
       <div className="max-w-6xl mx-auto space-y-8">
         {analysisError && (
           <p role="alert" className="border border-nous-border rounded-xl p-4 text-sm bg-rose-500/10" style={{ color: currentPalette.accent }}>
@@ -923,6 +924,6 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </ChamberInterior>
   );
 };

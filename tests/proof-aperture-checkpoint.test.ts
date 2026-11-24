@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { createMimiServer } from '../server';
+import { createPublicationFixtureServer as createMimiServer, publishFixture } from './publication-fixtures';
 import { buildFallbackZine, compileStyleDna } from '../src/utils/zineLogic';
 import { projectPublicAperture, projectPublicApertureForEmbed } from '../src/utils/publicAperture';
 import {
@@ -381,7 +381,7 @@ test('04. End-to-End Tailor-to-Publication Flow: draft -> anchor P/01 -> approve
     });
     assert.equal(pubCheckpoint.canProceed, true);
 
-    const publishRes = await fetch(`${baseUrl}/api/publications/publish`, {
+    const publishRes = await publishFixture(`${baseUrl}/api/publications/publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ zine: workingZine, visibility: 'public' }),

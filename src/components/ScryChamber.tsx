@@ -1,3 +1,4 @@
+import { ChamberInterior } from './ChamberInterior';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   PocketItem,
@@ -844,7 +845,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-6 sm:py-8 space-y-8 overflow-x-hidden">
+    <ChamberInterior chamber="scry" className="w-full max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-6 sm:py-8 space-y-8 overflow-x-hidden">
       {/* Chamber Header */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-nous-border pb-6">
         <div className="space-y-1.5 min-w-0">
@@ -2020,6 +2021,6 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           </section>
         </div>
       </div>
-    </div>
+    </ChamberInterior>
   );
 };

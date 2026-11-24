@@ -1,3 +1,4 @@
+import { publishConfirmedEdition } from './publicationClient';
 import {
   AudiencePermission,
   PublicationStatus,
@@ -5,7 +6,6 @@ import {
   ZineContent,
   ZineMetadata,
 } from '../types';
-import { buildCanonicalZineUrl, buildZineSlug } from './localArchive';
 
 export interface CirculatedPublicationSnapshot {
   id: string;
@@ -52,7 +52,7 @@ export const saveCirculatedPublication = (
   }
 };
 
-export const circulateZineDraft = (
+export const circulateZineDraft = async (
   zine: ZineMetadata | any,
   audience: AudiencePermission,
   options: {
@@ -61,10 +61,11 @@ export const circulateZineDraft = (
     curatorialNote?: string;
     sourceType?: 'pocket' | 'studio' | 'issue';
   } = {}
-): CirculatedPublicationSnapshot => {
+): Promise<CirculatedPublicationSnapshot> => {
+  if (audience === 'clique' || audience === 'maison') throw new Error('Shared circulation is unavailable until server membership enforcement is implemented.');
+  const confirmed = await publishConfirmedEdition(zine, audience === 'proscenium' ? 'public' : 'private', { allowComments: options.allowAnnotations });
   const zineId = zine.id || `zine_${Date.now()}`;
   const now = Date.now();
-  const slug = `circ_${audience}_${Math.random().toString(36).substring(2, 8)}`;
   const statusMap: Record<AudiencePermission, PublicationStatus> = {
     private: PublicationStatus.PRIVATE,
     clique: PublicationStatus.CLIQUE,
@@ -90,11 +91,6 @@ export const circulateZineDraft = (
         ambientDirection: '',
       };
 
-  const canonicalSlug = buildZineSlug(
-    zine.title || cleanContent.title || 'edition',
-    zineId,
-    zine.slug
-  );
   const snapshot: CirculatedPublicationSnapshot = {
     id: `pub_${now}_${Math.random().toString(36).substring(2, 6)}`,
     sourceZineId: zineId,
@@ -105,11 +101,8 @@ export const circulateZineDraft = (
     publicationStatus: statusMap[audience] || PublicationStatus.PRIVATE,
     allowAnnotations: options.allowAnnotations ?? true,
     publishedAt: now,
-    shareSlug: audience === 'proscenium' ? canonicalSlug : slug,
-    publishedUrl:
-      audience === 'proscenium'
-        ? buildCanonicalZineUrl(canonicalSlug)
-        : `${typeof window !== 'undefined' ? window.location.origin : ''}/s/${slug}`,
+    shareSlug: confirmed.publication.slug,
+    publishedUrl: confirmed.publication.livePath ? `${window.location.origin}${confirmed.publication.livePath}` : '',
     curatorialNote: options.curatorialNote || undefined,
     contentSnapshot: cleanContent,
   };
@@ -131,25 +124,6 @@ export const circulateZineDraft = (
     }
   } catch {}
 
-  if (audience === 'proscenium' && typeof window !== 'undefined' && typeof fetch === 'function') {
-    void fetch('/api/publications/publish', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        zine: {
-          ...zine,
-          id: zineId,
-          title: snapshot.title,
-          slug: canonicalSlug,
-          userHandle: snapshot.authorHandle,
-          content: cleanContent,
-        },
-        visibility: 'public',
-        allowComments: options.allowAnnotations ?? true,
-        allowDownloadPdf: true,
-      }),
-    }).catch(() => {});
-  }
 
   return snapshot;
 };

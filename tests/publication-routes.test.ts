@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createMimiServer } from '../server';
+import { createPublicationFixtureServer as createMimiServer, publishFixture } from './publication-fixtures';
 import { buildFallbackZine } from '../src/utils/zineLogic';
 
 test('Commit 4: /api/publications returns 404 on unknown/private slugs and durably retrieves published issues after server restart', async (t) => {
@@ -19,6 +19,7 @@ test('Commit 4: /api/publications returns 404 on unknown/private slugs and durab
     serveFrontend: false,
     publicationStorePath: storePath,
   });
+  t.after(() => new Promise<void>(resolve => server1.close(() => resolve())));
   server1.listen(0, '127.0.0.1');
   await once(server1, 'listening');
   const addr1 = server1.address();
@@ -45,7 +46,7 @@ test('Commit 4: /api/publications returns 404 on unknown/private slugs and durab
   // Publish a new public issue + an unlisted issue + a private issue
   const publicContent = buildFallbackZine('Monastic Concrete Courtyard', 'Chic', 'avawitty');
   publicContent.title = 'Monastic Concrete Courtyard';
-  const pubRes = await fetch(`${base1}/api/publications/publish`, {
+  const pubRes = await publishFixture(`${base1}/api/publications/publish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -70,7 +71,7 @@ test('Commit 4: /api/publications returns 404 on unknown/private slugs and durab
   const pubRecord = await pubRes.json();
   assert.equal(pubRecord.publication.slug, 'monastic-concrete-courtyard');
 
-  const unlistedRes = await fetch(`${base1}/api/publications/publish`, {
+  const unlistedRes = await publishFixture(`${base1}/api/publications/publish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -91,7 +92,7 @@ test('Commit 4: /api/publications returns 404 on unknown/private slugs and durab
   });
   assert.equal(unlistedRes.status, 200);
 
-  const privateRes = await fetch(`${base1}/api/publications/publish`, {
+  const privateRes = await publishFixture(`${base1}/api/publications/publish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -137,7 +138,7 @@ test('Commit 4: /api/publications returns 404 on unknown/private slugs and durab
   assert.equal(afterPublicJson.zine.title, 'Monastic Concrete Courtyard');
 
   // Retrieve unlisted issue by shareToken after restart
-  const afterRestartUnlisted = await fetch(`${base2}/api/publications/shr_zine_durable_unlisted_002`);
+  const afterRestartUnlisted = await fetch(`${base2}/api/publications/${(await unlistedRes.clone().json()).publication.shareToken}`);
   assert.equal(afterRestartUnlisted.status, 200);
   const afterUnlistedJson = await afterRestartUnlisted.json();
   assert.equal(afterUnlistedJson.zine.id, 'zine_durable_unlisted_002');

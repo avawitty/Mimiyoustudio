@@ -1,3 +1,4 @@
+import { ChamberInterior } from './ChamberInterior';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useUser } from '../contexts/UserContext';
 import { SaveConflictError } from '../services/userStatePersistence';
@@ -1006,7 +1007,7 @@ export const UserProfileView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-10 space-y-6 text-nous-text">
+    <ChamberInterior chamber="profile" className="max-w-5xl mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-10 space-y-6 text-nous-text">
       {/* =====================================================================
           HERO IDENTITY HEADER — Clean Portrait + Unboxed Metadata + At-a-Glance Counts
           ===================================================================== */}
@@ -2572,6 +2573,6 @@ export const UserProfileView: React.FC = () => {
         onClose={() => setIsMembershipModalOpen(false)}
         initialTab={membershipModalTab}
       />
-    </div>
+    </ChamberInterior>
   );
 };

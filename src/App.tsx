@@ -118,6 +118,7 @@ import {
 const MainApp: React.FC = () => {
   const { user, profile, loading: userLoading, isOnboardingOpen, setIsOnboardingOpen } = useUser();
   const { toggleTheme, theme, currentPalette, applyPalette } = useTheme();
+  const [pocketPickerRequested, setPocketPickerRequested] = useState(false);
   const [appState, setAppState] = useState<AppState>(AppState.IDLE);
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     if (typeof window !== 'undefined') {
@@ -1118,6 +1119,8 @@ const MainApp: React.FC = () => {
             {viewMode === 'studio' && (
               <InputStudio
                     key={uid}
+                openPocketPicker={pocketPickerRequested}
+                onConsumePocketPickerRequest={() => setPocketPickerRequested(false)}
                 onRefine={handleRefine}
                 isThinking={appState === AppState.THINKING}
                 onOpenTailor={() => setViewMode('tailor')}
@@ -1201,6 +1204,11 @@ const MainApp: React.FC = () => {
             )}
             {viewMode === 'archive' && (
               <ArchiveView
+                onComposeInStudio={() => {
+                  setPocketPickerRequested(true);
+                  setViewMode('studio');
+                  setAppState(AppState.IDLE);
+                }}
                 onSelectZine={(z) => {
                   setZineMetadata(z);
                   setAppState(AppState.REVEALED);
@@ -1235,7 +1243,7 @@ const MainApp: React.FC = () => {
                 }}
               />
             )}
-            {viewMode === 'salon' && <CuratorialSalon />}
+            {viewMode === 'salon' && <CuratorialSalon key={uid} />}
             {viewMode === 'the_edit' && !userLoading && (
               <TheEditChamber
                 key={uid}

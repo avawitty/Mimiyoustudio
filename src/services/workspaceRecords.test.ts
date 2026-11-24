@@ -69,3 +69,13 @@ test('checkpoint saves through the shared record writer update synchronous Stand
   const cached = getLocalZines(uid).find(value => value.id === issue.id)!;
   assert.equal(cached.content.pages[0].headline, 'Edited Content'); assert.ok(cached.revisionId);
 });
+
+test('explicit Salon pins use existing Pocket durability and never enter a different owner archive', async () => {
+  const { buildSalonPocketItem } = await import('../utils/salonArtifact');
+  const item = buildSalonPocketItem('ghost_salon_owner', { title: 'Working critique', description: 'Complete pinned response' });
+  await saveCompletePocketItem('ghost_salon_owner', item);
+  const restored = await fetchCompletePocket('ghost_salon_owner');
+  assert.equal(restored.find(value => value.id === item.id)?.content.scriptBody, 'Complete pinned response');
+  assert.equal(restored.find(value => value.id === item.id)?.approvalState, 'proposed');
+  assert.deepEqual(await fetchCompletePocket('ghost_unrelated_owner'), []);
+});

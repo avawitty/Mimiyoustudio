@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mimi-pocket-shell-v3';
+const CACHE_NAME = 'mimi-pocket-shell-v4';
 const APP_SHELL_ASSETS = [
   '/',
   '/manifest.json',
@@ -41,8 +41,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname === '/live') {
-    // Strictly NetworkOnly for all API, AI provider, commerce, and live routes
+  if (url.pathname.startsWith('/api/') || /^\/(z|s|embed)(\/|$)/.test(url.pathname) || url.pathname === '/live') {
+    // Hosted publications/embeds must never enter the offline shell cache or bypass revocation.
     return;
   }
 
@@ -51,7 +51,9 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => {});
+          if (url.pathname === '/' && response.ok && !/no-store/i.test(response.headers.get('Cache-Control') || '')) {
+            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => {});
+          }
           return response;
         })
         .catch(() => caches.match('/') || caches.match('/index.html'))

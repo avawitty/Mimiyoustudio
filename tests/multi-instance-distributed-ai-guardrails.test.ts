@@ -6,7 +6,7 @@ import path from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import Stripe from 'stripe';
-import { createMimiServer } from '../server';
+import { createPublicationFixtureServer as createMimiServer, publishFixture } from './publication-fixtures';
 import type { TokenVerificationResult } from '../src/services/firestoreV2AuthPoC';
 import {
   createAiAccessControlService,
@@ -493,7 +493,7 @@ test('3. Dynamic runtime controls (/api/admin/ai-controls) propagate across inst
   assert.equal(((await managedBlockedB.json()) as any).code, 'AI_EMERGENCY_SHUTDOWN');
 
   // Manual zine publishing (free experience) continues cleanly during AI shutdown
-  const pubFree = await fetch(`${cluster.baseB}/api/publications/publish`, {
+  const pubFree = await publishFixture(`${cluster.baseB}/api/publications/publish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

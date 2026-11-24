@@ -59,7 +59,8 @@ export const EmbedPreviewModal: React.FC<EmbedPreviewModalProps> = ({
   };
 
   const origin = window.location.origin;
-  const token = report.embedToken || 'mimi_demo_token';
+  const token = report.embedToken || '';
+  const canEmbed = Boolean(token && report.status === 'published' && report.visibility !== 'private');
   const embedUrl = `${origin}/embed/edit/${token}?template=${activeTemplate}`;
 
   const iframeCode = `<iframe src="${embedUrl}" width="100%" height="620" frameborder="0" style="border:1px solid rgba(28,25,23,0.12);border-radius:16px;overflow:hidden;" title="${report.title}"></iframe>`;
@@ -80,10 +81,15 @@ export const EmbedPreviewModal: React.FC<EmbedPreviewModalProps> = ({
 ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
 </script>`;
 
-  const copyToClipboard = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 2000);
+  const copyToClipboard = async (text: string, key: string) => {
+    if ((key === 'liquid' || key === 'iframe') && !canEmbed) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      setExportFeedback('Clipboard unavailable. Select and copy the reviewed text manually.');
+    }
   };
 
   const renderFallbackPressCardPng = async (): Promise<{
@@ -413,10 +419,11 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
               </p>
               <div className="relative">
                 <pre className="p-3 rounded-lg bg-nous-base border border-nous-border text-[11px] font-mono text-nous-text overflow-x-auto">
-                  {shopifyLiquidCode}
+                  {canEmbed ? shopifyLiquidCode : 'Preview only. A published, non-private report with an issued embed token is required.'}
                 </pre>
                 <button
                   type="button"
+                  disabled={!canEmbed}
                   onClick={() => copyToClipboard(shopifyLiquidCode, 'liquid')}
                   className="absolute top-2 right-2 p-1.5 rounded bg-nous-surface border border-nous-border hover:bg-nous-base text-nous-subtle hover:text-nous-text text-xs flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
                 >
@@ -440,10 +447,11 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
               </p>
               <div className="relative">
                 <pre className="p-3 rounded-lg bg-nous-base border border-nous-border text-[11px] font-mono text-nous-text overflow-x-auto">
-                  {iframeCode}
+                  {canEmbed ? iframeCode : 'No published embed is available. Local previews and exports remain available.'}
                 </pre>
                 <button
                   type="button"
+                  disabled={!canEmbed}
                   onClick={() => copyToClipboard(iframeCode, 'iframe')}
                   className="absolute top-2 right-2 p-1.5 rounded bg-nous-surface border border-nous-border hover:bg-nous-base text-nous-subtle hover:text-nous-text text-xs flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
                 >

@@ -53,7 +53,7 @@ import {
   DEFAULT_ZINE_TIMEOUT_CONFIG,
   resolveZineTimeoutMs,
 } from '../src/utils/generationConfig';
-import { createMimiServer } from '../server';
+import { createPublicationFixtureServer as createMimiServer, publishFixture } from './publication-fixtures';
 import type { ResearchSourceProvenance, ZineMetadata } from '../src/types';
 
 function createMemoryStorage(maxBytes?: number) {
@@ -808,7 +808,7 @@ test('Workstream 3 — Editorial Blueprint Durability across Local Save, Indexed
     const addr = httpServer.address();
     const port = typeof addr === 'object' && addr ? addr.port : 0;
     try {
-      const pubRes = await fetch(`http://127.0.0.1:${port}/api/publications/publish`, {
+      const pubRes = await publishFixture(`http://127.0.0.1:${port}/api/publications/publish`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
