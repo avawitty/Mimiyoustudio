@@ -6,9 +6,10 @@ import { fetchCompleteIssues, workspaceRecords } from './workspaceRecords';
 /** Publication is confirmed remotely before callers update local visibility or copy a link. */
 export async function publishConfirmedEdition(zine: ZineMetadata, visibility: PublicationVisibility, options: { allowComments?: boolean; allowDownload?: boolean } = {}) {
   const { getAuthenticatedBearerHeaders } = await import('./commerceClient');
-  const headers = await getAuthenticatedBearerHeaders();
   const ownerId = auth.currentUser?.uid;
-  if (!headers || !ownerId || zine.userId !== ownerId) throw new Error('Sign in to the account that owns this edition before publishing or revoking it.');
+  if (!ownerId || zine.userId !== ownerId) throw new Error('Sign in to the account that owns this edition before publishing or revoking it.');
+  const headers = await getAuthenticatedBearerHeaders();
+  if (!headers || auth.currentUser?.uid !== ownerId) throw new Error('The account changed while preparing authorization. Review this operation again.');
   if (!['public', 'unlisted', 'private'].includes(visibility)) throw new Error('Shared audiences are unavailable until server membership enforcement is implemented. Use private, unlisted or public.');
   let sourceChangeId: string | undefined;
   if (visibility !== 'private') {
