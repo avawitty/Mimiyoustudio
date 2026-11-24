@@ -15,6 +15,12 @@ npm run dev
 
 The app runs on http://localhost:3000. Without the AI key, issue creation produces a labeled local template draft.
 
+### Dependency updates
+
+Use npm with Node.js 24 for dependency changes. Vercel installs with `npm ci`, which requires `package.json` and `package-lock.json` to agree. After adding, removing, or updating a dependency (including automated integrations), run `npm install` and commit both files together. Updating `bun.lock` alone does not update Vercel's npm lockfile.
+
+Before pushing, run `npm ci` and the checks below. CI runs these checks on pull requests; use pull requests and require the CI check before merging to catch failures before they reach production. Direct pushes to `main` bypass this pull-request validation.
+
 ```sh
 npm run lint
 npm run build
