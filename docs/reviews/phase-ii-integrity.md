@@ -194,3 +194,18 @@ final full run. CI with its configured emulator remains the release gate.
 The installation reported seven moderate dependency advisories; no unrelated
 lockfile/dependency updates were made. Existing bundle-size and dynamic-import
 warnings remain. Native built-server startup and SPA tests passed locally.
+
+### Concurrent base-branch dependency repair
+
+During publication, main advanced to `0fc8b3620022109f1f10e33b3965fd1710538770`
+(`chore: remove unused dependencies`). That commit changed only package-lock.json,
+removing D3, jsPDF and Analytics lock entries while package.json still declared them.
+The publisher incorporated the newer base. Preview `ea2a01e` failed `npm ci` with
+EUSAGE before compiling. Source inspection confirmed active imports in
+`DialecticEvolutionChart.tsx`, `pdfExportEngine.ts` and `main.tsx`.
+
+Regenerated the lockfile with Node 24 `npm install --package-lock-only`, not by hand,
+then completed `npm ci`, typecheck and build again. The generated lockfile matches
+the previously validated PR #5 dependency tree exactly; package.json and application
+dependency usage were not changed. No production build settings or cache changes
+were made. This is required build coherence, not a dependency-removal migration.
