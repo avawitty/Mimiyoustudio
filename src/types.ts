@@ -140,19 +140,41 @@ export interface SymbolicCelestialInterpretation {
   symbolicDisclaimer: string;
 }
 
+export type CelestialInputMode =
+  | 'birth_chart'
+  | 'manual_big_three'
+  | 'issue_creation_chart';
+
+export interface CelestialBigThreeSynthesis {
+  headline: string;
+  sunVoice: string;
+  moonVoice: string;
+  risingVoice: string;
+  interplay: string;
+  creativeDirective: string;
+  lunarPhaseNote?: string;
+  shadowTension: string;
+  elementalSummary: string;
+}
+
 export interface CelestialInputSnapshot {
   birthDate?: string;
   birthTime?: string | null;
   utcOffsetMinutes?: number | null;
+  timezone?: string | null;
   birthLocation?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  inputMode?: CelestialInputMode;
 }
 
 export interface CelestialCalibrationPlate {
   id?: string;
   title?: string;
   status?: 'unauthorized' | 'authorized';
+  sourceKind?: 'personal_natal' | 'personal_manual' | 'issue_creation_chart';
+  sourceLabel?: string;
+  createdAtIso?: string;
   sunSign: string;
   moonSign?: string | null;
   risingSign?: string | null;
@@ -173,6 +195,7 @@ export interface CelestialCalibrationPlate {
   chromaticCalibration?: ChromaticSwatch[];
   astronomical?: AstronomicalEphemerisData | null;
   symbolic?: SymbolicCelestialInterpretation | null;
+  bigThreeSynthesis?: CelestialBigThreeSynthesis | null;
   inputSnapshot?: CelestialInputSnapshot | null;
 }
 
@@ -469,12 +492,15 @@ export type CliqueRole = 'Editor' | 'Witness' | 'Ghost';
 export interface CelestialProfile {
   enabled: boolean;
   isUserAuthorized?: boolean;
+  inputMode?: CelestialInputMode;
   birthDate: string;
   birthTime?: string | null;
   utcOffsetMinutes?: number | null;
+  timezone?: string | null;
   birthLocation?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  hideOnShareByDefault?: boolean;
   influenceStrength?: 'Off' | 'Subtle' | 'Expressive';
   sunSign: string;
   moonSign: string | null;

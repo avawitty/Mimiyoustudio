@@ -31,7 +31,11 @@ import {
   DEFAULT_TAILOR_FREQUENCY,
   TONE_TAGS,
 } from '../utils/zineLogic';
-import { calculateCelestialProfile } from '../utils/celestialLogic';
+import {
+  hasConfiguredCelestialProfile,
+  synthesizeInformedCosmicReading,
+} from '../utils/celestialReadingEngine';
+import { CosmicCoordinatesEditor } from './CosmicCoordinatesEditor';
 import { FILM_FRAME_SPECS, createDefaultContactSheetSlots } from '../utils/contactSheetPresets';
 import {
   canvasToPngBlob,
@@ -284,43 +288,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
     };
   }, [uid]);
 
-  // Celestial inputs (strictly opt-in; never pre-filled with fabricated dates)
-  const [birthDate, setBirthDate] = useState(
-    calibration.celestialProfile?.birthDate || ''
-  );
-  const [birthTime, setBirthTime] = useState(
-    calibration.celestialProfile?.birthTime || ''
-  );
-  const [birthUtcOffset, setBirthUtcOffset] = useState(() => {
-    const mins = calibration.celestialProfile?.utcOffsetMinutes;
-    if (mins === undefined || mins === null || !Number.isFinite(mins)) return '';
-    if (mins === 0) return '+00:00';
-    const sign = mins < 0 ? '-' : '+';
-    const abs = Math.abs(Math.round(mins));
-    return `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
-  });
-  const [birthLatitude, setBirthLatitude] = useState(
-    typeof calibration.celestialProfile?.latitude === 'number'
-      ? String(calibration.celestialProfile.latitude)
-      : ''
-  );
-  const [birthLongitude, setBirthLongitude] = useState(
-    typeof calibration.celestialProfile?.longitude === 'number'
-      ? String(calibration.celestialProfile.longitude)
-      : ''
-  );
-  const [birthLocation, setBirthLocation] = useState(
-    calibration.celestialProfile?.birthLocation || ''
-  );
-  const [celestialStrength, setCelestialStrength] = useState<
-    'Off' | 'Subtle' | 'Expressive'
-  >(calibration.celestialProfile?.influenceStrength || 'Subtle');
+  // Celestial calibration state (supports searchable Birth Chart & Manual Big Three)
   const [celestialEnabled, setCelestialEnabled] = useState<boolean>(
-    Boolean(
-      calibration.celestialProfile?.enabled &&
-        calibration.celestialProfile?.isUserAuthorized !== false &&
-        calibration.celestialProfile?.birthDate
-    )
+    hasConfiguredCelestialProfile(calibration.celestialProfile)
   );
 
   // Manifestation & comparison state
@@ -678,14 +648,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
       setMonogramText(b.monogramText); setMonogramSubtext(b.monogramSubtext);
     }
     const celestial = saved.calibration.celestialProfile;
-    setBirthDate(celestial?.birthDate || ''); setBirthTime(celestial?.birthTime || '');
-    setBirthLocation(celestial?.birthLocation || '');
-    setCelestialEnabled(Boolean(celestial?.enabled && celestial?.isUserAuthorized));
-    setCelestialStrength(celestial?.influenceStrength || 'Subtle');
-    setBirthLatitude(celestial?.latitude == null ? '' : String(celestial.latitude));
-    setBirthLongitude(celestial?.longitude == null ? '' : String(celestial.longitude));
-    const minutes = celestial?.utcOffsetMinutes;
-    setBirthUtcOffset(minutes == null ? '' : `${minutes < 0 ? '-' : '+'}${String(Math.floor(Math.abs(minutes) / 60)).padStart(2, '0')}:${String(Math.abs(minutes) % 60).padStart(2, '0')}`);
+    setCelestialEnabled(hasConfiguredCelestialProfile(celestial));
   });
 
   const effectiveSaveState: SavePersistenceState =
@@ -707,42 +670,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
   }, [calibrationKey]);
   const previousVersion = versions[0] || null;
 
-  const handleRecalculateCelestial = (
-    nextDate = birthDate,
-    nextTime = birthTime,
-    nextLoc = birthLocation,
-    nextStrength = celestialStrength,
-    nextEnabled = celestialEnabled,
-    nextUtcOffset = birthUtcOffset,
-    nextLat = birthLatitude,
-    nextLon = birthLongitude
-  ) => {
-    const parsedLat =
-      nextLat.trim() !== '' && Number.isFinite(Number(nextLat.trim()))
-        ? Number(nextLat.trim())
-        : null;
-    const parsedLon =
-      nextLon.trim() !== '' && Number.isFinite(Number(nextLon.trim()))
-        ? Number(nextLon.trim())
-        : null;
-    const computed: CelestialProfile | null =
-      nextEnabled && nextDate.trim()
-        ? calculateCelestialProfile({
-            birthDate: nextDate.trim(),
-            birthTime: nextTime.trim() || null,
-            utcOffset: nextUtcOffset.trim() || null,
-            birthLocation: nextLoc.trim() || null,
-            latitude: parsedLat !== null && parsedLon !== null ? parsedLat : null,
-            longitude: parsedLat !== null && parsedLon !== null ? parsedLon : null,
-            influenceStrength: nextStrength,
-            enabled: nextEnabled,
-            isUserAuthorized: true,
-          })
-        : null;
-
+  const handleCelestialProfileChange = (nextCelestial: CelestialProfile | null) => {
     setCalibration((prev) => ({
       ...prev,
-      celestialProfile: computed,
+      celestialProfile: nextCelestial,
     }));
     setApprovalStatus('draft');
   };
@@ -3500,11 +3431,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
               <div className="flex items-center gap-2.5">
                 <Compass size={16} className="text-[#109E6C]" />
                 <div>
-                  <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                    CHAMBER 03 // CELESTIAL CALIBRATION (OPTIONAL SYMBOLIC LAYER)
+                  <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-nous-subtle">
+                    CHAMBER 03 · COSMIC COORDINATES
                   </span>
                   <h3 className="font-serif italic text-2xl text-nous-text">
-                    Cosmic Coordinates & Ephemeris Translation
+                    Rising · Moon · Sun Calibration
                   </h3>
                 </div>
               </div>
@@ -3517,44 +3448,25 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
                     onChange={(e) => {
                       const next = e.target.checked;
                       setCelestialEnabled(next);
-                      handleRecalculateCelestial(
-                        birthDate,
-                        birthTime,
-                        birthLocation,
-                        celestialStrength,
-                        next
-                      );
+                      if (!next) {
+                        handleCelestialProfileChange(null);
+                      }
                     }}
                     className="accent-[#109E6C]"
                   />
-                  <span>{celestialEnabled ? 'ENABLED' : 'HIDDEN'}</span>
+                  <span>{celestialEnabled ? 'ENABLED' : 'OFF'}</span>
                 </label>
 
-                {celestialEnabled && (
+                {celestialEnabled && calibration.celestialProfile && (
                   <button
                     type="button"
                     onClick={() => {
                       setCelestialEnabled(false);
-                      setBirthDate('');
-                      setBirthTime('');
-                      setBirthUtcOffset('');
-                      setBirthLatitude('');
-                      setBirthLongitude('');
-                      setBirthLocation('');
-                      handleRecalculateCelestial(
-                        '',
-                        '',
-                        '',
-                        'Off',
-                        false,
-                        '',
-                        '',
-                        ''
-                      );
+                      handleCelestialProfileChange(null);
                     }}
-                    title="Delete Celestial Birth Data"
-                    aria-label="Delete Celestial Birth Data"
-                    className="p-1.5 rounded-full border border-nous-border text-nous-subtle hover:text-red-600"
+                    title="Clear Cosmic Coordinates"
+                    aria-label="Clear Cosmic Coordinates"
+                    className="p-1.5 rounded-full border border-nous-border text-nous-subtle hover:text-red-600 cursor-pointer"
                   >
                     <Trash2 size={13} />
                   </button>
@@ -3564,231 +3476,55 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
 
             {!celestialEnabled && (
               <p className="text-xs font-serif italic text-nous-subtle">
-                Opt-in only. Disabled by default; enabling Tailor Celestial preferences never automatically
-                publishes celestial content in new zines.
+                Optional creative layer. Enable to search your birth location for full Sun · Moon ·
+                Rising computation, or enter your Big Three manually if you don’t have a birth time.
               </p>
             )}
 
             {celestialEnabled && (
-              <>
-                <div className="grid sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
-                      BIRTH DATE (REQUIRED)
-                    </label>
-                    <input
-                      type="date"
-                      aria-label="Birth Date"
-                      value={birthDate}
-                      onChange={(e) => {
-                        setBirthDate(e.target.value);
-                        handleRecalculateCelestial(
-                          e.target.value,
-                          birthTime,
-                          birthLocation,
-                          celestialStrength,
-                          true,
-                          birthUtcOffset,
-                          birthLatitude,
-                          birthLongitude
-                        );
-                      }}
-                      className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs font-mono"
-                    />
-                  </div>
+              <div className="space-y-4">
+                <CosmicCoordinatesEditor
+                  value={calibration.celestialProfile || null}
+                  onChange={handleCelestialProfileChange}
+                  variant="editorial"
+                  showInfluenceStrength
+                  showHideOnShareDefault
+                  onClear={() => handleCelestialProfileChange(null)}
+                />
 
-                  <div>
-                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
-                      BIRTH TIME (OPTIONAL)
-                    </label>
-                    <input
-                      type="time"
-                      aria-label="Birth Time"
-                      value={birthTime}
-                      onChange={(e) => {
-                        setBirthTime(e.target.value);
-                        handleRecalculateCelestial(
-                          birthDate,
-                          e.target.value,
-                          birthLocation,
-                          celestialStrength,
-                          true,
-                          birthUtcOffset,
-                          birthLatitude,
-                          birthLongitude
-                        );
-                      }}
-                      className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
-                      UTC OFFSET (OPTIONAL · ±HH:MM)
-                    </label>
-                    <input
-                      type="text"
-                      aria-label="Birth UTC Offset"
-                      value={birthUtcOffset}
-                      placeholder="e.g. +01:00 or -05:00"
-                      onChange={(e) => {
-                        setBirthUtcOffset(e.target.value);
-                        handleRecalculateCelestial(
-                          birthDate,
-                          birthTime,
-                          birthLocation,
-                          celestialStrength,
-                          true,
-                          e.target.value,
-                          birthLatitude,
-                          birthLongitude
-                        );
-                      }}
-                      className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
-                      LATITUDE (OPTIONAL · DECIMAL)
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      aria-label="Birth Latitude"
-                      value={birthLatitude}
-                      placeholder="e.g. 48.8566"
-                      onChange={(e) => {
-                        setBirthLatitude(e.target.value);
-                        handleRecalculateCelestial(
-                          birthDate,
-                          birthTime,
-                          birthLocation,
-                          celestialStrength,
-                          true,
-                          birthUtcOffset,
-                          e.target.value,
-                          birthLongitude
-                        );
-                      }}
-                      className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
-                      LONGITUDE (OPTIONAL · DECIMAL)
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      aria-label="Birth Longitude"
-                      value={birthLongitude}
-                      placeholder="e.g. 2.3522"
-                      onChange={(e) => {
-                        setBirthLongitude(e.target.value);
-                        handleRecalculateCelestial(
-                          birthDate,
-                          birthTime,
-                          birthLocation,
-                          celestialStrength,
-                          true,
-                          birthUtcOffset,
-                          birthLatitude,
-                          e.target.value
-                        );
-                      }}
-                      className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
-                      INFLUENCE STRENGTH
-                    </label>
-                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 p-1 border border-nous-border">
-                      {(['Off', 'Subtle', 'Expressive'] as const).map((lvl) => (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() => {
-                            setCelestialStrength(lvl);
-                            handleRecalculateCelestial(
-                              birthDate,
-                              birthTime,
-                              birthLocation,
-                              lvl,
-                              true,
-                              birthUtcOffset,
-                              birthLatitude,
-                              birthLongitude
-                            );
-                          }}
-                          className={`py-1 rounded-lg font-mono text-[9px] uppercase transition-all ${
-                            celestialStrength === lvl
-                              ? 'bg-[#109E6C] text-white font-semibold'
-                              : 'text-nous-subtle hover:text-nous-text'
-                          }`}
-                        >
-                          {lvl}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {!calibration.celestialProfile && (
-                  <p className="text-xs font-mono text-nous-subtle">
-                    Enter a verified Gregorian birth date (YYYY-MM-DD) above to calculate astronomical
-                    ephemeris positions. No missing details are inferred.
-                  </p>
-                )}
-
-                {calibration.celestialProfile && (
-                  <div className="p-4 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-900/90 border border-nous-border space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="px-3 py-1 rounded-full bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C]/30 font-serif italic text-base">
-                          {calibration.celestialProfile.sunSign} Sun
-                        </span>
-                        <span className="font-mono text-[10px] text-nous-subtle">
-                          · Moon:{' '}
-                          {calibration.celestialProfile.moonSign ||
-                            'Omitted (cusp window requires birth time & UTC offset)'}
-                        </span>
+                {calibration.celestialProfile &&
+                  hasConfiguredCelestialProfile(calibration.celestialProfile) && (() => {
+                    const reading = synthesizeInformedCosmicReading({
+                      sunSign: calibration.celestialProfile.sunSign,
+                      moonSign: calibration.celestialProfile.moonSign,
+                      risingSign: calibration.celestialProfile.risingSign,
+                      lunarPhaseLabel:
+                        calibration.celestialProfile.astronomical?.lunarPhaseLabel,
+                      sourceKind:
+                        calibration.celestialProfile.inputMode === 'manual_big_three'
+                          ? 'personal_manual'
+                          : 'personal_natal',
+                    });
+                    return (
+                      <div className="p-4 sm:p-5 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-900/90 border border-nous-border space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-[#109E6C] font-semibold">
+                            Tailor Cosmic Synthesis
+                          </span>
+                          <span className="font-mono text-[10px] text-nous-subtle">
+                            {reading.elementalSummary}
+                          </span>
+                        </div>
+                        <p className="font-serif text-sm text-nous-text leading-relaxed">
+                          {reading.interplay}
+                        </p>
+                        <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                          {reading.creativeDirective}
+                        </p>
                       </div>
-
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                        Rising:{' '}
-                        <strong className="text-nous-text">
-                          {calibration.celestialProfile.risingSign ||
-                            'Omitted (requires time, UTC offset & lat/lon)'}
-                        </strong>
-                      </span>
-                    </div>
-
-                    <div className="grid sm:grid-cols-2 gap-3 text-xs font-serif italic text-nous-subtle pt-1 border-t border-nous-border/60">
-                      <div>
-                        <span className="block font-mono not-italic text-[9px] uppercase text-nous-text">
-                          ASTRONOMICAL EPHEMERIS (PHYSICAL)
-                        </span>
-                        {calibration.celestialProfile.astronomical?.astronomicalSummary ||
-                          `Verified ${calibration.celestialProfile.sunSign} solar placement.`}
-                      </div>
-                      <div>
-                        <span className="block font-mono not-italic text-[9px] uppercase text-nous-text">
-                          SYMBOLIC TRANSLATION (NON-ASTRONOMICAL)
-                        </span>
-                        {calibration.celestialProfile.elementalBalance.dominantElement} /{' '}
-                        {calibration.celestialProfile.elementalBalance.dominantModality} — Motifs:{' '}
-                        {calibration.celestialProfile.symbolicTranslation.recurringMotifs.join(
-                          ', '
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </>
+                    );
+                  })()}
+              </div>
             )}
           </section>
 

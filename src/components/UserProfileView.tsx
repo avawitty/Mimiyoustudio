@@ -26,7 +26,8 @@ import {
   Database,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
-import { calculateCelestialProfile } from '../utils/celestialLogic';
+import { hasConfiguredCelestialProfile } from '../utils/celestialReadingEngine';
+import { CosmicCoordinatesEditor } from './CosmicCoordinatesEditor';
 import { BioFragmentMergeModal } from './BioFragmentMergeModal';
 import { MembershipUpgradeModal } from './MembershipUpgradeModal';
 import { SovereignBenefitsDisplay } from './SovereignBenefitsDisplay';
@@ -433,9 +434,7 @@ export const UserProfileView: React.FC = () => {
   >('white-swan');
   const [inspirations, setInspirations] = useState('');
   const [keywords, setKeywords] = useState('');
-  const [birthDate, setBirthDate] = useState('');
-  const [birthTime, setBirthTime] = useState('');
-  const [birthLocation, setBirthLocation] = useState('');
+  const [celestialDraft, setCelestialDraft] = useState<UserProfile['celestialProfile']>(null);
   const [celestialEnabled, setCelestialEnabled] = useState(false);
   const [isBioMergeOpen, setIsBioMergeOpen] = useState(false);
 
@@ -510,18 +509,11 @@ export const UserProfileView: React.FC = () => {
         setInspirations(profile.tasteProfile.inspirations || '');
         setKeywords(profile.tasteProfile.keywords || '');
       }
-      if (
-        profile.celestialProfile?.birthDate &&
-        profile.celestialProfile.isUserAuthorized !== false
-      ) {
-        setBirthDate(profile.celestialProfile.birthDate);
-        setBirthTime(profile.celestialProfile.birthTime || '');
-        setBirthLocation(profile.celestialProfile.birthLocation || '');
-        setCelestialEnabled(Boolean(profile.celestialProfile.enabled));
+      if (hasConfiguredCelestialProfile(profile.celestialProfile)) {
+        setCelestialDraft(profile.celestialProfile || null);
+        setCelestialEnabled(true);
       } else {
-        setBirthDate('');
-        setBirthTime('');
-        setBirthLocation('');
+        setCelestialDraft(null);
         setCelestialEnabled(false);
       }
     }
@@ -535,40 +527,11 @@ export const UserProfileView: React.FC = () => {
   }, [profile?.uid]);
 
   const celestial = useMemo(() => {
-    if (!celestialEnabled || !birthDate.trim()) {
+    if (!celestialEnabled || !celestialDraft) {
       return null;
     }
-    const existing = profile?.celestialProfile;
-    const sameCoreTiming =
-      existing?.birthDate === birthDate.trim() &&
-      (existing?.birthTime || '') === birthTime.trim();
-    return calculateCelestialProfile({
-      birthDate: birthDate.trim(),
-      birthTime: birthTime.trim() || null,
-      utcOffsetMinutes: sameCoreTiming ? existing?.utcOffsetMinutes ?? null : null,
-      latitude:
-        existing?.birthLocation === (birthLocation.trim() || null)
-          ? existing?.latitude ?? null
-          : null,
-      longitude:
-        existing?.birthLocation === (birthLocation.trim() || null)
-          ? existing?.longitude ?? null
-          : null,
-      birthLocation: birthLocation.trim() || null,
-      influenceStrength: existing?.influenceStrength || 'Subtle',
-      enabled: true,
-      isUserAuthorized: true,
-    });
-  }, [
-    celestialEnabled,
-    birthDate,
-    birthTime,
-    birthLocation,
-    profile?.celestialProfile?.utcOffsetMinutes,
-    profile?.celestialProfile?.latitude,
-    profile?.celestialProfile?.longitude,
-    profile?.celestialProfile?.influenceStrength,
-  ]);
+    return hasConfiguredCelestialProfile(celestialDraft) ? celestialDraft : null;
+  }, [celestialEnabled, celestialDraft]);
 
   // Load commerce readiness and snapshot
   useEffect(() => {
@@ -1721,23 +1684,29 @@ export const UserProfileView: React.FC = () => {
               </div>
             </div>
 
-            {/* Opt-In Cosmic Coordinates */}
+            {/* Cosmic Coordinates: Birth Chart (Searchable City) or Manual Big Three */}
             <div className="pt-5 border-t border-nous-border/50 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="space-y-0.5">
                   <p className="font-sans text-sm font-medium text-nous-text">
-                    Cosmic Coordinates (Opt-In)
+                    Cosmic Coordinates (Rising · Moon · Sun)
                   </p>
                   <p className="font-sans text-xs text-nous-subtle">
-                    Disabled by default and never auto-applied to new publications without per-issue permission.
+                    Search your birth location to compute your Big Three automatically, or enter
+                    Sun, Moon, and Rising manually if you don’t have a birth time.
                   </p>
                 </div>
 
                 <div className="flex items-center gap-3">
                   {celestial && (
                     <span className="font-mono text-xs text-[#0D7A53] dark:text-[#109E6C]">
-                      {celestial.sunSign} Sun
-                      {celestial.moonSign ? ` · ${celestial.moonSign} Moon` : ''}
+                      {[
+                        celestial.sunSign ? `${celestial.sunSign} Sun` : null,
+                        celestial.moonSign ? `${celestial.moonSign} Moon` : null,
+                        celestial.risingSign ? `${celestial.risingSign} Rising` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
                   )}
                   <button
@@ -1755,30 +1724,14 @@ export const UserProfileView: React.FC = () => {
               </div>
 
               {celestialEnabled && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <input
-                    type="date"
-                    aria-label="Vault birth date"
-                    value={birthDate}
-                    onChange={(e) => setBirthDate(e.target.value)}
-                    className="rounded-xl bg-nous-base border border-nous-border px-3.5 py-2.5 text-xs font-mono text-nous-text"
-                  />
-                  <input
-                    type="time"
-                    aria-label="Vault birth time (optional)"
-                    value={birthTime}
-                    onChange={(e) => setBirthTime(e.target.value)}
-                    className="rounded-xl bg-nous-base border border-nous-border px-3.5 py-2.5 text-xs font-mono text-nous-text"
-                  />
-                  <input
-                    type="text"
-                    aria-label="Vault birth location label (optional)"
-                    value={birthLocation}
-                    onChange={(e) => setBirthLocation(e.target.value)}
-                    placeholder="Birth city (optional)"
-                    className="rounded-xl bg-nous-base border border-nous-border px-3.5 py-2.5 text-xs font-sans text-nous-text"
-                  />
-                </div>
+                <CosmicCoordinatesEditor
+                  value={celestialDraft}
+                  onChange={(next) => setCelestialDraft(next)}
+                  variant="editorial"
+                  showInfluenceStrength
+                  showHideOnShareDefault
+                  onClear={() => setCelestialDraft(null)}
+                />
               )}
             </div>
           </section>
@@ -1826,7 +1779,15 @@ export const UserProfileView: React.FC = () => {
                     </div>
                     <div className="font-mono text-xs text-nous-subtle">
                       @{handle}
-                      {celestial?.sunSign ? ` · ${celestial.sunSign} Sun` : ''}
+                      {celestial
+                        ? ` · ${[
+                            celestial.sunSign ? `${celestial.sunSign} Sun` : null,
+                            celestial.moonSign ? `${celestial.moonSign} Moon` : null,
+                            celestial.risingSign ? `${celestial.risingSign} Rising` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}`
+                        : ''}
                     </div>
                     <div className="font-sans text-xs text-[#0D7A53] dark:text-[#109E6C]">
                       Role: {profile.cliqueRole || 'Witness'} · Discoverable:{' '}

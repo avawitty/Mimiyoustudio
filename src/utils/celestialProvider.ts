@@ -10,6 +10,7 @@ import {
   calculateAstronomicalEphemeris,
   parseUtcOffsetMinutes,
 } from './celestialLogic';
+import { synthesizeInformedCosmicReading } from './celestialReadingEngine';
 
 export interface CalculatedChartData {
   sunSign: string | null;
@@ -263,18 +264,26 @@ export function isAuthorizedCelestialPlate(
 ): boolean {
   if (!plate) return false;
   if (plate.isUserAuthorized !== true || plate.enabled === false) return false;
-  return Boolean((plate.sunSign && plate.sunSign.trim().length > 0) || plate.astronomical);
+  return Boolean(
+    (plate.sunSign && plate.sunSign.trim().length > 0) ||
+      (plate.moonSign && plate.moonSign.trim().length > 0) ||
+      (plate.risingSign && plate.risingSign.trim().length > 0) ||
+      plate.astronomical
+  );
 }
 
 /**
  * Returns true ONLY when Celestial is both explicitly authorized AND opted into publication,
- * with a verified solar sign suitable for public/exported monograph plates.
+ * with at least one verified/selected sign suitable for public/exported monograph plates.
  */
 export function isPublishableCelestialPlate(
   plate?: CelestialCalibrationPlate | null
 ): boolean {
   if (!isAuthorizedCelestialPlate(plate)) return false;
-  return Boolean(plate?.includedInPublication === true && plate?.sunSign?.trim());
+  return Boolean(
+    plate?.includedInPublication === true &&
+      (plate?.sunSign?.trim() || plate?.moonSign?.trim() || plate?.risingSign?.trim())
+  );
 }
 
 /**
@@ -287,8 +296,15 @@ export function sanitizeCelestialPlateForPublication(
   if (!isPublishableCelestialPlate(plate) || !plate) {
     return createUnauthorizedCelestialPlate();
   }
+  const safeSourceLabel =
+    plate.sourceKind === 'issue_creation_chart'
+      ? plate.sourceLabel || 'Issue Creation Chart'
+      : plate.sourceKind === 'personal_manual'
+      ? 'Personal Big Three'
+      : 'Personal Natal Chart';
   return {
     ...plate,
+    sourceLabel: safeSourceLabel,
     inputSnapshot: null,
   };
 }
@@ -495,10 +511,22 @@ export const defaultCelestialProvider: CelestialProvider = {
         : input.utcOffset
     );
 
+    const bigThreeSynthesis = synthesizeInformedCosmicReading({
+      sunSign: ephemeris.sunSign,
+      moonSign: ephemeris.moonSign,
+      risingSign: ephemeris.risingSign,
+      lunarPhaseLabel: ephemeris.lunarPhaseLabel,
+      zineTitle: input.zineTitle,
+      activeScryTags: input.activeScryTags,
+      sourceKind: 'personal_natal',
+    });
+
     return {
       id: `celestial_${Date.now()}`,
       title: 'Planetary Resonance & Chromatic Calibration',
       status: 'authorized',
+      sourceKind: 'personal_natal',
+      sourceLabel: 'Personal Natal Chart',
       enabled: true,
       isUserAuthorized: true,
       // Never silently publish personal celestial data unless explicitly opted in
@@ -508,6 +536,7 @@ export const defaultCelestialProvider: CelestialProvider = {
       risingSign: ephemeris.risingSign,
       dominantElement: symbolic.dominantElement || undefined,
       temperamentSummary: symbolic.temperamentSummary,
+      astrologicalInsight: bigThreeSynthesis.creativeDirective,
       elementalPaletteBias: symbolic.chromaticCalibration.map((c) => c.hex),
       materialAffinity: symbolic.materialAffinity,
       narrativeMotif:
@@ -521,6 +550,7 @@ export const defaultCelestialProvider: CelestialProvider = {
       chromaticCalibration: symbolic.chromaticCalibration,
       astronomical: ephemeris,
       symbolic,
+      bigThreeSynthesis,
       inputSnapshot: {
         birthDate: rawBirthDate,
         birthTime: ephemeris.verifiedInputs.birthTime ? input.birthTime!.trim() : null,

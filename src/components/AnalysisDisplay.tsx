@@ -83,6 +83,11 @@ import { ExportChamber } from './ExportChamber';
 import { ShareSheet } from './ShareSheet';
 import { SemioticTouchpointsPlate } from './SemioticTouchpointsPlate';
 import { CelestialCalibrationPlate } from './CelestialCalibrationPlate';
+import {
+  buildIssueCreationCelestialPlate,
+  buildZinePlateFromPersonalProfile,
+  hasConfiguredCelestialProfile,
+} from '../utils/celestialReadingEngine';
 import { isAuthorizedCelestialPlate } from '../utils/celestialProvider';
 import { CoverCompositeMonograph } from './CoverCompositeMonograph';
 import { CulturalAtlasView } from './CulturalAtlasView';
@@ -909,9 +914,32 @@ export const AnalysisDisplay: React.FC<{
     metadata.content.semioticTouchpoints ||
     buildDefaultSemioticTouchpoints(metadata.title, metadata.tone, metadata.content.seedPrompt);
 
-  const celestialCalibration =
-    metadata.content.celestialCalibration ||
-    buildDefaultCelestialPlate(null, metadata.title);
+  const celestialCalibration = useMemo(() => {
+    const savedPlate = metadata.content.celestialCalibration;
+    if (isAuthorizedCelestialPlate(savedPlate)) {
+      return savedPlate!;
+    }
+    if (hasConfiguredCelestialProfile(profile?.celestialProfile)) {
+      return buildZinePlateFromPersonalProfile(profile!.celestialProfile!, {
+        zineTitle: metadata.title,
+        zineArchetype: metadata.content.archetype_identity,
+        activeScryTags: savedPlate?.activeScryTags,
+      });
+    }
+    return buildIssueCreationCelestialPlate({
+      createdAtMs: metadata.timestamp,
+      zineTitle: metadata.title,
+      zineArchetype: metadata.content.archetype_identity,
+      activeScryTags: savedPlate?.activeScryTags,
+      includedInPublication: savedPlate?.includedInPublication ?? true,
+    });
+  }, [
+    metadata.content.celestialCalibration,
+    metadata.content.archetype_identity,
+    metadata.title,
+    metadata.timestamp,
+    profile?.celestialProfile,
+  ]);
 
   const screenwritePlate =
     metadata.content.screenwritePlate ||
@@ -1350,23 +1378,11 @@ export const AnalysisDisplay: React.FC<{
   };
 
   const handleToggleCelestialIncluded = (included: boolean) => {
-    if (
-      included &&
-      (!isAuthorizedCelestialPlate(celestialCalibration) ||
-        !celestialCalibration.sunSign?.trim())
-    ) {
-      setRevisionNotice(
-        'Authorize Celestial calibration with a verified birth date before including it in publication.'
-      );
-      return;
-    }
     const updatedCelestial = {
       ...celestialCalibration,
-      includedInPublication: Boolean(
-        included &&
-          isAuthorizedCelestialPlate(celestialCalibration) &&
-          celestialCalibration.sunSign?.trim()
-      ),
+      enabled: true,
+      isUserAuthorized: true,
+      includedInPublication: Boolean(included),
     };
     const updatedContent: ZineContent = {
       ...metadata.content,
@@ -3282,13 +3298,12 @@ export const AnalysisDisplay: React.FC<{
             onUpdatePlate={handleUpdateCelestialPlate}
             zineTitle={metadata.title}
             zineArchetype={metadata.content.archetype_identity}
-            defaultExpanded={readerTab === 'celestial'}
+            createdAtMs={metadata.timestamp}
+            isReadingMode={isReadingMode}
+            defaultExpanded={false}
             savedProfileCelestial={
-              profile?.celestialProfile &&
-              profile.celestialProfile.enabled &&
-              profile.celestialProfile.isUserAuthorized !== false &&
-              profile.celestialProfile.birthDate
-                ? profile.celestialProfile
+              hasConfiguredCelestialProfile(profile?.celestialProfile)
+                ? profile!.celestialProfile
                 : null
             }
           />

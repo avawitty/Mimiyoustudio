@@ -663,10 +663,12 @@ export function calculateCelestialProfile(params: {
   birthTime?: string | null;
   utcOffset?: string | number | null;
   utcOffsetMinutes?: number | null;
+  timezone?: string | null;
   birthLocation?: string | null;
   latitude?: number | null;
   longitude?: number | null;
   influenceStrength?: 'Off' | 'Subtle' | 'Expressive';
+  hideOnShareByDefault?: boolean;
   enabled?: boolean;
   isUserAuthorized?: boolean;
 }): CelestialProfile | null {
@@ -705,12 +707,15 @@ export function calculateCelestialProfile(params: {
   return {
     enabled: params.enabled ?? true,
     isUserAuthorized: params.isUserAuthorized ?? true,
+    inputMode: 'birth_chart',
     birthDate: params.birthDate.trim(),
     birthTime: ephemeris.verifiedInputs.birthTime ? params.birthTime!.trim() : null,
     utcOffsetMinutes: parsedOffset.provided ? parsedOffset.minutes : null,
+    timezone: params.timezone?.trim() || null,
     birthLocation: params.birthLocation?.trim() || null,
     latitude: typeof params.latitude === 'number' ? params.latitude : null,
     longitude: typeof params.longitude === 'number' ? params.longitude : null,
+    hideOnShareByDefault: Boolean(params.hideOnShareByDefault),
     influenceStrength: params.influenceStrength || 'Subtle',
     sunSign,
     moonSign,
