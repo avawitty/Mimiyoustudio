@@ -1,3 +1,4 @@
+import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
 import { useRecordDraft } from '../hooks/useRecordDraft';
 import { fetchCompleteDrafts, saveCompleteDraft, workspaceRecords } from '../services/workspaceRecords';
 import { getLocalPocket } from '../services/localArchive';
@@ -248,6 +249,8 @@ const SPECTRAL_PROMPTS = [
 ];
 
 interface InputStudioProps {
+  openPocketPicker?: boolean;
+  onConsumePocketPickerRequest?: () => void;
   onRefine: (
     text: string,
     mediaFiles: MediaFile[],
@@ -327,6 +330,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   onDismissGenerationError,
   initialTreatment = null,
   onConsumeInitialTreatment,
+  openPocketPicker = false,
+  onConsumePocketPickerRequest,
 }) => {
   const { user, profile, login, setIsOnboardingOpen } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
@@ -1801,6 +1806,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     handleRestoreDraft(restored);
   });
 
+  useEffect(() => {
+    if (!openPocketPicker || !sessionPersistence.ready) return;
+    setIsPocketPickerOpen(true);
+    onConsumePocketPickerRequest?.();
+  }, [openPocketPicker, sessionPersistence.ready, onConsumePocketPickerRequest]);
+
   const [dismissedPartialPrelude, setDismissedPartialPrelude] = useState(false);
   const prefersReducedMotion =
     typeof window !== 'undefined' &&
@@ -2692,7 +2703,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   };
 
   return (
-    <div
+    <ChamberInterior chamber="studio"
       className={`${
         isFocusMode
           ? 'w-full py-4 sm:py-6 px-4 sm:px-6'
@@ -2719,7 +2730,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       <fieldset disabled={!sessionPersistence.ready} className="contents">
       <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-6xl'} mx-auto space-y-5 sm:space-y-6`}>
         {/* 1. Daily Transmission / Clique Pulse Header (Hidden in Focus Mode for writing-first clarity) */}
-        {!isFocusMode && <DailyTransmission />}
+        {!isFocusMode && <ChamberInstruments label="Daily transmission · optional inspiration"><DailyTransmission /></ChamberInstruments>}
 
         {/* 2. STUDIO EDITORIAL SPREAD: CENTERED SINGLE COLUMN IN FOCUS MODE, OR 7/5 SPREAD */}
         <div
@@ -4847,6 +4858,6 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         className="hidden"
       />
       </fieldset>
-    </div>
+    </ChamberInterior>
   );
 };

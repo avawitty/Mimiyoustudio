@@ -75,7 +75,6 @@ import {
   createEditorialSvgDataUri,
   formulateUniqueZineTitle,
   normalizeEditorialSentenceCase,
-  SEED_POCKET,
   SEED_ZINES,
   stripEditorialContextBundle,
   toEditorialTitleCase,
@@ -656,14 +655,13 @@ export const saveLocalZineRevisionCheckpoint = (
 export const getLocalPocket = (uid?: string | null): PocketItem[] => {
   try {
     const raw = localStorage.getItem(scopedKey(LOCAL_POCKET_KEY, uid));
-    if (!raw) {
-      safeStorageSet(scopedKey(LOCAL_POCKET_KEY, uid), JSON.stringify(SEED_POCKET));
-      return SEED_POCKET;
-    }
+    // Reading an empty account must not accession institution-authored demo specimens.
+    // Preserve existing stored records; no automatic reassignment or cleanup migration.
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : SEED_POCKET;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return SEED_POCKET;
+    return [];
   }
 };
 

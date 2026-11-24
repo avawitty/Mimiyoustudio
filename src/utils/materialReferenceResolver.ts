@@ -268,6 +268,18 @@ export function createEditMaterialReference(
   };
 }
 
+/** Navigation is contingent on a confirmed local save; referencing never grants publication. */
+export async function sendSavedEditToStudio(
+  report: EditReport,
+  save: () => Promise<boolean>,
+  send: (reference: MaterialReference, prompt: string) => void
+): Promise<boolean> {
+  if (!await save()) return false;
+  const reference = createEditMaterialReference(report, { intent: 'composition' });
+  send(reference, `Compose an editorial edition anchored by ${reference.aliasToken} (${report.title}).`);
+  return true;
+}
+
 function extractItemEpistemicLayers(
   item: WardrobeItem,
   includeMetadata: boolean,

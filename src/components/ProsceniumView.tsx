@@ -1,3 +1,4 @@
+import { ChamberInterior } from './ChamberInterior';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ZineMetadata,
@@ -448,7 +449,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-nous-base text-nous-text px-4 sm:px-8 md:px-12 py-6 sm:py-8 space-y-6 sm:space-y-8 transition-colors duration-300">
+    <ChamberInterior chamber="clique" className="min-h-screen bg-nous-base text-nous-text px-4 sm:px-8 md:px-12 py-6 sm:py-8 space-y-6 sm:space-y-8 transition-colors duration-300">
       {/* Chamber Header */}
       <header className="border-b border-nous-border pb-6 flex flex-col md:flex-row md:items-end justify-between gap-6 relative overflow-hidden">
         <div className="space-y-2.5 min-w-0 flex-1">
@@ -1811,6 +1812,6 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </ChamberInterior>
   );
 };

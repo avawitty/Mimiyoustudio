@@ -1,3 +1,4 @@
+import { ChamberInterior } from './ChamberInterior';
 import React, { useState, useEffect, useRef } from 'react';
 import { Shelf } from './Shelf';
 import { Pocket } from './Pocket';
@@ -58,6 +59,7 @@ import {
 } from 'lucide-react';
 
 interface ArchiveViewProps {
+  onComposeInStudio?: () => void;
   onSelectZine: (zine: ZineMetadata) => void;
   onLaunchScry?: (seed: string) => void;
 }
@@ -76,6 +78,7 @@ const ANCHOR_TYPES: AnchorType[] = [
 export const ArchiveView: React.FC<ArchiveViewProps> = ({
   onSelectZine,
   onLaunchScry,
+  onComposeInStudio,
 }) => {
   const { user, profile } = useUser();
   const { currentPalette } = useTheme();
@@ -562,7 +565,8 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   );
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 md:px-12 py-6 sm:py-8 space-y-8 sm:space-y-10">
+    <ChamberInterior chamber="archive" className="max-w-6xl mx-auto px-4 sm:px-6 md:px-12 py-6 sm:py-8 space-y-8 sm:space-y-10">
+      {activeTab !== 'pocket' && (<>
       {/* Top 5-Chamber Icon-Only Bar */}
       <div className="flex items-center justify-between gap-4 border-b border-nous-border pb-4">
         <div
@@ -600,6 +604,8 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
         </span>
       </div>
 
+      </>)}
+
       {copiedStarTag && (
         <div
           role="status"
@@ -622,6 +628,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
       {/* TAB 1: THE POCKET */}
       {activeTab === 'pocket' && (
         <Pocket
+          onComposeInStudio={onComposeInStudio}
           onSelectZine={onSelectZine}
           activeTab={activeTab}
           onChangeTab={setActiveTab}
@@ -2138,6 +2145,6 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
           }}
         />
       )}
-    </div>
+    </ChamberInterior>
   );
 };
