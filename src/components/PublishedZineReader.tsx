@@ -79,6 +79,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     requestedKey: string;
   } | null>(null);
   const [isCheckingCloud, setIsCheckingCloud] = useState(false);
+  const [isUnavailable, setIsUnavailable] = useState(false);
   const [showEmbedModal, setShowEmbedModal] = useState(false);
 
 
@@ -92,13 +93,18 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     let active = true;
     setCloudResolved(null);
     setIsCheckingCloud(true);
+    setIsUnavailable(false);
     const cleanKey = String(slugOrToken || '').replace(/^\/?(z|s)\//, '').replace(/^#zine\//, '').trim();
     const controller = new AbortController();
     const query = isEmbedMode ? '?embed=true' : '';
     fetch(`/api/publications/${encodeURIComponent(cleanKey)}${query}`, { cache: 'no-store', signal: controller.signal })
-      .then(response => response.ok ? response.json() : null)
+      .then(response => {
+        if (response.ok) return response.json();
+        if (response.status === 404) return null;
+        throw new Error('Publication could not be confirmed');
+      })
       .then(record => { if (active && record?.zine) setCloudResolved({ zine: record.zine, publication: record.publication, requestedKey: slugOrToken }); })
-      .catch(() => {})
+      .catch(() => { if (active) setIsUnavailable(true); })
       .finally(() => { if (active) setIsCheckingCloud(false); });
     // A stale local/cloud V1 copy must never bypass withdrawal of a hosted projection.
     return () => { active = false; controller.abort(); };
@@ -282,11 +288,13 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             <MimiWordmark height={32} variant="ink" />
           </div>
           <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#6E1E24] block">
-            404 · EDITION NOT FOUND OR PRIVATE
+            {isUnavailable ? 'PUBLICATION TEMPORARILY UNAVAILABLE' : '404 · EDITION NOT FOUND OR PRIVATE'}
           </span>
           <h1 className="font-serif italic text-3xl sm:text-4xl">Unresolved Publication</h1>
           <p className="font-sans text-sm text-[#6E6A63] leading-relaxed">
-            The requested zine edition (<span className="font-mono text-[#141413]">{slugOrToken}</span>) is private, withdrawn from public circulation, or does not exist in the Proscenium archive.
+            {isUnavailable
+              ? 'The publication service could not confirm access. Check your connection and retry; no cached private edition has been substituted.'
+              : <>The requested zine edition (<span className="font-mono text-[#141413]">{slugOrToken}</span>) is private, withdrawn from public circulation, or does not exist in the Proscenium archive.</>}
           </p>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
             {onOpenFieldGuide && (
