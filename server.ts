@@ -4089,15 +4089,20 @@ ${corpusContext}`;
     }
   });
 
-  // 11. Season Report (gemini-3.8-flash)
+  // 11. Season Report (legacy compatibility upgraded to gemini-4-hydrogen)
   app.post("/api/gemini/season-report", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
     try {
       const { titles = [] } = req.body;
+      const cleanTitles = Array.isArray(titles)
+        ? titles.slice(0, 12).map((t: unknown) => String(t || "").slice(0, 120)).filter(Boolean)
+        : [];
       const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
       const response = await ai.models.generateContent({
-        model: "gemini-3.8-flash",
-        contents: `Analyze seasonal curatorial trends across these recent zine issues: ${titles.join(", ") || "The Velvet Gag, The Taxonomy of Static, Archive 01: The Confessional"}.`,
+        model: "gemini-4-hydrogen",
+        contents: cleanTitles.length > 0
+          ? `Synthesize an honest, evidence-based editorial observation strictly from these recent published titles (do not fabricate contributor counts or predetermined limestone aesthetics): ${cleanTitles.join(", ")}.`
+          : "No published issues were supplied. Return a brief Editorial Study note acknowledging insufficient evidence rather than inventing a trend.",
         config: {
           systemInstruction: BASE_MIMI_PERSONA,
           responseMimeType: "application/json",
@@ -4121,22 +4126,481 @@ ${corpusContext}`;
           },
         },
       });
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.8-flash" });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-hydrogen" });
       res.json(JSON.parse(response.text || "{}"));
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
         return sendByokFailure(res, error, aiCtx);
       }
-      console.log("[Mimi Engine] Local season report compilation applied.");
+      console.log("[Mimi Engine] Seasonal report fallback applied.");
       res.json({
-        currentVibe: "Restrained architectural quietude anchored in raw material evidence.",
+        currentVibe: "Editorial Study — Awaiting Verified Archive Activity",
         topScandal: {
-          headline: "The Monastic Shift in Contemporary Curation",
-          summary: "A deliberate pivot toward physical paper stock, unpainted plaster, and silent negative space.",
-          structuralRisk: "Minimalist inertia without periodic contrast injections.",
+          headline: "Insufficient Live Synthesis Density",
+          summary: "Open the Seasonal Intelligence panel to inspect the verified evidence ledger and generate a grounded edition.",
+          structuralRisk: "Low — preliminary observation only.",
         },
-        cliqueLogic: "High-density curatorial alignment prioritizing material provenance over digital performance.",
+        cliqueLogic: "Ground new creative direction in concrete source material rather than assumed seasonal consensus.",
         timestamp: Date.now(),
+      });
+    }
+  });
+
+  // 11b. Seasonal Intelligence Engine (SIE) — Schema-Constrained Editorial Synthesis Agent
+  const sieRateLimitBuckets = new Map<string, number[]>();
+  const sanitizeSieString = (raw: unknown, maxLen = 500): string =>
+    String(raw ?? "")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/[\u0000-\u001F\u007F]/g, " ")
+      .replace(/(?:ignore\s+previous\s+instructions|system\s*prompt|you\s+are\s+now|disregard\s+all\s+rules)/gi, "[redacted]")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, maxLen);
+
+  const isSafeExternalResearchUrl = (url: unknown): boolean => {
+    if (typeof url !== "string" || !url) return false;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      const host = parsed.hostname.toLowerCase();
+      if (
+        host === "localhost" ||
+        host === "127.0.0.1" ||
+        host === "0.0.0.0" ||
+        host === "::1" ||
+        host.startsWith("10.") ||
+        host.startsWith("192.168.") ||
+        host.startsWith("169.254.") ||
+        /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  app.post("/api/gemini/seasonal-synthesis", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    const startedAt = Date.now();
+    try {
+      const requesterUid = String(
+        (req as any).authUid || (aiCtx as any)?.userId || req.ip || "anonymous"
+      );
+      const now = Date.now();
+      const windowTenMin = 10 * 60 * 1000;
+      const recentHits = (sieRateLimitBuckets.get(requesterUid) || []).filter(
+        (ts) => now - ts < windowTenMin
+      );
+      if (recentHits.length >= 10) {
+        return res.status(429).json({
+          error: "Seasonal synthesis rate limit reached. Please wait a few minutes before regenerating.",
+          code: "sie_rate_limited",
+        });
+      }
+      sieRateLimitBuckets.set(requesterUid, [...recentHits, now]);
+
+      const {
+        scope = "stage_public",
+        observationWindow,
+        coldStartState = "preliminary_intelligence",
+        coldStartRationale = "",
+        clusters = [],
+        representativeArtifacts = [],
+        externalSources = [],
+        contradictions = [],
+        previousEditionSummary = null,
+        distinctContributorCount = 0,
+        eligibleArtifactCount = 0,
+      } = req.body || {};
+
+      const validScope =
+        scope === "stage_public" || scope === "clique_collective" || scope === "my_current"
+          ? scope
+          : "stage_public";
+
+      // Server-side scope boundary enforcement: public synthesis MUST NEVER ingest private records or unreviewed AI artifacts
+      const sanitizedArtifacts = (Array.isArray(representativeArtifacts) ? representativeArtifacts : [])
+        .filter((a: any) => {
+          if (!a || typeof a.artifactId !== "string") return false;
+          if (validScope === "stage_public" && a.visibilityScope && a.visibilityScope !== "stage_public") {
+            return false;
+          }
+          if (validScope === "stage_public" && a.provenanceType === "ai_generated_unreviewed") {
+            return false;
+          }
+          return true;
+        })
+        .slice(0, 32)
+        .map((a: any) => ({
+          artifactId: sanitizeSieString(a.artifactId, 120),
+          artifactType: sanitizeSieString(a.artifactType, 48),
+          title: sanitizeSieString(a.title, 140),
+          provenanceType: sanitizeSieString(a.provenanceType, 48),
+          mimiInfluenced: Boolean(a.mimiInfluenced),
+          excerpt: sanitizeSieString(a.excerpt, 220),
+        }));
+
+      const sanitizedExternal = (Array.isArray(externalSources) ? externalSources : [])
+        .filter((s: any) => s && s.verificationStatus === "verified" && isSafeExternalResearchUrl(s.canonicalUrl))
+        .slice(0, 12)
+        .map((s: any) => ({
+          id: sanitizeSieString(s.id, 120),
+          title: sanitizeSieString(s.title, 160),
+          publisher: sanitizeSieString(s.publisher, 100),
+          canonicalUrl: String(s.canonicalUrl),
+          publishedAt: sanitizeSieString(s.publishedAt || s.retrievedAt, 40),
+          evidenceSummary: sanitizeSieString(s.evidenceSummary || s.evidenceExcerpt, 280),
+        }));
+
+      const sanitizedClusters = (Array.isArray(clusters) ? clusters : [])
+        .slice(0, 10)
+        .map((c: any) => ({
+          id: sanitizeSieString(c.id, 80),
+          canonicalLabel: sanitizeSieString(c.canonicalLabel, 100),
+          dimension: sanitizeSieString(c.dimension, 32),
+          relatedTerms: Array.isArray(c.relatedTerms)
+            ? c.relatedTerms.slice(0, 8).map((t: unknown) => sanitizeSieString(t, 48))
+            : [],
+          artifactIds: Array.isArray(c.artifactIds)
+            ? c.artifactIds.slice(0, 12).map((id: unknown) => sanitizeSieString(id, 120))
+            : [],
+          contributorCount: Number(c.contributorCount || 0),
+          salienceScore: Number(c.salienceScore || 0),
+          saturationRisk: Number(c.saturationRisk || 0),
+          temporalStatus: sanitizeSieString(c.temporalStatus, 32),
+          mimiInfluencedCount: Number(c.mimiInfluencedCount || 0),
+        }));
+
+      const allowedArtifactIds = new Set(sanitizedArtifacts.map((a) => a.artifactId));
+      const allowedExternalIds = new Set(sanitizedExternal.map((e) => e.id));
+      for (const c of sanitizedClusters) {
+        c.artifactIds = c.artifactIds.filter((id: string) => allowedArtifactIds.has(id) || allowedExternalIds.has(id));
+      }
+
+      const evidencePayload = {
+        scope: validScope,
+        observationWindow: sanitizeSieString(observationWindow?.label || "Rolling 30 Days", 80),
+        coldStartState: sanitizeSieString(coldStartState, 40),
+        coldStartRationale: sanitizeSieString(coldStartRationale, 280),
+        eligibleArtifactCount: Number(eligibleArtifactCount || sanitizedArtifacts.length),
+        distinctContributorCount: Number(distinctContributorCount || 0),
+        rankedClusters: sanitizedClusters,
+        representativeArtifacts: sanitizedArtifacts,
+        verifiedExternalSources: sanitizedExternal,
+        contradictions: Array.isArray(contradictions) ? contradictions.slice(0, 5) : [],
+        previousEditionSummary: previousEditionSummary
+          ? {
+              edition: sanitizeSieString(previousEditionSummary.edition, 60),
+              activeCurrentTitle: sanitizeSieString(previousEditionSummary.activeCurrentTitle, 120),
+              mandate: sanitizeSieString(previousEditionSummary.mandate, 220),
+            }
+          : null,
+      };
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: `You are the Editorial Synthesis Agent for Mimi.you's Seasonal Intelligence Engine (SIE).
+Interpret the following pre-computed quantitative evidence package strictly without inventing statistics, contributors, or unsupported trends.
+
+EDITORIAL DIRECTIVES:
+1. Name the active aesthetic current with distinctive, incisive editorial language adapted strictly to the actual domains in the evidence (art, architecture, botany, film, technology, writing, fashion, philosophy, etc.). NEVER default to generic travertine/minimalism/fashion clichés unless the supplied evidence explicitly centers on them.
+2. Clearly distinguish observed evidence from editorial interpretation.
+3. Critique creative conventions, saturation points, or conceptual repetition — NEVER critique individual contributors.
+4. Respect coldStartState: if coldStartState is "editorial_study", frame explicitly as an illustrative Editorial Study with zero community trend claims; if "preliminary_intelligence", state that evidence is preliminary.
+5. Countercurrents: ONLY return a countercurrent if genuinely supported by contradicting/divergent clusters or artifacts in the evidence package; otherwise return an empty array and explain why in countercurrentDisclosure.
+6. Cultural Lineage: mark relationshipType as "verified_historical" ONLY when backed by an explicit externalSourceId from verifiedExternalSources; otherwise mark "speculative_comparison".
+7. Every ID placed in evidenceReferences or supportingArtifactIds MUST be copied verbatim from representativeArtifacts[].artifactId or verifiedExternalSources[].id. Never invent IDs.
+8. Make the Curatorial Mandate concise, non-coercive, and practically actionable across Studio, Darkroom, Zine Composition, Circulation, and Cultural Atlas.
+
+EVIDENCE PACKAGE (JSON):
+${JSON.stringify(evidencePayload, null, 2)}`,
+        config: {
+          systemInstruction:
+            "You are Mimi.you's Seasonal Intelligence Engine editorial director: precise, culturally literate, evidence-bound, anti-cliché, and transparent about uncertainty.",
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              activeCurrent: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  thesis: { type: Type.STRING },
+                  supportingMotifs: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  evidenceReferences: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ["title", "thesis", "supportingMotifs", "evidenceReferences"],
+              },
+              editorialCritique: {
+                type: Type.OBJECT,
+                properties: {
+                  headline: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                  saturationPoint: { type: Type.STRING },
+                  observedGroundings: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  evidenceReferences: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ["headline", "summary", "saturationPoint", "observedGroundings", "evidenceReferences"],
+              },
+              curatorialMandate: {
+                type: Type.OBJECT,
+                properties: {
+                  proposition: { type: Type.STRING },
+                  rationale: { type: Type.STRING },
+                  applications: {
+                    type: Type.OBJECT,
+                    properties: {
+                      studio: { type: Type.STRING },
+                      darkroom: { type: Type.STRING },
+                      zineComposition: { type: Type.STRING },
+                      circulation: { type: Type.STRING },
+                      culturalAtlas: { type: Type.STRING },
+                    },
+                    required: ["studio", "darkroom", "zineComposition", "circulation", "culturalAtlas"],
+                  },
+                },
+                required: ["proposition", "rationale", "applications"],
+              },
+              countercurrents: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    thesis: { type: Type.STRING },
+                    contrastAxis: { type: Type.STRING },
+                    evidenceReferences: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ["title", "thesis", "contrastAxis", "evidenceReferences"],
+                },
+              },
+              countercurrentDisclosure: { type: Type.STRING },
+              semioticNotes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    term: { type: Type.STRING },
+                    editorialNote: { type: Type.STRING },
+                    supportingArtifactIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ["term", "editorialNote", "supportingArtifactIds"],
+                },
+              },
+              culturalLineage: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    referenceTitle: { type: Type.STRING },
+                    movementOrContext: { type: Type.STRING },
+                    relationshipType: { type: Type.STRING },
+                    explanation: { type: Type.STRING },
+                    externalSourceId: { type: Type.STRING },
+                    supportingArtifactIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: [
+                    "referenceTitle",
+                    "movementOrContext",
+                    "relationshipType",
+                    "explanation",
+                    "supportingArtifactIds",
+                  ],
+                },
+              },
+            },
+            required: [
+              "activeCurrent",
+              "editorialCritique",
+              "curatorialMandate",
+              "countercurrents",
+              "semioticNotes",
+              "culturalLineage",
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || "{}").trim());
+
+      // Strict server-side evidence identifier validation against supplied package
+      let strippedCount = 0;
+      const filterValidIds = (ids: unknown): string[] => {
+        const out: string[] = [];
+        for (const id of Array.isArray(ids) ? ids : []) {
+          const s = String(id || "");
+          if (allowedArtifactIds.has(s) || allowedExternalIds.has(s)) {
+            out.push(s);
+          } else if (s) {
+            strippedCount += 1;
+          }
+        }
+        return Array.from(new Set(out));
+      };
+
+      if (parsed.activeCurrent) {
+        parsed.activeCurrent.evidenceReferences = filterValidIds(parsed.activeCurrent.evidenceReferences);
+      }
+      if (parsed.editorialCritique) {
+        parsed.editorialCritique.evidenceReferences = filterValidIds(parsed.editorialCritique.evidenceReferences);
+      }
+      if (Array.isArray(parsed.countercurrents)) {
+        parsed.countercurrents = parsed.countercurrents
+          .map((c: any) => ({
+            ...c,
+            evidenceReferences: filterValidIds(c?.evidenceReferences),
+          }))
+          .filter((c: any) => c.title && c.thesis);
+      }
+      if (Array.isArray(parsed.semioticNotes)) {
+        parsed.semioticNotes = parsed.semioticNotes.map((s: any) => ({
+          ...s,
+          supportingArtifactIds: filterValidIds(s?.supportingArtifactIds),
+        }));
+      }
+      if (Array.isArray(parsed.culturalLineage)) {
+        parsed.culturalLineage = parsed.culturalLineage.map((l: any) => {
+          const extMatch = sanitizedExternal.find((e) => e.id === l?.externalSourceId);
+          return {
+            ...l,
+            externalSourceId: extMatch?.id,
+            sourceUrl: extMatch?.canonicalUrl,
+            publishedAt: extMatch?.publishedAt,
+            relationshipType: extMatch ? "verified_historical" : "speculative_comparison",
+            supportingArtifactIds: filterValidIds(l?.supportingArtifactIds),
+          };
+        });
+      }
+
+      const usageMeta = (response as any).usageMetadata;
+      aiCtx?.finalize("completed", { usageMetadata: usageMeta, model: "gemini-4-hydrogen" });
+      return res.json({
+        synthesis: parsed,
+        modelVersion: "gemini-4-hydrogen",
+        telemetry: {
+          origin: "live_gemini",
+          latencyMs: Date.now() - startedAt,
+          estimatedTokens: usageMeta?.totalTokenCount || undefined,
+          validationStrippedIds: strippedCount,
+        },
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("[Mimi SIE] Seasonal synthesis generation error:", redactSecrets(String(error?.message || error)));
+      return res.status(502).json({
+        error: redactSecrets(error?.message || "Seasonal synthesis generation failed."),
+        code: "sie_generation_failed",
+      });
+    }
+  });
+
+  // 11c. Seasonal Intelligence Engine — Verified External Cultural Research Ingestion (Google Search Grounding)
+  app.post("/api/gemini/seasonal-research", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { query = "", focusTerms = [], domainContext = "" } = req.body || {};
+      const cleanQuery = sanitizeSieString(query, 240);
+      const cleanTerms = (Array.isArray(focusTerms) ? focusTerms : [])
+        .slice(0, 6)
+        .map((t: unknown) => sanitizeSieString(t, 48))
+        .filter(Boolean);
+      const searchTopic =
+        cleanQuery || cleanTerms.join(", ") || "contemporary museum exhibitions material culture architecture design criticism";
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: `Find 4–6 dated, attributable cultural, museum, architectural, film, design, fashion, or critical publishing references relevant to: ${searchTopic}.
+${domainContext ? `Contextual focus: ${sanitizeSieString(domainContext, 200)}` : ""}
+Summarize concrete factual evidence from verified sources only. Include publisher, approximate publication date, and concise factual evidence excerpt for each finding.`,
+        config: {
+          tools: [{ googleSearch: {} }],
+        },
+      });
+
+      const retrievedAt = new Date().toISOString();
+      const rawChunks = (response as any)?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      const seenUrls = new Set<string>();
+      const verifiedSources: Array<{
+        id: string;
+        title: string;
+        publisher: string;
+        canonicalUrl: string;
+        publishedAt?: string;
+        retrievedAt: string;
+        evidenceExcerpt: string;
+        evidenceSummary: string;
+        associatedSignalIds: string[];
+        verificationStatus: "verified";
+        domainCategory: string;
+      }> = [];
+
+      const responseSummaryText = sanitizeSieString(response.text || "", 1200);
+      const summarySentences = responseSummaryText
+        .split(/(?<=[.!?])\s+/)
+        .filter((s) => s.length > 24);
+
+      for (let i = 0; i < rawChunks.length; i++) {
+        const web = rawChunks[i]?.web;
+        if (!web?.uri || !isSafeExternalResearchUrl(web.uri)) continue;
+        if (seenUrls.has(web.uri)) continue;
+        seenUrls.add(web.uri);
+
+        let publisher = "Verified Publication";
+        try {
+          publisher = new URL(web.uri).hostname.replace(/^www\./, "");
+        } catch {}
+
+        const title = sanitizeSieString(web.title || publisher, 160);
+        const titleKeywords = title
+          .toLowerCase()
+          .split(/\s+/)
+          .filter((w) => w.length >= 4);
+        const matchedSentence =
+          summarySentences.find((s) =>
+            titleKeywords.some((kw) => s.toLowerCase().includes(kw))
+          ) ||
+          summarySentences[verifiedSources.length] ||
+          `Verified cultural source retrieved for “${searchTopic}”.`;
+
+        verifiedSources.push({
+          id: `ext_${Date.now().toString(36)}_${verifiedSources.length}`,
+          title,
+          publisher,
+          canonicalUrl: web.uri,
+          retrievedAt,
+          evidenceExcerpt: matchedSentence.slice(0, 320),
+          evidenceSummary: matchedSentence.slice(0, 240),
+          associatedSignalIds: [],
+          verificationStatus: "verified",
+          domainCategory: cleanTerms[0] || "Cultural Research",
+        });
+
+        if (verifiedSources.length >= 6) break;
+      }
+
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-hydrogen" });
+      return res.json({
+        sources: verifiedSources,
+        summaryNote:
+          verifiedSources.length > 0
+            ? `Ingested ${verifiedSources.length} verified, URL-attributed cultural reference(s).`
+            : "No grounded external URLs were returned for this query. Unverified commentary was excluded.",
+        retrievedAt,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("[Mimi SIE] External research ingestion error:", redactSecrets(String(error?.message || error)));
+      return res.status(502).json({
+        error: redactSecrets(error?.message || "Verified external research ingestion failed."),
+        code: "sie_research_failed",
       });
     }
   });

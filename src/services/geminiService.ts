@@ -1393,17 +1393,180 @@ export const generateSeasonReport = async (zines: ZineMetadata[]): Promise<Seaso
     return await response.json();
   } catch {
     return {
-      currentVibe: 'Architectural Restraint & Warm Limestone',
+      currentVibe:
+        zines.length > 0
+          ? `Preliminary Study · ${zines[0].title}`
+          : 'Editorial Study · Awaiting Eligible Artifacts',
       topScandal: {
-        headline: 'The Over-Captioned Exhibition',
-        summary: 'Three contributors used excessive adjectives in a monochrome spread.',
-        structuralRisk: 'Low',
+        headline: 'Evidence Ledger Active in Seasonal Intelligence',
+        summary:
+          zines.length > 0
+            ? `Grounded in ${zines.length} visible exhibition(s) without fabricated contributor claims.`
+            : 'No eligible public exhibitions were loaded yet.',
+        structuralRisk: 'Preliminary',
       },
-      cliqueLogic: 'Say less; let the paper margin carry the implication.',
+      cliqueLogic:
+        'Consult the Seasonal Intelligence ledger for evidence-backed synthesis and creative mandates.',
       timestamp: Date.now(),
     };
   }
 };
+
+export interface SeasonalSynthesisAgentPayload {
+  scope: 'stage_public' | 'clique_collective' | 'my_current';
+  observationWindow: { key: string; label: string; startMs: number; endMs: number };
+  coldStartState: 'editorial_study' | 'preliminary_intelligence' | 'evidence_backed_synthesis';
+  coldStartRationale: string;
+  eligibleArtifactCount: number;
+  distinctContributorCount: number;
+  clusters: Array<{
+    id: string;
+    canonicalLabel: string;
+    dimension: string;
+    relatedTerms: string[];
+    artifactIds: string[];
+    contributorCount: number;
+    salienceScore: number;
+    saturationRisk: number;
+    temporalStatus: string;
+    mimiInfluencedCount: number;
+  }>;
+  representativeArtifacts: Array<{
+    artifactId: string;
+    artifactType: string;
+    title: string;
+    provenanceType: string;
+    visibilityScope: string;
+    mimiInfluenced?: boolean;
+    excerpt?: string;
+  }>;
+  externalSources: Array<{
+    id: string;
+    title: string;
+    publisher: string;
+    canonicalUrl: string;
+    publishedAt?: string;
+    retrievedAt: string;
+    evidenceExcerpt: string;
+    evidenceSummary: string;
+    verificationStatus: 'verified' | 'unverified' | 'excluded';
+  }>;
+  contradictions: Array<{ primary: string; counter: string; axis: string }>;
+  previousEditionSummary?: {
+    id: string;
+    edition: string;
+    activeCurrentTitle: string;
+    topMotifs: string[];
+    mandate: string;
+  };
+}
+
+export const synthesizeSeasonalEditionWithAgent = async (
+  payload: SeasonalSynthesisAgentPayload
+): Promise<{
+  synthesis: {
+    activeCurrent: {
+      title: string;
+      thesis: string;
+      supportingMotifs: string[];
+      evidenceReferences: string[];
+    };
+    editorialCritique: {
+      headline: string;
+      summary: string;
+      saturationPoint: string;
+      observedGroundings: string[];
+      evidenceReferences: string[];
+    };
+    curatorialMandate: {
+      proposition: string;
+      rationale: string;
+      applications: {
+        studio: string;
+        darkroom: string;
+        zineComposition: string;
+        circulation: string;
+        culturalAtlas: string;
+      };
+    };
+    countercurrents: Array<{
+      title: string;
+      thesis: string;
+      contrastAxis: string;
+      evidenceReferences: string[];
+    }>;
+    countercurrentDisclosure?: string;
+    semioticNotes: Array<{
+      term: string;
+      editorialNote: string;
+      supportingArtifactIds: string[];
+    }>;
+    culturalLineage: Array<{
+      referenceTitle: string;
+      movementOrContext: string;
+      relationshipType: 'verified_historical' | 'speculative_comparison';
+      explanation: string;
+      externalSourceId?: string;
+      sourceUrl?: string;
+      publishedAt?: string;
+      supportingArtifactIds: string[];
+    }>;
+  };
+  modelVersion: string;
+  telemetry: {
+    origin: 'live_gemini';
+    latencyMs?: number;
+    estimatedTokens?: number;
+    validationStrippedIds?: number;
+  };
+}> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const response = await fetch('/api/gemini/seasonal-synthesis', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify({ ...payload, customApiKey }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(redactGeminiSecrets(err.error || 'Seasonal synthesis generation failed.'));
+  }
+  return await response.json();
+};
+
+export const ingestVerifiedSeasonalResearch = async (params: {
+  query?: string;
+  focusTerms?: string[];
+  domainContext?: string;
+}): Promise<{
+  sources: Array<{
+    id: string;
+    title: string;
+    publisher: string;
+    canonicalUrl: string;
+    publishedAt?: string;
+    retrievedAt: string;
+    evidenceExcerpt: string;
+    evidenceSummary: string;
+    associatedSignalIds: string[];
+    verificationStatus: 'verified';
+    domainCategory?: string;
+  }>;
+  summaryNote: string;
+  retrievedAt: string;
+}> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const response = await fetch('/api/gemini/seasonal-research', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify({ ...params, customApiKey }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(redactGeminiSecrets(err.error || 'Verified cultural research ingestion failed.'));
+  }
+  return await response.json();
+};
+
 
 export const fetchObsidianOmen = async (params: {
   titles: string[];

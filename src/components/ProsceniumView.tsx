@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { ZineMetadata, SeasonReport, CliqueRole, FoundationalOverrideRecord } from '../types';
+import {
+  ZineMetadata,
+  CliqueRole,
+  FoundationalOverrideRecord,
+  SeasonalStudioBridgePayload,
+  TreatmentRecipe,
+} from '../types';
 import {
   fetchCommunityZines,
   saveFoundationalOverrideToCloud,
@@ -13,12 +19,12 @@ import {
   buildCanonicalZinePath,
   buildCanonicalZineUrl,
 } from '../services/localArchive';
-import { generateSeasonReport } from '../services/geminiService';
 import { useUser } from '../contexts/UserContext';
 import { isFounderCuratorEmail } from '../utils/founderAndTierDiscernment';
 import { computeCliqueRole, createEditorialSvgDataUri } from '../utils/zineLogic';
 import { PublicationCard } from './PublicationCard';
 import { DigestComposer } from './DigestComposer';
+import { SeasonalIntelligencePanel } from './SeasonalIntelligencePanel';
 import {
   FriendUser,
   FriendRequest,
@@ -72,12 +78,18 @@ interface ProsceniumViewProps {
   onSelectZine: (zine: ZineMetadata) => void;
   initialTab?: ProsceniumTab;
   onOpenCanonicalReader?: (slugOrId: string) => void;
+  onBridgeToStudio?: (payload: SeasonalStudioBridgePayload, mode: 'studio' | 'zine') => void;
+  onBridgeToDarkroom?: (recipe: TreatmentRecipe) => void;
+  onBridgeToScry?: (seedQuery: string) => void;
 }
 
 export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   onSelectZine,
   initialTab = 'field-guide',
   onOpenCanonicalReader,
+  onBridgeToStudio,
+  onBridgeToDarkroom,
+  onBridgeToScry,
 }) => {
   const { user, profile } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
@@ -124,8 +136,6 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
   // Data states
   const [communityZines, setCommunityZines] = useState<ZineMetadata[]>([]);
-  const [seasonReport, setSeasonReport] = useState<SeasonReport | null>(null);
-  const [isReportOpen, setIsReportOpen] = useState(false);
   const [isLoadingZines, setIsLoadingZines] = useState(true);
 
   // Filter state for The Stage
@@ -275,7 +285,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // Load community zines and seasonal report
+  // Load community zines (Seasonal Intelligence reads cached editions without auto-triggering LLM calls on mount)
   useEffect(() => {
     let isMounted = true;
     const loadCommunity = async () => {
@@ -284,13 +294,6 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
         const list = await fetchCommunityZines(24);
         if (!isMounted) return;
         setCommunityZines(list);
-        if (list.length > 0) {
-          generateSeasonReport(list.slice(0, 6))
-            .then((rep) => {
-              if (isMounted) setSeasonReport(rep);
-            })
-            .catch(() => {});
-        }
       } catch (err) {
         console.warn('Proscenium community fetch fallback:', err);
       } finally {
@@ -961,58 +964,22 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           ===================================================================== */}
       {activeTab === 'stage' && (
         <section className="space-y-10">
-          {seasonReport && (
-            <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card overflow-hidden transition-all shadow-xs">
-              <button
-                type="button"
-                onClick={() => setIsReportOpen(!isReportOpen)}
-                className="w-full p-5 flex items-center justify-between text-left hover:bg-nous-base/40"
-              >
-                <div className="flex items-center gap-3">
-                  <Sparkles size={14} className="text-[#6E1E24] dark:text-[#C48B92]" />
-                  <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-nous-text">
-                    AI SEASONAL TREND SYNTHESIS · {seasonReport.currentVibe}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 font-mono text-[10px] text-nous-subtle uppercase">
-                  <span>{isReportOpen ? 'COLLAPSE INTEL' : 'EXPAND INTEL'}</span>
-                  {isReportOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </div>
-              </button>
-
-              {isReportOpen && (
-                <div className="p-6 pt-4 border-t border-nous-border/60 grid md:grid-cols-3 gap-6 animate-in fade-in duration-200">
-                  <div className="space-y-1">
-                    <span className="font-mono text-[9px] uppercase tracking-widest text-[#6E1E24] dark:text-[#C48B92]">
-                      01 · ACTIVE SEASONAL VIBE
-                    </span>
-                    <p className="font-serif italic text-xl text-nous-text">
-                      {seasonReport.currentVibe}
-                    </p>
-                  </div>
-                  <div className="space-y-1">
-                    <span className="font-mono text-[9px] uppercase tracking-widest text-[#6E1E24] dark:text-[#C48B92]">
-                      02 · EDITORIAL CRITIQUE & RISK
-                    </span>
-                    <p className="font-serif italic text-base text-nous-text">
-                      {seasonReport.topScandal.headline}
-                    </p>
-                    <p className="font-sans text-xs text-nous-subtle">
-                      {seasonReport.topScandal.summary}
-                    </p>
-                  </div>
-                  <div className="space-y-1">
-                    <span className="font-mono text-[9px] uppercase tracking-widest text-[#6E1E24] dark:text-[#C48B92]">
-                      03 · CURATORIAL MANDATE
-                    </span>
-                    <p className="font-serif italic text-base text-nous-text">
-                      {seasonReport.cliqueLogic}
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          <SeasonalIntelligencePanel
+            uid={uid}
+            userHandle={handle}
+            canCurateStage={canEditFoundational}
+            communityZines={communityZines}
+            circulatedPublications={myPublications}
+            friendDigests={friendDigests}
+            onSelectZine={onSelectZine}
+            onBridgeToStudio={onBridgeToStudio}
+            onBridgeToDarkroom={onBridgeToDarkroom}
+            onBridgeToScry={onBridgeToScry}
+            onOpenCirculationComposer={() => {
+              setActiveTab('circulation');
+              setIsComposerOpen(true);
+            }}
+          />
 
           {/* Exhibition Filter Pills */}
           <div className="flex flex-wrap items-center gap-2">

@@ -1149,6 +1149,33 @@ const MainApp: React.FC = () => {
                     window.dispatchEvent(new PopStateEvent('popstate'));
                   }
                 }}
+                onBridgeToStudio={(payload, mode) => {
+                  const header =
+                    mode === 'zine'
+                      ? `[Zine Reference · Seasonal Intelligence ${payload.editionLabel}]`
+                      : `[Studio Direction · Seasonal Intelligence ${payload.editionLabel}]`;
+                  const promptText = `${header}\nActive Current: ${payload.activeCurrentTitle}\nCuratorial Mandate: ${payload.mandateProposition}\nApplication: ${payload.applicationNote}${
+                    payload.semioticTerms.length > 0
+                      ? `\nSemiotic Register: ${payload.semioticTerms.join(', ')}`
+                      : ''
+                  }`;
+                  try {
+                    localStorage.setItem('mimi_pending_studio_prompt', promptText);
+                  } catch {}
+                  setViewMode('studio');
+                  setAppState(AppState.IDLE);
+                  window.dispatchEvent(
+                    new CustomEvent('mimi:bridge-to-studio', {
+                      detail: { promptText },
+                    })
+                  );
+                }}
+                onBridgeToDarkroom={(recipe) => {
+                  setPendingStudioTreatment(recipe);
+                  setViewMode('darkroom');
+                  setAppState(AppState.IDLE);
+                }}
+                onBridgeToScry={handleLaunchScryWithSeed}
               />
             )}
             {viewMode === 'archive' && (

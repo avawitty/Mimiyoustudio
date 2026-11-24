@@ -4547,3 +4547,345 @@ export interface PublicationSemanticInventory {
   withheldPrivateCount: number;
   publicJsonLd: Record<string, unknown>;
 }
+
+// ---------------------------------------------------------------------------
+// SEASONAL INTELLIGENCE ENGINE (SIE) — Proscenium / The Stage & The Almanac
+// ---------------------------------------------------------------------------
+
+export type SeasonalScope = 'stage_public' | 'clique_collective' | 'my_current';
+
+export type ObservationWindowKey = '7d' | '30d' | '90d' | '365d' | 'custom';
+
+export type SignalDimension =
+  | 'chromatic'
+  | 'material'
+  | 'formal'
+  | 'compositional'
+  | 'semiotic'
+  | 'linguistic'
+  | 'cultural'
+  | 'conceptual'
+  | 'technical'
+  | 'temporal';
+
+export type SignalProvenanceType =
+  | 'human_authored'
+  | 'human_with_ai_assistance'
+  | 'ai_generated_curator_approved'
+  | 'ai_generated_unreviewed'
+  | 'externally_researched'
+  | 'unknown';
+
+export type ClusterTemporalStatus =
+  | 'nascent'
+  | 'emerging'
+  | 'accelerating'
+  | 'established'
+  | 'persistent'
+  | 'saturated'
+  | 'declining'
+  | 'resurgent'
+  | 'insufficient_evidence';
+
+export type SeasonalColdStartState =
+  | 'editorial_study'
+  | 'preliminary_intelligence'
+  | 'evidence_backed_synthesis';
+
+export type SeasonalSynthesisStatus =
+  | 'draft'
+  | 'approved'
+  | 'rejected'
+  | 'needs_review'
+  | 'archived';
+
+export type SeasonalConfidenceLevel = 'low' | 'moderate' | 'high';
+
+export interface SeasonalScoringWeights {
+  motifRecurrence: number; // default 0.25
+  recentNormalizedGrowth: number; // default 0.25
+  contributorDiversity: number; // default 0.20
+  documentedCulturalRelevance: number; // default 0.15
+  editorialNovelty: number; // default 0.15
+}
+
+export interface AestheticSignal {
+  id: string;
+  artifactId: string;
+  artifactType:
+    | 'proscenium_exhibition'
+    | 'circulation_object'
+    | 'cultural_atlas'
+    | 'darkroom_treatment'
+    | 'wardrobe_item'
+    | 'edit_report'
+    | 'pocket_item'
+    | 'scry_finding'
+    | 'aesthetic_dossier'
+    | 'external_research';
+  artifactTitle: string;
+  originalTerm: string;
+  normalizedTerm: string;
+  dimension: SignalDimension;
+  confidence: number; // 0-1
+  authorshipClassification: 'explicit_user' | 'inferred_aesthetic';
+  provenanceType: SignalProvenanceType;
+  lineageId: string;
+  mimiInfluenced?: boolean;
+  visibilityScope: SeasonalScope;
+  contributorId: string;
+  observedAt: number;
+  extractionVersion: string;
+}
+
+export interface TrendClusterComponentScores {
+  motifRecurrence: number; // 0-100
+  recentNormalizedGrowth: number; // 0-100
+  contributorDiversity: number; // 0-100
+  documentedCulturalRelevance: number; // 0-100
+  editorialNovelty: number; // 0-100
+}
+
+export interface TrendCluster {
+  id: string;
+  canonicalLabel: string;
+  dimension: SignalDimension;
+  relatedTerms: string[];
+  signalIds: string[];
+  artifactIds: string[];
+  contributorIds: string[];
+  contributorCount: number;
+  firstObservedAt: number;
+  lastObservedAt: number;
+  prevalenceByPeriod: {
+    currentWindowRate: number;
+    previousWindowRate: number;
+    currentArtifactCount: number;
+    previousArtifactCount: number;
+    normalizedDelta: number;
+  };
+  componentScores: TrendClusterComponentScores;
+  salienceScore: number; // 0-100 (editorial prioritization only, never probability)
+  evidenceConfidence: SeasonalConfidenceLevel;
+  saturationRisk: number; // 0-100
+  editorialRelevance: number; // 0-100
+  temporalMomentum: number; // -100 to +100
+  confidence: number; // 0-1
+  temporalStatus: ClusterTemporalStatus;
+  relatedClusterIds: string[];
+  opposingClusterIds: string[];
+  representativeVisuals: Array<{
+    artifactId: string;
+    title: string;
+    imageUrl?: string;
+    artifactType: AestheticSignal['artifactType'];
+  }>;
+  mimiInfluencedCount: number;
+  externalBackedCount: number;
+  curatorMergedFrom?: string[];
+}
+
+export interface ExternalResearchSource {
+  id: string;
+  title: string;
+  publisher: string;
+  author?: string;
+  canonicalUrl: string;
+  publishedAt?: string;
+  retrievedAt: string;
+  evidenceExcerpt: string;
+  evidenceSummary: string;
+  associatedSignalIds: string[];
+  verificationStatus: 'verified' | 'unverified' | 'excluded';
+  domainCategory?: string;
+}
+
+export interface EvidenceReferenceItem {
+  artifactId: string;
+  artifactType: AestheticSignal['artifactType'];
+  title: string;
+  contributorId: string;
+  observedAt: number;
+  provenanceType: SignalProvenanceType;
+  lineageId: string;
+  visibilityScope: SeasonalScope;
+  mimiInfluenced?: boolean;
+  excerpt?: string;
+  imageUrl?: string;
+  sourceUrl?: string;
+}
+
+export interface EvidenceManifest {
+  id: string;
+  eligibleArtifactCount: number;
+  distinctContributorCount: number;
+  excludedUnreviewedAiCount: number;
+  deduplicatedLineageCount: number;
+  mimiInfluencedArtifactCount: number;
+  sourceDistribution: Record<string, number>;
+  internalArtifactCount: number;
+  externalSourceCount: number;
+  inclusionCriteria: string[];
+  exclusionCriteria: string[];
+  observationWindow: {
+    key: ObservationWindowKey;
+    label: string;
+    startMs: number;
+    endMs: number;
+    previousStartMs: number;
+    previousEndMs: number;
+  };
+  inputSnapshotHash: string;
+  scoringVersion: string;
+  scoringWeights: SeasonalScoringWeights;
+  coldStartState: SeasonalColdStartState;
+  coldStartRationale: string;
+  evidenceReferences: EvidenceReferenceItem[];
+  excludedSourceIds: string[];
+  withdrawnArtifactIds: string[];
+}
+
+export interface SeasonalSemioticTerm {
+  id: string;
+  term: string;
+  canonicalClusterId?: string;
+  dimension: SignalDimension;
+  originalTerms: string[];
+  editorialNote: string;
+  supportingArtifactIds: string[];
+  origin: 'mimi_internal' | 'external_research' | 'hybrid';
+}
+
+export interface SeasonalCulturalLineageItem {
+  id: string;
+  referenceTitle: string;
+  movementOrContext: string;
+  relationshipType: 'verified_historical' | 'speculative_comparison';
+  explanation: string;
+  externalSourceId?: string;
+  sourceUrl?: string;
+  publishedAt?: string;
+  supportingArtifactIds: string[];
+}
+
+export interface CuratorInterventionRecord {
+  id: string;
+  curatorId: string;
+  curatorLabel: string;
+  timestamp: string;
+  action:
+    | 'approve_edition'
+    | 'reject_edition'
+    | 'edit_framing'
+    | 'merge_clusters'
+    | 'split_cluster'
+    | 'exclude_source'
+    | 'adjust_weights'
+    | 'withdraw_source'
+    | 'regenerate';
+  summary: string;
+}
+
+export interface SeasonalSynthesis {
+  id: string;
+  edition: string; // e.g. "VOL. 01 / NOVEMBER 2026"
+  editionNumber: number;
+  scope: SeasonalScope;
+  scopeId: string;
+  observationPeriod: {
+    key: ObservationWindowKey;
+    label: string;
+    startIso: string;
+    endIso: string;
+  };
+  coldStartState: SeasonalColdStartState;
+  activeCurrent: {
+    title: string;
+    thesis: string;
+    supportingMotifs: string[];
+    temporalStatus: ClusterTemporalStatus;
+    evidenceReferences: string[];
+    confidence: SeasonalConfidenceLevel;
+    primaryClusterId?: string;
+    isMimiInfluenced?: boolean;
+  };
+  editorialCritique: {
+    headline: string;
+    summary: string;
+    saturationPoint: string;
+    saturationRiskScore: number;
+    observedGroundings: string[];
+    evidenceReferences: string[];
+  };
+  curatorialMandate: {
+    proposition: string;
+    rationale: string;
+    applications: {
+      studio: string;
+      darkroom: string;
+      zineComposition: string;
+      circulation: string;
+      culturalAtlas: string;
+    };
+  };
+  countercurrents: Array<{
+    id: string;
+    title: string;
+    thesis: string;
+    contrastAxis: string;
+    temporalStatus: ClusterTemporalStatus;
+    evidenceReferences: string[];
+    confidence: SeasonalConfidenceLevel;
+  }>;
+  countercurrentDisclosure?: string;
+  semioticRegister: SeasonalSemioticTerm[];
+  culturalLineage: SeasonalCulturalLineageItem[];
+  evidenceManifestId: string;
+  evidenceManifest: EvidenceManifest;
+  clusters: TrendCluster[];
+  sourceArtifactIds: string[];
+  externalSourceIds: string[];
+  externalSources: ExternalResearchSource[];
+  status: SeasonalSynthesisStatus;
+  generatedAt: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  modelVersion: string;
+  promptVersion: string;
+  methodologyVersion: string;
+  supersedesId?: string;
+  curatorInterventions: CuratorInterventionRecord[];
+  generationTelemetry?: {
+    origin: 'live_gemini' | 'deterministic_evidence_engine';
+    latencyMs?: number;
+    estimatedTokens?: number;
+    validationStrippedIds?: number;
+    lastError?: string;
+  };
+}
+
+export interface SeasonalEditionComparison {
+  olderEditionId: string;
+  olderEditionLabel: string;
+  newerEditionId: string;
+  newerEditionLabel: string;
+  emerged: string[];
+  persisted: string[];
+  declined: string[];
+  changedMeaning: Array<{ term: string; olderContext: string; newerContext: string }>;
+  originatedInMimi: string[];
+  originatedFromExternalResearch: string[];
+  mandateShiftSummary: string;
+}
+
+export interface SeasonalStudioBridgePayload {
+  editionId: string;
+  editionLabel: string;
+  activeCurrentTitle: string;
+  mandateProposition: string;
+  applicationNote: string;
+  semioticTerms: string[];
+  supportingArtifactIds: string[];
+  sourceScope: SeasonalScope;
+}
+
