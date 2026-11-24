@@ -164,6 +164,18 @@ export class DurableRecordRepository {
       }
     }));
   }
+  /** Explicit remote acknowledgement; unlike retry(), local preservation is not sufficient. */
+  async confirmSynced(uid: string, family: RecordFamily, id: string, expectedChangeId?: string): Promise<string> {
+    const before = (await this.local.list(uid, family)).find(record => record.id === id);
+    if (!before || before.deleted) throw new Error('The source record is unavailable. Retain your draft and retry.');
+    if (expectedChangeId && before.changeId !== expectedChangeId) throw new Error('The reviewed revision changed before confirmation. Review it again.');
+    if (!this.cloud.available(uid)) throw new Error('Account sync is unavailable. This record remains saved on this device.');
+    clearTimeout(this.timers.get(before.mutationId)); this.timers.delete(before.mutationId);
+    await this.sync(uid, family, id);
+    const after = (await this.local.list(uid, family)).find(record => record.id === id);
+    if (!after || after.pending || after.deleted || after.changeId !== before.changeId) throw new Error('The exact source revision is not confirmed in this account. Resolve sync or concurrent changes before publishing.');
+    return after.changeId;
+  }
   async remove(uid: string, family: RecordFamily, id: string): Promise<void> {
     const record = (await this.local.list(uid, family)).find(r => r.id === id);
     if (!record || record.deleted) return;

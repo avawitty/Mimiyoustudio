@@ -1,3 +1,5 @@
+import { createPublicationControl, PublicationError } from "./src/services/publicationControl";
+import { resolveDistributedAiUsageBackend, createUnconfiguredFailClosedBackend } from "./src/services/distributedAiUsageStore";
 import { validatePocketBatonDispatch, sha256 } from "./src/utils/editorialBaton";
 import express from "express";
 import { createServer as createHttpServer } from "http";
@@ -595,6 +597,8 @@ function generateDeterministicEmbedding(text: string, dimensions = 64): number[]
 export async function createMimiServer({
   serveFrontend = false,
   publicationStorePath,
+  publicationDistributedBackend,
+  publicationTokenVerifier,
   aiClientOverride,
   commerceStorePath,
   commerceStripeOverride,
@@ -608,6 +612,8 @@ export async function createMimiServer({
 }: {
   serveFrontend?: boolean;
   publicationStorePath?: string;
+  publicationDistributedBackend?: DistributedAiUsageBackend;
+  publicationTokenVerifier?: StripeCommerceServiceOptions["tokenVerifier"];
   aiClientOverride?: any;
   commerceStorePath?: string;
   commerceStripeOverride?: Stripe | null;
@@ -5799,62 +5805,15 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     }
   });
 
-  // 19. Publish Edit Report & Issue Embed Token
-  app.post("/api/edit/publish", (req, res) => {
+  // Legacy report publication has no server-verifiable source-grant contract yet.
+  // Fail closed instead of issuing process-local, non-revocable public capabilities.
+  app.post("/api/edit/publish", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     try {
-      const { report } = req.body;
-      if (!report || !report.id) {
-        return res.status(400).json({ error: "Valid EditReport object is required." });
-      }
-
-      const embedToken = report.embedToken || `mimi_embed_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 8)}`;
-
-      // Sanitize payload: strip any private user identifiers or raw storage pointers
-      const sanitizedPayload = {
-        token: embedToken,
-        title: report.title,
-        subtitle: report.subtitle || "",
-        inquiryQuestion: report.inquiryQuestion,
-        editorialThesis: report.editorialThesis,
-        motifs: (report.motifs || []).map((m: any) => ({
-          id: m.id,
-          label: m.label,
-          confidenceBand: m.confidenceBand,
-          editorialCommentary: m.editorialCommentary,
-        })),
-        tensions: report.tensions || [],
-        recommendations: (report.recommendations || []).map((r: any) => ({
-          id: r.id,
-          action: r.action,
-          rationale: r.rationale,
-          category: r.category,
-        })),
-        productMentions: (report.productMentions || []).map((p: any) => ({
-          productTitle: p.productTitle,
-          brandOrMaker: p.brandOrMaker,
-          observedFacts: p.observedFacts || [],
-          curatorialOpinion: p.curatorialOpinion,
-          affiliateDisclosure: p.affiliateDisclosure || "",
-          sourceUrl: p.sourceUrl || "",
-        })),
-        publishedAt: new Date().toISOString(),
-        version: report.version || 1,
-      };
-
-      publicEmbedStore.set(embedToken, sanitizedPayload);
-
-      res.json({
-        success: true,
-        embedToken,
-        embedUrl: `/embed/edit/${embedToken}`,
-        iframeSnippet: `<iframe src="${req.protocol}://${req.get("host")}/embed/edit/${embedToken}" width="100%" height="560" frameborder="0" style="border:1px solid rgba(28,25,23,0.12);border-radius:16px;overflow:hidden;" title="${report.title}"></iframe>`,
-        shopifyLiquidSnippet: `<!-- Mimi Editorial Review Embed Block -->\n<div class="mimi-editorial-embed" data-mimi-token="${embedToken}">\n  <iframe src="${req.protocol}://${req.get("host")}/embed/edit/${embedToken}" width="100%" height="560" frameborder="0" style="border:1px solid rgba(28,25,23,0.12);border-radius:16px;overflow:hidden;" loading="lazy"></iframe>\n</div>`,
-      });
-    } catch (error: any) {
-      const safeErr = redactSecrets(String(error?.message || "Failed to publish report."));
-      console.error("Publish edit error:", safeErr);
-      res.status(500).json({ error: safeErr });
-    }
+      const caller = await commerceService.authenticateCaller(req.headers.authorization);
+      if (!caller.emailVerified) return res.status(403).json({ error: "Verify your email before publishing." });
+      return res.status(503).json({ code: "EDIT_PUBLICATION_NOT_READY", error: "Edit publication is unavailable until durable owner-authorized source grants and revocation are implemented. Local preparation remains available." });
+    } catch { return res.status(401).json({ error: "Sign in before publishing." }); }
   });
 
   // 20. Public Read-Only Embed Endpoint
@@ -6139,51 +6098,23 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
   // -------------------------------------------------------------------------
   // 25. Public Zine Reader & mimi.fish Publication Control Store
   // -------------------------------------------------------------------------
-  const resolvedPublicationStorePath =
-    publicationStorePath ||
-    process.env.MIMI_PUBLICATION_STORE_PATH ||
-    path.join(process.cwd(), ".data", "publications.json");
-
+  const reservedPublicationSlugs = new Set<string>();
+  const resolvedPublicationBackend = resolveDistributedAiUsageBackend({
+    distributedBackend: publicationDistributedBackend,
+    storePath: publicationStorePath,
+  });
+  const publicationControl = createPublicationControl(
+    publicationDistributedBackend || publicationStorePath || resolvedPublicationBackend.backendKind === 'firestore_rest'
+      ? resolvedPublicationBackend : createUnconfiguredFailClosedBackend('Publication requires a configured durable backend.'), reservedPublicationSlugs);
+  // Immutable institution-authored fixtures remain separate from mutable account publications.
   const publicZineStore = new Map<string, any>();
-  const persistedPublicationsById = new Map<string, any>();
-
   const indexPublicationRecord = (record: any) => {
-    if (!record || !record.zine || !record.zine.id) return;
-    const zine = record.zine;
-    const pub = record.publication || {};
-    const keys = new Set<string>();
-    const addKey = (val?: string) => {
-      const clean = String(val || "").trim();
-      if (!clean) return;
-      keys.add(clean);
-      keys.add(clean.toLowerCase());
-    };
-    addKey(zine.id);
-    addKey(zine.slug);
-    addKey(pub.slug);
-    addKey(buildZineSlug(zine.title, zine.id, zine.slug));
-    addKey(pub.shareToken || `shr_${zine.id}`);
-    if (Array.isArray(zine.slugAliases)) {
-      for (const alias of zine.slugAliases) {
-        addKey(alias);
-      }
-    }
-    for (const key of keys) {
-      publicZineStore.set(key, record);
-    }
+    for (const key of [record.zine.slug, record.publication.slug]) if (key) publicZineStore.set(String(key), record);
   };
-
-  const persistPublicationsToDisk = () => {
-    try {
-      const dir = path.dirname(resolvedPublicationStorePath);
-      fs.mkdirSync(dir, { recursive: true });
-      const tmpPath = `${resolvedPublicationStorePath}.tmp`;
-      const records = Array.from(persistedPublicationsById.values());
-      fs.writeFileSync(tmpPath, JSON.stringify({ records }, null, 2), "utf8");
-      fs.renameSync(tmpPath, resolvedPublicationStorePath);
-    } catch (err) {
-      console.warn("[Mimi Publications] Failed to persist publication store:", err);
-    }
+  const publicationFailure = (res: express.Response, error: unknown) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (error instanceof PublicationError) return res.status(error.status).json({ code: error.code, error: error.message });
+    return res.status(503).json({ code: "PUBLICATION_STORE_UNAVAILABLE", error: "Publication could not be confirmed. No success or revocation is implied; retain your draft and retry." });
   };
 
   // Seed foundational zines & baseline seed zines
@@ -6220,151 +6151,54 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       },
     };
     indexPublicationRecord(record);
+    reservedPublicationSlugs.add(slug);
   }
 
-  // Hydrate durably persisted publications from disk
-  try {
-    if (fs.existsSync(resolvedPublicationStorePath)) {
-      const raw = JSON.parse(fs.readFileSync(resolvedPublicationStorePath, "utf8"));
-      const records = Array.isArray(raw?.records) ? raw.records : [];
-      for (const record of records) {
-        if (record?.zine?.id) {
-          persistedPublicationsById.set(record.zine.id, record);
-          indexPublicationRecord(record);
-        }
-      }
-    }
-  } catch (err) {
-    console.warn("[Mimi Publications] Could not load persisted publications:", err);
-  }
-
-  app.post("/api/publications/publish", (req, res) => {
+  app.post("/api/publications/publish", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    let caller;
     try {
-      const {
-        zine,
-        visibility = "unlisted",
-        allowComments = true,
-        allowDownloadPdf = true,
-        allowDownload,
-      } = req.body || {};
-      if (!zine || !zine.id) {
-        return res.status(400).json({ error: "Valid zine payload is required." });
-      }
-      const existingRecord = persistedPublicationsById.get(zine.id);
-      const slug = buildZineSlug(zine.title, zine.id, zine.slug);
-      const shareToken = existingRecord?.publication?.shareToken || `shr_${zine.id}`;
-      const mergedAliasSet = new Set<string>();
-      if (Array.isArray(zine.slugAliases)) {
-        for (const a of zine.slugAliases) {
-          if (a && String(a).trim()) mergedAliasSet.add(String(a).trim());
-        }
-      }
-      if (Array.isArray(existingRecord?.zine?.slugAliases)) {
-        for (const a of existingRecord.zine.slugAliases) {
-          if (a && String(a).trim()) mergedAliasSet.add(String(a).trim());
-        }
-      }
-      if (existingRecord?.publication?.slug && existingRecord.publication.slug !== slug) {
-        mergedAliasSet.add(existingRecord.publication.slug);
-      }
-      if (existingRecord?.zine?.slug && existingRecord.zine.slug !== slug) {
-        mergedAliasSet.add(existingRecord.zine.slug);
-      }
-      const mergedSlugAliases = Array.from(mergedAliasSet).filter((a) => a !== slug);
-
-      // Public Aperture: compile strict allowlist public-only projection before persisting
-      const { zine: projectedZine, apertureReport } = projectPublicAperture(
-        {
-          ...zine,
-          slug,
-          ...(mergedSlugAliases.length > 0 ? { slugAliases: mergedSlugAliases } : {}),
-        },
-        { visibility }
-      );
-      if (projectedZine?.content) {
-        delete (projectedZine.content as any).editorialBaton;
-        delete (projectedZine.content as any).usedContextReceipt;
-      }
-      const livePath = visibility === "public" ? `/z/${slug}` : `/s/${shareToken}`;
-      const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
-      const proto = forwardedProto || req.protocol || "https";
-      const host = req.get("host");
-      const runtimeOrigin = host ? `${proto}://${host}` : "https://www.mimi.you";
-      const publication = {
-        id: `pub_${zine.id}`,
-        zineId: zine.id,
-        slug,
-        shareToken,
-        livePath,
-        liveUrl: `${runtimeOrigin}${livePath}`,
-        canonicalUrl: `https://www.mimi.you/z/${slug}`,
-        unlistedShareUrl: `https://www.mimi.you/s/${shareToken}`,
-        visibility,
-        allowComments: Boolean(allowComments),
-        allowDownloadPdf: Boolean(allowDownload ?? allowDownloadPdf),
-        publishedAt: new Date().toISOString(),
-        apertureReport,
-      };
-      const record = { zine: projectedZine, publication, apertureReport };
-      persistedPublicationsById.set(zine.id, record);
-      indexPublicationRecord(record);
-      persistPublicationsToDisk();
-      res.json(record);
-    } catch (error: any) {
-      res.status(500).json({ error: error.message || "Failed to publish zine." });
-    }
+      if (publicationTokenVerifier) {
+        const verified = await publicationTokenVerifier(req.headers.authorization);
+        if (!verified.ok || !verified.caller) return res.status(401).json({ error: "Sign in before publishing." });
+        caller = verified.caller;
+      } else caller = await commerceService.authenticateCaller(req.headers.authorization);
+    } catch { return res.status(401).json({ error: "Sign in before publishing." }); }
+    if (!caller.emailVerified) return res.status(403).json({ error: "Verify your email before publishing." });
+    if (publicZineStore.has(req.body?.zine?.slug)) return res.status(409).json({ error: "Institutional slugs cannot be overwritten." });
+    try { return res.json(await publicationControl.publish(caller.uid, req.body)); }
+    catch (error) { return publicationFailure(res, error); }
   });
 
-  app.get("/api/publications/:slugOrToken", (req, res) => {
-    let key = String(req.params.slugOrToken || "")
-      .replace(/^\/?(z|s)\//, "")
-      .trim();
+  const readPublication = async (key: string, embed = false) => {
+    const fixture = publicZineStore.get(key);
+    if (fixture && fixture.publication.visibility === 'public') {
+      const projected = projectPublicAperture(fixture.zine, { visibility: 'public', embed });
+      return { ...projected, publication: { slug: fixture.publication.slug, visibility: 'public', publishedAt: fixture.publication.publishedAt } };
+    }
+    return publicationControl.read(key, embed);
+  };
+  app.get("/api/publications/:slugOrToken", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     try {
-      key = decodeURIComponent(key);
-    } catch {
-      // Keep raw key if malformed
-    }
-    if (!key) {
-      return res.status(404).json({ error: "Published zine not found." });
-    }
-    const record =
-      publicZineStore.get(key) || publicZineStore.get(key.toLowerCase());
-    if (!record || record.publication?.visibility === "private") {
-      return res.status(404).json({ error: "Published zine not found." });
-    }
-    const isEmbed =
-      String(req.query.embed || "").toLowerCase() === "true" ||
-      String(req.query.embed || "") === "1";
-
-    // Defensive Public Aperture projection on every read so neither reader nor ?embed=true iframe
-    // can ever retrieve private Pocket references, Tailor directives, notes, baton receipts, or provider settings.
-    const { zine: safeZine, apertureReport } = projectPublicAperture(record.zine, {
-      embed: isEmbed,
-      visibility: record.publication?.visibility,
-    });
-    if (safeZine?.content) {
-      delete (safeZine.content as any).editorialBaton;
-      delete (safeZine.content as any).usedContextReceipt;
-    }
-    res.json({
-      zine: safeZine,
-      publication: {
-        ...record.publication,
-        apertureMode: isEmbed ? "embed" : "public",
-      },
-      apertureReport,
-    });
+      const key = String(req.params.slugOrToken || '').replace(/^\/?(z|s)\//, '').trim();
+      const record = await readPublication(key, ['1', 'true'].includes(String(req.query.embed)));
+      if (!record) return res.status(404).json({ error: "Published zine not found." });
+      return res.json(record);
+    } catch (error) { return publicationFailure(res, error); }
   });
 
-  app.get("/api/publications/:slugOrToken/semantic.jsonld", (req, res) => {
+  app.get("/api/publications/:slugOrToken/semantic.jsonld", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     const key = String(req.params.slugOrToken || "")
       .replace(/^\/?(z|s)\//, "")
       .trim();
     if (!key) {
       return res.status(404).json({ error: "Published zine not found." });
     }
-    const record =
-      publicZineStore.get(key) || publicZineStore.get(key.toLowerCase());
+    let record;
+    try { record = await readPublication(key); }
+    catch (error) { return publicationFailure(res, error); }
     if (!record) {
       return res.status(404).json({ error: "Published zine not found." });
     }
@@ -6393,7 +6227,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         slug: eligibility.canonicalSlug,
       });
       res.setHeader("Content-Type", "application/ld+json; charset=utf-8");
-      res.setHeader("Cache-Control", "public, max-age=300");
+      res.setHeader("Cache-Control", "no-store");
       return res.status(200).send(JSON.stringify(jsonLd, null, 2));
     } catch (error: any) {
       return res.status(403).json({
@@ -6808,11 +6642,10 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     res.status(404).json({ error: "API route not found." });
   });
 
-  const injectPublicPublicationHead = (html: string, rawSlug: string): string => {
+  const injectPublicPublicationHead = async (html: string, rawSlug: string): Promise<string> => {
     const cleanSlug = String(rawSlug || "").trim();
     if (!cleanSlug) return html;
-    const record =
-      publicZineStore.get(cleanSlug) || publicZineStore.get(cleanSlug.toLowerCase());
+    const record = await readPublication(cleanSlug);
     if (!record || record.publication?.visibility !== "public") {
       return html;
     }
@@ -6881,14 +6714,13 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     }
   };
 
-  const injectUnlistedPublicationHead = (html: string, rawToken: string): string => {
+  const injectUnlistedPublicationHead = async (html: string, rawToken: string): Promise<string> => {
     const cleanToken = String(rawToken || "").trim();
     const noIndexTag = `<meta name="robots" content="noindex, nofollow" />`;
     if (!cleanToken) {
       return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
     }
-    const record =
-      publicZineStore.get(cleanToken) || publicZineStore.get(cleanToken.toLowerCase());
+    const record = await readPublication(cleanToken);
     if (!record || record.publication?.visibility === "private") {
       return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
     }
@@ -6943,7 +6775,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         const vite = await vitePromise;
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
-        const enriched = injectPublicPublicationHead(transformed, String(req.params.slug || ""));
+        res.setHeader("Cache-Control", "no-store");
+        const enriched = await injectPublicPublicationHead(transformed, String(req.params.slug || ""));
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
       } catch (err) {
         next(err);
@@ -6954,7 +6787,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         const vite = await vitePromise;
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
-        const enriched = injectUnlistedPublicationHead(transformed, String(req.params.token || ""));
+        res.setHeader("Cache-Control", "no-store");
+        const enriched = await injectUnlistedPublicationHead(transformed, String(req.params.token || ""));
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
       } catch (err) {
         next(err);
@@ -7019,21 +6853,23 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
   } else if (serveFrontend) {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
-    app.get("/z/:slug", (req, res) => {
+    app.get("/z/:slug", async (req, res) => {
       const indexPath = path.join(distPath, "index.html");
       try {
         const html = fs.readFileSync(indexPath, "utf8");
-        const enriched = injectPublicPublicationHead(html, String(req.params.slug || ""));
+        res.setHeader("Cache-Control", "no-store");
+        const enriched = await injectPublicPublicationHead(html, String(req.params.slug || ""));
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
       } catch {
         res.sendFile(indexPath);
       }
     });
-    app.get("/s/:token", (req, res) => {
+    app.get("/s/:token", async (req, res) => {
       const indexPath = path.join(distPath, "index.html");
       try {
         const html = fs.readFileSync(indexPath, "utf8");
-        const enriched = injectUnlistedPublicationHead(html, String(req.params.token || ""));
+        res.setHeader("Cache-Control", "no-store");
+        const enriched = await injectUnlistedPublicationHead(html, String(req.params.token || ""));
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
       } catch {
         res.sendFile(indexPath);

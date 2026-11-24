@@ -5,10 +5,6 @@ import {
   buildZineSlug,
 } from '../services/localArchive';
 import {
-  fetchPublicZineBySlugOrIdFromCloud,
-  fetchFoundationalOverridesFromCloud,
-} from '../services/firebase';
-import {
   buildDefaultSemioticTouchpoints,
   buildDefaultCelestialPlate,
   buildDefaultScreenwritePlate,
@@ -80,14 +76,12 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [cloudResolved, setCloudResolved] = useState<{
     zine: ZineMetadata;
     publication?: ZinePublication;
+    requestedKey: string;
   } | null>(null);
   const [isCheckingCloud, setIsCheckingCloud] = useState(false);
+  const [isUnavailable, setIsUnavailable] = useState(false);
   const [showEmbedModal, setShowEmbedModal] = useState(false);
 
-  const localResolved = useMemo(() => {
-    void resolvedSyncRevision;
-    return resolvePublishedZineBySlugOrToken(slugOrToken);
-  }, [slugOrToken, resolvedSyncRevision]);
 
   const urlParams =
     typeof window !== 'undefined'
@@ -98,71 +92,34 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   useEffect(() => {
     let active = true;
     setCloudResolved(null);
-
-    if (localResolved && !isEmbedMode) {
-      fetchFoundationalOverridesFromCloud()
-        .then(() => {
-          if (active) setResolvedSyncRevision((r) => r + 1);
-        })
-        .catch(() => {});
-      return () => {
-        active = false;
-      };
-    }
-
     setIsCheckingCloud(true);
-    const cleanKey = String(slugOrToken || '')
-      .replace(/^\/?(z|s)\//, '')
-      .replace(/^#zine\//, '')
-      .trim();
-    const endpointQuery = isEmbedMode ? '?embed=true' : '';
-    const fetchFromServer = cleanKey
-      ? fetch(`/api/publications/${encodeURIComponent(cleanKey)}${endpointQuery}`)
-          .then((res) => (res.ok ? res.json() : null))
-          .catch(() => null)
-      : Promise.resolve(null);
-
-    // Non-embed views may hydrate foundational cloud overrides asynchronously without blocking render
-    if (!isEmbedMode) {
-      fetchFoundationalOverridesFromCloud()
-        .then(() => {
-          if (active) setResolvedSyncRevision((r) => r + 1);
-        })
-        .catch(() => {});
-    }
-
-    fetchFromServer
-      .then(async (serverRecord) => {
-        if (!active) return;
-        if (serverRecord?.zine) {
-          setCloudResolved({
-            zine: serverRecord.zine,
-            publication: serverRecord.publication,
-          });
-          return;
-        }
-        const retriedLocal = resolvePublishedZineBySlugOrToken(slugOrToken);
-        if (retriedLocal) {
-          setResolvedSyncRevision((r) => r + 1);
-          return;
-        }
-        if (!isEmbedMode) {
-          const fetched = await fetchPublicZineBySlugOrIdFromCloud(slugOrToken).catch(() => null);
-          if (active && fetched) {
-            setCloudResolved({ zine: fetched });
-          }
-        }
+    setIsUnavailable(false);
+    const cleanKey = String(slugOrToken || '').replace(/^\/?(z|s)\//, '').replace(/^#zine\//, '').trim();
+    const controller = new AbortController();
+    const query = isEmbedMode ? '?embed=true' : '';
+    fetch(`/api/publications/${encodeURIComponent(cleanKey)}${query}`, { cache: 'no-store', signal: controller.signal })
+      .then(response => {
+        if (response.ok) return response.json();
+        if (response.status === 404) return null;
+        throw new Error('Publication could not be confirmed');
       })
-      .finally(() => {
-        if (active) setIsCheckingCloud(false);
-      });
+      .then(record => { if (active && record?.zine) setCloudResolved({ zine: record.zine, publication: record.publication, requestedKey: slugOrToken }); })
+      .catch(() => { if (active) setIsUnavailable(true); })
+      .finally(() => { if (active) setIsCheckingCloud(false); });
+    // A stale local/cloud V1 copy must never bypass withdrawal of a hosted projection.
+    return () => { active = false; controller.abort(); };
+  }, [slugOrToken, isEmbedMode, resolvedSyncRevision]);
 
-    return () => {
-      active = false;
-    };
-  }, [slugOrToken, Boolean(localResolved), isEmbedMode]);
+  useEffect(() => {
+    const refresh = () => { setCloudResolved(null); setResolvedSyncRevision(value => value + 1); };
+    const visible = () => { if (document.visibilityState === 'visible') refresh(); };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', visible);
+    return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', visible); };
+  }, []);
 
-  const rawResolved = isEmbedMode ? cloudResolved || localResolved : localResolved || cloudResolved;
+  const rawResolved = cloudResolved?.requestedKey === slugOrToken ? cloudResolved : null;
+
   const rawZine = rawResolved?.zine || null;
   const publication = rawResolved?.publication;
 
@@ -331,11 +288,13 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             <MimiWordmark height={32} variant="ink" />
           </div>
           <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#6E1E24] block">
-            404 · EDITION NOT FOUND OR PRIVATE
+            {isUnavailable ? 'PUBLICATION TEMPORARILY UNAVAILABLE' : '404 · EDITION NOT FOUND OR PRIVATE'}
           </span>
           <h1 className="font-serif italic text-3xl sm:text-4xl">Unresolved Publication</h1>
           <p className="font-sans text-sm text-[#6E6A63] leading-relaxed">
-            The requested zine edition (<span className="font-mono text-[#141413]">{slugOrToken}</span>) is private, withdrawn from public circulation, or does not exist in the Proscenium archive.
+            {isUnavailable
+              ? 'The publication service could not confirm access. Check your connection and retry; no cached private edition has been substituted.'
+              : <>The requested zine edition (<span className="font-mono text-[#141413]">{slugOrToken}</span>) is private, withdrawn from public circulation, or does not exist in the Proscenium archive.</>}
           </p>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
             {onOpenFieldGuide && (
@@ -404,6 +363,11 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     effectiveVisibility
   );
 
+  if (effectiveVisibility === 'unlisted') {
+    manifest.shareToken = String(slugOrToken).replace(/^\/?s\//, '');
+  }
+  const confirmedReaderPath = effectiveVisibility === 'public' ? `/z/${manifest.slug}` : `/s/${manifest.shareToken}`;
+
   const relatedEditions = (zine.relatedPublicationIds || [])
     .map((id) => resolvePublishedZineBySlugOrToken(id)?.zine)
     .filter((item): item is ZineMetadata => Boolean(item));
@@ -416,7 +380,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     const livePath =
       effectiveVisibility === 'public'
         ? `/z/${manifest.slug || zine.slug || zine.id}`
-        : `/s/${publication?.shareToken || manifest.shareToken || `shr_${zine.id}`}`;
+        : `/s/${String(slugOrToken).replace(/^\/?s\//, '')}`;
     const liveShareUrl = `${runtimeOrigin}${livePath}`;
 
     const outcome = await executeZineWebShare({
@@ -615,7 +579,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </div>
 
             <a
-              href={`${typeof window !== 'undefined' ? window.location.origin : 'https://www.mimi.you'}/z/${manifest.slug}`}
+              href={`${typeof window !== 'undefined' ? window.location.origin : 'https://www.mimi.you'}${confirmedReaderPath}`}
               target="_blank"
               rel="noopener noreferrer"
               className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#109E6C] hover:underline flex items-center gap-1"
@@ -892,7 +856,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   {zine.content.tombstone?.accession_note || 'PUBLISHED EDITION'} ·{' '}
                   {effectiveVisibility === 'public'
                     ? `/z/${manifest.slug}`
-                    : `/s/${publication?.shareToken || manifest.shareToken || `shr_${zine.id}`}`}
+                    : `/s/${String(slugOrToken).replace(/^\/?s\//, '')}`}
                 </div>
                 <EditorialZineMasthead
                   title={zine.title}
@@ -1495,6 +1459,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </div>
 
             <EmbedConfigurator
+              isConfirmed
               manifest={manifest}
               zine={zine}
               activePlateIndex={activePlateIdx}

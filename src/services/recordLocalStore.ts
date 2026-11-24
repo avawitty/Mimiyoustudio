@@ -2,6 +2,12 @@ import { openVaultDatabase, IDB_VAULT_STORES } from './idbVault';
 import { safeStorageSet } from './localArchive';
 import { recordKey, type DurableRecord, type RecordFamily, type RecordLocalStore } from './durableRecords';
 
+function assertLocalIdentity(record: DurableRecord, uid: string, family: RecordFamily, id = record?.id): void {
+  if (!record || record.uid !== uid || record.recordFamily !== family || record.id !== id || record.mutationId !== recordKey(uid, family, id)) {
+    throw new Error('The saved record identity does not match this account. Preserve the archive and recover it before editing.');
+  }
+}
+
 /** Records and recovery history live inside the existing exportable vault outbox. */
 export const recordLocalStore: RecordLocalStore = {
   async list(uid, family) {
@@ -30,7 +36,7 @@ export const recordLocalStore: RecordLocalStore = {
           tx.oncomplete = () => resolve(rows);
           tx.onerror = tx.onabort = () => reject(tx.error || new Error('Could not read the local archive.'));
         });
-        rows.filter(r => r.recordFamily === family && r.mutationId === recordKey(uid, family, r.id)).forEach(r => byId.set(r.id, r));
+        rows.forEach(r => { assertLocalIdentity(r, uid, family); byId.set(r.id, r); });
       } finally { db.close(); }
     }
     try {
@@ -38,6 +44,7 @@ export const recordLocalStore: RecordLocalStore = {
         const key = localStorage.key(i);
         if (!key?.startsWith(prefix) || key.includes(':history:')) continue;
         const record: DurableRecord = JSON.parse(localStorage.getItem(key)!);
+        assertLocalIdentity(record, uid, family);
         const current = byId.get(record.id);
         if (!current || record.createdAt > current.createdAt) byId.set(record.id, record);
       }
@@ -62,7 +69,9 @@ export const recordLocalStore: RecordLocalStore = {
             const stored = request.result || null;
             const previous = fallback && (!stored || fallback.createdAt > stored.createdAt) ? fallback : stored;
             try {
+              if (previous) assertLocalIdentity(previous, uid, family, id);
               result = change(previous);
+              assertLocalIdentity(result, uid, family, id);
               if (previous && previous.changeId !== result.changeId && (!previous.pending || previous.writerId !== result.writerId)) store.put({ ...previous, mutationId: `${key}:history:${previous.changeId}` });
               store.put(result);
             } catch (caught) { error = caught; tx.abort(); }
@@ -74,7 +83,9 @@ export const recordLocalStore: RecordLocalStore = {
     }
     const raw = localStorage.getItem(key);
     const previous = raw ? JSON.parse(raw) : null;
+    if (previous) assertLocalIdentity(previous, uid, family, id);
     const next = change(previous);
+    assertLocalIdentity(next, uid, family, id);
     if (previous && previous.changeId !== next.changeId && (!previous.pending || previous.writerId !== next.writerId)) {
       const history = safeStorageSet(`${key}:history:${previous.changeId}`, raw!);
       if (!history.ok) throw new Error('Could not preserve the previous record. Free storage before retrying.');

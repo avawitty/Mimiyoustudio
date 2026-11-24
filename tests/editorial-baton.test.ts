@@ -44,7 +44,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createMimiServer } from '../server';
+import { createPublicationFixtureServer as createMimiServer, publishFixture } from './publication-fixtures';
 import { buildFallbackZine } from '../src/utils/zineLogic';
 import { sha256 } from '../src/utils/editorialBaton';
 import { prepareZineSave } from '../src/utils/zinePersistence';
@@ -127,7 +127,7 @@ test('Pocket selection reaches provider bytes and a private saved receipt; denie
   assert.deepEqual(reloaded.content.usedContextReceipt, content.usedContextReceipt);
   assert.equal(JSON.stringify(content.usedContextReceipt).includes(mediaFiles[0].data!), false);
   // The new private packet and receipt never leave through existing publication routes.
-  const publish = await fetch(`${base}/api/publications/publish`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const publish = await publishFixture(`${base}/api/publications/publish`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ zine: saved, visibility: 'public' }) });
   const published = await publish.json();
   assert.equal(published.zine.content.usedContextReceipt, undefined);

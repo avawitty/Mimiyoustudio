@@ -1,3 +1,5 @@
+import { projectPublicAperture } from '../utils/publicAperture';
+import { publishConfirmedEdition } from '../services/publicationClient';
 import React, { useState, useEffect } from 'react';
 import {
   ZineMetadata,
@@ -5,7 +7,6 @@ import {
   PublicationLedgerRecord,
   PublicationVisibility,
   ExportDistributionFormat,
-  PublicationStatus,
 } from '../types';
 import {
   buildEditionManifestFromZine,
@@ -13,9 +14,8 @@ import {
   getPublicationLedger,
   recordLedgerAction,
   saveZinePublication,
-  buildZineSlug,
   getZinePublication,
-  saveZineLocally,
+  buildZineSlug,
 } from '../services/localArchive';
 import { PressProofLightbox } from './PressProofLightbox';
 import { PlateNavigator } from './PlateNavigator';
@@ -36,7 +36,6 @@ import {
   Package,
 } from 'lucide-react';
 import { SovereignManuscriptPanel } from './SovereignManuscriptPanel';
-import { projectPublicAperture } from '../utils/publicAperture';
 import {
   buildEditorialCheckpoint,
   EditorialCheckpointSpec,
@@ -56,31 +55,13 @@ interface ExportChamberProps {
   onClose: () => void;
 }
 
-function buildLiveSharePath(
-  visibility: PublicationVisibility,
-  slug: string,
-  shareToken: string,
-  zineId: string
-): string {
-  if (visibility === 'private') return `/#zine/${zineId}`;
-  if (visibility === 'public') return `/z/${slug}`;
-  return `/s/${shareToken}`;
-}
-
 export const ExportChamber: React.FC<ExportChamberProps> = ({
   zine,
   isOpen,
   onClose,
 }) => {
   const existingPublication = getZinePublication(zine.id);
-  const [isPersistedPublication, setIsPersistedPublication] = useState<boolean>(() =>
-    Boolean(
-      existingPublication ||
-        zine.edition === 'foundational' ||
-        zine.edition === 'staple' ||
-        (zine.visibility === 'public' && zine.isPublic === true && Boolean(zine.slug))
-    )
-  );
+  const [isPersistedPublication, setIsPersistedPublication] = useState(false);
   const [manifest, setManifest] = useState<PublicationEditionManifest>(() =>
     buildEditionManifestFromZine(
       zine,
@@ -116,14 +97,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
     );
     setManifest(updatedManifest);
     saveEditionManifest(updatedManifest);
-    setIsPersistedPublication(
-      Boolean(
-        pub ||
-          zine.edition === 'foundational' ||
-          zine.edition === 'staple' ||
-          (zine.visibility === 'public' && zine.isPublic === true && Boolean(zine.slug))
-      )
-    );
+    setIsPersistedPublication(false); // local publication metadata is not a fresh server acknowledgement
   }, [zine]);
 
   if (!isOpen) return null;
@@ -147,167 +121,38 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
     setPublishError(null);
     setPublishStatusNote(null);
 
-    const slug = buildZineSlug(zine.title, zine.id, zine.slug || manifest.slug);
-    const shareToken = manifest.shareToken || `shr_${zine.id}`;
-    const livePath = buildLiveSharePath(visibility, slug, shareToken, zine.id);
-    const runtimeOrigin =
-      typeof window !== 'undefined' && window.location?.origin
-        ? window.location.origin
-        : 'https://www.mimi.you';
-    const liveShareUrl = `${runtimeOrigin}${livePath}`;
-
-    const opRecord = checkpointSpec
-      ? recordAuthorizedOperation({
-          spec: checkpointSpec,
-          subjectLabel: `${zine.title} (${visibility})`,
-        })
-      : null;
-
-    const { zine: publicZine, apertureReport } = projectPublicAperture(
-      { ...zine, slug },
-      { visibility }
-    );
-
-    const updated: PublicationEditionManifest = {
-      ...manifest,
-      visibility,
-      slug,
-      shareToken,
-      allowComments: options?.allowComments ?? true,
-      allowDownload: options?.allowDownload ?? true,
-      publishedAt: Date.now(),
-    };
-    setManifest(updated);
-    saveEditionManifest(updated);
-
-    // Keep local zine archive synchronized with published slug & visibility
-    const mergedAliases = Array.from(
-      new Set([
-        ...(Array.isArray(zine.slugAliases) ? zine.slugAliases : []),
-        ...(zine.slug && zine.slug !== slug ? [zine.slug] : []),
-      ])
-    );
-    saveZineLocally(
-      {
-        ...zine,
-        slug,
-        ...(mergedAliases.length > 0 ? { slugAliases: mergedAliases } : {}),
-        visibility,
-        isPublic: visibility === 'public',
-        publicationStatus:
-          visibility === 'private'
-            ? PublicationStatus.PRIVATE
-            : visibility === 'public'
-            ? PublicationStatus.PROSCENIUM
-            : visibility === 'clique'
-            ? PublicationStatus.CLIQUE
-            : PublicationStatus.MAISON,
-      },
-      zine.userId
-    );
-
-    saveZinePublication({
-      id: `pub_${zine.id}`,
-      zineId: zine.id,
-      revisionId: `rev_${zine.revisionNumber || 1}`,
-      slug,
-      visibility,
-      shareToken,
-      canonicalUrl: `${runtimeOrigin}/z/${slug}`,
-      unlistedShareUrl: `${runtimeOrigin}/s/${shareToken}`,
-      publishedAt: new Date().toISOString(),
-      allowComments: options?.allowComments ?? true,
-      allowDownload: options?.allowDownload ?? true,
-    });
-
-    let serverPublished = false;
+    const opRecord = checkpointSpec ? recordAuthorizedOperation({ spec: checkpointSpec, subjectLabel: `${zine.title} (${visibility})` }) : null;
     try {
-      if (typeof window !== 'undefined' && typeof fetch === 'function') {
-        const res = await fetch('/api/publications/publish', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            zine: {
-              ...publicZine,
-              ...(mergedAliases.length > 0 ? { slugAliases: mergedAliases } : {}),
-            },
-            visibility,
-            allowComments: options?.allowComments ?? true,
-            allowDownload: options?.allowDownload ?? true,
-          }),
-        });
-        if (res.ok) {
-          serverPublished = true;
-          setIsPersistedPublication(true);
-        } else {
-          setPublishError(`Server returned HTTP ${res.status}; saved locally for this browser.`);
-        }
-        if (opRecord) {
-          reconcileOperationResult(opRecord.id, {
-            status: res.ok ? 'completed' : 'failed',
-            actualResultSummary: res.ok
-              ? `Published ${apertureReport.publicPlatesCount} public plates (${apertureReport.withheldPrivateItemsCount} private items withheld) at ${livePath}`
-              : `Server returned HTTP ${res.status}`,
-          });
-        }
+      const result = await publishConfirmedEdition(zine, visibility, options);
+      const publication = result.publication;
+      const slug = publication.slug;
+      const shareToken = publication.shareToken || '';
+      const livePath = publication.livePath;
+      const updated: PublicationEditionManifest = { ...manifest, visibility, slug, shareToken,
+        allowComments: options?.allowComments ?? true, allowDownload: options?.allowDownload ?? true, publishedAt: Date.now() };
+      setManifest(updated);
+      saveEditionManifest(updated);
+      // Remote commit is confirmed before any local publication state claims success.
+      setIsPersistedPublication(visibility !== 'private');
+      saveZinePublication({ id: publication.id, zineId: zine.id, revisionId: `rev_${zine.revisionNumber || 1}`,
+        slug, visibility, shareToken, canonicalUrl: `${window.location.origin}/z/${slug}`,
+        unlistedShareUrl: livePath ? `${window.location.origin}${livePath}` : '',
+        publishedAt: publication.publishedAt, allowComments: options?.allowComments ?? true, allowDownload: options?.allowDownload ?? true });
+      recordEditionRegisterEntry(zine.userId, buildEditionRegisterEntry(zine, updated, visibility !== 'private'));
+      recordLedgerAction(zine.id, 'edition_published',
+        visibility === 'private' ? 'Server confirmed hosted publication revocation.' : `Server confirmed edition at ${livePath}`, visibility, 'link');
+      setLedger(getPublicationLedger(zine.id));
+      if (opRecord) reconcileOperationResult(opRecord.id, { status: 'completed', actualResultSummary: 'Server confirmed publication control update.' });
+      setPublishStatusNote(visibility === 'private' ? 'Hosted access revoked. Previously downloaded copies cannot be recalled.' : 'Publication confirmed by the server.');
+      if (afterActions?.copyAfter && livePath) {
+        try { await navigator.clipboard.writeText(`${window.location.origin}${livePath}`); }
+        catch { setPublishStatusNote('Publication confirmed. Clipboard unavailable; copy the server-issued route.'); }
       }
-    } catch {
-      setPublishError('Could not reach publication server; saved locally for this browser.');
-      if (opRecord) {
-        reconcileOperationResult(opRecord.id, {
-          status: 'failed',
-          actualResultSummary: 'Network publish request could not complete; saved locally.',
-        });
-      }
-    } finally {
-      setIsPublishing(false);
-    }
-
-    const ownerId = zine.userId || 'ghost_user';
-    recordEditionRegisterEntry(ownerId, buildEditionRegisterEntry(zine, updated, true));
-    if (visibility === 'public' || visibility === 'unlisted') {
-      recordExposureEvent(ownerId, {
-        editionId: updated.editionId,
-        slug,
-        surface: 'proscenium_public',
-        visibility,
-        apertureReport,
-      });
-    }
-
-    recordLedgerAction(
-      zine.id,
-      'edition_published',
-      `Published ${updated.plates.length}-plate edition (${visibility.toUpperCase()}) at ${livePath} · Public Aperture (${apertureReport.withheldPrivateItemsCount} private withheld)`,
-      visibility,
-      'link'
-    );
-    setLedger(getPublicationLedger(zine.id));
-
-    if (afterActions?.copyAfter && visibility !== 'private') {
-      try {
-        await navigator.clipboard?.writeText(liveShareUrl);
-        setPublishStatusNote(
-          serverPublished
-            ? 'Live share link published and copied to clipboard.'
-            : 'Share link saved locally and copied to clipboard.'
-        );
-      } catch {
-        setPublishStatusNote(
-          serverPublished
-            ? 'Live share link published. Copy it from the route box above.'
-            : 'Share link saved locally.'
-        );
-      }
-    } else if (visibility === 'private') {
-      setPublishStatusNote('External share links revoked. Edition is now author-only.');
-    } else if (serverPublished) {
-      setPublishStatusNote('Edition published and live.');
-    }
-
-    if (afterActions?.openReaderAfter) {
-      navigateToReaderRoute(livePath);
-    }
+      if (afterActions?.openReaderAfter && livePath) navigateToReaderRoute(livePath);
+    } catch (error) {
+      setPublishError(error instanceof Error ? error.message : 'Publication could not be confirmed. Your private draft is retained.');
+      if (opRecord) reconcileOperationResult(opRecord.id, { status: 'failed', actualResultSummary: 'Publication was not confirmed; no share link issued by this client.' });
+    } finally { setIsPublishing(false); }
   };
 
   const handlePublishLink = (
@@ -316,8 +161,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
     afterActions?: { copyAfter?: boolean; openReaderAfter?: boolean }
   ) => {
     const slug = buildZineSlug(zine.title, zine.id, zine.slug || manifest.slug);
-    const shareToken = manifest.shareToken || `shr_${zine.id}`;
-    const canonicalRoute = buildLiveSharePath(visibility, slug, shareToken, zine.id);
+    const canonicalRoute = visibility === 'public' ? `/z/${slug}` : visibility === 'private' ? 'Private · hosted access revoked on confirmation' : '/s/[server-issued-on-approval]';
     const { apertureReport } = projectPublicAperture({ ...zine, slug }, { visibility });
     const spec = buildEditorialCheckpoint({
       actionType: 'publish',
@@ -343,11 +187,10 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
   ) => {
     const targetVisibility = selectedVisibility || manifest.visibility || 'unlisted';
     const slug = buildZineSlug(zine.title, zine.id, zine.slug || manifest.slug);
-    const shareToken = manifest.shareToken || `shr_${zine.id}`;
-    const targetPath = buildLiveSharePath(targetVisibility, slug, shareToken, zine.id);
+    const targetPath = targetVisibility === 'public' ? `/z/${slug}` : `/s/${manifest.shareToken || ''}`;
 
     if (targetVisibility === 'private') {
-      navigateToReaderRoute(targetPath);
+      onClose(); // private proof stays in the existing authoring interface
       return;
     }
 
@@ -514,6 +357,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
 
               {activeTab === 'embed' && (
                 <EmbedConfigurator
+                  isConfirmed={isPersistedPublication}
                   manifest={manifest}
                   zine={zine}
                   activePlateIndex={activePlateIndex}

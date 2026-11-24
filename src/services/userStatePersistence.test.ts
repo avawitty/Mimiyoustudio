@@ -126,3 +126,12 @@ test('Tailor local writes retain their invocation order across mounted instances
   const saved = await readSavedState<TailorDraft>('ordered-tailor', 'tailor');
   assert.deepEqual(saved?.payload, latest); assert.equal(saved?.revision, 4);
 });
+
+test('a mismatched account-state fallback is retained but cannot be loaded as another owner', async () => {
+  Object.defineProperty(globalThis, 'indexedDB', { value: undefined, configurable: true });
+  const key = 'mimi_user_state_v1_alice_tailor';
+  storage.set(key, JSON.stringify({ mutationId: key, uid: 'bob', payload: draft, revision: 1, pending: true, createdAt: 1 }));
+  await assert.rejects(readSavedState('alice', 'tailor'), /ownership/);
+  await assert.rejects(writeSavedState('alice', 'tailor', draft), /ownership/);
+  assert.equal(JSON.parse(storage.get(key)!).uid, 'bob');
+});

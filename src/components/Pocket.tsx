@@ -1,3 +1,4 @@
+import { matchesPocketSearch, isPocketScopeSelected } from '../utils/pocketSearch';
 import { fetchCompleteFolders, saveCompletePocketItem, saveCompleteFolder, deleteCompleteFolder, updateCompletePocket } from '../services/workspaceRecords';
 import React, { useEffect, useState, useMemo } from 'react';
 import {
@@ -55,9 +56,10 @@ type PocketFilter = 'all' | 'image' | 'zine_card' | 'palette' | 'omen' | 'mirror
 
 export const Pocket: React.FC<{
   onSelectZine: (zine: ZineMetadata) => void;
+  onComposeInStudio?: () => void;
   activeTab?: string;
   onChangeTab?: (tab: any) => void;
-}> = ({ onSelectZine, activeTab = 'pocket', onChangeTab }) => {
+}> = ({ onSelectZine, onComposeInStudio, activeTab = 'pocket', onChangeTab }) => {
   const { user, profile } = useUser();
   const uid = user?.uid || 'ghost_user';
 
@@ -85,6 +87,7 @@ export const Pocket: React.FC<{
   const reportError = (error: unknown) => setSaveError(error instanceof Error ? error.message : 'Could not save. Keep this page open and retry.');
   const [isCalibrating, setIsCalibrating] = useState(false);
   const [audit, setAudit] = useState<ClinicalAuditReport | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<PocketFilter>('all');
 
   // Incremental pagination: show 12 at a time with "Show More"
@@ -138,9 +141,12 @@ export const Pocket: React.FC<{
         item.type === filter ||
         (filter === 'omen' && (item.type === 'omen' || item.type === 'mirror_reading'));
       const matchesFolder = activeFolderId === 'all' || item.folderId === activeFolderId;
-      return matchesType && matchesFolder;
+      return matchesType && matchesFolder && matchesPocketSearch(item, searchQuery);
     });
-  }, [items, filter, activeFolderId]);
+  }, [items, filter, activeFolderId, searchQuery]);
+
+  useEffect(() => setVisibleCount(12), [searchQuery, filter, activeFolderId]);
+  const allInScopeSelected = isPocketScopeSelected(filteredItems.map(item => item.id), selectedItemIds);
 
   // Determine items within the active Refraction Scope
   const scopedItemsForRefraction = useMemo(() => {
@@ -213,10 +219,10 @@ export const Pocket: React.FC<{
   };
 
   const handleSelectAllInScope = () => {
-    if (selectedItemIds.size === filteredItems.length && filteredItems.length > 0) {
-      setSelectedItemIds(new Set());
+    if (allInScopeSelected) {
+      setSelectedItemIds(prev => new Set([...prev].filter(id => !filteredItems.some(item => item.id === id))));
     } else {
-      setSelectedItemIds(new Set(filteredItems.map((i) => i.id)));
+      setSelectedItemIds(prev => new Set([...prev, ...filteredItems.map(item => item.id)]));
     }
   };
 
@@ -329,8 +335,9 @@ export const Pocket: React.FC<{
 
   const handleOpenSavedZine = async (zineId?: string) => {
     const all = await fetchUserZines(uid);
-    const found = all.find((z) => z.id === zineId) || all[0];
+    const found = all.find((z) => z.id === zineId);
     if (found) onSelectZine(found);
+    else setSaveError('This referenced edition is unavailable. No other edition has been substituted.');
   };
 
   const handleCirculatePocketZine = async (item: PocketItem) => {
@@ -392,8 +399,12 @@ export const Pocket: React.FC<{
           </p>
         </div>
 
-        {/* Capacity & Refraction Action Controls */}
+        {/* Retrieval and composition remain independent of AI analysis. */}
         <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+          {onComposeInStudio && <button type="button" onClick={onComposeInStudio}
+            className="min-h-11 px-5 py-3 bg-nous-text text-nous-base rounded-full text-sm">
+            Compose with Pocket →
+          </button>}
           <div className="space-y-1 text-left sm:text-right">
             <div className="text-[9px] font-mono uppercase tracking-[0.2em] text-nous-subtle tabular-nums">
               TOTAL INDEXED: <span className="text-nous-text font-semibold">{totalIndexed} ARTIFACTS</span>
@@ -464,9 +475,10 @@ export const Pocket: React.FC<{
       <div className="rounded-3xl bg-white dark:bg-[#121110] paper-card border border-nous-border/80 overflow-hidden shadow-xs">
         <div
           className="px-5 py-3.5 flex items-center justify-between cursor-pointer select-none bg-[#FCFBF8]/60 dark:bg-zinc-900/40"
-          onClick={() => setIsFoldersDrawerOpen(!isFoldersDrawerOpen)}
         >
-          <div className="flex items-center gap-2.5">
+          <button type="button" aria-expanded={isFoldersDrawerOpen} aria-controls="pocket-folders"
+            onClick={() => setIsFoldersDrawerOpen(value => !value)}
+            className="flex items-center gap-2.5 min-h-11 text-left">
             <Folder size={14} className="text-[#109E6C]" />
             <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] font-semibold text-nous-text">
               Collection Folders ({folders.length})
@@ -474,7 +486,8 @@ export const Pocket: React.FC<{
             <span className="px-2 py-0.5 rounded-full bg-[#E6F7F0] text-[#0D7A53] font-mono text-[9px] font-bold">
               {activeFolderId === 'all' ? 'All Artifacts' : activeFolderName}
             </span>
-          </div>
+            {isFoldersDrawerOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </button>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -489,12 +502,11 @@ export const Pocket: React.FC<{
             >
               <Plus size={14} />
             </button>
-            {isFoldersDrawerOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </div>
         </div>
 
         {isFoldersDrawerOpen && (
-          <div className="p-5 space-y-4 border-t border-nous-border bg-white dark:bg-zinc-900">
+          <div id="pocket-folders" className="p-5 space-y-4 border-t border-nous-border bg-white dark:bg-zinc-900">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -624,6 +636,14 @@ export const Pocket: React.FC<{
         )}
       </div>
 
+      <label className="block space-y-2 font-sans text-sm text-nous-text">
+        <span>Retrieve from Pocket</span>
+        <input type="search" value={searchQuery} onChange={event => setSearchQuery(event.target.value)}
+          placeholder="Search titles, notes or artifact identifiers"
+          className="w-full min-h-11 px-4 py-3 border border-nous-border bg-nous-surface rounded-xl" />
+        <span role="status" className="block text-xs text-nous-subtle">{filteredItems.length} matching artifacts. Search runs locally, without AI.</span>
+      </label>
+
       {/* Minimalist Select Items Bar */}
       <div className="px-5 py-3 rounded-2xl bg-white dark:bg-[#121110] border border-nous-border/80 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-3">
@@ -632,7 +652,7 @@ export const Pocket: React.FC<{
             onClick={handleSelectAllInScope}
             className="inline-flex items-center gap-2 font-sans text-[10px] font-semibold uppercase tracking-wider text-nous-text hover:text-[#0D7A53] transition-colors"
           >
-            {selectedItemIds.size === filteredItems.length && filteredItems.length > 0 ? (
+            {allInScopeSelected ? (
               <CheckSquare size={14} className="text-[#109E6C]" />
             ) : (
               <Square size={14} className="text-zinc-400" />
@@ -645,7 +665,7 @@ export const Pocket: React.FC<{
             onClick={handleSelectAllInScope}
             className="font-mono text-[9.5px] uppercase tracking-wider text-zinc-600 hover:text-black"
           >
-            {selectedItemIds.size === filteredItems.length && filteredItems.length > 0
+            {allInScopeSelected
               ? 'Deselect All'
               : 'Select All'}
           </button>
@@ -708,6 +728,255 @@ export const Pocket: React.FC<{
         )}
       </div>
 
+      {/* Filter Tabs Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-nous-border pb-3">
+        <div className="flex flex-wrap items-center gap-6">
+          {(
+            [
+              { id: 'all', label: 'EVERYTHING' },
+              { id: 'image', label: 'VISIONS' },
+              { id: 'zine_card', label: 'ISSUES' },
+              { id: 'omen', label: 'MIRROR' },
+              { id: 'script', label: 'SCRIPTS' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              className={`pb-2 font-sans text-[10px] uppercase tracking-[0.24em] transition-colors ${
+                filter === tab.id
+                  ? 'text-[#0D7A53] border-b-2 border-[#109E6C] font-semibold'
+                  : 'text-nous-subtle hover:text-nous-text'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="font-mono text-[9px] text-zinc-400 uppercase tracking-widest">
+          SHOWING {Math.min(visibleCount, filteredItems.length)} OF {filteredItems.length} ARTIFACTS
+        </div>
+      </div>
+
+      {/* 3-Column Specimen Cards Grid with Individual Multiselect */}
+      {filteredItems.length === 0 ? (
+        <div className="py-20 text-center rounded-2xl border border-nous-border bg-white/40 dark:bg-white/[0.02]">
+          <p className="font-serif italic text-2xl text-nous-subtle">
+            No artifacts match this search, folder or category.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+          {displayedItems.map((item) => {
+            const isSelected = selectedItemIds.has(item.id);
+            return (
+              <div
+                key={item.id}
+                className={`mimi-card p-6 flex flex-col justify-between space-y-5 group relative transition-all ${
+                  isSelected
+                    ? 'ring-2 ring-[#109E6C] bg-[#FAFDFB]'
+                    : 'hover:border-zinc-400'
+                }`}
+              >
+                {/* Multiselect Checkbox Overlay in Card Header */}
+                <div className="flex items-center justify-between pb-1">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleSelectItem(item.id)}
+                    aria-label={`Select item ${item.id}`}
+                    className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider text-zinc-500 hover:text-black transition-colors"
+                  >
+                    {isSelected ? (
+                      <CheckSquare size={14} className="text-[#109E6C]" />
+                    ) : (
+                      <Square size={14} className="text-zinc-300 group-hover:text-zinc-500" />
+                    )}
+                    <span>{isSelected ? 'Selected' : 'Select'}</span>
+                  </button>
+
+                  <span className="font-mono text-[8px] uppercase tracking-widest text-zinc-400">
+                    {item.id}
+                  </span>
+                </div>
+
+                {item.type === 'image' && (
+                  <div className="space-y-4">
+                    <div className="relative aspect-square bg-zinc-100 dark:bg-zinc-800 rounded-xl overflow-hidden">
+                      <img
+                        src={
+                          item.content.imageUrl ||
+                          createEditorialSvgDataUri(item.content.prompt || 'Saved Plate', 'Plate')
+                        }
+                        alt={item.content.prompt || 'Saved plate'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Remove Pocket item ${item.id}`}
+                        onClick={() => handleDelete(item.id)}
+                        className="absolute top-3 right-3 w-7 h-7 rounded-full bg-black/50 text-white/80 hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                    <p className="font-serif italic text-sm text-zinc-600 dark:text-zinc-300 line-clamp-2 leading-relaxed">
+                      “{item.content.prompt}”
+                    </p>
+                  </div>
+                )}
+
+                {item.type === 'zine_card' && (
+                  <div className="space-y-6 pt-2">
+                    <div className="flex items-start justify-between">
+                      <div className="space-y-1">
+                        <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-zinc-400">
+                          ISSUE ARCHIVE
+                        </span>
+                        <h4 className="font-serif italic text-2xl text-zinc-900 dark:text-white">
+                          {item.content.zineTitle}
+                        </h4>
+                      </div>
+                      <FileText size={16} className="text-zinc-300" />
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenSavedZine(item.content.zineId)}
+                        className="flex-1 py-2.5 rounded-md border border-zinc-200 dark:border-zinc-700 hover:border-black dark:hover:border-white font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-zinc-900 dark:text-white transition-colors"
+                      >
+                        RE-OPEN
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCirculatePocketZine(item)}
+                        className="px-4 py-2.5 rounded-md bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[9px] font-bold uppercase tracking-[0.18em] transition-colors flex items-center gap-1 shadow-2xs"
+                      >
+                        <span>CIRCULATE ↗</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(item.type === 'omen' || item.type === 'mirror_reading') && (
+                  <div className="py-4 space-y-3">
+                    <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-zinc-400">
+                      {item.type === 'mirror_reading' ? 'OBSIDIAN MIRROR READING' : 'OBSIDIAN OMEN'}
+                    </span>
+                    <p className="font-serif italic text-xl text-zinc-900 dark:text-white leading-snug">
+                      “{item.content.omenText || item.content.mirrorReading?.reflectiveInterpretation}”
+                    </p>
+                    {item.content.mirrorReading?.todaysMotif?.title && (
+                      <span className="inline-block mt-2 px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 font-mono text-[8px] uppercase tracking-wider text-emerald-400">
+                        {item.content.mirrorReading.todaysMotif.title}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {item.type === 'script' && (
+                  <div className="py-4 space-y-3">
+                    <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-zinc-400">
+                      {item.content.scriptHeadline || 'SONIC DECOUPLING'}
+                    </span>
+                    <p className="font-serif italic text-base text-zinc-700 dark:text-zinc-300 line-clamp-4">
+                      {item.content.scriptBody}
+                    </p>
+                  </div>
+                )}
+
+                {/* Folder Assignment & Semantic Anchor Tagging */}
+                <div className="space-y-3 pt-3 border-t border-zinc-100 dark:border-zinc-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[8px] uppercase tracking-widest text-zinc-400">
+                      FOLDER:
+                    </span>
+                    <select
+                      aria-label={`Assign folder for item ${item.id}`}
+                      value={item.folderId || ''}
+                      onChange={(e) =>
+                        handleAssignFolder(item.id, e.target.value ? e.target.value : undefined)
+                      }
+                      className="rounded-lg bg-[#F4F0E8] border border-nous-border px-2.5 py-1 font-mono text-[9px] text-nous-text focus:outline-none"
+                    >
+                      <option value="">Unfiled (All)</option>
+                      {folders.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {anchors.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1 font-mono text-[8px] uppercase tracking-widest text-zinc-400">
+                        <Tag size={10} />
+                        <span>SEMANTIC ANCHORS</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {anchors.slice(0, 4).map((a) => {
+                          const attached = (item.anchorIds || []).includes(a.id);
+                          return (
+                            <button
+                              key={a.id}
+                              type="button"
+                              onClick={() => handleToggleItemAnchor(item, a.id)}
+                              className={`px-2 py-0.5 rounded-full font-mono text-[8px] uppercase tracking-wider flex items-center gap-1 transition-all ${
+                                attached
+                                  ? 'bg-[#109E6C] text-white'
+                                  : 'bg-[#F4F0E8] text-nous-subtle hover:text-nous-text'
+                              }`}
+                            >
+                              {attached && <Check size={8} />}
+                              <span>{a.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex justify-between items-center text-[9px] font-mono uppercase tracking-[0.18em] text-zinc-400 tabular-nums pt-1">
+                    <span>{new Date(item.savedAt).toLocaleDateString()}</span>
+                    <div className="flex items-center gap-3">
+                      <span>{item.type.replace('_', ' ')}</span>
+                      {item.type !== 'image' && (
+                        <button
+                          type="button"
+                          aria-label={`Delete item ${item.id}`}
+                          onClick={() => handleDelete(item.id)}
+                          className="text-zinc-400 hover:text-red-500 transition-colors"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Pagination / Incremental Loading (Load More Button) */}
+      {filteredItems.length > visibleCount && (
+        <div className="pt-6 flex justify-center">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((prev) => prev + 12)}
+            className="px-6 py-2.5 rounded-full border border-nous-border bg-white text-nous-text font-sans text-[10px] font-semibold uppercase tracking-[0.2em] hover:border-black transition-colors"
+          >
+            Show More Artifacts (+12)
+          </button>
+        </div>
+      )}
+
+      {/* Circulate Pocket Draft Modal */}
       {/* POCKET REFRACTION: DYNAMIC MULTIMODAL AUDIT REPORT (Collapsible Drawer, Full-Screen when expanded, with Save to Pocket) */}
       <section className={`rounded-3xl bg-white dark:bg-[#121110] paper-container paper-card border border-nous-border/80 overflow-hidden transition-all ${isAuditExpanded ? 'fixed inset-4 md:inset-10 z-50 overflow-y-auto max-w-7xl mx-auto shadow-2xl' : 'shadow-sm'}`}>
         {/* Accordion / Trigger Header */}
@@ -1051,255 +1320,6 @@ export const Pocket: React.FC<{
         )}
       </section>
 
-      {/* Filter Tabs Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-nous-border pb-3">
-        <div className="flex flex-wrap items-center gap-6">
-          {(
-            [
-              { id: 'all', label: 'EVERYTHING' },
-              { id: 'image', label: 'VISIONS' },
-              { id: 'zine_card', label: 'ISSUES' },
-              { id: 'omen', label: 'MIRROR' },
-              { id: 'script', label: 'SCRIPTS' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`pb-2 font-sans text-[10px] uppercase tracking-[0.24em] transition-colors ${
-                filter === tab.id
-                  ? 'text-[#0D7A53] border-b-2 border-[#109E6C] font-semibold'
-                  : 'text-nous-subtle hover:text-nous-text'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="font-mono text-[9px] text-zinc-400 uppercase tracking-widest">
-          SHOWING {Math.min(visibleCount, filteredItems.length)} OF {filteredItems.length} ARTIFACTS
-        </div>
-      </div>
-
-      {/* 3-Column Specimen Cards Grid with Individual Multiselect */}
-      {filteredItems.length === 0 ? (
-        <div className="py-20 text-center rounded-2xl border border-nous-border bg-white/40 dark:bg-white/[0.02]">
-          <p className="font-serif italic text-2xl text-nous-subtle">
-            No artifacts found in this folder or category.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {displayedItems.map((item) => {
-            const isSelected = selectedItemIds.has(item.id);
-            return (
-              <div
-                key={item.id}
-                className={`mimi-card p-6 flex flex-col justify-between space-y-5 group relative transition-all ${
-                  isSelected
-                    ? 'ring-2 ring-[#109E6C] bg-[#FAFDFB]'
-                    : 'hover:border-zinc-400'
-                }`}
-              >
-                {/* Multiselect Checkbox Overlay in Card Header */}
-                <div className="flex items-center justify-between pb-1">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSelectItem(item.id)}
-                    aria-label={`Select item ${item.id}`}
-                    className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider text-zinc-500 hover:text-black transition-colors"
-                  >
-                    {isSelected ? (
-                      <CheckSquare size={14} className="text-[#109E6C]" />
-                    ) : (
-                      <Square size={14} className="text-zinc-300 group-hover:text-zinc-500" />
-                    )}
-                    <span>{isSelected ? 'Selected' : 'Select'}</span>
-                  </button>
-
-                  <span className="font-mono text-[8px] uppercase tracking-widest text-zinc-400">
-                    {item.id}
-                  </span>
-                </div>
-
-                {item.type === 'image' && (
-                  <div className="space-y-4">
-                    <div className="relative aspect-square bg-zinc-100 dark:bg-zinc-800 rounded-xl overflow-hidden">
-                      <img
-                        src={
-                          item.content.imageUrl ||
-                          createEditorialSvgDataUri(item.content.prompt || 'Saved Plate', 'Plate')
-                        }
-                        alt={item.content.prompt || 'Saved plate'}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                      <button
-                        type="button"
-                        aria-label={`Remove Pocket item ${item.id}`}
-                        onClick={() => handleDelete(item.id)}
-                        className="absolute top-3 right-3 w-7 h-7 rounded-full bg-black/50 text-white/80 hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                    <p className="font-serif italic text-sm text-zinc-600 dark:text-zinc-300 line-clamp-2 leading-relaxed">
-                      “{item.content.prompt}”
-                    </p>
-                  </div>
-                )}
-
-                {item.type === 'zine_card' && (
-                  <div className="space-y-6 pt-2">
-                    <div className="flex items-start justify-between">
-                      <div className="space-y-1">
-                        <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-zinc-400">
-                          ISSUE ARCHIVE
-                        </span>
-                        <h4 className="font-serif italic text-2xl text-zinc-900 dark:text-white">
-                          {item.content.zineTitle}
-                        </h4>
-                      </div>
-                      <FileText size={16} className="text-zinc-300" />
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenSavedZine(item.content.zineId)}
-                        className="flex-1 py-2.5 rounded-md border border-zinc-200 dark:border-zinc-700 hover:border-black dark:hover:border-white font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-zinc-900 dark:text-white transition-colors"
-                      >
-                        RE-OPEN
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCirculatePocketZine(item)}
-                        className="px-4 py-2.5 rounded-md bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[9px] font-bold uppercase tracking-[0.18em] transition-colors flex items-center gap-1 shadow-2xs"
-                      >
-                        <span>CIRCULATE ↗</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {(item.type === 'omen' || item.type === 'mirror_reading') && (
-                  <div className="py-4 space-y-3">
-                    <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-zinc-400">
-                      {item.type === 'mirror_reading' ? 'OBSIDIAN MIRROR READING' : 'OBSIDIAN OMEN'}
-                    </span>
-                    <p className="font-serif italic text-xl text-zinc-900 dark:text-white leading-snug">
-                      “{item.content.omenText || item.content.mirrorReading?.reflectiveInterpretation}”
-                    </p>
-                    {item.content.mirrorReading?.todaysMotif?.title && (
-                      <span className="inline-block mt-2 px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 font-mono text-[8px] uppercase tracking-wider text-emerald-400">
-                        {item.content.mirrorReading.todaysMotif.title}
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {item.type === 'script' && (
-                  <div className="py-4 space-y-3">
-                    <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-zinc-400">
-                      {item.content.scriptHeadline || 'SONIC DECOUPLING'}
-                    </span>
-                    <p className="font-serif italic text-base text-zinc-700 dark:text-zinc-300 line-clamp-4">
-                      {item.content.scriptBody}
-                    </p>
-                  </div>
-                )}
-
-                {/* Folder Assignment & Semantic Anchor Tagging */}
-                <div className="space-y-3 pt-3 border-t border-zinc-100 dark:border-zinc-800">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[8px] uppercase tracking-widest text-zinc-400">
-                      FOLDER:
-                    </span>
-                    <select
-                      aria-label={`Assign folder for item ${item.id}`}
-                      value={item.folderId || ''}
-                      onChange={(e) =>
-                        handleAssignFolder(item.id, e.target.value ? e.target.value : undefined)
-                      }
-                      className="rounded-lg bg-[#F4F0E8] border border-nous-border px-2.5 py-1 font-mono text-[9px] text-nous-text focus:outline-none"
-                    >
-                      <option value="">Unfiled (All)</option>
-                      {folders.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {anchors.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-1 font-mono text-[8px] uppercase tracking-widest text-zinc-400">
-                        <Tag size={10} />
-                        <span>SEMANTIC ANCHORS</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {anchors.slice(0, 4).map((a) => {
-                          const attached = (item.anchorIds || []).includes(a.id);
-                          return (
-                            <button
-                              key={a.id}
-                              type="button"
-                              onClick={() => handleToggleItemAnchor(item, a.id)}
-                              className={`px-2 py-0.5 rounded-full font-mono text-[8px] uppercase tracking-wider flex items-center gap-1 transition-all ${
-                                attached
-                                  ? 'bg-[#109E6C] text-white'
-                                  : 'bg-[#F4F0E8] text-nous-subtle hover:text-nous-text'
-                              }`}
-                            >
-                              {attached && <Check size={8} />}
-                              <span>{a.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="flex justify-between items-center text-[9px] font-mono uppercase tracking-[0.18em] text-zinc-400 tabular-nums pt-1">
-                    <span>{new Date(item.savedAt).toLocaleDateString()}</span>
-                    <div className="flex items-center gap-3">
-                      <span>{item.type.replace('_', ' ')}</span>
-                      {item.type !== 'image' && (
-                        <button
-                          type="button"
-                          aria-label={`Delete item ${item.id}`}
-                          onClick={() => handleDelete(item.id)}
-                          className="text-zinc-400 hover:text-red-500 transition-colors"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Pagination / Incremental Loading (Load More Button) */}
-      {filteredItems.length > visibleCount && (
-        <div className="pt-6 flex justify-center">
-          <button
-            type="button"
-            onClick={() => setVisibleCount((prev) => prev + 12)}
-            className="px-6 py-2.5 rounded-full border border-nous-border bg-white text-nous-text font-sans text-[10px] font-semibold uppercase tracking-[0.2em] hover:border-black transition-colors"
-          >
-            Show More Artifacts (+12)
-          </button>
-        </div>
-      )}
-
-      {/* Circulate Pocket Draft Modal */}
       {circulatePocketZine && (
         <CirculateModal
           isOpen={Boolean(circulatePocketZine)}

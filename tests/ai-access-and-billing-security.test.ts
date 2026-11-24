@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import Stripe from 'stripe';
 import WebSocket from 'ws';
-import { createMimiServer } from '../server';
+import { createPublicationFixtureServer as createMimiServer, publishFixture } from './publication-fixtures';
 import {
   configureServerGeminiClient,
   validateGeminiApiKey,
@@ -433,7 +433,7 @@ test('2. Unverified email tokens are blocked (403) while manual archival publish
   assert.equal(aiJson.code, 'EMAIL_VERIFICATION_REQUIRED');
 
   // Manual zine publishing (zero AI spend) remains accessible without subscription or AI key
-  const pubRes = await fetch(`${base}/api/publications/publish`, {
+  const pubRes = await publishFixture(`${base}/api/publications/publish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

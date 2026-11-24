@@ -686,7 +686,7 @@ export function createFirestoreDistributedAiUsageBackend(
     const cleanId = sanitizeDocId(docId);
     const query = transactionId ? `?transaction=${encodeURIComponent(transactionId)}` : '';
     const res = await fetchWithTimeout(
-      `${documentsRoot}/${encodeURIComponent(collection)}/${encodeURIComponent(cleanId)}${query}`,
+      `${documentsRoot}/${collection.split('/').map(encodeURIComponent).join('/')}/${encodeURIComponent(cleanId)}${query}`,
       {
         method: 'GET',
         headers: {
@@ -726,7 +726,7 @@ export function createFirestoreDistributedAiUsageBackend(
     async listCollection<T = Record<string, unknown>>(collection: string, limit = 100): Promise<T[]> {
       const token = await getAccessToken();
       const res = await fetchWithTimeout(
-        `${documentsRoot}/${encodeURIComponent(collection)}?pageSize=${Math.max(1, Math.min(500, limit))}`,
+        `${documentsRoot}/${collection.split('/').map(encodeURIComponent).join('/')}?pageSize=${Math.max(1, Math.min(500, limit))}`,
         {
           method: 'GET',
           headers: {

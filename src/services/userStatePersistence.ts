@@ -32,6 +32,11 @@ export function assertRevision(expected: number, actual: number) {
 }
 
 const stateKey = (uid: string, kind: string) => `mimi_user_state_v1_${uid}_${kind}`;
+function assertSavedStateIdentity(state: SavedState<unknown> | null, uid: string, kind: string): void {
+  if (state && (state.uid !== uid || state.mutationId !== stateKey(uid, kind))) {
+    throw new Error('The saved account state has mismatched ownership. Preserve the archive and recover it before editing.');
+  }
+}
 
 /** Uses the existing exportable vault outbox, including for drafts too large for localStorage. */
 export async function readSavedState<T>(uid: string, kind: string): Promise<SavedState<T> | null> {
@@ -48,12 +53,14 @@ export async function readSavedState<T>(uid: string, kind: string): Promise<Save
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error || new Error('Reading saved draft was interrupted.'));
       });
+      assertSavedStateIdentity(record, uid, kind);
       stored = record;
     } finally { db.close(); }
   }
   try {
     const raw = localStorage.getItem(key);
     const fallback: SavedState<T> | null = raw ? JSON.parse(raw) : null;
+    assertSavedStateIdentity(fallback, uid, kind);
     return fallback && (!stored || fallback.createdAt > stored.createdAt) ? fallback : stored;
   } catch (error) {
     if (stored) return stored;
@@ -90,7 +97,10 @@ export function updateSavedState<T>(uid: string, kind: string, change: (previous
             try {
               const stored = request.result || null;
               const previous = fallback && (!stored || fallback.createdAt > stored.createdAt) ? fallback : stored;
-              result = change(previous); store.put(result);
+              assertSavedStateIdentity(previous, uid, kind);
+              result = change(previous);
+              assertSavedStateIdentity(result, uid, kind);
+              store.put(result);
             }
             catch (error) { failure = error; tx.abort(); }
           };
@@ -100,7 +110,10 @@ export function updateSavedState<T>(uid: string, kind: string, change: (previous
       } finally { db.close(); }
     }
     const raw = localStorage.getItem(key);
-    const result = change(raw ? JSON.parse(raw) : null);
+    const previous = raw ? JSON.parse(raw) : null;
+    assertSavedStateIdentity(previous, uid, kind);
+    const result = change(previous);
+    assertSavedStateIdentity(result, uid, kind);
     const saved = safeStorageSet(key, JSON.stringify(result));
     if (!saved.ok) throw new Error('Could not save on this device. Keep this page open and free storage before retrying.');
     return result;

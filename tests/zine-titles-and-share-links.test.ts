@@ -17,7 +17,7 @@ import {
 } from '../src/services/localArchive';
 import { projectPublicAperture } from '../src/utils/publicAperture';
 import { PublicationStatus, ZineMetadata } from '../src/types';
-import { createMimiServer } from '../server';
+import { createPublicationFixtureServer as createMimiServer, publishFixture } from './publication-fixtures';
 
 function makeLocalStorageMock() {
   const store = new Map<string, string>();
@@ -184,7 +184,7 @@ test('Server publication API supports public /z/:slug, unlisted /s/:token, alias
     const sample = makeSampleZine();
 
     // 1. Publish as unlisted
-    const pubUnlistedRes = await fetch(`${baseUrl}/api/publications/publish`, {
+    const pubUnlistedRes = await publishFixture(`${baseUrl}/api/publications/publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ zine: sample, visibility: 'unlisted' }),
@@ -214,7 +214,7 @@ test('Server publication API supports public /z/:slug, unlisted /s/:token, alias
         editorialTitleStyle: 'poster',
       },
     };
-    const pubPublicRes = await fetch(`${baseUrl}/api/publications/publish`, {
+    const pubPublicRes = await publishFixture(`${baseUrl}/api/publications/publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ zine: renamedZine, visibility: 'public' }),
@@ -237,7 +237,7 @@ test('Server publication API supports public /z/:slug, unlisted /s/:token, alias
     assert.equal(oldSlugData.zine.title, 'The Quiet Curtain');
 
     // 4. Revoke to private -> 404
-    const revokeRes = await fetch(`${baseUrl}/api/publications/publish`, {
+    const revokeRes = await publishFixture(`${baseUrl}/api/publications/publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ zine: renamedZine, visibility: 'private' }),

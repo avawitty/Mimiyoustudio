@@ -52,7 +52,7 @@ const AUDIENCE_OPTIONS: Array<{
     code: '02',
     title: 'Clique // Circle',
     subtitle: 'Private Circulation Tier',
-    description: 'Circulate to your elected circle of friends, collaborators, and trusted readers.',
+    description: 'Unavailable until server-side membership and audience enforcement are complete.',
     icon: <Users size={15} className="text-[#109E6C]" />,
     badge: 'CLIQUE TIER',
   },
@@ -61,7 +61,7 @@ const AUDIENCE_OPTIONS: Array<{
     code: '03',
     title: 'Maison // Ensemble',
     subtitle: 'Collective Editorial Identity',
-    description: 'Shared house of contributors who shape ongoing collective zine issues and curated aesthetic projects.',
+    description: 'Unavailable until server-side membership and audience enforcement are complete.',
     icon: <Building size={15} className="text-amber-600" />,
     badge: 'MAISON ENSEMBLE',
   },
@@ -83,23 +83,31 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
   authorHandle = 'subject_01',
   onSuccess,
 }) => {
-  const [selectedAudience, setSelectedAudience] = useState<AudiencePermission>('clique');
+  const [selectedAudience, setSelectedAudience] = useState<AudiencePermission>('private');
   const [allowAnnotations, setAllowAnnotations] = useState(true);
   const [curatorialNote, setCuratorialNote] = useState('');
   const [publishedSnapshot, setPublishedSnapshot] = useState<CirculatedPublicationSnapshot | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
+  const [publishError, setPublishError] = useState('');
+  const [isPublishing, setIsPublishing] = useState(false);
+
   if (!isOpen) return null;
 
-  const handlePublish = () => {
-    const snapshot = circulateZineDraft(zine, selectedAudience, {
-      authorHandle,
-      allowAnnotations,
-      curatorialNote: curatorialNote.trim() || undefined,
-      sourceType: 'pocket',
-    });
-    setPublishedSnapshot(snapshot);
-    if (onSuccess) onSuccess(snapshot);
+  const handlePublish = async () => {
+    setIsPublishing(true);
+    setPublishError('');
+    try {
+      const snapshot = await circulateZineDraft(zine, selectedAudience, {
+        authorHandle,
+        allowAnnotations,
+        curatorialNote: curatorialNote.trim() || undefined,
+        sourceType: 'pocket',
+      });
+      setPublishedSnapshot(snapshot);
+      if (onSuccess) onSuccess(snapshot);
+    } catch (error) { setPublishError(error instanceof Error ? error.message : 'Circulation was not confirmed.'); }
+    finally { setIsPublishing(false); }
   };
 
   const handleCopy = async () => {
@@ -175,6 +183,7 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
                 <button
                   key={opt.id}
                   type="button"
+                  disabled={isPublishing || opt.id === 'clique' || opt.id === 'maison'}
                   onClick={() => {
                     setSelectedAudience(opt.id);
                     setPublishedSnapshot(null);
@@ -243,6 +252,7 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
         </div>
 
         {/* Published Success Banner */}
+        {publishError && <p role="alert" className="px-6 py-3 text-sm">{publishError}</p>}
         {publishedSnapshot && (
           <div className="p-4 rounded-2xl bg-[#E6F7F0] border border-[#109E6C]/50 space-y-3">
             <div className="flex items-center justify-between">
@@ -290,6 +300,7 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
           {!publishedSnapshot && (
             <button
               type="button"
+              disabled={isPublishing}
               onClick={handlePublish}
               className="px-6 py-2.5 rounded-full bg-[#141413] text-white hover:bg-[#109E6C] font-mono text-[10px] uppercase tracking-[0.2em] font-semibold transition-colors cursor-pointer"
             >

@@ -210,3 +210,46 @@ test('a complete legacy original upgrades an explicitly marked migrated cloud su
   const third = new DurableRecordRepository(memoryStore(), remote.cloud);
   assert.deepEqual(await third.list('legacy-upgrade', 'pocket'), [complete]);
 });
+
+test('publication sync confirmation requires the exact remotely acknowledged revision, not a local save', async () => {
+  const remote = cloudStore(); const local = memoryStore(); const repo = new DurableRecordRepository(local, remote.cloud);
+  remote.offline();
+  await repo.save('alice', 'issues', { id: 'publication_source', text: 'Private source' });
+  await assert.rejects(repo.confirmSynced('alice', 'issues', 'publication_source'), /unavailable/);
+  assert.equal((await repo.records('alice', 'issues'))[0].pending, true);
+  remote.online();
+  const changeId = await repo.confirmSynced('alice', 'issues', 'publication_source');
+  assert.equal(changeId, (await repo.records('alice', 'issues'))[0].changeId);
+  assert.equal((await repo.records('alice', 'issues'))[0].pending, false);
+  await assert.rejects(repo.confirmSynced('bob', 'issues', 'publication_source'), /unavailable/);
+});
+
+test('failed remote confirmation retains the complete pending record and cannot claim publication readiness', async () => {
+  const local = memoryStore(); const statuses: RecordSaveStatus[] = [];
+  const cloud: RecordCloudStore = { available: () => true, list: async () => [], save: async () => { throw new Error('Interrupted network'); } };
+  const repo = new DurableRecordRepository(local, cloud, status => statuses.push(status));
+  await repo.save('alice', 'pocket', item);
+  await assert.rejects(repo.confirmSynced('alice', 'pocket', item.id), /not confirmed/);
+  assert.deepEqual((await repo.records('alice', 'pocket'))[0].data, item);
+  assert.equal((await repo.records('alice', 'pocket'))[0].pending, true);
+  assert.ok(statuses.some(event => event.state === 'failed'));
+});
+
+test('foreign fallback record metadata is rejected and retained rather than reassigned to the active account', async () => {
+  Object.defineProperty(globalThis, 'indexedDB', { value: undefined, configurable: true });
+  const key = recordKey('alice', 'pocket', item.id);
+  const foreign: DurableRecord = { mutationId: key, uid: 'bob', recordFamily: 'pocket', id: item.id, data: item, revision: 1, changeId: 'foreign', writerId: 'old', pending: false, deleted: false, createdAt: 1 };
+  localStorage.setItem(key, JSON.stringify(foreign));
+  await assert.rejects(recordLocalStore.list('alice', 'pocket'), /identity/);
+  await assert.rejects(recordLocalStore.update('alice', 'pocket', item.id, previous => ({ ...previous!, uid: 'alice' })), /identity/);
+  assert.equal(JSON.parse(localStorage.getItem(key)!).uid, 'bob');
+});
+
+test('publication confirmation cannot advance to a new unreviewed local revision between inspection and sync', async () => {
+  const remote = cloudStore(); const repo = new DurableRecordRepository(memoryStore(), remote.cloud);
+  await repo.save('alice', 'issues', { id: 'review-race', title: 'Reviewed' });
+  const reviewed = (await repo.records('alice', 'issues'))[0];
+  await repo.save('alice', 'issues', { id: 'review-race', title: 'New unseen edit' });
+  await assert.rejects(repo.confirmSynced('alice', 'issues', 'review-race', reviewed.changeId), /reviewed revision changed/);
+  assert.equal((await repo.records('alice', 'issues'))[0].data.title, 'New unseen edit');
+});

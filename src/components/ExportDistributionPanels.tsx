@@ -78,7 +78,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
   const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
 
   const canonicalSlug = manifest.slug || manifest.zineId || manifest.editionId || 'edition';
-  const shareToken = manifest.shareToken || `shr_${manifest.zineId || manifest.editionId}`;
+  const shareToken = manifest.shareToken || '';
   const liveRoutePath =
     visibility === 'private'
       ? `/#zine/${manifest.zineId || manifest.editionId}`
@@ -101,7 +101,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
     isPersisted && manifest.visibility === visibility && visibility !== 'private';
 
   const handleCopyLiveUrlOnly = async () => {
-    if (visibility === 'private') return;
+    if (!isActiveVisibilityPublished) return;
     try {
       await navigator.clipboard?.writeText(liveShareUrl);
       setCopiedLiveUrl(true);
@@ -264,7 +264,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
             data-testid="live-share-url-preview"
             className="flex-1 min-w-0 font-mono text-xs text-nous-text break-all font-semibold select-all"
           >
-            {liveShareUrl}
+            {isActiveVisibilityPublished ? liveShareUrl : 'A share route is issued only after server confirmation.'}
           </div>
           {isActiveVisibilityPublished && (
             <button
@@ -278,7 +278,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
           )}
         </div>
 
-        {isDifferentHost && visibility !== 'private' && (
+        {isDifferentHost && isActiveVisibilityPublished && (
           <div className="font-mono text-[10px] text-nous-subtle break-all">
             Canonical slug: {canonicalMimiUrl}
           </div>
@@ -344,12 +344,14 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
 };
 
 interface EmbedConfiguratorProps {
+  isConfirmed?: boolean;
   manifest: PublicationEditionManifest;
   zine?: ZineMetadata | null;
   activePlateIndex?: number;
 }
 
 export const EmbedConfigurator: React.FC<EmbedConfiguratorProps> = ({
+  isConfirmed = false,
   manifest,
   zine,
   activePlateIndex = 0,
@@ -374,7 +376,7 @@ export const EmbedConfigurator: React.FC<EmbedConfiguratorProps> = ({
     includeAllPlates,
   });
 
-  const activeSnippet =
+  const activeSnippet = !isConfirmed ? 'Confirm publication in the Link controls before creating a hosted embed or linked card.' :
     embedKind === 'iframe'
       ? embedPkg.iframeHtml
       : embedKind === 'html-card'
@@ -385,6 +387,7 @@ export const EmbedConfigurator: React.FC<EmbedConfiguratorProps> = ({
   const activePreviewPlate = previewPlates[activePlateIndex] || previewPlates[0];
 
   const handleCopyCode = () => {
+    if (!isConfirmed) return;
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(activeSnippet).catch(() => {});
       setCopied(true);
@@ -554,6 +557,7 @@ export const EmbedConfigurator: React.FC<EmbedConfiguratorProps> = ({
 
       <button
         type="button"
+        disabled={!isConfirmed}
         onClick={handleCopyCode}
         className="w-full py-3 px-4 rounded-full bg-nous-text text-nous-base font-sans text-xs font-bold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity shadow-2xs cursor-pointer"
       >
