@@ -1,4 +1,4 @@
-#Mimi::you
+#Mimi::you#
 
 Aesthetic intelligence, sovereign taste architecture, and editorial composition.
 
