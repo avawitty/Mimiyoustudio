@@ -1522,8 +1522,11 @@ export function buildImageRichEmbedPackage(
     theme,
     plate: String(plateIndex + 1),
   });
-  const embedUrl = `${origin}/z/${embedSlug}?${query.toString()}`;
-  const canonicalUrl = `${origin}/z/${embedSlug}`;
+  const readerPath = manifest.visibility === 'unlisted'
+    ? (/^shr_[A-Za-z0-9_-]{43}$/.test(manifest.shareToken || '') ? `/s/${manifest.shareToken}` : '')
+    : manifest.visibility === 'public' ? `/z/${embedSlug}` : '';
+  const embedUrl = readerPath ? `${origin}${readerPath}?${query.toString()}` : '';
+  const canonicalUrl = readerPath ? `${origin}${readerPath}` : '';
   const bg = theme === 'dark' ? '#121214' : '#FAF8F5';
   const fg = theme === 'dark' ? '#F5F5F7' : '#141413';
   const muted = theme === 'dark' ? '#A49F9D' : '#6E6A63';
@@ -1594,9 +1597,9 @@ export function buildImageRichEmbedPackage(
 
   return {
     embedUrl,
-    iframeHtml,
-    staticHtmlWithImages,
-    markdownImageCard,
+    iframeHtml: readerPath ? iframeHtml : 'Publish and confirm an edition before creating a hosted embed.',
+    staticHtmlWithImages: readerPath ? staticHtmlWithImages : 'Publish and confirm an edition before creating a linked card.',
+    markdownImageCard: readerPath ? markdownImageCard : 'Publish and confirm an edition before creating a linked card.',
     previewPlates: platesToRender,
     aspect,
     theme,

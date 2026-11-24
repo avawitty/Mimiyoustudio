@@ -357,6 +357,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
 
               {activeTab === 'embed' && (
                 <EmbedConfigurator
+                  isConfirmed={isPersistedPublication}
                   manifest={manifest}
                   zine={zine}
                   activePlateIndex={activePlateIndex}

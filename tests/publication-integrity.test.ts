@@ -129,3 +129,11 @@ test('read-time withdrawal checks payload digests even when legacy code reuses a
   await f.save('source_1', { ...f.source, title: 'Changed without rotating the legacy change ID' });
   assert.equal(await f.control.read('quiet-interior'), null);
 });
+
+test('an automatically generated publication slug agrees with the reader projection and resolves', async () => {
+  const f = await fixture();
+  await f.save('source_1', { ...f.source, slug: undefined });
+  const result = await f.control.publish('alice', f.input);
+  assert.equal(result.zine!.slug, result.publication.slug);
+  assert.ok(await f.control.read(result.zine!.slug!));
+});

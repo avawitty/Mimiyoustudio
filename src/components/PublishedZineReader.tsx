@@ -363,6 +363,11 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     effectiveVisibility
   );
 
+  if (effectiveVisibility === 'unlisted') {
+    manifest.shareToken = String(slugOrToken).replace(/^\/?s\//, '');
+  }
+  const confirmedReaderPath = effectiveVisibility === 'public' ? `/z/${manifest.slug}` : `/s/${manifest.shareToken}`;
+
   const relatedEditions = (zine.relatedPublicationIds || [])
     .map((id) => resolvePublishedZineBySlugOrToken(id)?.zine)
     .filter((item): item is ZineMetadata => Boolean(item));
@@ -574,7 +579,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </div>
 
             <a
-              href={`${typeof window !== 'undefined' ? window.location.origin : 'https://www.mimi.you'}/z/${manifest.slug}`}
+              href={`${typeof window !== 'undefined' ? window.location.origin : 'https://www.mimi.you'}${confirmedReaderPath}`}
               target="_blank"
               rel="noopener noreferrer"
               className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#109E6C] hover:underline flex items-center gap-1"
@@ -1454,6 +1459,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </div>
 
             <EmbedConfigurator
+              isConfirmed
               manifest={manifest}
               zine={zine}
               activePlateIndex={activePlateIdx}

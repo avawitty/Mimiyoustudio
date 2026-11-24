@@ -183,7 +183,7 @@ candidate targets main and uses the unchanged existing emulator-backed CI workfl
   rollback decision before any production deployment. This candidate alone does not
   close every Phase II initiative or certify publication of every supported artifact.
 
-### Local candidate result
+### Initial full candidate result
 
 Node 24 `npm ci`, `npm run lint` and `npm run build` completed. The full suite ran
 **503 tests: 489 passed, 14 failed**, consisting of thirteen missing Firestore
@@ -209,3 +209,13 @@ then completed `npm ci`, typecheck and build again. The generated lockfile match
 the previously validated PR #5 dependency tree exactly; package.json and application
 dependency usage were not changed. No production build settings or cache changes
 were made. This is required build coherence, not a dependency-removal migration.
+
+### Canonical link review corrections
+
+Regression coverage now verifies that an automatically derived source slug is also
+written into the public projection, so reader/share paths resolve the registered
+edition. Unlisted iframe, HTML-card and Markdown links use the issued `/s/` capability,
+never the inaccessible public slug. Reader manifests carry the capability only after
+server validation; embed copy controls remain disabled until publication is confirmed.
+No predictable legacy token is substituted. These changes preserve the private/public
+boundary rather than reopening slug access for unlisted content.

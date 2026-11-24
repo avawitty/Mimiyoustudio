@@ -247,3 +247,16 @@ test('wrapEditorialLines wraps long headlines and prose cleanly without overflow
     assert.ok(line.length <= 29, `Line exceeded limit: ${line}`);
   }
 });
+
+test('unlisted embeds and linked cards use the issued capability, never an inaccessible public slug', () => {
+  const token = `shr_${'A'.repeat(43)}`;
+  const unlisted = { ...sampleManifest, visibility: 'unlisted', shareToken: token } as PublicationEditionManifest;
+  const result = buildImageRichEmbedPackage(unlisted, sampleZine, { origin: 'https://example.com' });
+  assert.ok(result.embedUrl.startsWith(`https://example.com/s/${token}?embed=true`));
+  assert.ok(result.staticHtmlWithImages.includes(`/s/${token}`));
+  assert.ok(result.markdownImageCard.includes(`/s/${token}`));
+  assert.ok(!result.iframeHtml.includes('/z/'));
+  const missing = buildImageRichEmbedPackage({ ...unlisted, shareToken: 'shr_predictable_legacy' }, sampleZine);
+  assert.equal(missing.embedUrl, '');
+  assert.ok(!missing.iframeHtml.includes('<iframe'));
+});

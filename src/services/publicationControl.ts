@@ -75,7 +75,7 @@ export function createPublicationControl(backend: DistributedAiUsageBackend, res
           if (route && route.controlId !== controlId) throw new PublicationError(409, 'SLUG_TAKEN', 'This publication slug belongs to another edition.');
         }
         const grants = source ? await validateGrants(tx, owner, source) : [];
-        const projection = source ? projectPublicAperture(source, { visibility }).zine : null;
+        const projection = source ? projectPublicAperture({ ...source, slug }, { visibility }).zine : null;
         if (projection?.content) {
           delete (projection.content as any).editorialBaton;
           delete (projection.content as any).usedContextReceipt;

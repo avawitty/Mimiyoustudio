@@ -344,12 +344,14 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
 };
 
 interface EmbedConfiguratorProps {
+  isConfirmed?: boolean;
   manifest: PublicationEditionManifest;
   zine?: ZineMetadata | null;
   activePlateIndex?: number;
 }
 
 export const EmbedConfigurator: React.FC<EmbedConfiguratorProps> = ({
+  isConfirmed = false,
   manifest,
   zine,
   activePlateIndex = 0,
@@ -374,7 +376,7 @@ export const EmbedConfigurator: React.FC<EmbedConfiguratorProps> = ({
     includeAllPlates,
   });
 
-  const activeSnippet =
+  const activeSnippet = !isConfirmed ? 'Confirm publication in the Link controls before creating a hosted embed or linked card.' :
     embedKind === 'iframe'
       ? embedPkg.iframeHtml
       : embedKind === 'html-card'
@@ -385,6 +387,7 @@ export const EmbedConfigurator: React.FC<EmbedConfiguratorProps> = ({
   const activePreviewPlate = previewPlates[activePlateIndex] || previewPlates[0];
 
   const handleCopyCode = () => {
+    if (!isConfirmed) return;
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(activeSnippet).catch(() => {});
       setCopied(true);
@@ -554,6 +557,7 @@ export const EmbedConfigurator: React.FC<EmbedConfiguratorProps> = ({
 
       <button
         type="button"
+        disabled={!isConfirmed}
         onClick={handleCopyCode}
         className="w-full py-3 px-4 rounded-full bg-nous-text text-nous-base font-sans text-xs font-bold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity shadow-2xs cursor-pointer"
       >
