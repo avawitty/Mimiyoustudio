@@ -38,7 +38,8 @@
       "@type": "Organization",
       "@id": "https://www.mimi.you/#organization",
       "name": "Mimi Studio",
-      "url": "https://www.mimi.you/"
+      "url": "https://www.mimi.you/",
+      "logo": "https://www.mimi.you/mimi-logo.png"
     },
     {
       "@type": "Periodical",
