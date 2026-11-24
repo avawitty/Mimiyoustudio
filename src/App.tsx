@@ -362,6 +362,7 @@ const MainApp: React.FC = () => {
         treatmentSelectedPlates?: number[];
         worktableTitle?: string;
         worktableSubtitle?: string;
+        editorialTitleStyle?: import('./types').EditorialTitleStyle;
         biosemiotics?: any;
         tailorGuide?: any;
         brandLikeness?: boolean;
@@ -394,8 +395,27 @@ const MainApp: React.FC = () => {
             rawContent.editorialPresentation ||
             loadTailorPresentationDefault(ownerId)
         );
+        const explicitTitle = options.worktableTitle?.trim();
+        const explicitSubtitle = options.worktableSubtitle?.trim();
+        const explicitTitleStyle = options.editorialTitleStyle;
+        const resolvedTitle = explicitTitle || rawContent.title;
         const content = {
           ...rawContent,
+          title: resolvedTitle,
+          ...(explicitTitleStyle ? { editorialTitleStyle: explicitTitleStyle } : {}),
+          ...(rawContent.coverComposite
+            ? {
+                coverComposite: {
+                  ...rawContent.coverComposite,
+                  ...(explicitTitleStyle ? { editorialTitleStyle: explicitTitleStyle } : {}),
+                  titleHierarchy: {
+                    ...rawContent.coverComposite.titleHierarchy,
+                    mainTitle: resolvedTitle,
+                    ...(explicitSubtitle ? { subtitle: explicitSubtitle } : {}),
+                  },
+                },
+              }
+            : {}),
           editorialPresentation: resolvedPresentation,
         };
         const neutralHandle = profile?.handle || 'subject_01';
@@ -414,6 +434,7 @@ const MainApp: React.FC = () => {
           userHandle: neutralHandle,
           userAvatar: profile?.photoURL,
           title: content.title,
+          ...(explicitSubtitle ? { subtitle: explicitSubtitle } : {}),
           tone,
           coverImageUrl: content.coverMediaUrl || content.pages?.[0]?.originalMediaUrl || null,
           timestamp: Date.now(),

@@ -1,19 +1,22 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { CoverCompositeMonograph as CoverCompositeType } from '../types';
+import { CoverCompositeMonograph as CoverCompositeType, EditorialTitleStyle } from '../types';
 import {
-  Volume2,
   Square,
   Play,
   Pause,
   ExternalLink,
   Sparkles,
-  Radio,
-  Music,
   Check,
   Upload,
-  Image as ImageIcon,
+  Type,
+  X,
 } from 'lucide-react';
 import { SonicSignatureTailorControl } from './SonicSignatureTailorControl';
+import {
+  EditorialZineMasthead,
+  EDITORIAL_TITLE_STYLE_OPTIONS,
+  resolveEditorialTitleStyle,
+} from './EditorialZineMasthead';
 
 interface CoverCompositeMonographProps {
   composite: CoverCompositeType;
@@ -21,6 +24,14 @@ interface CoverCompositeMonographProps {
   className?: string;
   // Dynamic Zine-Relevant Audio & Stand Media
   zineTitle?: string;
+  zineSubtitle?: string;
+  zineTone?: string;
+  titleStyle?: EditorialTitleStyle;
+  onUpdateTitle?: (
+    title: string,
+    subtitle?: string,
+    titleStyle?: EditorialTitleStyle
+  ) => void;
   voiceoverUrl?: string;
   isPlayingVoiceover?: boolean;
   onToggleVoiceover?: () => void;
@@ -37,7 +48,11 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
   onOpenSpecimen,
   className = '',
   zineTitle,
-  voiceoverUrl,
+  zineSubtitle,
+  zineTone,
+  titleStyle,
+  onUpdateTitle,
+  voiceoverUrl: _voiceoverUrl,
   isPlayingVoiceover = false,
   onToggleVoiceover,
   isLoadingVoiceover = false,
@@ -63,7 +78,41 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
   const mediaFileInputRef = useRef<HTMLInputElement | null>(null);
   const [mediaLoadError, setMediaLoadError] = useState(false);
 
-  const displayTitle = zineTitle || composite.titleHierarchy?.mainTitle || 'An autobiography in competing interpretations';
+  // Cover Title Composer state
+  const resolvedInitialTitle =
+    zineTitle || composite.titleHierarchy?.mainTitle || 'Untitled Edition';
+  const resolvedInitialSubtitle =
+    zineSubtitle || composite.titleHierarchy?.subtitle || '';
+  const resolvedInitialStyle = resolveEditorialTitleStyle(
+    titleStyle || composite.editorialTitleStyle,
+    zineTone
+  );
+
+  const [isTitleComposerOpen, setIsTitleComposerOpen] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(resolvedInitialTitle);
+  const [draftSubtitle, setDraftSubtitle] = useState(resolvedInitialSubtitle);
+  const [draftStyle, setDraftStyle] = useState<EditorialTitleStyle>(resolvedInitialStyle);
+  const [titleSavedFeedback, setTitleSavedFeedback] = useState(false);
+
+  useEffect(() => {
+    setDraftTitle(resolvedInitialTitle);
+  }, [resolvedInitialTitle]);
+
+  useEffect(() => {
+    setDraftSubtitle(resolvedInitialSubtitle);
+  }, [resolvedInitialSubtitle]);
+
+  useEffect(() => {
+    setDraftStyle(resolvedInitialStyle);
+  }, [resolvedInitialStyle]);
+
+  const displayTitle = isTitleComposerOpen
+    ? draftTitle.trim() || resolvedInitialTitle
+    : resolvedInitialTitle;
+  const displaySubtitle = isTitleComposerOpen
+    ? draftSubtitle.trim()
+    : resolvedInitialSubtitle;
+  const activeTitleStyle = isTitleComposerOpen ? draftStyle : resolvedInitialStyle;
   const displayMediaUrl = activeCoverMediaUrl || composite.coverMediaUrl;
 
   useEffect(() => {
@@ -104,11 +153,14 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
       audio.pause();
       setIsPlayingLyria(false);
     } else {
-      audio.play().then(() => {
-        setIsPlayingLyria(true);
-      }).catch((err) => {
-        console.warn('Lyria playback failed:', err);
-      });
+      audio
+        .play()
+        .then(() => {
+          setIsPlayingLyria(true);
+        })
+        .catch((err) => {
+          console.warn('Lyria playback failed:', err);
+        });
     }
   };
 
@@ -139,13 +191,16 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
     reader.readAsDataURL(file);
   };
 
-  // Determine current playing status and label based on selected channel
-  const isCurrentlyPlaying =
-    selectedChannel === 'kore'
-      ? isPlayingVoiceover
-      : selectedChannel === 'lyria'
-      ? isPlayingLyria
-      : false;
+  const handleApplyCoverTitle = () => {
+    const cleanedTitle = draftTitle.trim() || resolvedInitialTitle;
+    const cleanedSubtitle = draftSubtitle.trim();
+    onUpdateTitle?.(cleanedTitle, cleanedSubtitle, draftStyle);
+    setTitleSavedFeedback(true);
+    setTimeout(() => {
+      setTitleSavedFeedback(false);
+      setIsTitleComposerOpen(false);
+    }, 900);
+  };
 
   const currentTrackTitle =
     selectedChannel === 'kore'
@@ -161,6 +216,11 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
       ? 'LYRIA'
       : 'SUNO AI';
 
+  const issueNumeral =
+    composite.provenanceTombstone?.caseCitation?.match(/\d+/)?.[0] ||
+    composite.issueNumeral ||
+    '01';
+
   return (
     <div className={`w-full max-w-2xl mx-auto ${className}`}>
       {/* Hidden Audio element for Lyria Ambient Jingle */}
@@ -174,18 +234,167 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
         className="hidden"
       />
 
+      {/* Cover Composer Bar (when editable) */}
+      {onUpdateTitle && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+          <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle">
+            Cover Composer · 3:4 Monograph
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="cover-composer-edit-title-button"
+              onClick={() => setIsTitleComposerOpen((prev) => !prev)}
+              className={`px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer ${
+                isTitleComposerOpen
+                  ? 'bg-nous-text text-nous-base border-nous-text'
+                  : 'bg-nous-surface border-nous-border text-nous-text hover:border-[#109E6C]'
+              }`}
+            >
+              <Type size={12} />
+              <span>{isTitleComposerOpen ? 'Close Title Editor' : 'Customize Cover Title'}</span>
+            </button>
+            {onUpdateCoverMediaUrl && (
+              <button
+                type="button"
+                onClick={() => mediaFileInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-lg border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Upload size={11} />
+                <span>Swap Plate</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Inline Cover Title Composer Panel */}
+      {onUpdateTitle && isTitleComposerOpen && (
+        <div
+          data-testid="cover-composer-title-panel"
+          className="mb-4 p-4 sm:p-5 rounded-2xl border border-nous-border bg-nous-surface shadow-sm space-y-4 animate-in fade-in duration-150"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-nous-border/70 pb-2.5">
+            <div>
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold block">
+                Cover Title &amp; Masthead Composer
+              </span>
+              <p className="font-sans text-xs text-nous-subtle mt-0.5">
+                Set your own edition title, optional deck, and display typography — updates the cover poster and issue masthead live.
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Close cover title editor"
+              onClick={() => setIsTitleComposerOpen(false)}
+              className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+            >
+              <X size={15} />
+            </button>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <label className="space-y-1 block">
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle block">
+                Zine Title
+              </span>
+              <input
+                type="text"
+                data-testid="cover-composer-title-input"
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                placeholder="Write your edition title..."
+                maxLength={120}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base text-nous-text font-serif italic text-lg focus:outline-none focus:border-[#109E6C]"
+              />
+            </label>
+
+            <label className="space-y-1 block">
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle block">
+                Cover Deck / Subtitle (Optional)
+              </span>
+              <input
+                type="text"
+                data-testid="cover-composer-subtitle-input"
+                value={draftSubtitle}
+                onChange={(e) => setDraftSubtitle(e.target.value)}
+                placeholder="Optional short editorial subtitle..."
+                maxLength={140}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base text-nous-text font-sans text-sm focus:outline-none focus:border-[#109E6C]"
+              />
+            </label>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle block">
+              Editorial Title Style
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {EDITORIAL_TITLE_STYLE_OPTIONS.map((opt) => {
+                const active = draftStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`cover-title-style-${opt.id}`}
+                    onClick={() => setDraftStyle(opt.id)}
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      active
+                        ? 'bg-nous-text text-nous-base border-nous-text'
+                        : 'bg-nous-base border-nous-border text-nous-text hover:border-[#109E6C]'
+                    }`}
+                  >
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] block">
+                      {opt.shortLabel}
+                    </span>
+                    <span className="font-sans text-[10px] opacity-75 leading-snug mt-0.5 block">
+                      {opt.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setDraftTitle(resolvedInitialTitle);
+                setDraftSubtitle(resolvedInitialSubtitle);
+                setDraftStyle(resolvedInitialStyle);
+                setIsTitleComposerOpen(false);
+              }}
+              className="px-3.5 py-2 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-[0.16em] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              data-testid="cover-composer-save-title-button"
+              onClick={handleApplyCoverTitle}
+              className="px-4 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase tracking-[0.18em] flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              {titleSavedFeedback ? <Check size={12} /> : <Type size={12} />}
+              <span>{titleSavedFeedback ? 'Title Applied' : 'Apply Title to Zine'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 3:4 US Poster Monograph Frame */}
       <div
         className="relative w-full bg-[#FAF8F5] text-[#171413] shadow-xl border border-[#E5E0D8] overflow-hidden flex flex-col font-serif select-none"
         style={{ aspectRatio: '3 / 4' }}
       >
         {/* Top Watermark & Crosshair Header */}
-        <div className="w-full px-8 pt-5 pb-2 flex items-center justify-between border-b border-[#EAE4DC]/60 text-[10px] tracking-[0.35em] text-[#78716C] font-mono">
+        <div className="w-full px-6 sm:px-8 pt-4 pb-2 flex items-center justify-between border-b border-[#EAE4DC]/70 text-[10px] tracking-[0.35em] text-[#78716C] font-mono">
           <div className="flex items-center gap-2">
             <span>{composite.headerWatermark || 'M I M I : : Y O U'}</span>
           </div>
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={() => setShowEmbedModal(true)}
               className="hover:text-[#171413] transition-colors cursor-pointer text-[9px] tracking-wider uppercase border-b border-[#78716C]/40 hover:border-[#171413]"
               title="Get external embed code"
@@ -207,30 +416,47 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
               className="w-full h-full object-cover object-center filter grayscale contrast-[1.08] brightness-[0.98]"
             />
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-[#78716C]">
-              <span className="text-3xl font-light italic mb-2">{displayTitle}</span>
-              <span className="text-xs font-mono tracking-widest uppercase">Archival Stand Plate 00</span>
+            <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-[#57534E]">
+              <EditorialZineMasthead
+                title={displayTitle}
+                subtitle={displaySubtitle || undefined}
+                style={activeTitleStyle}
+                tone={zineTone}
+                issueNumber={issueNumeral}
+                variant="cover-poster"
+                align="center"
+                as="h2"
+              />
+              <span className="text-[10px] font-mono tracking-[0.28em] uppercase text-[#78716C] mt-4">
+                Archival Stand Plate 00
+              </span>
             </div>
           )}
 
           {/* Stand Media Swap Trigger */}
-          <button
-            type="button"
-            onClick={() => mediaFileInputRef.current?.click()}
-            title="Update Stand Media Specimen"
-            className="absolute top-4 right-14 opacity-0 group-hover:opacity-100 bg-black/75 hover:bg-black text-white px-2.5 py-1 rounded-md text-[9px] font-mono uppercase tracking-wider flex items-center gap-1 transition-all shadow-md cursor-pointer z-10"
-          >
-            <Upload size={10} />
-            <span>Update Stand Media</span>
-          </button>
+          {onUpdateCoverMediaUrl && (
+            <button
+              type="button"
+              onClick={() => mediaFileInputRef.current?.click()}
+              title="Update Stand Media Specimen"
+              className="absolute top-4 right-14 opacity-0 group-hover:opacity-100 bg-black/75 hover:bg-black text-white px-2.5 py-1 rounded-md text-[9px] font-mono uppercase tracking-wider flex items-center gap-1 transition-all shadow-md cursor-pointer z-10"
+            >
+              <Upload size={10} />
+              <span>Update Stand Media</span>
+            </button>
+          )}
 
           {/* Corner Crosshairs */}
-          <div className="absolute top-4 left-4 text-[#A8A29E]/70 font-mono text-[9px] pointer-events-none">⌜ 00.1</div>
-          <div className="absolute top-4 right-4 text-[#A8A29E]/70 font-mono text-[9px] pointer-events-none">00.2 ⌝</div>
+          <div className="absolute top-4 left-4 text-[#A8A29E]/70 font-mono text-[9px] pointer-events-none">
+            ⌜ 00.1
+          </div>
+          <div className="absolute top-4 right-4 text-[#A8A29E]/70 font-mono text-[9px] pointer-events-none">
+            00.2 ⌝
+          </div>
         </div>
 
         {/* AUDIO EMBED STRIP: Connected directly to Zine's Lyria Jingle and Mimi Transmission */}
-        <div className="w-full bg-[#0F172A] text-white px-5 py-3 border-y border-[#1E293B] space-y-2">
+        <div className="w-full bg-[#0F172A] text-white px-5 py-2.5 border-y border-[#1E293B] space-y-2">
           {/* Channel Selector Header */}
           <div className="flex flex-wrap items-center justify-between text-[8.5px] font-mono tracking-[0.2em] text-[#94A3B8] uppercase">
             <div className="flex items-center gap-2">
@@ -276,7 +502,7 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
           <div className="flex items-center gap-3.5">
             {/* Specimen Thumbnail */}
             <div
-              className="w-10 h-10 rounded bg-[#1E293B] overflow-hidden flex-shrink-0 border border-[#334155] relative group cursor-pointer"
+              className="w-9 h-9 rounded bg-[#1E293B] overflow-hidden flex-shrink-0 border border-[#334155] relative group cursor-pointer"
               onClick={onOpenSpecimen}
               title="Inspect anchored specimen"
             >
@@ -289,7 +515,9 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <div className="w-full h-full flex items-center justify-center text-[10px] text-[#94A3B8]">♫</div>
+                <div className="w-full h-full flex items-center justify-center text-[10px] text-[#94A3B8]">
+                  ♫
+                </div>
               )}
             </div>
 
@@ -397,20 +625,26 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
           </div>
         </div>
 
-        {/* Title, Year & Provenance Block */}
-        <div className="w-full px-8 py-5 border-t border-[#EAE4DC] flex flex-col justify-between">
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-light italic text-[#171413] tracking-tight leading-tight">
-              {displayTitle}
-            </h2>
-            <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#78716C] mt-1.5">
+        {/* Editorial Masthead Title, Year & Provenance Block */}
+        <div className="w-full px-6 sm:px-8 py-5 border-t border-[#EAE4DC] flex flex-col justify-between text-[#171413]">
+          <div className="space-y-1.5">
+            <EditorialZineMasthead
+              title={displayTitle}
+              subtitle={displaySubtitle || undefined}
+              style={activeTitleStyle}
+              tone={zineTone}
+              issueNumber={issueNumeral}
+              variant="cover-poster"
+              as="h2"
+            />
+            <p className="text-[10px] font-mono uppercase tracking-[0.22em] text-[#78716C] pt-1">
               {composite.provenanceTombstone?.classificationCode || 'Autumn 2026'}
             </p>
           </div>
 
-          <div className="flex items-end justify-between pt-4 mt-2 border-t border-[#EAE4DC]/50">
-            <span className="text-5xl font-mono font-light text-[#171413] leading-none">
-              {composite.provenanceTombstone?.caseCitation?.match(/\d+/)?.[0] || '01'}
+          <div className="flex items-end justify-between pt-3.5 mt-2 border-t border-[#EAE4DC]/60">
+            <span className="text-4xl sm:text-5xl font-mono font-light text-[#171413] leading-none">
+              {issueNumeral}
             </span>
             <span className="text-[9px] font-mono tracking-[0.3em] text-[#A8A29E] uppercase">
               M I M I : : Y O U
@@ -452,7 +686,7 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
               <button
                 type="button"
                 onClick={() => setShowEmbedModal(false)}
-                className="text-nous-subtle hover:text-nous-text"
+                className="text-nous-subtle hover:text-nous-text cursor-pointer"
               >
                 ✕
               </button>

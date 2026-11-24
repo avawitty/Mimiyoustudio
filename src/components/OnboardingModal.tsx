@@ -481,12 +481,12 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
                         <div className="font-sans text-xs font-semibold text-nous-text">
                           {committedCharacter
                             ? committedCharacter.displayName
-                            : 'Doll Cabinet Studio (Optional)'}
+                            : 'Doll Suite Likeness (Optional)'}
                         </div>
                         <p className="font-sans text-xs text-nous-subtle leading-relaxed">
                           {committedCharacter
-                            ? 'Sculpted character linked to your profile and Doll Cabinet.'
-                            : 'Sculpt a Porcelain & Micro-Mosaic character anchor now, or skip and open it anytime from Identity Vault after signing in.'}
+                            ? 'Confirmed shareable likeness saved to your Doll Cabinet for zines and image generations.'
+                            : 'Confirm a shareable doll likeness image for zines, image generations, and your Doll Cabinet—or skip and set it up anytime in Identity Vault.'}
                         </p>
                       </>
                     )}
@@ -537,8 +537,8 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
                   <div className="pt-2 border-t border-nous-border/60 flex items-center justify-between gap-3">
                     <span className="font-serif italic text-xs text-nous-subtle">
                       {committedCharacter
-                        ? 'Saved in local Doll Cabinet'
-                        : 'Preserves your own portrait offline or via Studio AI'}
+                        ? 'Confirmed & saved in your Doll Cabinet'
+                        : 'Shareable character reference for zines & image gens'}
                     </span>
                     <button
                       type="button"

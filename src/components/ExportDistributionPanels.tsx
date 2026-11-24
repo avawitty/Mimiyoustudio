@@ -43,15 +43,26 @@ import {
 
 interface LinkPublisherProps {
   manifest: PublicationEditionManifest;
+  isPersisted?: boolean;
+  isPublishing?: boolean;
+  publishStatusNote?: string | null;
+  publishError?: string | null;
   onPublishLink: (
     visibility: PublicationVisibility,
     options?: { allowComments: boolean; allowDownload: boolean }
   ) => void;
-  onOpenReaderView?: () => void;
+  onOpenReaderView?: (
+    visibility?: PublicationVisibility,
+    options?: { allowComments: boolean; allowDownload: boolean }
+  ) => void;
 }
 
 export const LinkPublisher: React.FC<LinkPublisherProps> = ({
   manifest,
+  isPersisted = false,
+  isPublishing = false,
+  publishStatusNote = null,
+  publishError = null,
   onPublishLink,
   onOpenReaderView,
 }) => {
@@ -64,28 +75,44 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
   const [allowDownload, setAllowDownload] = useState<boolean>(
     manifest.allowDownload ?? true
   );
-  const [copied, setCopied] = useState(false);
+  const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
 
   const canonicalSlug = manifest.slug || manifest.zineId || manifest.editionId || 'edition';
+  const shareToken = manifest.shareToken || `shr_${manifest.zineId || manifest.editionId}`;
+  const liveRoutePath =
+    visibility === 'private'
+      ? `/#zine/${manifest.zineId || manifest.editionId}`
+      : visibility === 'public'
+      ? `/z/${canonicalSlug}`
+      : `/s/${shareToken}`;
+
   const canonicalMimiUrl =
     visibility === 'public'
       ? `https://www.mimi.you/z/${canonicalSlug}`
-      : `https://www.mimi.you/s/${manifest.shareToken || 'tok_edition'}`;
+      : `https://www.mimi.you/s/${shareToken}`;
 
-  const localPreviewUrl =
-    typeof window !== 'undefined'
-      ? visibility === 'public'
-        ? `${window.location.origin}/z/${canonicalSlug}`
-        : `${window.location.origin}/s/${manifest.shareToken || `shr_${manifest.zineId || manifest.editionId}`}`
-      : canonicalMimiUrl;
+  const runtimeOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://www.mimi.you';
+  const liveShareUrl = `${runtimeOrigin}${liveRoutePath}`;
+  const isDifferentHost = !runtimeOrigin.includes('mimi.you');
+  const isActiveVisibilityPublished =
+    isPersisted && manifest.visibility === visibility && visibility !== 'private';
+
+  const handleCopyLiveUrlOnly = async () => {
+    if (visibility === 'private') return;
+    try {
+      await navigator.clipboard?.writeText(liveShareUrl);
+      setCopiedLiveUrl(true);
+      setTimeout(() => setCopiedLiveUrl(false), 2200);
+    } catch {
+      // Clipboard blocked
+    }
+  };
 
   const handlePublishAndCopy = () => {
     onPublishLink(visibility, { allowComments, allowDownload });
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(localPreviewUrl).catch(() => {});
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    }
   };
 
   return (
@@ -93,7 +120,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
       <div className="flex items-start justify-between gap-3">
         <div>
           <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold block">
-            MIMI::YOU / PUBLICATION CONTROL
+            MIMI::YOU · PUBLICATION CONTROL
           </span>
           <h4 className="font-serif italic text-xl text-nous-text">
             Shareable Zine Edition Link
@@ -199,7 +226,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
             onChange={(e) => setAllowComments(e.target.checked)}
             className="accent-[#109E6C]"
           />
-          <span>Allow reader comments & voice memos</span>
+          <span>Allow reader comments &amp; voice memos</span>
         </label>
 
         <label className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer">
@@ -213,36 +240,87 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
         </label>
       </div>
 
-      {/* Canonical URL Preview */}
-      <div className="p-3.5 rounded-xl border border-nous-border bg-nous-panel space-y-1.5">
-        <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
-          <span>CANONICAL PUBLICATION ROUTE</span>
-          <span className="text-[#0D7A53] font-bold">{visibility.toUpperCase()}</span>
+      {/* Live Share URL Preview */}
+      <div className="p-3.5 rounded-xl border border-nous-border bg-nous-panel space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+          <span>
+            {visibility === 'private'
+              ? 'STUDIO AUTHOR ROUTE'
+              : isActiveVisibilityPublished
+              ? 'LIVE SHAREABLE LINK · ACTIVE'
+              : 'SHARE LINK PREVIEW · PUBLISH TO ACTIVATE'}
+          </span>
+          <span
+            className={`font-bold ${
+              isActiveVisibilityPublished ? 'text-[#0D7A53]' : 'text-nous-subtle'
+            }`}
+          >
+            {visibility.toUpperCase()}
+          </span>
         </div>
-        <div className="font-mono text-xs text-nous-text break-all font-semibold">
-          {canonicalMimiUrl}
+
+        <div className="flex items-center gap-2">
+          <div
+            data-testid="live-share-url-preview"
+            className="flex-1 min-w-0 font-mono text-xs text-nous-text break-all font-semibold select-all"
+          >
+            {liveShareUrl}
+          </div>
+          {isActiveVisibilityPublished && (
+            <button
+              type="button"
+              onClick={handleCopyLiveUrlOnly}
+              className="px-2.5 py-1.5 rounded-lg border border-nous-border bg-nous-surface hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-wider text-nous-text flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              {copiedLiveUrl ? <Check size={11} className="text-[#109E6C]" /> : <Copy size={11} />}
+              <span>{copiedLiveUrl ? 'Copied' : 'Copy'}</span>
+            </button>
+          )}
         </div>
-        <div className="font-mono text-[10px] text-nous-subtle break-all">
-          Preview Route: {localPreviewUrl}
-        </div>
+
+        {isDifferentHost && visibility !== 'private' && (
+          <div className="font-mono text-[10px] text-nous-subtle break-all">
+            Canonical slug: {canonicalMimiUrl}
+          </div>
+        )}
+
+        {publishStatusNote && (
+          <div className="font-sans text-xs text-[#0D7A53] dark:text-emerald-400 flex items-center gap-1.5 pt-1">
+            <CheckCircle2 size={13} className="shrink-0" />
+            <span>{publishStatusNote}</span>
+          </div>
+        )}
+        {publishError && (
+          <div className="font-sans text-xs text-amber-700 dark:text-amber-300 pt-1">
+            {publishError}
+          </div>
+        )}
       </div>
 
       {/* Action Buttons */}
       <div className="flex flex-col sm:flex-row gap-2.5">
         <button
           type="button"
+          disabled={isPublishing}
           onClick={handlePublishAndCopy}
-          className="flex-1 py-3 px-4 rounded-full bg-nous-text text-nous-base font-sans text-xs font-bold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity shadow-2xs"
+          className="flex-1 py-3 px-4 rounded-full bg-nous-text text-nous-base font-sans text-xs font-bold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity shadow-2xs cursor-pointer disabled:opacity-50"
         >
-          {copied ? (
+          {isPublishing ? (
+            <span>PUBLISHING…</span>
+          ) : visibility === 'private' ? (
             <>
-              <Check size={14} className="text-[#109E6C]" />
-              <span>LINK PUBLISHED & COPIED</span>
+              <Lock size={14} />
+              <span>SET PRIVATE &amp; REVOKE LINKS</span>
+            </>
+          ) : isActiveVisibilityPublished ? (
+            <>
+              <Share2 size={14} />
+              <span>UPDATE &amp; COPY LIVE LINK</span>
             </>
           ) : (
             <>
               <Share2 size={14} />
-              <span>PUBLISH & COPY LINK</span>
+              <span>PUBLISH &amp; COPY LINK</span>
             </>
           )}
         </button>
@@ -250,13 +328,13 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
         {onOpenReaderView && (
           <button
             type="button"
-            onClick={() => {
-              onPublishLink(visibility, { allowComments, allowDownload });
-              onOpenReaderView();
-            }}
-            className="py-3 px-5 rounded-full border border-[#109E6C] bg-[#E6F7F0] text-[#0D7A53] font-sans text-xs font-bold uppercase tracking-[0.18em] flex items-center justify-center gap-1.5 hover:bg-[#109E6C] hover:text-white transition-colors"
+            disabled={isPublishing}
+            onClick={() => onOpenReaderView(visibility, { allowComments, allowDownload })}
+            className="py-3 px-5 rounded-full border border-[#109E6C] bg-[#E6F7F0] text-[#0D7A53] font-sans text-xs font-bold uppercase tracking-[0.18em] flex items-center justify-center gap-1.5 hover:bg-[#109E6C] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
           >
-            <span>OPEN READER VIEW</span>
+            <span>
+              {isActiveVisibilityPublished ? 'OPEN LIVE READER' : 'PUBLISH & OPEN READER'}
+            </span>
             <ExternalLink size={13} />
           </button>
         )}

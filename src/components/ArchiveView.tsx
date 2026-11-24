@@ -21,8 +21,10 @@ import {
   updateLocalSpecimen,
   deleteLocalSpecimen,
   getLocalDolls,
-  saveLocalDoll,
+  saveLocalDollWithResult,
+  DOLL_CABINET_UPDATED_EVENT,
 } from '../services/localArchive';
+import { compressLikenessImageDataUrl } from '../services/characterPipeline';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
 import {
   computeCryptographicLedger,
@@ -75,9 +77,9 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   onSelectZine,
   onLaunchScry,
 }) => {
-  const { user } = useUser();
+  const { user, profile } = useUser();
   const { currentPalette } = useTheme();
-  const uid = user?.uid || 'ghost_user';
+  const uid = user?.uid || profile?.uid || 'ghost_user';
   const [activeTab, setActiveTab] = useState<
     'pocket' | 'issues' | 'anchors' | 'specimens' | 'dolls'
   >('pocket');
@@ -129,6 +131,8 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   const [newDollDossier, setNewDollDossier] = useState('');
   const [newDollPortraitUrl, setNewDollPortraitUrl] = useState('');
   const [isBioMergeOpen, setIsBioMergeOpen] = useState(false);
+  const [dollSaveNotice, setDollSaveNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [authorizedFriendsDraft, setAuthorizedFriendsDraft] = useState('');
   const newDollFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -138,7 +142,50 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
 
     const loadedDolls = getLocalDolls(uid);
     setDolls(loadedDolls);
+    setSelectedDoll((prev) => {
+      if (prev && loadedDolls.some((d) => d.id === prev.id)) {
+        return loadedDolls.find((d) => d.id === prev.id) || prev;
+      }
+      return loadedDolls[0] || null;
+    });
   }, [uid]);
+
+  useEffect(() => {
+    const handleDollsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ uid?: string; dollId?: string }>).detail;
+      const reloaded = getLocalDolls(uid);
+      setDolls(reloaded);
+      if (detail?.dollId) {
+        const matched = reloaded.find((d) => d.id === detail.dollId);
+        if (matched) {
+          setSelectedDoll(matched);
+          return;
+        }
+      }
+      setSelectedDoll((prev) => {
+        if (prev && reloaded.some((d) => d.id === prev.id)) {
+          return reloaded.find((d) => d.id === prev.id) || prev;
+        }
+        return reloaded[0] || null;
+      });
+    };
+
+    window.addEventListener(DOLL_CABINET_UPDATED_EVENT, handleDollsUpdated);
+    return () => {
+      window.removeEventListener(DOLL_CABINET_UPDATED_EVENT, handleDollsUpdated);
+    };
+  }, [uid]);
+
+  useEffect(() => {
+    if (!selectedDoll) {
+      setAuthorizedFriendsDraft('');
+      return;
+    }
+    const policy = extractDollLikenessUsagePolicy(selectedDoll);
+    setAuthorizedFriendsDraft(
+      (policy.authorizedFriendHandles || []).map((h) => `@${h}`).join(', ')
+    );
+  }, [selectedDoll?.id, selectedDoll?.updatedAt]);
 
   const handleCopyStarTag = (tag: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -379,8 +426,9 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
     }
   };
 
-  const handleSaveNewDoll = () => {
+  const handleSaveNewDoll = async () => {
     if (!newDollName.trim()) return;
+    setDollSaveNotice(null);
     const now = Date.now();
     const traits = newDollTraits
       .split(',')
@@ -390,6 +438,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
       newDollStarTag.trim() || newDollName.trim(),
       `doll_${now}`
     );
+
+    const compactPortrait = newDollPortraitUrl
+      ? await compressLikenessImageDataUrl(newDollPortraitUrl, 900, 0.82)
+      : undefined;
 
     const created: DollRecord = {
       id: `doll_${now}`,
@@ -403,59 +455,72 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
       name: newDollName.trim(),
       starTag,
       aliases: [newDollName.trim(), starTag],
-      canonicalPortraitUrl: newDollPortraitUrl || undefined,
-      additionalReferences: newDollPortraitUrl ? [newDollPortraitUrl] : [],
+      canonicalPortraitUrl: compactPortrait,
+      additionalReferences: compactPortrait ? [compactPortrait] : [],
       appearanceTraits:
         traits.length > 0
           ? traits
-          : ['Distinctive editorial persona', 'Architectural stance'],
+          : ['Confirmed likeness reference', 'Consistent face & silhouette'],
       narrativeDossier:
         newDollDossier.trim() ||
-        'A sovereign character dossier calibrated for zine world-building.',
-      personalityAndVoiceNotes: 'Calm, observant, precise.',
+        'Confirmed character likeness saved to the Doll Cabinet for zines and image generations.',
+      personalityAndVoiceNotes: 'Confirmed character reference.',
       passport: {
         specimenId: `spec_doll_${now}`,
-        canonicalTitle: `${newDollName.trim()} // Passport`,
-        description: 'Approved reference identity package for character compositions.',
+        canonicalTitle: `${newDollName.trim()} — Likeness Reference`,
+        description: 'Confirmed shareable likeness reference for zines and image generations.',
         assetType: 'doll',
         rightsStatus: 'original_user_creation',
-        creatorAttribution: 'Curatorial Studio // User Created',
+        creatorAttribution: 'Doll Cabinet · User Confirmed',
         usagePermissions: {
           allowAnalysis: true,
           allowImageGeneration: true,
           allowPublication: true,
           allowLikenessUse: true,
+          allowProfileAvatar: false,
+          friendAccessMode: 'private_only',
         },
         createdAt: now,
         approvedAttributes: [
-          'Portrait',
-          'Appearance traits',
-          'Narrative dossier',
-          'Permissions',
+          'Confirmed likeness portrait',
+          'Visual traits',
+          'Zine & image reference permissions',
         ],
       },
       ledger: computeCryptographicLedger({
         id: `doll_${now}`,
         starTag,
         title: newDollName.trim(),
-        category: 'Character Doll',
+        category: 'Confirmed Doll Likeness',
         description: newDollDossier.trim(),
-        assetPayload: newDollPortraitUrl,
+        assetPayload: compactPortrait || '',
         timestampMs: now,
         isApproved: true,
       }),
-      identityConsistencyStrength: 90,
-      negativeConstraints: ['No cartoon caricature', 'No low quality rendering'],
+      identityConsistencyStrength: 92,
+      negativeConstraints: ['No caricature distortion', 'Preserve likeness fidelity'],
     };
 
-    const updated = saveLocalDoll(created, uid);
+    const { dolls: updated, writeResult } = saveLocalDollWithResult(created, uid);
+    if (!writeResult.ok) {
+      setDollSaveNotice({
+        tone: 'error',
+        text: `Could not save to Doll Cabinet (${writeResult.error?.reason || 'storage_full'}). Try a smaller image.`,
+      });
+      return;
+    }
+
     setDolls(updated);
-    setSelectedDoll(created);
+    setSelectedDoll(updated.find((d) => d.id === created.id) || created);
     setNewDollName('');
     setNewDollStarTag('');
     setNewDollTraits('');
     setNewDollDossier('');
     setNewDollPortraitUrl('');
+    setDollSaveNotice({
+      tone: 'ok',
+      text: `Saved "${created.name}" (${starTag}) to your Doll Cabinet.`,
+    });
   };
 
   const atelierSubTabs = [
@@ -572,32 +637,53 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
         />
       )}
 
-      {/* TAB DOLLS: DOLL CABINET & PASSPORT REGISTRY */}
+      {/* TAB DOLLS: DOLL CABINET & CONFIRMED LIKENESS REGISTRY */}
       {activeTab === 'dolls' && (
         <div className="space-y-8 animate-in fade-in duration-150">
           <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-nous-border pb-5">
             <div className="space-y-1.5">
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold">
-                DOLL CABINET · LIKENESS USAGE PASSPORTS & *TAG REFERENCE PACKAGES
+              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#109E6C] font-semibold">
+                DOLL CABINET · CONFIRMED SHAREABLE LIKENESSES
               </span>
               <h2 className="font-serif italic text-4xl text-nous-text">
                 Doll Cabinet
               </h2>
-              <p className="font-serif italic text-base text-nous-subtle max-w-2xl">
-                Register authorized likeness specimens with explicit <code className="font-mono text-xs text-[#0D7A53]">*name-tag</code> identifiers and opt-in friend likeness permissions for Studio plates. Cabinet dolls stay separate from your account profile picture.
+              <p className="font-sans text-sm text-nous-subtle max-w-2xl leading-relaxed">
+                Store confirmed doll likeness images to reference in zines and image generations using their <code className="font-mono text-xs text-[#0D7A53] dark:text-[#109E6C]">*name-tag</code>, and optionally share them so approved friends can include your likeness in theirs. Saved likenesses stay separate from your account profile picture.
               </p>
             </div>
             <button
               type="button"
               data-testid="open-doll-suite-likeness-btn"
               onClick={() => setIsBioMergeOpen(true)}
-              className="px-5 py-2.5 rounded-full text-white font-sans text-xs font-bold uppercase tracking-[0.18em] flex items-center gap-2 shadow-md shrink-0 cursor-pointer"
+              className="px-5 py-2.5 rounded-full text-white font-sans text-xs font-semibold flex items-center gap-2 shadow-sm shrink-0 cursor-pointer hover:opacity-95 transition-opacity"
               style={{ backgroundColor: currentPalette.accent }}
             >
               <Sparkles size={13} />
-              <span>Register Likeness Doll</span>
+              <span>Open Doll Suite</span>
             </button>
           </header>
+
+          {dollSaveNotice && (
+            <div
+              role="status"
+              className={`rounded-2xl border px-4 py-3 text-xs font-sans flex items-center justify-between gap-3 ${
+                dollSaveNotice.tone === 'error'
+                  ? 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300'
+                  : 'border-[#109E6C]/40 bg-[#109E6C]/10 text-[#0D7A53] dark:text-[#5eead4]'
+              }`}
+            >
+              <span>{dollSaveNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => setDollSaveNotice(null)}
+                aria-label="Dismiss notice"
+                className="opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
 
           {horizontalTagBar}
 
@@ -744,30 +830,31 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
               </div>
             </div>
 
-            {/* Right Column: Selected Doll Passport Inspector */}
+            {/* Right Column: Selected Confirmed Likeness Inspector */}
             <div className="lg:col-span-7">
               {selectedDoll ? (
-                <div className="mimi-card p-6 sm:p-10 space-y-6 shadow-sm">
-                  {/* Passport Header */}
+                <div className="mimi-card p-6 sm:p-8 space-y-6 shadow-sm">
+                  {/* Inspector Header */}
                   <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-nous-border pb-5">
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-4 min-w-0">
                       {selectedDoll.canonicalPortraitUrl ? (
                         <img
                           src={selectedDoll.canonicalPortraitUrl}
                           alt={selectedDoll.name}
-                          className="w-20 h-20 rounded-2xl object-cover border border-nous-border shadow-xs shrink-0"
+                          className="w-16 h-16 rounded-2xl object-cover border border-nous-border shadow-xs shrink-0"
                         />
                       ) : (
-                        <div className="w-20 h-20 rounded-2xl bg-nous-panel border border-nous-border flex items-center justify-center shrink-0">
-                          <User size={28} className="text-[#109E6C]" />
+                        <div className="w-16 h-16 rounded-2xl bg-nous-panel border border-nous-border flex items-center justify-center shrink-0">
+                          <User size={24} className="text-[#109E6C]" />
                         </div>
                       )}
 
-                      <div className="space-y-1">
+                      <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold">
-                            DOLL PASSPORT · {selectedDoll.passport?.specimenId || 'CHARACTER 001'}
+                          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C] font-semibold">
+                            Confirmed Likeness
                           </span>
+                          <span className="text-nous-subtle">·</span>
                           <button
                             type="button"
                             onClick={() =>
@@ -775,22 +862,32 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                                 formatStarTag(selectedDoll.starTag || selectedDoll.name)
                               )
                             }
-                            className="px-2.5 py-0.5 rounded-full bg-[#E6F7F0] border border-[#109E6C]/40 text-[#0D7A53] font-mono text-[10px] font-bold flex items-center gap-1 hover:bg-[#109E6C] hover:text-white transition-colors"
+                            className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#0D7A53] dark:text-[#109E6C] hover:underline cursor-pointer"
+                            title="Copy shareable *tag"
                           >
                             <span>{formatStarTag(selectedDoll.starTag || selectedDoll.name)}</span>
-                            <Copy size={10} />
+                            {copiedStarTag ===
+                            formatStarTag(selectedDoll.starTag || selectedDoll.name) ? (
+                              <Check size={11} />
+                            ) : (
+                              <Copy size={11} />
+                            )}
                           </button>
                         </div>
-                        <h3 className="font-serif italic text-3xl text-nous-text">
+                        <h3 className="font-serif italic text-3xl text-nous-text truncate">
                           {selectedDoll.name}
                         </h3>
-                        <p className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                          CONSISTENCY STRENGTH: {selectedDoll.identityConsistencyStrength}%
-                        </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setIsBioMergeOpen(true)}
+                        className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-text font-sans text-xs font-medium hover:border-nous-text transition-colors cursor-pointer"
+                      >
+                        Edit in Doll Suite
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -798,88 +895,136 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                             formatStarTag(selectedDoll.starTag || selectedDoll.name)
                           )
                         }
-                        className="px-3.5 py-1.5 rounded-xl bg-[#141413] text-white font-mono text-[10px] uppercase font-bold tracking-wider flex items-center gap-1.5"
+                        className="px-3.5 py-2 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
                       >
-                        <span>Use *Tag in Studio</span>
-                        <ArrowUpRight size={12} />
+                        <span>Use in Studio</span>
+                        <ArrowUpRight size={13} />
                       </button>
                     </div>
                   </div>
 
-                  {/* Appearance Traits */}
-                  <div className="space-y-2">
-                    <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-nous-subtle font-bold block">
-                      APPROVED VISUAL & APPEARANCE TRAITS
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {selectedDoll.appearanceTraits.map((trait, idx) => (
-                        <span
-                          key={idx}
-                          className="px-3 py-1 rounded-full bg-nous-panel border border-nous-border font-sans text-xs text-nous-text shadow-2xs"
-                        >
-                          {trait}
-                        </span>
-                      ))}
+                  {/* Confirmed Portrait Reference */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle font-semibold">
+                        Confirmed Likeness Reference
+                      </span>
+                      <span className="font-sans text-xs text-nous-subtle">
+                        Used when <code className="font-mono text-[11px] text-[#0D7A53] dark:text-[#109E6C]">{formatStarTag(selectedDoll.starTag || selectedDoll.name)}</code> is tagged in zines or image gens
+                      </span>
                     </div>
+
+                    {selectedDoll.baseDollUrl &&
+                    selectedDoll.canonicalPortraitUrl &&
+                    selectedDoll.baseDollUrl !== selectedDoll.canonicalPortraitUrl ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="p-3 rounded-2xl bg-nous-panel border border-nous-border space-y-2">
+                          <div className="flex items-center justify-between text-[10px] font-mono text-nous-subtle uppercase tracking-wider">
+                            <span>Confirmed Likeness</span>
+                            <span className="text-[#0D7A53] dark:text-[#109E6C] font-semibold">Primary</span>
+                          </div>
+                          <div className="aspect-[3/4] rounded-xl overflow-hidden border border-nous-border bg-nous-base">
+                            <img
+                              src={selectedDoll.canonicalPortraitUrl}
+                              alt={`${selectedDoll.name} confirmed likeness`}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-2xl bg-nous-panel border border-nous-border space-y-2">
+                          <div className="flex items-center justify-between text-[10px] font-mono text-nous-subtle uppercase tracking-wider">
+                            <span>Source Photo</span>
+                            <span>Alternate</span>
+                          </div>
+                          <div className="aspect-[3/4] rounded-xl overflow-hidden border border-nous-border bg-nous-base">
+                            <img
+                              src={selectedDoll.baseDollUrl}
+                              alt={`${selectedDoll.name} source photo`}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
+                        <div className="sm:col-span-5 aspect-[3/4] rounded-2xl overflow-hidden border border-nous-border bg-nous-panel">
+                          {selectedDoll.canonicalPortraitUrl || selectedDoll.baseDollUrl ? (
+                            <img
+                              src={selectedDoll.canonicalPortraitUrl || selectedDoll.baseDollUrl}
+                              alt={`${selectedDoll.name} confirmed likeness`}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center text-nous-subtle gap-2 p-4 text-center">
+                              <User size={28} />
+                              <span className="font-sans text-xs">No portrait uploaded yet</span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="sm:col-span-7 space-y-4">
+                          {selectedDoll.narrativeDossier && (
+                            <div className="space-y-1.5">
+                              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle font-semibold block">
+                                Reference Notes
+                              </span>
+                              <p className="font-serif italic text-base text-nous-text leading-relaxed">
+                                {selectedDoll.narrativeDossier}
+                              </p>
+                            </div>
+                          )}
+
+                          {selectedDoll.appearanceTraits.length > 0 && (
+                            <div className="space-y-1.5">
+                              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle font-semibold block">
+                                Visual Traits to Preserve
+                              </span>
+                              <p className="font-sans text-sm text-nous-text leading-relaxed">
+                                {selectedDoll.appearanceTraits.join(' · ')}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Dual Character Visual Anchors: Base Doll + Code Doll */}
-                  {(selectedDoll.baseDollUrl || selectedDoll.characterMeta) && (
-                    <div className="space-y-3 pt-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold block">
-                          LIKENESS REFERENCE ANCHORS · PERMANENT CABINET PACKAGE
+                  {/* Visual Traits (shown when dual-card layout is active) */}
+                  {selectedDoll.baseDollUrl &&
+                    selectedDoll.canonicalPortraitUrl &&
+                    selectedDoll.baseDollUrl !== selectedDoll.canonicalPortraitUrl &&
+                    selectedDoll.appearanceTraits.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle font-semibold block">
+                          Visual Traits to Preserve
                         </span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#E6F7F0] text-[#0D7A53] font-mono text-[9px] font-bold">
-                          GHOST · TIER 01 ACCREDITED
-                        </span>
+                        <p className="font-sans text-sm text-nous-text leading-relaxed">
+                          {selectedDoll.appearanceTraits.join(' · ')}
+                        </p>
                       </div>
+                    )}
 
-                      <div className="grid grid-cols-2 gap-4">
-                        {/* Base Porcelain Reference */}
-                        <div className="p-3 rounded-2xl bg-nous-panel border border-nous-border space-y-2">
-                          <div className="flex items-center justify-between text-[9px] font-mono text-nous-subtle uppercase">
-                            <span>01 · BASE DOLL</span>
-                            <span className="text-[#0D7A53] font-bold">LOCKED ANCHOR</span>
-                          </div>
-                          <div className="aspect-[3/4] rounded-xl overflow-hidden border border-nous-border bg-[#F5F2EB]">
-                            <img
-                              src={selectedDoll.baseDollUrl || '/assets/aistudio/IMG_1857_42cc1508.jpeg'}
-                              alt="Base Doll Reference"
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                          <div className="text-[9.5px] font-mono text-nous-subtle">
-                            Finish: <strong className="text-nous-text uppercase">{selectedDoll.characterMeta?.style.finish || 'Porcelain'}</strong> · Bodice: <strong className="text-nous-text uppercase">{selectedDoll.characterMeta?.style.clothingTone || 'Ivory'}</strong>
-                          </div>
-                        </div>
-
-                        {/* Code Simulation Form */}
-                        <div className="p-3 rounded-2xl bg-nous-panel border border-nous-border space-y-2">
-                          <div className="flex items-center justify-between text-[9px] font-mono text-nous-subtle uppercase">
-                            <span>02 · CODE SIMULATION</span>
-                            <span className="text-[#109E6C] font-bold">CANONICAL FORM</span>
-                          </div>
-                          <div className="aspect-[3/4] rounded-xl overflow-hidden border border-nous-border bg-[#090C0B]">
-                            <img
-                              src={selectedDoll.canonicalPortraitUrl || '/assets/aistudio/IMG_5217_86e5678e.png'}
-                              alt="Code Simulation Doll"
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                          <div className="text-[9.5px] font-mono text-nous-subtle">
-                            Surface: <strong className="text-nous-text uppercase">Micro-Mosaic Tiles</strong> · Chamber: <strong className="text-nous-text uppercase">Infinity Stars</strong>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Likeness Usage & Friend Authorization (Separate from Account Profile Picture) */}
+                  {/* Sharing & Friend Access Controls */}
                   {(() => {
                     const activePolicy = extractDollLikenessUsagePolicy(selectedDoll);
 
-                    const handleToggleFriendAccess = (mode: 'private_only' | 'approved_friends') => {
+                    const persistPolicyUpdate = (
+                      mode: 'private_only' | 'approved_friends',
+                      handlesInput: string
+                    ) => {
+                      const parsedHandles = handlesInput
+                        .split(/[,\s]+/)
+                        .map((h) => h.trim().replace(/^@+/, '').toLowerCase())
+                        .filter(Boolean);
+
+                      const updatedPolicy = {
+                        ...activePolicy,
+                        allowProfileAvatar: false as const,
+                        friendAccessMode: mode,
+                        authorizedFriendHandles:
+                          mode === 'approved_friends' ? parsedHandles : [],
+                      };
+
                       const updated: DollRecord = {
                         ...selectedDoll,
                         updatedAt: Date.now(),
@@ -887,11 +1032,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                         characterMeta: selectedDoll.characterMeta
                           ? {
                               ...selectedDoll.characterMeta,
-                              likenessUsage: {
-                                ...activePolicy,
-                                allowProfileAvatar: false,
-                                friendAccessMode: mode,
-                              },
+                              likenessUsage: updatedPolicy,
                             }
                           : undefined,
                         passport: {
@@ -901,60 +1042,116 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                             allowLikenessUse: activePolicy.allowSelfGeneration,
                             allowProfileAvatar: false,
                             friendAccessMode: mode,
+                            authorizedFriendHandles:
+                              mode === 'approved_friends' ? parsedHandles : [],
                           },
                         },
                       };
-                      saveLocalDoll(updated, uid);
-                      setDolls(getLocalDolls(uid));
-                      setSelectedDoll(updated);
+                      const { dolls: refreshed, writeResult } = saveLocalDollWithResult(
+                        updated,
+                        uid
+                      );
+                      if (writeResult.ok) {
+                        setDolls(refreshed);
+                        setSelectedDoll(updated);
+                        setDollSaveNotice({
+                          tone: 'ok',
+                          text:
+                            mode === 'approved_friends'
+                              ? 'Updated sharing: approved friends can now reference this likeness in zines & image gens.'
+                              : 'Updated sharing: likeness is now private to your own zines & image gens.',
+                        });
+                      }
                     };
 
                     return (
-                      <div className="p-5 rounded-2xl bg-nous-panel border border-nous-border space-y-4 shadow-2xs">
+                      <div className="p-5 rounded-2xl bg-nous-panel border border-nous-border space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold">
-                            LIKENESS USAGE & FRIEND AUTHORIZATION
+                          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C] font-semibold">
+                            Zine &amp; Friend Sharing Permissions
                           </span>
-                          <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                          <span className="font-sans text-xs text-nous-subtle">
                             {describeLikenessUsageSummary(activePolicy)}
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-3">
                           <button
                             type="button"
                             data-testid="cabinet-friend-likeness-toggle"
                             onClick={() =>
-                              handleToggleFriendAccess(
+                              persistPolicyUpdate(
                                 activePolicy.friendAccessMode === 'approved_friends'
                                   ? 'private_only'
-                                  : 'approved_friends'
+                                  : 'approved_friends',
+                                authorizedFriendsDraft
                               )
                             }
-                            className={`px-3.5 py-2 rounded-xl border font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${
+                            className={`px-4 py-2 rounded-xl border font-sans text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
                               activePolicy.friendAccessMode === 'approved_friends'
-                                ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] font-semibold'
+                                ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-[#5eead4]'
                                 : 'border-nous-border bg-nous-surface text-nous-text hover:border-nous-text'
                             }`}
                           >
-                            <Lock size={12} />
+                            <Lock size={13} />
                             <span>
                               {activePolicy.friendAccessMode === 'approved_friends'
-                                ? 'Friend Likeness: Approved Friends'
-                                : 'Friend Likeness: Private Only'}
+                                ? 'Shared with Approved Friends'
+                                : 'Private Only — Click to Share with Friends'}
                             </span>
                           </button>
 
-                          <span className="font-sans text-[11px] text-nous-subtle">
-                            Likeness specimen for Studio &amp; approved friends only — does not alter your profile picture.
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyStarTag(
+                                formatStarTag(selectedDoll.starTag || selectedDoll.name)
+                              )
+                            }
+                            className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Copy size={12} />
+                            <span>
+                              {copiedStarTag ===
+                              formatStarTag(selectedDoll.starTag || selectedDoll.name)
+                                ? 'Copied *Tag'
+                                : `Copy ${formatStarTag(selectedDoll.starTag || selectedDoll.name)}`}
+                            </span>
+                          </button>
                         </div>
 
-                        {selectedDoll.narrativeDossier && (
-                          <p className="font-serif italic text-sm text-nous-subtle leading-relaxed border-t border-nous-border/70 pt-3">
-                            {selectedDoll.narrativeDossier}
-                          </p>
+                        {activePolicy.friendAccessMode === 'approved_friends' && (
+                          <div className="space-y-2 pt-2 border-t border-nous-border/70">
+                            <label className="block font-sans text-xs font-medium text-nous-text">
+                              Specific friend handles (optional — leave blank for all approved friends)
+                            </label>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <input
+                                type="text"
+                                value={authorizedFriendsDraft}
+                                onChange={(e) => setAuthorizedFriendsDraft(e.target.value)}
+                                placeholder="@claire, @julian"
+                                className="flex-1 rounded-xl bg-nous-base border border-nous-border px-3.5 py-2 font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  persistPolicyUpdate(
+                                    'approved_friends',
+                                    authorizedFriendsDraft
+                                  )
+                                }
+                                className="px-4 py-2 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 cursor-pointer shrink-0"
+                              >
+                                Save Handles
+                              </button>
+                            </div>
+                          </div>
                         )}
+
+                        <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                          Confirmed doll likenesses are used solely as character references for zines and image generations—they never replace your account profile picture.
+                        </p>
                       </div>
                     );
                   })()}
@@ -1929,6 +2126,12 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
             if (reloaded.length > 0) {
               setSelectedDoll(reloaded[0]);
             }
+          }}
+          onCommitCharacter={(saved) => {
+            setDollSaveNotice({
+              tone: 'ok',
+              text: `Confirmed likeness "${saved.displayName}" saved to your Doll Cabinet.`,
+            });
           }}
           onNavigateToCabinet={() => {
             setActiveTab('dolls');

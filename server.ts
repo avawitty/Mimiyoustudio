@@ -6250,22 +6250,53 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       if (!zine || !zine.id) {
         return res.status(400).json({ error: "Valid zine payload is required." });
       }
+      const existingRecord = persistedPublicationsById.get(zine.id);
       const slug = buildZineSlug(zine.title, zine.id, zine.slug);
-      const shareToken = `shr_${zine.id}`;
+      const shareToken = existingRecord?.publication?.shareToken || `shr_${zine.id}`;
+      const mergedAliasSet = new Set<string>();
+      if (Array.isArray(zine.slugAliases)) {
+        for (const a of zine.slugAliases) {
+          if (a && String(a).trim()) mergedAliasSet.add(String(a).trim());
+        }
+      }
+      if (Array.isArray(existingRecord?.zine?.slugAliases)) {
+        for (const a of existingRecord.zine.slugAliases) {
+          if (a && String(a).trim()) mergedAliasSet.add(String(a).trim());
+        }
+      }
+      if (existingRecord?.publication?.slug && existingRecord.publication.slug !== slug) {
+        mergedAliasSet.add(existingRecord.publication.slug);
+      }
+      if (existingRecord?.zine?.slug && existingRecord.zine.slug !== slug) {
+        mergedAliasSet.add(existingRecord.zine.slug);
+      }
+      const mergedSlugAliases = Array.from(mergedAliasSet).filter((a) => a !== slug);
+
       // Public Aperture: compile strict allowlist public-only projection before persisting
       const { zine: projectedZine, apertureReport } = projectPublicAperture(
-        { ...zine, slug },
+        {
+          ...zine,
+          slug,
+          ...(mergedSlugAliases.length > 0 ? { slugAliases: mergedSlugAliases } : {}),
+        },
         { visibility }
       );
       if (projectedZine?.content) {
         delete (projectedZine.content as any).editorialBaton;
         delete (projectedZine.content as any).usedContextReceipt;
       }
+      const livePath = visibility === "public" ? `/z/${slug}` : `/s/${shareToken}`;
+      const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+      const proto = forwardedProto || req.protocol || "https";
+      const host = req.get("host");
+      const runtimeOrigin = host ? `${proto}://${host}` : "https://www.mimi.you";
       const publication = {
         id: `pub_${zine.id}`,
         zineId: zine.id,
         slug,
         shareToken,
+        livePath,
+        liveUrl: `${runtimeOrigin}${livePath}`,
         canonicalUrl: `https://www.mimi.you/z/${slug}`,
         unlistedShareUrl: `https://www.mimi.you/s/${shareToken}`,
         visibility,
@@ -6285,9 +6316,14 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
   });
 
   app.get("/api/publications/:slugOrToken", (req, res) => {
-    const key = String(req.params.slugOrToken || "")
+    let key = String(req.params.slugOrToken || "")
       .replace(/^\/?(z|s)\//, "")
       .trim();
+    try {
+      key = decodeURIComponent(key);
+    } catch {
+      // Keep raw key if malformed
+    }
     if (!key) {
       return res.status(404).json({ error: "Published zine not found." });
     }
@@ -6845,6 +6881,46 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     }
   };
 
+  const injectUnlistedPublicationHead = (html: string, rawToken: string): string => {
+    const cleanToken = String(rawToken || "").trim();
+    const noIndexTag = `<meta name="robots" content="noindex, nofollow" />`;
+    if (!cleanToken) {
+      return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
+    }
+    const record =
+      publicZineStore.get(cleanToken) || publicZineStore.get(cleanToken.toLowerCase());
+    if (!record || record.publication?.visibility === "private") {
+      return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
+    }
+    const escapeAttr = (v: string) =>
+      String(v || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    const pageTitle = escapeAttr(`${record.zine?.title || "Shared Edition"} — mimi::you`);
+    const pageDesc = escapeAttr(
+      record.zine?.abstract ||
+        record.zine?.content?.oracular_mirror ||
+        "Shared editorial monograph on mimi::you."
+    );
+    const nextHtml = html
+      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${pageTitle}</title>`)
+      .replace(
+        /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+        `<meta property="og:title" content="${pageTitle}" />`
+      )
+      .replace(
+        /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+        `<meta name="description" content="${pageDesc}" />`
+      )
+      .replace(
+        /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+        `<meta property="og:description" content="${pageDesc}" />`
+      );
+    return nextHtml.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
+  };
+
   if (serveFrontend && process.env.NODE_ENV !== "production") {
     process.env.DISABLE_HMR = "true";
     const vitePromise = (async () => {
@@ -6868,6 +6944,17 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         const enriched = injectPublicPublicationHead(transformed, String(req.params.slug || ""));
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+      } catch (err) {
+        next(err);
+      }
+    });
+    app.get("/s/:token", async (req, res, next) => {
+      try {
+        const vite = await vitePromise;
+        const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const enriched = injectUnlistedPublicationHead(transformed, String(req.params.token || ""));
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
       } catch (err) {
         next(err);
@@ -6937,6 +7024,16 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
       try {
         const html = fs.readFileSync(indexPath, "utf8");
         const enriched = injectPublicPublicationHead(html, String(req.params.slug || ""));
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+      } catch {
+        res.sendFile(indexPath);
+      }
+    });
+    app.get("/s/:token", (req, res) => {
+      const indexPath = path.join(distPath, "index.html");
+      try {
+        const html = fs.readFileSync(indexPath, "utf8");
+        const enriched = injectUnlistedPublicationHead(html, String(req.params.token || ""));
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
       } catch {
         res.sendFile(indexPath);

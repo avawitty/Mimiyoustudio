@@ -19,6 +19,9 @@ import {
   TreatmentExecutionMode,
   TreatmentRecipe,
   TreatmentStudioScope,
+  EditorialTitleStyle,
+  PublicationStatus,
+  PublicationVisibility,
 } from '../types';
 import { BiosemioticsPlateComponent } from './BiosemioticsPlateComponent';
 import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
@@ -37,7 +40,11 @@ import {
   saveLocalZineRevisionCheckpoint,
   saveLocalAnchor,
   getZinePublication,
+  saveZinePublication,
+  saveZineLocally,
+  buildZineSlug,
 } from '../services/localArchive';
+import { projectPublicAperture } from '../utils/publicAperture';
 import { saveCheckpointWithControlledOverflow } from '../services/controlledOverflow';
 import { sanitizeZineProvenanceAndCitations } from '../utils/zineResearchIntelligence';
 import { buildArchetypeAnchorList } from '../utils/tombstoneAnchors';
@@ -68,6 +75,7 @@ import {
   Share2,
   Copy,
   FileText,
+  Type,
 } from 'lucide-react';
 import { exportZineAsPrintReadyPdf } from '../utils/exportUtils';
 import {
@@ -90,6 +98,11 @@ import {
 } from '../utils/celestialReadingEngine';
 import { isAuthorizedCelestialPlate } from '../utils/celestialProvider';
 import { CoverCompositeMonograph } from './CoverCompositeMonograph';
+import {
+  EditorialZineMasthead,
+  EDITORIAL_TITLE_STYLE_OPTIONS,
+  resolveEditorialTitleStyle,
+} from './EditorialZineMasthead';
 import { CulturalAtlasView } from './CulturalAtlasView';
 import { buildCoverCompositeMonograph, generateCulturalAtlasData } from '../utils/plateIntelligence';
 import { StructuredPlateEditorModal } from './StructuredPlateEditorModal';
@@ -859,15 +872,52 @@ export const AnalysisDisplay: React.FC<{
   const [musicUrl, setMusicUrl] = useState<string | null>(null);
   const [isSavedToPocket, setIsSavedToPocket] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<'idle' | 'shared' | 'copied'>('idle');
+  const [isPublishingShare, setIsPublishingShare] = useState(false);
   const [showSocialFallbackMenu, setShowSocialFallbackMenu] = useState(false);
+  const [publicationVersion, setPublicationVersion] = useState(0);
+
+  // Inline Cover Title & Masthead Composer state
+  const [showTitleComposer, setShowTitleComposer] = useState(false);
+  const [draftTitleText, setDraftTitleText] = useState(metadata.title);
+  const [draftSubtitleText, setDraftSubtitleText] = useState(metadata.subtitle || '');
+  const [draftTitleStyle, setDraftTitleStyle] = useState<EditorialTitleStyle>(() =>
+    resolveEditorialTitleStyle(metadata.content.editorialTitleStyle, metadata.tone)
+  );
+
+  useEffect(() => {
+    setDraftTitleText(metadata.title);
+    setDraftSubtitleText(metadata.subtitle || '');
+    setDraftTitleStyle(
+      resolveEditorialTitleStyle(metadata.content.editorialTitleStyle, metadata.tone)
+    );
+  }, [metadata.id, metadata.title, metadata.subtitle, metadata.content.editorialTitleStyle, metadata.tone]);
+
+  // Refresh publication snapshot whenever Export Chamber closes
+  useEffect(() => {
+    if (!showExportModal) {
+      setPublicationVersion((v) => v + 1);
+    }
+  }, [showExportModal]);
 
   const recordedPublication = useMemo(
     () => getZinePublication(metadata.id),
-    [metadata.id]
+    [metadata.id, publicationVersion]
   );
 
-  const recordedPublicUrl =
-    recordedPublication?.canonicalUrl || recordedPublication?.unlistedShareUrl;
+  const recordedPublicUrl = useMemo(() => {
+    if (!recordedPublication || recordedPublication.visibility === 'private') {
+      return undefined;
+    }
+    const runtimeOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://www.mimi.you';
+    const slug = recordedPublication.slug || buildZineSlug(metadata.title, metadata.id, metadata.slug);
+    const shareToken = recordedPublication.shareToken || `shr_${metadata.id}`;
+    return recordedPublication.visibility === 'public'
+      ? `${runtimeOrigin}/z/${slug}`
+      : `${runtimeOrigin}/s/${shareToken}`;
+  }, [recordedPublication, metadata.id, metadata.title, metadata.slug]);
 
   const publicZineUrl = useMemo(
     () =>
@@ -890,10 +940,187 @@ export const AnalysisDisplay: React.FC<{
     [zineSharePayload]
   );
 
+  const handleUpdateZineTitle = (
+    nextTitle: string,
+    nextSubtitle?: string,
+    nextStyle?: EditorialTitleStyle
+  ) => {
+    const cleanedTitle = nextTitle.trim() || metadata.title;
+    const cleanedSubtitle = (nextSubtitle ?? '').trim();
+    const resolvedStyle =
+      nextStyle ||
+      resolveEditorialTitleStyle(metadata.content.editorialTitleStyle, metadata.tone);
+
+    const previousSlug =
+      metadata.slug || buildZineSlug(metadata.title, metadata.id, metadata.slug);
+    const nextSlug = buildZineSlug(cleanedTitle, metadata.id);
+    const nextAliases = Array.from(
+      new Set([
+        ...(Array.isArray(metadata.slugAliases) ? metadata.slugAliases : []),
+        ...(previousSlug && previousSlug !== nextSlug ? [previousSlug] : []),
+      ])
+    );
+
+    const updatedCoverComposite = metadata.content.coverComposite
+      ? {
+          ...metadata.content.coverComposite,
+          editorialTitleStyle: resolvedStyle,
+          titleHierarchy: {
+            ...metadata.content.coverComposite.titleHierarchy,
+            mainTitle: cleanedTitle,
+            subtitle: cleanedSubtitle || metadata.content.coverComposite.titleHierarchy?.subtitle,
+          },
+        }
+      : undefined;
+
+    const updatedZine: ZineMetadata = {
+      ...metadata,
+      title: cleanedTitle,
+      subtitle: cleanedSubtitle || undefined,
+      slug: nextSlug,
+      ...(nextAliases.length > 0 ? { slugAliases: nextAliases } : {}),
+      content: {
+        ...metadata.content,
+        title: cleanedTitle,
+        editorialTitleStyle: resolvedStyle,
+        ...(updatedCoverComposite ? { coverComposite: updatedCoverComposite } : {}),
+      },
+    };
+
+    setMetadata(updatedZine);
+    saveZineLocally(updatedZine, updatedZine.userId || profile?.uid);
+
+    // If this zine already has an active publication, sync the new title/style/slug aliases to server
+    const activePub = getZinePublication(updatedZine.id);
+    if (activePub && activePub.visibility !== 'private') {
+      const runtimeOrigin =
+        typeof window !== 'undefined' && window.location?.origin
+          ? window.location.origin
+          : 'https://www.mimi.you';
+      const shareToken = activePub.shareToken || `shr_${updatedZine.id}`;
+      saveZinePublication({
+        ...activePub,
+        slug: nextSlug,
+        canonicalUrl: `${runtimeOrigin}/z/${nextSlug}`,
+        unlistedShareUrl: `${runtimeOrigin}/s/${shareToken}`,
+      });
+      setPublicationVersion((v) => v + 1);
+      if (typeof fetch === 'function') {
+        const { zine: publicZine } = projectPublicAperture(updatedZine, {
+          visibility: activePub.visibility,
+        });
+        fetch('/api/publications/publish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            zine: {
+              ...publicZine,
+              ...(nextAliases.length > 0 ? { slugAliases: nextAliases } : {}),
+            },
+            visibility: activePub.visibility,
+            allowComments: activePub.allowComments ?? true,
+            allowDownload: activePub.allowDownload ?? true,
+          }),
+        }).catch(() => {});
+      }
+    }
+  };
+
+  const ensureLiveShareLink = async (): Promise<string> => {
+    const existingPub = getZinePublication(metadata.id);
+    const targetVisibility: PublicationVisibility =
+      existingPub && existingPub.visibility !== 'private'
+        ? existingPub.visibility
+        : metadata.visibility === 'public' || metadata.isPublic
+        ? 'public'
+        : 'unlisted';
+
+    const slug = buildZineSlug(metadata.title, metadata.id, metadata.slug || existingPub?.slug);
+    const shareToken = existingPub?.shareToken || `shr_${metadata.id}`;
+    const runtimeOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://www.mimi.you';
+    const liveUrl =
+      targetVisibility === 'public'
+        ? `${runtimeOrigin}/z/${slug}`
+        : `${runtimeOrigin}/s/${shareToken}`;
+
+    const mergedAliases = Array.from(
+      new Set([
+        ...(Array.isArray(metadata.slugAliases) ? metadata.slugAliases : []),
+        ...(metadata.slug && metadata.slug !== slug ? [metadata.slug] : []),
+      ])
+    );
+
+    const syncedZine: ZineMetadata = {
+      ...metadata,
+      slug,
+      ...(mergedAliases.length > 0 ? { slugAliases: mergedAliases } : {}),
+      visibility: targetVisibility,
+      isPublic: targetVisibility === 'public',
+      publicationStatus:
+        targetVisibility === 'public'
+          ? PublicationStatus.PROSCENIUM
+          : targetVisibility === 'clique'
+          ? PublicationStatus.CLIQUE
+          : PublicationStatus.MAISON,
+    };
+
+    saveZineLocally(syncedZine, metadata.userId || profile?.uid);
+    saveZinePublication({
+      id: `pub_${metadata.id}`,
+      zineId: metadata.id,
+      revisionId: `rev_${metadata.revisionNumber || 1}`,
+      slug,
+      visibility: targetVisibility,
+      shareToken,
+      canonicalUrl: `${runtimeOrigin}/z/${slug}`,
+      unlistedShareUrl: `${runtimeOrigin}/s/${shareToken}`,
+      publishedAt: existingPub?.publishedAt || new Date().toISOString(),
+      allowComments: existingPub?.allowComments ?? true,
+      allowDownload: existingPub?.allowDownload ?? true,
+    });
+    setPublicationVersion((v) => v + 1);
+
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      try {
+        const { zine: publicZine } = projectPublicAperture(syncedZine, {
+          visibility: targetVisibility,
+        });
+        await fetch('/api/publications/publish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            zine: {
+              ...publicZine,
+              ...(mergedAliases.length > 0 ? { slugAliases: mergedAliases } : {}),
+            },
+            visibility: targetVisibility,
+            allowComments: existingPub?.allowComments ?? true,
+            allowDownload: existingPub?.allowDownload ?? true,
+          }),
+        });
+      } catch {
+        // Keep local publication active if offline
+      }
+    }
+
+    return liveUrl;
+  };
+
   const handleShareZineMetadata = async () => {
+    setIsPublishingShare(true);
+    let liveUrl = recordedPublicUrl;
+    try {
+      liveUrl = await ensureLiveShareLink();
+    } finally {
+      setIsPublishingShare(false);
+    }
+
     const outcome = await executeZineWebShare({
       zine: metadata,
-      publishedUrl: recordedPublicUrl,
+      publishedUrl: liveUrl,
     });
 
     if (outcome.status === 'shared') {
@@ -2492,21 +2719,143 @@ export const AnalysisDisplay: React.FC<{
         {(readerTab === 'continuum' || readerTab === 'cover') && (
           <>
             <header className="space-y-8 sm:space-y-10 pt-2">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <span className="text-[10px] font-mono uppercase tracking-[0.22em] text-nous-subtle">
-                  Editorial Issue
-                </span>
-
-                {profile?.currentSeason && (
-                  <span className="font-serif italic text-base text-nous-subtle">
-                    {profile.currentSeason}
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-nous-border/60 pb-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.24em] text-nous-subtle">
+                    Editorial Issue · No. {metadata.content.coverComposite?.issueNumeral || '01'}
                   </span>
-                )}
+                </div>
+
+                <div className="flex items-center gap-4">
+                  {profile?.currentSeason && (
+                    <span className="font-serif italic text-base text-nous-subtle">
+                      {profile.currentSeason}
+                    </span>
+                  )}
+                  {!isReadingMode && (
+                    <button
+                      type="button"
+                      data-testid="masthead-edit-title-button"
+                      onClick={() => setShowTitleComposer((prev) => !prev)}
+                      className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Type size={11} />
+                      <span>{showTitleComposer ? 'Close Title' : 'Edit Title'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <h1 className="font-serif italic text-4xl sm:text-6xl md:text-8xl leading-[0.96] tracking-tight text-nous-text break-words">
-                {toEditorialTitleCase(metadata.title)}
-              </h1>
+              {/* Inline Editorial Masthead Title & Style Composer */}
+              {!isReadingMode && showTitleComposer && (
+                <div
+                  data-testid="masthead-title-composer"
+                  className="p-4 sm:p-5 rounded-2xl border border-nous-border bg-nous-surface space-y-4 animate-in fade-in duration-150"
+                >
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <label className="space-y-1 block">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle block">
+                        Edition Title
+                      </span>
+                      <input
+                        type="text"
+                        data-testid="masthead-title-input"
+                        value={draftTitleText}
+                        onChange={(e) => setDraftTitleText(e.target.value)}
+                        placeholder="Enter custom zine title..."
+                        maxLength={120}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base text-nous-text font-serif italic text-xl focus:outline-none focus:border-[#109E6C]"
+                      />
+                    </label>
+                    <label className="space-y-1 block">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle block">
+                        Subtitle / Cover Deck (Optional)
+                      </span>
+                      <input
+                        type="text"
+                        data-testid="masthead-subtitle-input"
+                        value={draftSubtitleText}
+                        onChange={(e) => setDraftSubtitleText(e.target.value)}
+                        placeholder="Optional editorial deck..."
+                        maxLength={140}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base text-nous-text font-sans text-sm focus:outline-none focus:border-[#109E6C]"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle block">
+                      Display Typography Style
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {EDITORIAL_TITLE_STYLE_OPTIONS.map((opt) => {
+                        const active = draftTitleStyle === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setDraftTitleStyle(opt.id)}
+                            className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-nous-text text-nous-base border-nous-text'
+                                : 'bg-nous-base border-nous-border text-nous-text hover:border-[#109E6C]'
+                            }`}
+                          >
+                            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] block">
+                              {opt.shortLabel}
+                            </span>
+                            <span className="font-sans text-[10px] opacity-75 block mt-0.5 leading-snug">
+                              {opt.description}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftTitleText(metadata.title);
+                        setDraftSubtitleText(metadata.subtitle || '');
+                        setDraftTitleStyle(
+                          resolveEditorialTitleStyle(
+                            metadata.content.editorialTitleStyle,
+                            metadata.tone
+                          )
+                        );
+                        setShowTitleComposer(false);
+                      }}
+                      className="px-3.5 py-2 rounded-xl border border-nous-border font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle hover:text-nous-text cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="masthead-save-title-button"
+                      onClick={() => {
+                        handleUpdateZineTitle(draftTitleText, draftSubtitleText, draftTitleStyle);
+                        setShowTitleComposer(false);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase tracking-[0.18em] flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Check size={12} />
+                      <span>Save Title</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <EditorialZineMasthead
+                title={showTitleComposer ? draftTitleText || metadata.title : metadata.title}
+                subtitle={showTitleComposer ? draftSubtitleText : metadata.subtitle}
+                style={showTitleComposer ? draftTitleStyle : metadata.content.editorialTitleStyle}
+                tone={metadata.tone}
+                issueNumber={metadata.content.coverComposite?.issueNumeral || '01'}
+                variant="hero"
+                className="text-nous-text"
+              />
 
               <blockquote className="font-serif italic text-xl sm:text-2xl md:text-4xl text-nous-subtle leading-relaxed max-w-3xl">
                 “{normalizeEditorialSentenceCase(metadata.content.oracular_mirror)}”
@@ -2591,16 +2940,21 @@ export const AnalysisDisplay: React.FC<{
                       data-testid="zine-metadata-share-button"
                       aria-label="Share"
                       aria-expanded={showSocialFallbackMenu}
+                      disabled={isPublishingShare}
                       onClick={handleShareZineMetadata}
-                      className="px-4 py-2.5 rounded-full border border-nous-text/35 hover:border-nous-text bg-white/60 dark:bg-white/5 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text flex items-center justify-center gap-2 transition-all cursor-pointer"
+                      className="px-4 py-2.5 rounded-full border border-nous-text/35 hover:border-nous-text bg-white/60 dark:bg-white/5 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
                     >
-                      {shareFeedback === 'idle' ? (
+                      {isPublishingShare ? (
+                        <Loader2 size={14} className="animate-spin text-[#109E6C]" />
+                      ) : shareFeedback === 'idle' ? (
                         <Share2 size={14} className="text-[#109E6C]" />
                       ) : (
                         <Check size={14} className="text-[#109E6C]" />
                       )}
                       <span>
-                        {shareFeedback === 'shared'
+                        {isPublishingShare
+                          ? 'Publishing…'
+                          : shareFeedback === 'shared'
                           ? 'Shared'
                           : shareFeedback === 'copied'
                           ? 'Copied'
@@ -2611,11 +2965,11 @@ export const AnalysisDisplay: React.FC<{
                     {showSocialFallbackMenu && (
                       <div
                         data-testid="zine-share-fallback-popover"
-                        className="absolute right-0 mt-2 w-72 z-40 rounded-2xl border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900 shadow-xl p-4 space-y-3"
+                        className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] z-40 rounded-2xl border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900 shadow-xl p-4 space-y-3"
                       >
                         <div className="flex items-center justify-between gap-2 border-b border-nous-border/70 pb-2">
                           <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#0D7A53] font-bold">
-                            SHARE PUBLIC ZINE URL
+                            LIVE SHAREABLE ZINE LINK
                           </span>
                           <button
                             type="button"
@@ -2645,6 +2999,34 @@ export const AnalysisDisplay: React.FC<{
                           >
                             {shareFeedback === 'copied' ? <Check size={10} /> : <Copy size={10} />}
                             <span>{shareFeedback === 'copied' ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowSocialFallbackMenu(false);
+                              try {
+                                const parsed = new URL(publicZineUrl);
+                                window.history.pushState({}, '', `${parsed.pathname}${parsed.search}`);
+                                window.dispatchEvent(new PopStateEvent('popstate'));
+                              } catch {}
+                            }}
+                            className="flex-1 px-3 py-2 rounded-lg border border-[#109E6C] bg-[#E6F7F0] text-[#0D7A53] hover:bg-[#109E6C] hover:text-white font-mono text-[9.5px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <span>Open Live Reader</span>
+                            <ExternalLink size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowSocialFallbackMenu(false);
+                              setShowExportModal(true);
+                            }}
+                            className="px-3 py-2 rounded-lg border border-nous-border bg-white/80 dark:bg-white/5 hover:border-nous-text font-mono text-[9.5px] uppercase tracking-wider text-nous-text cursor-pointer"
+                          >
+                            Permissions
                           </button>
                         </div>
 
@@ -2698,14 +3080,28 @@ export const AnalysisDisplay: React.FC<{
             <section className="py-8 border-t border-b border-nous-border space-y-8">
               <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
                 <span>Cover</span>
-                <button
-                  type="button"
-                  onClick={() => setShowCoverCovenantInspector((prev) => !prev)}
-                  title="Inspect cover placement across plates"
-                  className="font-mono text-[10px] text-[#0D7A53] hover:underline tracking-wider cursor-pointer"
-                >
-                  {showCoverCovenantInspector ? 'Hide cover map' : 'Cover map'}
-                </button>
+                <div className="flex items-center gap-4">
+                  {!isReadingMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTitleComposer(true);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="font-mono text-[10px] text-nous-text hover:text-[#0D7A53] hover:underline tracking-wider cursor-pointer"
+                    >
+                      Customize title
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowCoverCovenantInspector((prev) => !prev)}
+                    title="Inspect cover placement across plates"
+                    className="font-mono text-[10px] text-[#0D7A53] hover:underline tracking-wider cursor-pointer"
+                  >
+                    {showCoverCovenantInspector ? 'Hide cover map' : 'Cover map'}
+                  </button>
+                </div>
               </div>
 
               {showCoverCovenantInspector && (
@@ -3010,6 +3406,10 @@ export const AnalysisDisplay: React.FC<{
                 })
               }
               zineTitle={metadata.title}
+              zineSubtitle={metadata.subtitle}
+              zineTone={metadata.tone}
+              titleStyle={metadata.content.editorialTitleStyle}
+              onUpdateTitle={!isReadingMode ? handleUpdateZineTitle : undefined}
               isPlayingVoiceover={isPlayingVoiceover}
               onToggleVoiceover={toggleVoiceover}
               isLoadingVoiceover={isLoadingVoiceover}

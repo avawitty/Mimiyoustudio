@@ -130,10 +130,12 @@ import {
   BiosemioticMode,
   BrandLikenessOverlayConfig,
   CommentaryBlock,
+  EditorialTitleStyle,
   SemioticTouchpoint,
   SpecimenRecord,
   WardrobeItem,
 } from '../types';
+import { EDITORIAL_TITLE_STYLE_OPTIONS } from './EditorialZineMasthead';
 import { resolveBrandLikenessOverlay } from '../utils/brandLikeness';
 import { runBiosemioticLens, BIOSEMIOTIC_MODES } from '../services/biosemiotics';
 import { useUser } from '../contexts/UserContext';
@@ -280,6 +282,7 @@ interface InputStudioProps {
       treatmentSelectedPlates?: number[];
       worktableTitle?: string;
       worktableSubtitle?: string;
+      editorialTitleStyle?: EditorialTitleStyle;
       biosemiotics?: {
         enabled: boolean;
         mode: BiosemioticMode;
@@ -428,6 +431,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   }, [profile, uid]);
 
   const [input, setInput] = useState('');
+  const [customCoverTitle, setCustomCoverTitle] = useState('');
+  const [customCoverSubtitle, setCustomCoverSubtitle] = useState('');
+  const [customTitleStyle, setCustomTitleStyle] = useState<EditorialTitleStyle | ''>('');
+  const [showCoverTitleExtras, setShowCoverTitleExtras] = useState(false);
   const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([]);
   const [facadeFile, setFacadeFile] = useState<MediaFile | null>(null);
   const [studioMediaItems, setStudioMediaItems] = useState<StudioMediaItem[]>([]);
@@ -2500,8 +2507,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
     const compiledPrompt = compileEditorialContextBundle({
       rawPrompt: starResolved.enrichedPrompt,
-      worktableTitle: '',
-      worktableSubtitle: '',
+      worktableTitle: customCoverTitle.trim(),
+      worktableSubtitle: customCoverSubtitle.trim(),
       position: {
         subject: cleanSubjectSeed,
         thesis: stripEditorialContextBundle(input.trim()),
@@ -2647,8 +2654,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         treatmentExecutionMode,
         treatmentScope,
         treatmentSelectedPlates,
-        worktableTitle: '',
-        worktableSubtitle: '',
+        worktableTitle: customCoverTitle.trim(),
+        worktableSubtitle: customCoverSubtitle.trim(),
+        editorialTitleStyle: customTitleStyle || undefined,
         biosemiotics: {
           enabled: Boolean(bioLens) || enableBiosemiotics,
           mode: resolvedBioMode,
@@ -3848,22 +3856,42 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   <div className="space-y-1 min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
-                        Edition Desk
+                        Cover &amp; Edition Desk
                       </span>
-                      {facadeFile && (
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setFacadeFile(null)}
-                          aria-label="Remove Facade Cover Image"
-                          className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:text-red-500 cursor-pointer"
+                          onClick={() => setShowCoverTitleExtras((prev) => !prev)}
+                          className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
                         >
-                          Remove cover
+                          {showCoverTitleExtras ? 'Hide style' : 'Title style'}
                         </button>
-                      )}
+                        {facadeFile && (
+                          <button
+                            type="button"
+                            onClick={() => setFacadeFile(null)}
+                            aria-label="Remove Facade Cover Image"
+                            className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:text-red-500 cursor-pointer"
+                          >
+                            Remove cover
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <h3 className="font-serif font-medium text-2xl text-nous-text truncate">
-                      {input.trim() ? input.trim().slice(0, 32) : 'Untitled Draft'}
-                    </h3>
+                    <input
+                      type="text"
+                      data-testid="studio-cover-title-input"
+                      aria-label="Custom Zine Cover Title"
+                      value={customCoverTitle}
+                      onChange={(e) => setCustomCoverTitle(e.target.value)}
+                      placeholder={
+                        input.trim()
+                          ? `Auto: ${input.trim().slice(0, 28)}…`
+                          : 'Add your own cover title (optional)...'
+                      }
+                      maxLength={120}
+                      className="w-full bg-transparent border-b border-nous-border/70 focus:border-[#109E6C] pb-1 font-serif italic font-normal text-2xl text-nous-text placeholder:text-nous-subtle/60 focus:outline-none transition-colors"
+                    />
                     <p className="font-mono text-[10px] text-nous-subtle tracking-wider capitalize truncate">
                       {outputType} · {effortMode} · {selectedTone} · {privacyLevel}
                       {brandLikenessState.enabled
@@ -3872,6 +3900,45 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     </p>
                   </div>
                 </div>
+
+                {/* Optional Cover Deck & Display Style Selector */}
+                {showCoverTitleExtras && (
+                  <div className="pt-3 border-t border-nous-border/50 space-y-3 animate-in fade-in duration-150">
+                    <input
+                      type="text"
+                      data-testid="studio-cover-subtitle-input"
+                      aria-label="Custom Cover Subtitle"
+                      value={customCoverSubtitle}
+                      onChange={(e) => setCustomCoverSubtitle(e.target.value)}
+                      placeholder="Optional cover deck / subtitle..."
+                      maxLength={140}
+                      className="w-full px-3 py-2 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-stone-900/60 font-sans text-xs text-nous-text placeholder:text-nous-subtle/65 focus:outline-none focus:border-[#109E6C]"
+                    />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {EDITORIAL_TITLE_STYLE_OPTIONS.map((opt) => {
+                        const active = customTitleStyle === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              setCustomTitleStyle((prev) => (prev === opt.id ? '' : opt.id))
+                            }
+                            className={`px-2.5 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-nous-text text-nous-base border-nous-text'
+                                : 'bg-[#FAF8F5] dark:bg-stone-900/50 border-nous-border text-nous-text hover:border-[#109E6C]'
+                            }`}
+                          >
+                            <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] block">
+                              {opt.shortLabel}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Materials & References Dropzone */}
                 <div className="pt-4 border-t border-nous-border/50 space-y-3">

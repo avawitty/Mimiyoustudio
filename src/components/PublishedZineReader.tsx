@@ -18,6 +18,7 @@ import {
 } from '../utils/zineLogic';
 import { PressProofLightbox } from './PressProofLightbox';
 import { CoverCompositeMonograph } from './CoverCompositeMonograph';
+import { EditorialZineMasthead } from './EditorialZineMasthead';
 import { MimiWordmark } from './MimiWordmark';
 import {
   Download,
@@ -408,12 +409,19 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     .filter((item): item is ZineMetadata => Boolean(item));
 
   const handleCopyReaderLink = async () => {
+    const runtimeOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://www.mimi.you';
+    const livePath =
+      effectiveVisibility === 'public'
+        ? `/z/${manifest.slug || zine.slug || zine.id}`
+        : `/s/${publication?.shareToken || manifest.shareToken || `shr_${zine.id}`}`;
+    const liveShareUrl = `${runtimeOrigin}${livePath}`;
+
     const outcome = await executeZineWebShare({
       zine,
-      publishedUrl:
-        publication?.canonicalUrl ||
-        publication?.unlistedShareUrl ||
-        (typeof window !== 'undefined' ? window.location.href : undefined),
+      publishedUrl: liveShareUrl,
     });
     if (outcome.status === 'shared' || outcome.status === 'fallback-copied') {
       setCopiedUrl(true);
@@ -868,6 +876,9 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               <CoverCompositeMonograph
                 composite={manifest.coverComposite}
                 zineTitle={manifest.title}
+                zineSubtitle={manifest.subtitle || zine.subtitle}
+                zineTone={zine.tone}
+                titleStyle={zine.content.editorialTitleStyle || manifest.coverComposite?.editorialTitleStyle}
                 activeCoverMediaUrl={customCoverUrl || manifest.coverMediaUrl}
                 onUpdateCoverMediaUrl={setCustomCoverUrl}
                 onOpenSpecimen={() => setViewStyle('lightbox')}
@@ -876,18 +887,22 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </div>
 
             <div className="lg:col-span-6 space-y-6 pt-2">
-              <div className="border-b border-[#D8D3CA] pb-4 space-y-2">
+              <div className="border-b border-[#D8D3CA] pb-5 space-y-3">
                 <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53]">
-                  {zine.content.tombstone?.accession_note || 'FOUNDATIONAL EDITION'} · /z/{manifest.slug}
+                  {zine.content.tombstone?.accession_note || 'PUBLISHED EDITION'} ·{' '}
+                  {effectiveVisibility === 'public'
+                    ? `/z/${manifest.slug}`
+                    : `/s/${publication?.shareToken || manifest.shareToken || `shr_${zine.id}`}`}
                 </div>
-                <h1 className="font-serif italic text-4xl sm:text-5xl text-[#141413] leading-tight">
-                  {toEditorialTitleCase(zine.title)}
-                </h1>
-                {(manifest.subtitle || zine.subtitle) && (
-                  <p className="font-serif italic text-xl text-[#524E48]">
-                    {manifest.subtitle || zine.subtitle}
-                  </p>
-                )}
+                <EditorialZineMasthead
+                  title={zine.title}
+                  subtitle={manifest.subtitle || zine.subtitle}
+                  style={zine.content.editorialTitleStyle}
+                  tone={zine.tone}
+                  issueNumber={manifest.coverComposite?.issueNumeral || '01'}
+                  variant="compact"
+                  className="text-[#141413]"
+                />
               </div>
 
               {(manifest.abstract || zine.abstract) && (
@@ -1147,17 +1162,21 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               </span>
             </div>
 
-            <div className="space-y-2 max-w-3xl">
-              <h1
-                className={`${editionPresentationTokens.fonts.headingClass} text-5xl sm:text-6xl lg:text-7xl leading-[0.96] tracking-tight`}
-              >
-                {toEditorialTitleCase(zine.title)}
-              </h1>
-              {(manifest.subtitle || zine.subtitle) && (
-                <p className="font-serif italic text-2xl text-[#6E6A63]">
-                  {manifest.subtitle || zine.subtitle}
-                </p>
-              )}
+            <div className="space-y-2 w-full max-w-4xl">
+              <EditorialZineMasthead
+                title={zine.title}
+                subtitle={manifest.subtitle || zine.subtitle}
+                style={zine.content.editorialTitleStyle}
+                tone={zine.tone}
+                issueNumber={manifest.coverComposite?.issueNumeral || '01'}
+                variant="hero"
+                align={
+                  editionPresentationTokens.mastheadAlignClass.includes('center')
+                    ? 'center'
+                    : 'left'
+                }
+                className="text-[#141413]"
+              />
             </div>
 
             {(manifest.abstract || zine.abstract) && (

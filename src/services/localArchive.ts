@@ -2071,21 +2071,64 @@ export const saveZinePublication = (pub: ZinePublication): ZinePublication => {
   return pub;
 };
 
+export const getAllLocalZinesAcrossScopes = (): ZineMetadata[] => {
+  const seen = new Set<string>();
+  const out: ZineMetadata[] = [];
+  const pushList = (list: ZineMetadata[]) => {
+    for (const item of list) {
+      if (item && typeof item.id === 'string' && !seen.has(item.id)) {
+        seen.add(item.id);
+        const resolved = resolveSynchronousZineRecord(item);
+        out.push(sanitizeZineMetadata(resolved));
+      }
+    }
+  };
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith(LOCAL_ZINES_KEY)) continue;
+        try {
+          const raw = localStorage.getItem(key);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            pushList(parsed);
+          }
+        } catch {
+          // Ignore malformed bucket
+        }
+      }
+    }
+  } catch {
+    // Ignore storage enumeration failure
+  }
+
+  pushList(getLocalZines());
+  return out;
+};
+
 export const resolvePublishedZineBySlugOrToken = (
   slugOrToken: string
 ): { zine: ZineMetadata; publication?: ZinePublication } | null => {
-  const clean = String(slugOrToken || '')
+  let clean = String(slugOrToken || '')
     .replace(/^\/?(z|s)\//, '')
     .replace(/^#zine\//, '')
     .trim();
+  try {
+    clean = decodeURIComponent(clean);
+  } catch {
+    // Keep raw token if malformed percent-encoding
+  }
   if (!clean) return null;
   const cleanLower = clean.toLowerCase();
 
   const foundational = getFoundationalZines();
-  const local = getLocalZines();
+  const local = getAllLocalZinesAcrossScopes();
   const seen = new Set<string>();
   const allZines: ZineMetadata[] = [];
-  for (const candidate of [...foundational, ...local, ...SEED_ZINES]) {
+  for (const candidate of [...local, ...foundational, ...SEED_ZINES]) {
     if (candidate && candidate.id && !seen.has(candidate.id)) {
       seen.add(candidate.id);
       allZines.push(candidate);
@@ -2097,7 +2140,7 @@ export const resolvePublishedZineBySlugOrToken = (
     const shareToken = `shr_${z.id}`;
     const pub = getZinePublication(z.id);
     const aliasMatch = Array.isArray(z.slugAliases)
-      ? z.slugAliases.some((a) => a.toLowerCase() === cleanLower)
+      ? z.slugAliases.some((a) => String(a).toLowerCase() === cleanLower)
       : false;
 
     const matched =
@@ -2110,10 +2153,11 @@ export const resolvePublishedZineBySlugOrToken = (
       pub?.shareToken === clean;
 
     if (matched) {
-      const isPrivate =
-        pub?.visibility === 'private' ||
-        z.visibility === 'private' ||
-        z.publicationStatus === PublicationStatus.PRIVATE;
+      // Publication record visibility is authoritative when present so publishing
+      // a previously private draft immediately unlocks the share link.
+      const isPrivate = pub
+        ? pub.visibility === 'private'
+        : z.visibility === 'private' || z.publicationStatus === PublicationStatus.PRIVATE;
       if (isPrivate) {
         return null;
       }
@@ -2298,22 +2342,138 @@ export const SEED_DOLLS: DollRecord[] = [
   },
 ];
 
+export const DOLL_CABINET_UPDATED_EVENT = 'mimi:dolls-updated';
+
+function compactDollForStorage(doll: DollRecord, aggressive = false): DollRecord {
+  const canonical = doll.canonicalPortraitUrl || '';
+  const distinctBase =
+    !aggressive && doll.baseDollUrl && doll.baseDollUrl !== canonical
+      ? doll.baseDollUrl
+      : undefined;
+  const dedupedRefs = Array.from(
+    new Set(
+      (doll.additionalReferences || []).filter(
+        (ref) =>
+          Boolean(ref) &&
+          ref !== canonical &&
+          ref !== distinctBase &&
+          (!aggressive || !ref.startsWith('data:'))
+      )
+    )
+  ).slice(0, aggressive ? 0 : 2);
+
+  // Strip duplicate data URLs from characterMeta (rehydrated from canonicalPortraitUrl/baseDollUrl on read)
+  const meta = doll.characterMeta
+    ? {
+        ...doll.characterMeta,
+        baseImageUrl:
+          doll.characterMeta.baseImageUrl?.startsWith('data:')
+            ? ''
+            : doll.characterMeta.baseImageUrl,
+        codeImageUrl:
+          doll.characterMeta.codeImageUrl?.startsWith('data:')
+            ? ''
+            : doll.characterMeta.codeImageUrl,
+        profileImageUrl:
+          doll.characterMeta.profileImageUrl?.startsWith('data:')
+            ? ''
+            : doll.characterMeta.profileImageUrl,
+        userPhotoUrl:
+          doll.characterMeta.userPhotoUrl &&
+          !doll.characterMeta.userPhotoUrl.startsWith('data:') &&
+          !aggressive
+            ? doll.characterMeta.userPhotoUrl
+            : undefined,
+      }
+    : undefined;
+
+  return {
+    ...doll,
+    baseDollUrl: distinctBase,
+    additionalReferences: dedupedRefs,
+    characterMeta: meta,
+  };
+}
+
+function hydrateDollFromStorage(doll: DollRecord): DollRecord {
+  if (!doll.characterMeta) return doll;
+  const canonical = doll.canonicalPortraitUrl || '';
+  const base = doll.baseDollUrl || canonical;
+  return {
+    ...doll,
+    characterMeta: {
+      ...doll.characterMeta,
+      baseImageUrl: doll.characterMeta.baseImageUrl || base,
+      codeImageUrl: doll.characterMeta.codeImageUrl || canonical,
+      profileImageUrl: doll.characterMeta.profileImageUrl || canonical,
+    },
+  };
+}
+
 export const getLocalDolls = (uid?: string | null): DollRecord[] => {
   try {
     const raw = localStorage.getItem(scopedKey(LOCAL_DOLLS_KEY, uid));
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map(hydrateDollFromStorage);
+    }
+    // Seamless fallback if a Ghost Mode user previously saved dolls under the generic ghost_user key
+    if (uid && uid.startsWith('ghost_') && uid !== 'ghost_user') {
+      const legacyGhostRaw = localStorage.getItem(scopedKey(LOCAL_DOLLS_KEY, 'ghost_user'));
+      if (legacyGhostRaw) {
+        const parsed = JSON.parse(legacyGhostRaw);
+        if (Array.isArray(parsed)) return parsed.map(hydrateDollFromStorage);
+      }
+    }
   } catch {}
   return SEED_DOLLS;
+};
+
+export const saveLocalDollWithResult = (
+  doll: DollRecord,
+  uid?: string | null
+): { dolls: DollRecord[]; writeResult: StorageWriteResult } => {
+  const existing = getLocalDolls(uid);
+  const compactedNew = compactDollForStorage(doll, false);
+  const updated = [compactedNew, ...existing.filter((d) => d.id !== doll.id)];
+  const key = scopedKey(LOCAL_DOLLS_KEY, uid);
+
+  let writeResult = safeStorageSet(key, JSON.stringify(updated));
+
+  // If browser storage quota is tight, compact duplicate image blobs on older entries and retry
+  if (!writeResult.ok && writeResult.error?.reason === 'quota_exceeded') {
+    const trimmed = [
+      compactDollForStorage(doll, true),
+      ...existing
+        .filter((d) => d.id !== doll.id)
+        .slice(0, 12)
+        .map((d) => compactDollForStorage(d, true)),
+    ];
+    writeResult = safeStorageSet(key, JSON.stringify(trimmed));
+    if (writeResult.ok) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(DOLL_CABINET_UPDATED_EVENT, { detail: { uid, dollId: doll.id } })
+        );
+      }
+      return { dolls: trimmed, writeResult };
+    }
+  }
+
+  if (writeResult.ok && typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(DOLL_CABINET_UPDATED_EVENT, { detail: { uid, dollId: doll.id } })
+    );
+  }
+
+  return { dolls: writeResult.ok ? updated : existing, writeResult };
 };
 
 export const saveLocalDoll = (
   doll: DollRecord,
   uid?: string | null
 ): DollRecord[] => {
-  const existing = getLocalDolls(uid);
-  const updated = [doll, ...existing.filter((d) => d.id !== doll.id)];
-  safeStorageSet(scopedKey(LOCAL_DOLLS_KEY, uid), JSON.stringify(updated));
-  return updated;
+  return saveLocalDollWithResult(doll, uid).dolls;
 };
 
 export const getDollById = (

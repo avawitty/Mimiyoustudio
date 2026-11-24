@@ -329,6 +329,8 @@ export interface GenerationFailureState {
   timestamp: number;
 }
 
+export type EditorialTitleStyle = 'masthead' | 'broadsheet' | 'avant-garde' | 'poster';
+
 export interface ZineContent {
   editorialBaton?: import('./utils/editorialBaton').EditorialBatonPacket;
   usedContextReceipt?: import('./utils/editorialBaton').UsedContextReceipt;
@@ -337,6 +339,7 @@ export interface ZineContent {
   generationMetrics?: GenerationMetrics;
   fallbackReason?: string;
   title: string;
+  editorialTitleStyle?: EditorialTitleStyle;
   tombstone: ZineTombstone;
   oracular_mirror: string;
   expanded_reflection: string;
@@ -3337,6 +3340,7 @@ export interface CoverCompositeMonograph {
   headerWatermark: string; // e.g. "M I M I : : Y O U"
   coverMediaUrl: string;
   coverImagePrompt?: string;
+  editorialTitleStyle?: EditorialTitleStyle;
   audioEmbed: CoverAudioEmbed;
   specimenAnchor: CoverSpecimenAnchor;
   titleHierarchy: CoverTitleHierarchy;

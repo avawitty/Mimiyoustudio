@@ -30,6 +30,7 @@ import {
 import { CANONICAL_TREATMENT_SETS } from '../utils/editorialIntelligence';
 import { buildAuthenticatedAiHeaders } from '../services/commerceClient';
 import { readIsolatedGeminiByokKey } from '../services/geminiService';
+import { useUser } from '../contexts/UserContext';
 import {
   Edit3,
   Save,
@@ -77,6 +78,8 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
   zineSeedPrompt = '',
   onSavePage,
 }) => {
+  const { user, profile } = useUser();
+  const activeUid = user?.uid || profile?.uid || 'ghost_user';
   const [headline, setHeadline] = useState(page.headline || 'THE THRESHOLD OF OBSOLESCENCE');
   const [subhead, setSubhead] = useState(page.subhead || '');
   const [bodyCopy, setBodyCopy] = useState(page.bodyCopy || '');
@@ -139,34 +142,34 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const matchingSpecimens = useMemo(
-    () => searchSpecimensForMention(mentionQuery, 'ghost_user', chamberFilter),
-    [mentionQuery, chamberFilter]
+    () => searchSpecimensForMention(mentionQuery, activeUid, chamberFilter),
+    [mentionQuery, activeUid, chamberFilter]
   );
 
   const matchingScryTags = useMemo(
-    () => searchScryTagsForMention(mentionQuery, 'ghost_user'),
-    [mentionQuery]
+    () => searchScryTagsForMention(mentionQuery, activeUid),
+    [mentionQuery, activeUid]
   );
 
   const availableTreatments = useMemo(() => {
-    const saved = getLocalTreatmentRecipes('ghost_user').filter(
+    const saved = getLocalTreatmentRecipes(activeUid).filter(
       (r) => r.status !== 'archived'
     );
     const custom = saved.filter(
       (r) => !CANONICAL_TREATMENT_SETS.some((c) => c.id === r.id)
     );
     return [...custom, ...CANONICAL_TREATMENT_SETS];
-  }, [isOpen]);
+  }, [isOpen, activeUid]);
 
   const starTagCatalog = useMemo(
     () =>
       buildStarTagCatalog({
-        specimens: getLocalSpecimens('ghost_user'),
-        anchors: getLocalAnchors('ghost_user'),
-        recipes: getLocalTreatmentRecipes('ghost_user'),
-        dolls: getLocalDolls('ghost_user'),
+        specimens: getLocalSpecimens(activeUid),
+        anchors: getLocalAnchors(activeUid),
+        recipes: getLocalTreatmentRecipes(activeUid),
+        dolls: getLocalDolls(activeUid),
       }),
-    [isOpen]
+    [isOpen, activeUid]
   );
 
   const matchingStarItems = useMemo(() => {

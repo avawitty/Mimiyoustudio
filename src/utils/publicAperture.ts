@@ -471,6 +471,9 @@ export function projectPublicAperture(
           ),
         }
       : {}),
+    ...(baseSanitizedContent.editorialTitleStyle
+      ? { editorialTitleStyle: baseSanitizedContent.editorialTitleStyle }
+      : {}),
     // Never leak private sessionProvenance (bound private Pocket/Tailor IDs); keep only public proof code if explicitly marked public
     ...((baseSanitizedContent.sessionProvenance as Record<string, any> | undefined)?.publicProofCode
       ? {
@@ -506,6 +509,9 @@ export function projectPublicAperture(
   const projectedZine: ZineMetadata = {
     id: String(zineAny.id || `pub_${slug}`),
     slug,
+    ...(Array.isArray(zineAny.slugAliases) && zineAny.slugAliases.length > 0
+      ? { slugAliases: zineAny.slugAliases.map(String) }
+      : {}),
     userId: 'public_edition',
     userHandle: String(zineAny.userHandle || 'curator'),
     title: String(zineAny.title || projectedContent.title || 'Untitled Edition'),

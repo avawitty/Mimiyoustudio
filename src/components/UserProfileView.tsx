@@ -41,6 +41,11 @@ import {
   isFounderCuratorEmail,
   resolveEffectivePlanTier,
 } from '../utils/founderAndTierDiscernment';
+import { formatStarTag } from '../utils/starTagLedger';
+import {
+  describeLikenessUsageSummary,
+  normalizeLikenessUsagePolicy,
+} from '../utils/likenessUsage';
 import { normalizeUsername, validateUsername } from '../utils/usernameValidation';
 import {
   FREQUENCY_PRESETS,
@@ -137,6 +142,7 @@ export const UserProfileView: React.FC = () => {
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
   const [portraitLoadFailed, setPortraitLoadFailed] = useState(false);
+  const [likenessNotice, setLikenessNotice] = useState<string | null>(null);
   const [subscriptionTier, setSubscriptionTier] = useState<EntitlementTierId>('free_reader');
   const [commerceSnapshot, setCommerceSnapshot] = useState<UserCommerceSnapshot | null>(null);
   const [stripeReadiness, setStripeReadiness] = useState<StripeOperationalReadiness | null>(null);
@@ -1615,45 +1621,76 @@ export const UserProfileView: React.FC = () => {
             </div>
 
             {/* Doll Suite Likeness */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 pb-6 border-b border-nous-border/50">
-              {profile.mimiCharacter ? (
-                <div className="flex items-center gap-4">
-                  <div className="w-20 h-20 rounded-2xl overflow-hidden bg-nous-base border border-nous-border shrink-0">
-                    <img
-                      src={profile.mimiCharacter.profileImageUrl}
-                      alt="Character Portrait"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
+            <div className="space-y-3 pb-6 border-b border-nous-border/50">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+                {profile.mimiCharacter ? (
+                  <div className="flex items-center gap-4 min-w-0">
+                    <div className="w-20 h-20 rounded-2xl overflow-hidden bg-nous-base border border-nous-border shrink-0">
+                      <img
+                        src={profile.mimiCharacter.profileImageUrl}
+                        alt={profile.mimiCharacter.displayName || 'Confirmed Doll Likeness'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-serif italic text-xl text-nous-text truncate">
+                          {profile.mimiCharacter.displayName || 'Confirmed Doll Likeness'}
+                        </h3>
+                        <span className="font-mono text-xs text-[#0D7A53] dark:text-[#109E6C] font-semibold">
+                          {formatStarTag(
+                            profile.mimiCharacter.handle || profile.mimiCharacter.displayName,
+                            profile.mimiCharacter.id
+                          )}
+                        </span>
+                      </div>
+                      <p className="font-sans text-xs text-nous-subtle">
+                        {describeLikenessUsageSummary(
+                          normalizeLikenessUsagePolicy(profile.mimiCharacter.likenessUsage)
+                        )}
+                      </p>
+                      <p className="font-sans text-xs text-nous-subtle/85">
+                        Saved in your Doll Cabinet for zines, image generations, and optional sharing with approved friends.
+                      </p>
+                    </div>
                   </div>
+                ) : (
                   <div className="space-y-1">
-                    <h3 className="font-serif italic text-xl text-nous-text">
-                      Tier {profile.mimiCharacter.tier} Character Specimen
+                    <h3 className="font-serif italic text-lg text-nous-text">
+                      No Confirmed Doll Likeness Yet
                     </h3>
-                    <p className="font-sans text-xs text-nous-subtle">
-                      Finish: {profile.mimiCharacter.style.finish} · Palette:{' '}
-                      {profile.mimiCharacter.style.clothingTone}
+                    <p className="font-sans text-xs text-nous-subtle max-w-lg leading-relaxed">
+                      Confirm a shareable doll likeness image to save in your Doll Cabinet for zine character references, image generations, and optional sharing with approved friends.
                     </p>
                   </div>
-                </div>
-              ) : (
-                <div className="space-y-1">
-                  <h3 className="font-serif italic text-lg text-nous-text">
-                    No Character Likeness Anchored
-                  </h3>
-                  <p className="font-sans text-xs text-nous-subtle max-w-lg">
-                    Optionally register an authorized Doll Suite likeness anchor for Studio visual plates.
-                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setIsBioMergeOpen(true)}
+                  className="self-start sm:self-center px-4 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {profile.mimiCharacter ? 'Edit Doll Likeness' : 'Confirm Doll Likeness'}
+                </button>
+              </div>
+
+              {likenessNotice && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-[#109E6C]/35 bg-[#109E6C]/10 px-3.5 py-2.5 text-xs font-sans text-[#0D7A53] dark:text-[#5eead4] flex items-center justify-between gap-2"
+                >
+                  <span>{likenessNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setLikenessNotice(null)}
+                    aria-label="Dismiss likeness notice"
+                    className="opacity-70 hover:opacity-100 cursor-pointer"
+                  >
+                    <X size={13} />
+                  </button>
                 </div>
               )}
-
-              <button
-                type="button"
-                onClick={() => setIsBioMergeOpen(true)}
-                className="self-start sm:self-center px-4 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {profile.mimiCharacter ? 'Update Likeness' : 'Register Likeness'}
-              </button>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-6">
@@ -2450,8 +2487,20 @@ export const UserProfileView: React.FC = () => {
         </div>
       )}
 
-      {/* Bio Fragment Merge Modal */}
-      {isBioMergeOpen && <BioFragmentMergeModal onClose={() => setIsBioMergeOpen(false)} />}
+      {/* Doll Suite Likeness Modal */}
+      {isBioMergeOpen && (
+        <BioFragmentMergeModal
+          onClose={() => setIsBioMergeOpen(false)}
+          onCommitCharacter={(saved) =>
+            setLikenessNotice(
+              `Saved "${saved.displayName}" (${formatStarTag(
+                saved.handle || saved.displayName,
+                saved.id
+              )}) to your Doll Cabinet.`
+            )
+          }
+        />
+      )}
 
       {/* Import Manifest Modal */}
       {importModalOpen && (

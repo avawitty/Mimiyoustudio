@@ -5,7 +5,10 @@ import {
   SimulationIntensity,
   DollRecord,
 } from '../types';
-import { saveLocalDoll } from './localArchive';
+import {
+  saveLocalDollWithResult,
+  type StorageWriteResult,
+} from './localArchive';
 import { formatStarTag, computeCryptographicLedger } from '../utils/starTagLedger';
 import {
   CANONICAL_FOUNDER_BASE_DOLL_URL,
@@ -282,7 +285,58 @@ export const generateCodeDoll = async (
   }
 };
 
-export const saveMimiCharacterToCabinet = (
+/**
+ * Compresses an uploaded portrait data URL to a crisp, lightweight JPEG so
+ * confirmed Doll Likeness images fit cleanly in both localStorage Doll Cabinet
+ * and Firestore UserProfile documents without hitting quota limits.
+ */
+export const compressLikenessImageDataUrl = async (
+  dataUrl: string,
+  maxDimension = 900,
+  quality = 0.82
+): Promise<string> => {
+  if (
+    !dataUrl ||
+    !dataUrl.startsWith('data:image/') ||
+    typeof document === 'undefined' ||
+    typeof Image === 'undefined'
+  ) {
+    return dataUrl;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const { width, height } = img;
+        if (!width || !height) {
+          resolve(dataUrl);
+          return;
+        }
+        const scale = Math.min(1, maxDimension / Math.max(width, height));
+        const targetW = Math.max(1, Math.round(width * scale));
+        const targetH = Math.max(1, Math.round(height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const compressed = canvas.toDataURL('image/jpeg', quality);
+        resolve(compressed.length < dataUrl.length ? compressed : dataUrl);
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+};
+
+export const buildDollRecordFromCharacter = (
   character: MimiCharacter,
   uid: string
 ): DollRecord => {
@@ -293,7 +347,43 @@ export const saveMimiCharacterToCabinet = (
   const likenessPolicy = normalizeLikenessUsagePolicy(character.likenessUsage);
   const usageSummary = describeLikenessUsageSummary(likenessPolicy);
 
-  const newDollRecord: DollRecord = {
+  const primaryPortraitUrl =
+    character.profileImageUrl || character.codeImageUrl || character.baseImageUrl;
+  const secondaryReferenceUrl =
+    character.baseImageUrl && character.baseImageUrl !== primaryPortraitUrl
+      ? character.baseImageUrl
+      : undefined;
+
+  const userTraitNotes = (character.likenessDescription || '')
+    .split(/[,\n;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const appearanceTraits = Array.from(
+    new Set([
+      ...userTraitNotes,
+      ...(userTraitNotes.length === 0
+        ? [
+            usedFounderReference
+              ? 'Warm brunette shoulder-length bob with center parting'
+              : 'Confirmed character likeness portrait',
+          ]
+        : []),
+      'Consistent facial likeness & silhouette reference',
+    ])
+  ).slice(0, 6);
+
+  const allowedHandles = likenessPolicy.authorizedFriendHandles || [];
+  const sharingDescription =
+    likenessPolicy.friendAccessMode === 'approved_friends'
+      ? allowedHandles.length > 0
+        ? `Shareable doll likeness authorized for ${allowedHandles
+            .map((h) => `@${h}`)
+            .join(', ')} in zines and image generations.`
+        : 'Shareable doll likeness authorized for approved friends to include in zines and image generations.'
+      : 'Private confirmed doll likeness for your own zines and image generations.';
+
+  return {
     id: character.id,
     ownerId: uid,
     createdAt: now,
@@ -302,42 +392,36 @@ export const saveMimiCharacterToCabinet = (
     source: 'doll_cabinet_likeness',
     approvalState: 'approved',
     visibility: likenessPolicy.friendAccessMode === 'approved_friends' ? 'clique' : 'private',
-    name: character.displayName || 'Mimi Sovereign',
+    name: character.displayName || 'Character Likeness',
     starTag,
-    aliases: [
-      character.displayName,
-      character.handle,
-      `@${character.handle}`,
-      `Mimi_${character.tier.toUpperCase()}`,
-    ],
-    canonicalPortraitUrl: character.codeImageUrl,
-    baseDollUrl: character.baseImageUrl,
+    aliases: Array.from(
+      new Set([character.displayName, character.handle, `@${character.handle}`].filter(Boolean))
+    ),
+    canonicalPortraitUrl: primaryPortraitUrl,
+    baseDollUrl: secondaryReferenceUrl,
     characterMeta: {
       ...character,
+      baseImageUrl: secondaryReferenceUrl || primaryPortraitUrl,
+      codeImageUrl: primaryPortraitUrl,
+      profileImageUrl: primaryPortraitUrl,
+      userPhotoUrl:
+        character.userPhotoUrl && character.userPhotoUrl !== primaryPortraitUrl
+          ? character.userPhotoUrl
+          : undefined,
       likenessUsage: likenessPolicy,
     },
-    additionalReferences: [character.baseImageUrl, character.codeImageUrl].filter(Boolean),
-    appearanceTraits: [
-      character.likenessDescription ||
-        (usedFounderReference
-          ? 'Warm brunette shoulder-length bob with center parting and right cheek beauty mark'
-          : 'Subject facial likeness preserved from uploaded portrait'),
-      'Articulated ball-jointed fashion doll anatomy (neck, clavicle, shoulders)',
-      `${character.style.finish.toUpperCase()} bisque porcelain finish`,
-      `${character.style.clothingTone.toUpperCase()} ballerina bustier`,
-      'Reflective micro-mosaic computational tile surface',
-      'Infinity mirror room reflections with specular stars',
-    ],
+    additionalReferences: secondaryReferenceUrl ? [secondaryReferenceUrl] : [],
+    appearanceTraits,
     narrativeDossier:
       character.bioFragment?.trim() ||
-      `Authorized Doll Cabinet likeness anchor (${usageSummary}).`,
-    personalityAndVoiceNotes:
-      'Composed, observant, fluent in architectural aesthetics and editorial restraint.',
+      character.likenessDescription?.trim() ||
+      sharingDescription,
+    personalityAndVoiceNotes: sharingDescription,
     passport: {
-      specimenId: `spec_${character.id}`,
-      canonicalTitle: `${character.displayName} · Likeness Passport`,
+      specimenId: `likeness_${character.id}`,
+      canonicalTitle: `${character.displayName} · Confirmed Doll Likeness`,
       description:
-        'Permanent likeness specimen registered in the Doll Cabinet for profile identity, scene generation, and authorized usage.',
+        'Confirmed shareable likeness reference saved in your Doll Cabinet for zines, image generations, and authorized friend use.',
       assetType: 'doll',
       rightsStatus: 'original_user_creation',
       creatorAttribution: `Mimi::you · @${character.handle}`,
@@ -352,39 +436,44 @@ export const saveMimiCharacterToCabinet = (
       },
       createdAt: now,
       approvedAttributes: [
-        'Facial likeness & eye contour',
-        usedFounderReference ? 'Brunette bob parting' : 'Personal hairstyle silhouette',
-        'Porcelain sculpt finish',
-        'Micro-mosaic simulation surface',
-        'Ball-jointed armature',
+        'Confirmed facial likeness & expression',
+        'Hairstyle & silhouette continuity',
+        likenessPolicy.friendAccessMode === 'approved_friends'
+          ? 'Shareable with approved friends'
+          : 'Private reference only',
       ],
     },
     ledger: computeCryptographicLedger({
       id: character.id,
       starTag,
       title: character.displayName,
-      category: 'Doll Cabinet Likeness Specimen',
+      category: 'Doll Cabinet Likeness Reference',
       description: usageSummary,
-      assetPayload: character.codeImageUrl,
+      assetPayload: primaryPortraitUrl,
       timestampMs: now,
       isApproved: true,
     }),
-    identityConsistencyStrength: 98,
-    negativeConstraints: usedFounderReference
-      ? [
-          'No cartoon exaggeration',
-          'No inconsistent hair parting',
-          'No missing beauty mark',
-          'Preserve porcelain ball joints',
-        ]
-      : [
-          'No cartoon exaggeration',
-          'Do not substitute foreign facial traits',
-          'Preserve subject hairstyle silhouette',
-          'Preserve porcelain ball joints',
-        ],
+    identityConsistencyStrength: 96,
+    negativeConstraints: [
+      'Preserve confirmed facial identity and proportions',
+      'Do not substitute unrelated faces',
+      'Maintain natural hair silhouette and styling notes',
+    ],
   };
+};
 
-  saveLocalDoll(newDollRecord, uid);
-  return newDollRecord;
+export const saveMimiCharacterToCabinetWithResult = (
+  character: MimiCharacter,
+  uid: string
+): { doll: DollRecord; dolls: DollRecord[]; writeResult: StorageWriteResult } => {
+  const newDollRecord = buildDollRecordFromCharacter(character, uid);
+  const { dolls, writeResult } = saveLocalDollWithResult(newDollRecord, uid);
+  return { doll: newDollRecord, dolls, writeResult };
+};
+
+export const saveMimiCharacterToCabinet = (
+  character: MimiCharacter,
+  uid: string
+): DollRecord => {
+  return saveMimiCharacterToCabinetWithResult(character, uid).doll;
 };
