@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -46,6 +46,18 @@ export const DossierJsonLdModal: React.FC<DossierJsonLdModalProps> = ({
     if (!rawJsonInput.trim()) return null;
     return parseDossierJsonLd(rawJsonInput, sourceLabel || 'Pasted JSON-LD');
   }, [rawJsonInput, sourceLabel]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -162,7 +174,7 @@ export const DossierJsonLdModal: React.FC<DossierJsonLdModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close JSON-LD manager"
-            className="p-2 rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text transition-colors cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text transition-colors cursor-pointer shrink-0"
           >
             <X size={16} />
           </button>

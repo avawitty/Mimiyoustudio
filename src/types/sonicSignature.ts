@@ -1,4 +1,4 @@
-export type SonicColophonMode = 'inherited' | 'overridden' | 'omitted';
+export type SonicColophonMode = 'query_curated' | 'inherited' | 'overridden' | 'omitted';
 
 export interface SonicColophonPreset {
   id: string;
@@ -14,6 +14,8 @@ export interface SonicColophonSpec {
   presetId?: string | null;
   title: string;
   stylePrompt: string;
+  /** Optional upfront creator notes/directives to steer Lyria before zine soundtrack formulation. */
+  preCompositionNotes?: string;
   generationSettings: {
     model: string;
     durationMode: 'clip' | 'full';
@@ -34,6 +36,7 @@ export interface SonicSignatureConfig {
   tasteDerivedSuggestions: string[];
   perZineOverrides?: Record<string, string>;
   perZineModes?: Record<string, SonicColophonMode>;
+  perZineNotes?: Record<string, string>;
   perZineSpecs?: Record<string, SonicColophonSpec>;
   generationParameters: {
     durationMode: 'clip' | 'full';

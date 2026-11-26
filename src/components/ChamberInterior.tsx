@@ -27,3 +27,151 @@ export function ChamberInstruments({ label, children, className = '' }: { label:
     </details>
   );
 }
+
+/** Shared single-row chamber identity strip: Chamber / Context left, status or primary action right. */
+export function ChamberTopStrip({
+  kicker,
+  context,
+  right,
+  className = '',
+  ...props
+}: HTMLAttributes<HTMLDivElement> & {
+  kicker: string;
+  context?: React.ReactNode;
+  right?: React.ReactNode;
+}) {
+  return (
+    <div
+      {...props}
+      className={`rounded-2xl border border-nous-border/80 bg-nous-surface/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 ${className}`}
+    >
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-nous-text whitespace-nowrap">
+          {kicker}
+        </span>
+        {context && (
+          <>
+            <span aria-hidden="true" className="text-nous-subtle">/</span>
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-nous-subtle truncate">
+              {context}
+            </span>
+          </>
+        )}
+      </div>
+      {right && <div className="flex flex-wrap items-center gap-2.5 shrink-0">{right}</div>}
+    </div>
+  );
+}
+
+/** Shared full-width bottom contextual continuity tray across desktop chambers and sticky mobile thumb zone. */
+export function ChamberContinuityTray({
+  label,
+  actions,
+  stickyMobile = false,
+  children,
+  className = '',
+  ...props
+}: HTMLAttributes<HTMLDivElement> & {
+  label?: React.ReactNode;
+  actions?: React.ReactNode;
+  stickyMobile?: boolean;
+}) {
+  return (
+    <div
+      {...props}
+      className={`rounded-2xl border border-nous-border/80 bg-nous-surface/95 paper-card px-3.5 sm:px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 ${
+        stickyMobile
+          ? 'sticky bottom-3 z-30 backdrop-blur-md shadow-lg lg:static lg:z-auto lg:backdrop-blur-none lg:shadow-2xs'
+          : 'shadow-2xs'
+      } ${className}`}
+    >
+      {label || actions ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
+            {label && (
+              <span className="font-mono text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-[0.18em] text-nous-text whitespace-nowrap">
+                {label}
+              </span>
+            )}
+            {children}
+          </div>
+          {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+        </>
+      ) : (
+        children
+      )}
+    </div>
+  );
+}
+
+/** Tactile mobile-only bottom sheet drawer (<1024px) for secondary rails, previews, and inspectors. */
+export function MobileBottomSheet({
+  isOpen,
+  onClose,
+  title,
+  kicker,
+  testId,
+  children,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  title: string;
+  kicker?: string;
+  testId?: string;
+  children: React.ReactNode;
+}) {
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      data-testid={testId}
+      className="lg:hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end justify-center p-0 sm:p-4 animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg max-h-[86vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-nous-surface paper-card border-t sm:border border-nous-border p-5 pb-7 shadow-2xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex flex-col items-center gap-3 border-b border-nous-border pb-3">
+          <span
+            aria-hidden="true"
+            className="w-10 h-1 rounded-full bg-nous-border"
+          />
+          <div className="w-full flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              {kicker && (
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 font-semibold block">
+                  {kicker}
+                </span>
+              )}
+              <h3 className="font-serif italic text-xl text-nous-text leading-snug truncate">
+                {title}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={`Close ${title}`}
+              className="min-h-[38px] px-3 rounded-full border border-nous-border bg-nous-panel font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer shrink-0"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

@@ -229,9 +229,9 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
       subtitle: 'Attach saved specimens from your cabinet to this session.',
     },
     dna: {
-      code: 'Style',
-      title: 'Personal Style & Voice',
-      subtitle: 'Choose which personal voice, taste, and visual grammar layers shape generation.',
+      code: 'Tailor',
+      title: 'Tailor · Aesthetic Calibration',
+      subtitle: 'Independently enable your unified Personal Tailor profile and Brand Likeness house constraints.',
     },
     generation: {
       code: 'Format',
@@ -592,185 +592,250 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
             </div>
           )}
 
-          {/* DNA & AESTHETIC INTELLIGENCE PANEL */}
-          {activePanel === 'dna' && (
-            <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-nous-border space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <span className="font-serif text-base font-semibold text-nous-text block">
-                      Tailor DNA Calibration
-                    </span>
-                    <span className="font-sans text-xs text-nous-subtle">
-                      Apply calibrated style frequency and narrative registers across Studio outputs.
-                    </span>
+          {/* TAILOR · AESTHETIC CALIBRATION PANEL */}
+          {activePanel === 'dna' && (() => {
+            const personalOn = s.intelligence.tailorDna && !s.governance.rawMode;
+            const brandOn = Boolean(brandLikeness?.enabled) && !s.governance.rawMode;
+            const modeLabel = s.governance.rawMode
+              ? 'Raw Mode · All Calibration Bypassed'
+              : personalOn && brandOn
+              ? `Dual · Personal Tailor + ${brandLikeness?.brandName || 'Brand Likeness'}`
+              : personalOn
+              ? 'Personal Tailor Only'
+              : brandOn
+              ? `Brand Likeness Only · ${brandLikeness?.brandName || 'House Identity'}`
+              : 'Neither Active (Neutral Composition)';
+            const modeDescription = s.governance.rawMode
+              ? 'Raw Mode is enabled in Privacy & Sharing, temporarily bypassing both Personal Tailor and Brand Likeness.'
+              : personalOn && brandOn
+              ? 'Brand Likeness is interpreted through your Personal Tailor sensibility while honoring mandatory brand house constraints.'
+              : personalOn
+              ? 'Your unified Personal Tailor profile informs voice, materiality, and visual grammar. Organizational brand rules are excluded.'
+              : brandOn
+              ? 'Only house brand rules, typography, and swatches condition this composition. Personal Tailor is off.'
+              : 'Neither Personal Tailor nor Brand Likeness is active. Generation will follow only your prompt, layout, and bound references.';
+
+            return (
+              <div className="space-y-4">
+                {/* Unified 4-State Calibration Readout */}
+                <div
+                  data-testid="studio-panel-calibration-mode"
+                  className={`p-4 rounded-2xl border space-y-1 ${
+                    personalOn || brandOn
+                      ? 'bg-[#E6F7F0]/45 dark:bg-emerald-950/25 border-[#109E6C]/45'
+                      : 'bg-white/75 dark:bg-stone-900/60 border-nous-border'
+                  }`}
+                >
+                  <span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-300 block">
+                    ACTIVE CALIBRATION STATE
+                  </span>
+                  <div className="font-serif italic text-lg text-nous-text leading-snug">
+                    {modeLabel}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateTailorScope({ tailorDna: !s.intelligence.tailorDna })
-                    }
-                    className={`px-3 py-1 rounded-lg border font-mono text-[10px] font-bold uppercase tracking-wider cursor-pointer ${
-                      s.intelligence.tailorDna
-                        ? 'bg-[#109E6C] text-white border-[#109E6C]'
-                        : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-text'
-                    }`}
-                  >
-                    {s.intelligence.tailorDna ? 'Active' : 'Off'}
-                  </button>
+                  <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                    {modeDescription}
+                  </p>
                 </div>
 
-                {s.intelligence.tailorDna && (
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-nous-border/50">
-                    <span className="font-mono text-[10px] uppercase text-nous-subtle">
-                      Scope:
-                    </span>
-                    {(
-                      [
-                        { key: 'prose', label: 'Prose' },
-                        { key: 'spark', label: 'Spark' },
-                        { key: 'plates', label: 'Visual Plates' },
-                      ] as const
-                    ).map((item) => (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() =>
-                          onUpdateTailorScope({ [item.key]: !tailorScope[item.key] })
-                        }
-                        className={`px-2.5 py-1 rounded-lg border font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
-                          tailorScope[item.key]
-                            ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black'
-                            : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-subtle'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {brandLikeness && (
-                <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-nous-border flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <span className="font-serif text-base font-semibold text-nous-text block">
-                      Brand Likeness Overlay · {brandLikeness.brandName}
-                    </span>
-                    <span className="font-sans text-xs text-nous-subtle block">
-                      {brandLikeness.enabled
-                        ? brandLikeness.brandThesis ||
-                          'House typography, swatches, and rules active on top of your personal taste.'
-                        : 'Off — Studio runs purely from your personal taste preferences.'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={brandLikeness.enabled}
-                    data-testid="studio-panel-brand-likeness-toggle"
-                    onClick={() =>
-                      onUpdateTailorScope({ brandLikeness: !brandLikeness.enabled })
-                    }
-                    className={`px-3 py-1 rounded-lg border font-mono text-[10px] font-bold uppercase tracking-wider shrink-0 cursor-pointer ${
-                      brandLikeness.enabled
-                        ? 'bg-[#109E6C] text-white border-[#109E6C]'
-                        : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-text'
-                    }`}
-                  >
-                    {brandLikeness.enabled ? 'ON' : 'OFF'}
-                  </button>
-                </div>
-              )}
-
-              <div className="grid sm:grid-cols-2 gap-3">
-                {(
-                  [
-                    {
-                      key: 'linguisticSignature',
-                      title: 'Idiolect / Linguistic Signature',
-                      detail: `${(idiolectSignature.metrics.typeTokenRatio * 100).toFixed(0)}% TTR · ${idiolectSignature.metrics.averageSentenceLength} w/s`,
-                      active: s.intelligence.linguisticSignature,
-                    },
-                    {
-                      key: 'tasteGraph',
-                      title: 'Taste Graph Signals',
-                      detail: 'Approved motif nodes & lineages',
-                      active: s.intelligence.tasteGraph,
-                    },
-                    {
-                      key: 'aestheticDossier',
-                      title: 'Aesthetic Dossier Rules',
-                      detail: 'Living taste rules & anti-drift bounds',
-                      active: s.intelligence.aestheticDossier,
-                    },
-                    {
-                      key: 'paletteMateriality',
-                      title: 'Palette & Materiality',
-                      detail: 'Tactile substrate & chromatic tokens',
-                      active: s.intelligence.paletteMateriality,
-                    },
-                    {
-                      key: 'visualGrammar',
-                      title: 'Visual Grammar',
-                      detail: 'Museum framing & typographic pace',
-                      active: s.intelligence.visualGrammar,
-                    },
-                  ] as const
-                ).map((layer) => (
-                  <button
-                    key={layer.key}
-                    type="button"
-                    onClick={() => onUpdateTailorScope({ [layer.key]: !layer.active })}
-                    className={`p-3.5 rounded-2xl border text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                      layer.active
-                        ? 'bg-white dark:bg-stone-900 border-[#109E6C]'
-                        : 'bg-white/60 dark:bg-stone-900/40 border-nous-border'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <span className="font-serif text-sm font-semibold text-nous-text block truncate">
-                        {layer.title}
+                {/* Master Toggle 1: Unified Personal Tailor */}
+                <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-nous-border space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <span className="font-serif text-base font-semibold text-nous-text block">
+                        Personal Tailor
                       </span>
-                      <span className="font-mono text-[10px] text-nous-subtle block truncate">
-                        {layer.detail}
+                      <span className="font-sans text-xs text-nous-subtle">
+                        Apply your unified personal Tailor JSON profile (voice, materiality, chromatics, and visual grammar) as one cohesive switch.
                       </span>
                     </div>
-                    <span className="font-mono text-[10px] font-bold uppercase text-[#0D7A53] shrink-0">
-                      {layer.active ? 'ON' : 'OFF'}
-                    </span>
-                  </button>
-                ))}
-              </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={s.intelligence.tailorDna}
+                      data-testid="studio-panel-personal-tailor-toggle"
+                      disabled={s.governance.rawMode}
+                      onClick={() =>
+                        onUpdateTailorScope({ tailorDna: !s.intelligence.tailorDna })
+                      }
+                      className={`px-3 py-1 rounded-lg border font-mono text-[10px] font-bold uppercase tracking-wider shrink-0 cursor-pointer disabled:opacity-40 ${
+                        s.intelligence.tailorDna && !s.governance.rawMode
+                          ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                          : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-text'
+                      }`}
+                    >
+                      {s.intelligence.tailorDna && !s.governance.rawMode ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                {onOpenTailor && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenTailor();
-                    }}
-                    className="px-4 py-2 rounded-xl border border-nous-border bg-white dark:bg-stone-900 font-mono text-[10px] font-bold uppercase tracking-wider text-nous-text hover:border-[#109E6C] cursor-pointer"
-                  >
-                    Calibrate in Tailor →
-                  </button>
+                  {s.intelligence.tailorDna && !s.governance.rawMode && (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-nous-border/50">
+                      <span className="font-mono text-[10px] uppercase text-nous-subtle">
+                        Applies To:
+                      </span>
+                      {(
+                        [
+                          { key: 'prose', label: 'Prose' },
+                          { key: 'spark', label: 'Spark' },
+                          { key: 'plates', label: 'Visual Plates' },
+                        ] as const
+                      ).map((item) => (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() =>
+                            onUpdateTailorScope({ [item.key]: !tailorScope[item.key] })
+                          }
+                          className={`px-2.5 py-1 rounded-lg border font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                            tailorScope[item.key]
+                              ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black'
+                              : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-subtle'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Master Toggle 2: Brand Likeness */}
+                {brandLikeness && (
+                  <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-nous-border flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="font-serif text-base font-semibold text-nous-text block">
+                        Brand Likeness · {brandLikeness.brandName}
+                      </span>
+                      <span className="font-sans text-xs text-nous-subtle block">
+                        {brandLikeness.enabled
+                          ? brandLikeness.brandThesis ||
+                            'House typography, swatches, and mandatory constraints active.'
+                          : 'Off — organizational brand constraints are excluded.'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={brandLikeness.enabled}
+                      data-testid="studio-panel-brand-likeness-toggle"
+                      disabled={s.governance.rawMode}
+                      onClick={() =>
+                        onUpdateTailorScope({ brandLikeness: !brandLikeness.enabled })
+                      }
+                      className={`px-3 py-1 rounded-lg border font-mono text-[10px] font-bold uppercase tracking-wider shrink-0 cursor-pointer disabled:opacity-40 ${
+                        brandLikeness.enabled && !s.governance.rawMode
+                          ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                          : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-text'
+                      }`}
+                    >
+                      {brandLikeness.enabled && !s.governance.rawMode ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
                 )}
-                {onOpenDossier && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenDossier();
-                    }}
-                    className="px-4 py-2 rounded-xl border border-nous-border bg-white dark:bg-stone-900 font-mono text-[10px] font-bold uppercase tracking-wider text-nous-text hover:border-[#109E6C] cursor-pointer"
-                  >
-                    Open Aesthetic Dossier →
-                  </button>
-                )}
+
+                {/* Collapsible Advanced Breakdown — keeps Personal Tailor unified by default */}
+                <details className="rounded-2xl border border-nous-border/80 bg-white/55 dark:bg-stone-900/40 overflow-hidden">
+                  <summary className="px-4 py-3 cursor-pointer font-mono text-[10px] font-bold uppercase tracking-wider text-nous-subtle hover:text-nous-text select-none flex items-center justify-between">
+                    <span>Inspect Personal Tailor Profile Dimensions (Advanced)</span>
+                    <span className="text-[9.5px] font-normal">
+                      {personalOn ? 'Unified JSON Active' : 'Personal Tailor Off'}
+                    </span>
+                  </summary>
+                  <div className="px-4 pb-4 pt-1 space-y-3 border-t border-nous-border/50">
+                    <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                      Personal Tailor applies your calibrated profile as a single cohesive JSON object. Individual sub-dimensions only participate when Personal Tailor is ON.
+                    </p>
+                    <div className="grid sm:grid-cols-2 gap-2.5">
+                      {(
+                        [
+                          {
+                            key: 'linguisticSignature',
+                            title: 'Idiolect / Linguistic Signature',
+                            detail: `${(idiolectSignature.metrics.typeTokenRatio * 100).toFixed(0)}% TTR · ${idiolectSignature.metrics.averageSentenceLength} w/s`,
+                            active: s.intelligence.linguisticSignature,
+                          },
+                          {
+                            key: 'tasteGraph',
+                            title: 'Taste Graph Signals',
+                            detail: 'Approved motif nodes & lineages',
+                            active: s.intelligence.tasteGraph,
+                          },
+                          {
+                            key: 'aestheticDossier',
+                            title: 'Aesthetic Dossier Rules',
+                            detail: 'Living taste rules & anti-drift bounds',
+                            active: s.intelligence.aestheticDossier,
+                          },
+                          {
+                            key: 'paletteMateriality',
+                            title: 'Palette & Materiality',
+                            detail: 'Tactile substrate & chromatic tokens',
+                            active: s.intelligence.paletteMateriality,
+                          },
+                          {
+                            key: 'visualGrammar',
+                            title: 'Visual Grammar',
+                            detail: 'Museum framing & typographic pace',
+                            active: s.intelligence.visualGrammar,
+                          },
+                        ] as const
+                      ).map((layer) => (
+                        <button
+                          key={layer.key}
+                          type="button"
+                          disabled={!personalOn}
+                          onClick={() => onUpdateTailorScope({ [layer.key]: !layer.active })}
+                          className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors disabled:opacity-45 cursor-pointer ${
+                            personalOn && layer.active
+                              ? 'bg-white dark:bg-stone-900 border-[#109E6C]'
+                              : 'bg-white/60 dark:bg-stone-900/40 border-nous-border'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <span className="font-serif text-xs font-semibold text-nous-text block truncate">
+                              {layer.title}
+                            </span>
+                            <span className="font-mono text-[9.5px] text-nous-subtle block truncate">
+                              {layer.detail}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[9.5px] font-bold uppercase text-[#0D7A53] shrink-0">
+                            {personalOn && layer.active ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </details>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {onOpenTailor && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenTailor();
+                      }}
+                      className="px-4 py-2 rounded-xl border border-nous-border bg-white dark:bg-stone-900 font-mono text-[10px] font-bold uppercase tracking-wider text-nous-text hover:border-[#109E6C] cursor-pointer"
+                    >
+                      Edit in Tailor Chamber →
+                    </button>
+                  )}
+                  {onOpenDossier && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenDossier();
+                      }}
+                      className="px-4 py-2 rounded-xl border border-nous-border bg-white dark:bg-stone-900 font-mono text-[10px] font-bold uppercase tracking-wider text-nous-text hover:border-[#109E6C] cursor-pointer"
+                    >
+                      Open Aesthetic Dossier →
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* GENERATION & PRESETS PANEL */}
           {activePanel === 'generation' && (

@@ -60,6 +60,7 @@ import {
   buildAccountDataExport,
   validateManifest,
 } from '../utils/identityManifests';
+import { describeIdentityVaultCustody } from '../utils/interiorContinuity';
 import {
   getFriendsList,
   getFriendRequests,
@@ -1108,7 +1109,7 @@ export const UserProfileView: React.FC = () => {
           <div className="min-w-0 flex flex-col justify-between gap-4">
             <div className="space-y-2">
               <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#109E6C]">
-                Chamber 12 · Identity Vault
+                CHAMBER 12 · INTERIOR · IDENTITY VAULT
               </p>
 
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -1140,7 +1141,7 @@ export const UserProfileView: React.FC = () => {
                 </span>
                 <span aria-hidden="true">·</span>
                 {syncStatus === 'synced' ? (
-                  <span className="text-[#0D7A53] dark:text-emerald-400">Cloud Synced</span>
+                  <span className="text-[#0D7A53] dark:text-emerald-400">Account Sync Confirmed</span>
                 ) : syncStatus === 'failed' ? (
                   <span className="inline-flex items-center gap-2">
                     <button
@@ -1180,7 +1181,7 @@ export const UserProfileView: React.FC = () => {
                 type="button"
                 onClick={() => handleSaveAll().catch(() => {})}
                 disabled={isSaving}
-                className="px-5 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 {isSaving ? 'Saving…' : 'Save Changes'}
               </button>
@@ -1189,7 +1190,7 @@ export const UserProfileView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => jumpToAccountAccess('signin')}
-                  className="px-4 py-2.5 rounded-xl border border-[#109E6C]/50 text-[#0D7A53] dark:text-[#109E6C] hover:bg-[#109E6C]/10 font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#109E6C]/50 text-[#0D7A53] dark:text-[#109E6C] hover:bg-[#109E6C]/10 font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <KeyRound size={13} />
                   <span>Sign In / Reset Password</span>
@@ -1198,8 +1199,17 @@ export const UserProfileView: React.FC = () => {
 
               <button
                 type="button"
+                onClick={() => setActiveTab('patronage')}
+                className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base/60 hover:bg-nous-base text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Database size={13} className="text-[#109E6C]" />
+                <span>Archive Export &amp; Keys</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={toggleTheme}
-                className="px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base/60 hover:bg-nous-base text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base/60 hover:bg-nous-base text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 title="Toggle Light / Dark Mode"
               >
                 {resolvedMode === 'dark' ? (
@@ -1222,6 +1232,34 @@ export const UserProfileView: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* Section 12 Custody, Storage Scope & Public/Private Boundary Ledger */}
+        {(() => {
+          const custody = describeIdentityVaultCustody({
+            isSignedInCloudAccount,
+            syncStatus,
+          });
+          return (
+            <div
+              data-testid="identity-vault-custody-ledger"
+              className="rounded-2xl border border-nous-border/70 bg-nous-base/60 p-4 space-y-2 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
+                <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                  {custody.accountModeLabel} · {custody.storageHeadline}
+                </span>
+                <span className="text-nous-subtle">Billing derived from verified service state</span>
+              </div>
+              <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                {custody.syncScopeExplanation}
+              </p>
+              <div className="grid sm:grid-cols-2 gap-2 pt-1 font-sans text-[11px] text-nous-subtle border-t border-nous-border/50">
+                <p>{custody.publicFieldsSummary}</p>
+                <p>{custody.privateFieldsSummary}</p>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Real At-a-Glance Profile Overview Strip */}
         <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 border-t border-nous-border/60">
@@ -1283,6 +1321,7 @@ export const UserProfileView: React.FC = () => {
           ===================================================================== */}
       <nav
         aria-label="Identity Vault Sections"
+        role="tablist"
         className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-nous-surface border border-nous-border/80 overflow-x-auto no-scrollbar"
       >
         {VAULT_TABS.map((tab) => {
@@ -1291,9 +1330,10 @@ export const UserProfileView: React.FC = () => {
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
-              aria-current={isActive ? 'page' : undefined}
-              className={`flex-1 min-w-fit px-4 py-2.5 rounded-xl font-sans text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] flex-1 min-w-fit px-4 py-2.5 rounded-xl font-sans text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
                 isActive
                   ? 'bg-nous-text text-nous-base shadow-2xs'
                   : 'text-nous-subtle hover:text-nous-text hover:bg-nous-base/60'

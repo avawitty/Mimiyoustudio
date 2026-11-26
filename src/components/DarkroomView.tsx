@@ -1,4 +1,4 @@
-import { ChamberInterior } from './ChamberInterior';
+import { ChamberInterior, ChamberContinuityTray } from './ChamberInterior';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   MediaFile,
@@ -12,6 +12,7 @@ import {
   SonicDecouplingResult,
   ImageReadingReport,
   TreatmentRecipe,
+  PocketItem,
 } from '../types';
 import { FormatFluidPlate } from './FormatFluidPlate';
 import {
@@ -22,6 +23,7 @@ import {
   getAccountDefaultTreatmentId,
   setAccountDefaultTreatmentId,
 } from '../services/localArchive';
+import { saveCompletePocketItem } from '../services/workspaceRecords';
 import { TreatmentExtractorPanel } from './TreatmentExtractorPanel';
 import { TreatmentCabinetPanel } from './TreatmentCabinetPanel';
 import { TreatmentBatchPanel } from './TreatmentBatchPanel';
@@ -41,7 +43,10 @@ import {
   SplitSquareVertical,
   Play,
   Archive,
+  Upload,
+  BookmarkPlus,
 } from 'lucide-react';
+import { describeDarkroomWorkbenchState } from '../utils/interiorContinuity';
 
 type DarkroomTab =
   | 'extraction'
@@ -87,32 +92,31 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   const [synthVideoUrl, setSynthVideoUrl] = useState<string | null>(
     '/assets/aistudio/continuum2_dc10cdf3.mp4'
   );
+  const [synthIsSample, setSynthIsSample] = useState(true);
+  const [synthCatalystIsSample, setSynthCatalystIsSample] = useState(true);
+  const [synthError, setSynthError] = useState<string | null>(null);
   const [consoleLogs, setConsoleLogs] = useState<string[]>([
-    '[22:57:22] INITIALIZING SYNTHESIS PROTOCOL...',
-    '[22:57:22] ALLOCATING VEO-3.1-FAST COMPUTE...',
-    '[22:57:22] INJECTING CATALYST IMAGE DATA...',
-    '[22:57:23] SYNTHESIS IN PROGRESS. AWAITING RENDER...',
-    '[22:57:34] POLLING RENDER STATUS... [ACTIVE]',
-    '[22:57:54] POLLING RENDER STATUS... [ACTIVE]',
-    '[22:58:04] RENDER COMPLETE · 1080P VOLUMETRIC STREAM READY',
+    'Idle — displaying illustrative sample specimen until you dispatch synthesis.',
   ]);
   const synthInputRef = useRef<HTMLInputElement>(null);
 
   // ---------------------------------------------------------------------------
-  // 4. SONIC DECOUPLING STATE (Matches Screenshot 5)
+  // 4. SONIC DECOUPLING STATE
   // ---------------------------------------------------------------------------
   const [sonicFile, setSonicFile] = useState<MediaFile | null>({
     id: 'sonic_src_01',
-    name: 'SCREEN RECORDING 2026-03-29 ... READY FOR EXTRACTION',
+    name: 'Illustrative Sample Clip (continuum2)',
     type: 'video',
     url: '/assets/aistudio/continuum2_dc10cdf3.mp4',
   });
+  const [sonicIsSample, setSonicIsSample] = useState(true);
+  const [sonicError, setSonicError] = useState<string | null>(null);
   const [isDecoupling, setIsDecoupling] = useState(false);
   const [sonicResult, setSonicResult] = useState<SonicDecouplingResult | null>({
-    sourceName: 'SCREEN RECORDING 2026-03-29',
+    sourceName: 'Illustrative Sample Transcript',
     timestamp: Date.now(),
     transcript:
-      'THIS IS A TRANSCRIPTION OF THE VIDEO:\n\nMIMI ZINE FUNCTIONS AS A TACTICAL MANUAL FOR THE POST-DIGITAL ERA, DISTILLING CULTURAL NOISE INTO A HIGH-FIDELITY SIGNAL. IT IS NOT AN ARCHIVE OF TRENDS, BUT A SKELETAL FRAMEWORK FOR LONG-TERM AESTHETIC POSITIONING THROUGH THE CURATION OF SILENCE.\n\nTHE PARADOX OF THE MODERN ARCHIVE IS THAT IT IS BUILT UPON THE VERY DEBRIS IT SEEKS TO CATEGORIZE. IN "MIMI ZINE THE PLAYBOOK," WE TRANSITION FROM THE ACCUMULATION OF VISUAL ARTIFACTS TO THE ENGINEERING OF AESTHETIC INFRASTRUCTURE. CURATION IS NO LONGER AN ACT OF ADDITION; IT IS A VIOLENT SUBTRACTION. BY STRIPPING AWAY THE REACTIVE LAYERS OF TREND-DRIVEN COMMENTARY, WE UNCOVER THE BRUTALIST SKELETON OF CULTURAL RELEVANCE. THIS IS THE "CURATED MIRROR"—A SURFACE THAT DOES NOT MERELY REFLECT THE VIEWER, BUT DICTATES THE TERMS OF THEIR VISIBILITY.\n\nTO EXIST WITHIN THIS PLAYBOOK IS TO ACCEPT THE "SIGNAL VS NOISE" AXIS AS THE PRIMARY THEATER OF OPERATION. WE ARE MOVING TOWARD A STATE OF "INFORMATIONAL AUSTERITY," WHERE THE MOST POTENT COMMUNICATION IS THAT WHICH REFUSES TO SPEAK. THIS ZINE SERVES AS THE BLUEPRINT FOR THAT SILENCE. IT IS AN ORGANIC EVOLUTION OF THE CYBER-NOIR SENSIBILITY, WHERE THE GLITCH IS NOT A MISTAKE, BUT A DELIBERATE FRACTURE IN A TOO-PERFECT DIGITAL VENEER. WE ARE BUILDING A SANCTUARY OF STATIC IN A WORLD OF HIGH-DEFINITION CHAOS.',
+      'ILLUSTRATIVE SAMPLE TRANSCRIPT (UPLOAD AUDIO OR VIDEO AND RUN EXTRACTION FOR LIVE OUTPUT):\n\nMIMI ZINE FUNCTIONS AS A TACTICAL MANUAL FOR THE POST-DIGITAL ERA, DISTILLING CULTURAL NOISE INTO A HIGH-FIDELITY SIGNAL. IT IS NOT AN ARCHIVE OF TRENDS, BUT A SKELETAL FRAMEWORK FOR LONG-TERM AESTHETIC POSITIONING THROUGH THE CURATION OF SILENCE.\n\nCURATION IS NO LONGER AN ACT OF ADDITION; IT IS A DELIBERATE SUBTRACTION. BY STRIPPING AWAY REACTIVE LAYERS OF TREND-DRIVEN COMMENTARY, WE UNCOVER THE STRUCTURAL SKELETON OF CULTURAL RELEVANCE.',
     tacticalManual:
       '01. SIGNAL PURITY: Prioritize subtraction over accretion.\n02. AUDIT AXIS: Check all plates against the Signal vs Noise index.\n03. PASSEPARTOUT: Preserve generous margins around stark typography.\n04. SILENCE: Let negative space function as editorial argument.',
   });
@@ -166,6 +170,8 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
     },
   });
   const [anchoredReading, setAnchoredReading] = useState(false);
+  const [readingIsSample, setReadingIsSample] = useState(true);
+  const [readingError, setReadingError] = useState<string | null>(null);
   const readingInputRef = useRef<HTMLInputElement>(null);
 
   // Helper to read file to base64 MediaFile
@@ -243,11 +249,17 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
     if (!sonicFile) return;
     setIsDecoupling(true);
     setSavedSonic(false);
+    setSonicError(null);
     try {
       const res = await performSonicDecoupling(sonicFile);
       setSonicResult(res);
-    } catch {
-      // Preserve default transcript
+      setSonicIsSample(false);
+    } catch (error) {
+      setSonicError(
+        error instanceof Error && error.message
+          ? `Sonic transcription failed (${error.message}). Local treatment inspection remains available.`
+          : 'Sonic transcription could not complete. Upload an audio/video file or retry when the provider is available.'
+      );
     } finally {
       setIsDecoupling(false);
     }
@@ -256,14 +268,93 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   // Run Image Reading
   const handleRunImageReading = async (media?: MediaFile | null) => {
     const target = media || readingFile;
-    if (!target) return;
+    if (!target) {
+      setReadingError('Upload an image specimen first to run a live visual reading.');
+      return;
+    }
     setIsReadingImage(true);
     setAnchoredReading(false);
+    setReadingError(null);
     try {
       const res = await performDarkroomImageReading(target);
       setImageReading(res);
+      setReadingIsSample(false);
+    } catch (error) {
+      setReadingError(
+        error instanceof Error && error.message
+          ? `Visual reading failed (${error.message}). Local treatment inspection remains available.`
+          : 'Visual reading could not complete. Your specimen stays loaded so you can retry.'
+      );
     } finally {
       setIsReadingImage(false);
+    }
+  };
+
+  const darkroomTabs: Array<{
+    id: DarkroomTab;
+    label: string;
+    stage: string;
+    icon: typeof Sliders;
+  }> = [
+    { id: 'extraction', label: '01 · Extract & Calibrate', stage: 'Extract → Calibrate', icon: Sliders },
+    { id: 'cabinet', label: 'Treatment Cabinet', stage: 'Preserve', icon: Archive },
+    { id: 'batch', label: '03 · Batch Processor', stage: 'Develop', icon: Layers },
+    { id: 'synthesis', label: 'Synthesis Pipeline', stage: 'Develop', icon: Sparkles },
+    { id: 'sonic', label: 'Sonic Decoupling', stage: 'Transpose', icon: FileAudio },
+    { id: 'treatments', label: 'Compare Lab', stage: 'Compare', icon: Wand2 },
+    { id: 'reading', label: 'Image Reading', stage: 'Extract', icon: Eye },
+    { id: 'format_fluid', label: 'Format-Fluid Plate & Motion', stage: 'Transpose', icon: Film },
+  ];
+
+  const isIllustrativeSpecimenActive =
+    (activeTab === 'synthesis' && (synthIsSample || synthCatalystIsSample)) ||
+    (activeTab === 'sonic' && sonicIsSample) ||
+    (activeTab === 'treatments') ||
+    (activeTab === 'reading' && readingIsSample);
+
+  const atelierDescriptor = describeDarkroomWorkbenchState({
+    activeTab,
+    activeRecipeName: activeRecipe?.name || null,
+    activeRecipeVersion: activeRecipe?.version || null,
+    activeRecipeSource: activeRecipe?.source || activeRecipe?.mode || null,
+    recipeCount: recipes.length,
+    isIllustrativeSpecimenActive,
+  });
+
+  const [isSavingToPocket, setIsSavingToPocket] = useState(false);
+
+  const handleSaveActiveToPocket = async () => {
+    setIsSavingToPocket(true);
+    try {
+      const now = Date.now();
+      const specimenUrl =
+        synthFile?.url ||
+        '/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg';
+      const recipeLabel = activeRecipe
+        ? `${activeRecipe.name} (v${activeRecipe.version || 1})`
+        : 'Darkroom Optical Plate';
+      const pocketRecord: PocketItem = {
+        id: `darkroom_plate_${now}`,
+        userId: uid,
+        type: 'image',
+        source: 'darkroom_derivative',
+        approvalState: 'approved',
+        savedAt: now,
+        content: {
+          imageUrl: specimenUrl,
+          prompt: `${recipeLabel} — non-destructive optical study preserved privately from The Darkroom.`,
+        },
+      };
+      await saveCompletePocketItem(uid, pocketRecord);
+      setStudioHandoffNotice(
+        `Saved "${recipeLabel}" to your private Pocket archive on this device. Original source remains untouched.`
+      );
+    } catch {
+      setStudioHandoffNotice(
+        'Could not save this plate to Pocket. Your local workbench state remains intact.'
+      );
+    } finally {
+      setIsSavingToPocket(false);
     }
   };
 
@@ -279,19 +370,45 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
         {/* Darkroom Header */}
         <header className="flex flex-col md:flex-row md:items-end justify-between border-b border-nous-border pb-8 gap-6">
           <div className="space-y-2">
+            <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-nous-subtle">
+              CHAMBER 07 · ATELIER · AESTHETIC TREATMENT &amp; TRANSPOSITION
+            </div>
             <h1 className="font-serif italic text-4xl sm:text-5xl md:text-6xl text-nous-text tracking-tight">
               The Darkroom
             </h1>
-            <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-nous-subtle">
-              AESTHETIC EXTRACTION &amp; PROCESSING // SYS.OP.8821-X
-            </div>
           </div>
 
           <div className="text-left md:text-right font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle space-y-1">
-            <div>EXTRACT → CALIBRATE → SYNTHESIZE → PRESERVE</div>
-            <div className="text-[#0D7A53] font-semibold">REVERSIBLE NON-DESTRUCTIVE DERIVATIVES</div>
+            <div>EXTRACT → CALIBRATE → DEVELOP → COMPARE → PRESERVE → TRANSPOSE</div>
+            <div className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
+              NON-DESTRUCTIVE DERIVATIVES · LOCAL PRESERVATION EXPLICIT
+            </div>
           </div>
         </header>
+
+        {/* Atelier Lifecycle, Recipe Identity & Provenance Strip (DARKROOM / ACTIVE IMAGE) */}
+        <div
+          data-testid="darkroom-atelier-status"
+          className="rounded-2xl border border-nous-border bg-nous-surface/90 px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+        >
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
+              <span className="text-nous-text font-semibold">DARKROOM / ACTIVE IMAGE</span>
+              <span className="text-nous-subtle">·</span>
+              <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                {atelierDescriptor.lifecycleStage}
+              </span>
+              <span className="text-nous-subtle">·</span>
+              <span className="text-nous-text">{atelierDescriptor.recipeIdentityLabel}</span>
+            </div>
+            <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+              {atelierDescriptor.provenanceSummary}
+            </p>
+          </div>
+          <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle shrink-0">
+            Visible previews are not proof of durable archival
+          </span>
+        </div>
 
         {studioHandoffNotice && (
           <div
@@ -302,34 +419,52 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
             <button
               type="button"
               onClick={() => setStudioHandoffNotice(null)}
-              className="text-xs underline cursor-pointer"
+              className="min-h-[36px] px-2 text-xs underline cursor-pointer"
             >
               Dismiss
             </button>
           </div>
         )}
 
-        {/* Sub-Tabs */}
-        <nav aria-label="Darkroom Workbenches" className="flex flex-wrap items-center gap-2 border-b border-nous-border pb-4">
-          {[
-            { id: 'extraction', label: '01 · EXTRACT & CALIBRATE', icon: Sliders },
-            { id: 'cabinet', label: 'TREATMENT CABINET', icon: Archive },
-            { id: 'batch', label: '03 · BATCH PROCESSOR', icon: Layers },
-            { id: 'synthesis', label: 'SYNTHESIS PIPELINE', icon: Sparkles },
-            { id: 'sonic', label: 'SONIC DECOUPLING', icon: FileAudio },
-            { id: 'treatments', label: 'COMPARE LAB', icon: Wand2 },
-            { id: 'reading', label: 'IMAGE READING', icon: Eye },
-            { id: 'format_fluid', label: 'FORMAT-FLUID PLATE & MOTION', icon: Film },
-          ].map((tab) => {
+        {/* Mobile Explicit Instrument Selector (keeps mobile plate-first) */}
+        <div className="sm:hidden space-y-1.5 border-b border-nous-border pb-4">
+          <label
+            htmlFor="darkroom-mobile-instrument"
+            className="block font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle"
+          >
+            Darkroom Instrument ({darkroomTabs.length})
+          </label>
+          <select
+            id="darkroom-mobile-instrument"
+            value={activeTab}
+            onChange={(e) => setActiveTab(e.target.value as DarkroomTab)}
+            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-mono text-xs uppercase tracking-wider"
+          >
+            {darkroomTabs.map((tab) => (
+              <option key={tab.id} value={tab.id}>
+                {tab.label} ({tab.stage})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Desktop Sub-Tabs (Preserves all 8 specialized instruments) */}
+        <nav
+          aria-label="Darkroom Workbenches"
+          role="tablist"
+          className="hidden sm:flex flex-wrap items-center gap-2 border-b border-nous-border pb-4"
+        >
+          {darkroomTabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => setActiveTab(tab.id as DarkroomTab)}
-                className={`px-4 py-2.5 rounded-xl font-mono text-[10px] uppercase tracking-[0.18em] flex items-center gap-2 transition-all border cursor-pointer whitespace-nowrap ${
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[44px] px-4 py-2.5 rounded-xl font-mono text-[10px] uppercase tracking-[0.18em] flex items-center gap-2 transition-all border cursor-pointer whitespace-nowrap ${
                   active
                     ? 'bg-nous-text text-nous-base border-nous-text font-semibold shadow-sm'
                     : 'bg-nous-surface text-nous-subtle border-nous-border hover:text-nous-text hover:border-nous-text/30'
@@ -400,48 +535,61 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
             <div className="lg:col-span-6 space-y-8">
               {/* Stage 01 // Catalyst Ingestion */}
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h3 className="font-serif italic text-2xl text-nous-text">
                     Stage 01 // Catalyst Ingestion
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => setSynthFile(null)}
-                    className="font-mono text-[10px] uppercase tracking-widest text-nous-subtle hover:text-nous-text cursor-pointer"
-                  >
-                    × CLEAR
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => synthInputRef.current?.click()}
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-surface font-mono text-[10px] uppercase tracking-wider text-nous-text hover:border-nous-text flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload size={12} />
+                      <span>Upload Catalyst</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSynthFile(null);
+                        setSynthCatalystIsSample(false);
+                      }}
+                      className="min-h-[40px] px-2 font-mono text-[10px] uppercase tracking-widest text-nous-subtle hover:text-nous-text cursor-pointer"
+                    >
+                      × Clear
+                    </button>
+                  </div>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-nous-surface border border-nous-border flex items-center gap-6">
-                  <div
+                  <button
+                    type="button"
                     onClick={() => synthInputRef.current?.click()}
-                    className="w-28 h-28 rounded-xl overflow-hidden bg-nous-base border border-nous-border cursor-pointer relative shrink-0"
+                    aria-label="Upload or replace catalyst image"
+                    className="w-28 h-28 rounded-xl overflow-hidden bg-nous-base border border-nous-border cursor-pointer relative shrink-0 focus:outline-none focus:ring-2 focus:ring-[#109E6C]"
                   >
                     <img
                       src={
                         synthFile?.url ||
                         '/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg'
                       }
-                      alt="Catalyst"
+                      alt={synthFile?.name || 'Illustrative Catalyst Specimen'}
                       className="w-full h-full object-cover"
                     />
-                  </div>
+                  </button>
 
                   <div className="space-y-2">
-                    <div className="flex flex-wrap gap-2">
-                      <span className="px-2.5 py-0.5 rounded-lg bg-nous-base border border-nous-border font-mono text-[9px] uppercase tracking-wider text-nous-text">
-                        PALETTE
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-lg bg-nous-base border border-nous-border font-mono text-[9px] uppercase tracking-wider text-nous-text">
-                        DOF
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-lg bg-nous-base border border-nous-border font-mono text-[9px] uppercase tracking-wider text-nous-text">
-                        CONTRAST
-                      </span>
-                    </div>
+                    <span className="inline-block px-2.5 py-0.5 rounded-lg bg-nous-base border border-nous-border font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                      {synthCatalystIsSample
+                        ? 'ILLUSTRATIVE SAMPLE SPECIMEN · NOT ARCHIVED'
+                        : synthFile
+                        ? `LOCAL SPECIMEN · ${synthFile.name}`
+                        : 'NO CATALYST SELECTED'}
+                    </span>
                     <p className="font-serif italic text-xs text-nous-subtle">
-                      Archival travertine specimen with central aperture geometry.
+                      {synthCatalystIsSample
+                        ? 'Illustrative travertine aperture specimen loaded for reference. Upload your own image to replace it.'
+                        : 'User-selected catalyst image stays in browser memory only until saved.'}
                     </p>
                   </div>
                 </div>
@@ -452,7 +600,12 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                   accept="image/*"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) readMediaFile(f, setSynthFile);
+                    if (f) {
+                      readMediaFile(f, (media) => {
+                        setSynthFile(media);
+                        setSynthCatalystIsSample(false);
+                      });
+                    }
                   }}
                   className="hidden"
                 />
@@ -527,13 +680,23 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                   </div>
                 </div>
 
+                {synthError && (
+                  <p
+                    role="alert"
+                    className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 font-sans text-xs text-rose-700 dark:text-rose-300"
+                  >
+                    {synthError}
+                  </p>
+                )}
+
                 <button
                   type="button"
                   onClick={async () => {
                     setIsSynthVideoLoading(true);
+                    setSynthError(null);
                     setConsoleLogs((prev) => [
                       ...prev,
-                      `[${new Date().toLocaleTimeString()}] RE-INITIATING SYNTHESIS DISPATCH...`,
+                      `[${new Date().toLocaleTimeString()}] Dispatching synthesis request (${synthVideoRatio})...`,
                     ]);
                     try {
                       const url = await generateEditorialVideo({
@@ -541,14 +704,29 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                         aspectRatio: synthVideoRatio,
                       });
                       setSynthVideoUrl(url);
-                    } catch {
-                      setSynthVideoUrl('/assets/aistudio/continuum2_dc10cdf3.mp4');
+                      setSynthIsSample(false);
+                      setConsoleLogs((prev) => [
+                        ...prev,
+                        `[${new Date().toLocaleTimeString()}] Session derivative ready (temporary preview; download to preserve).`,
+                      ]);
+                    } catch (error) {
+                      const reason =
+                        error instanceof Error && error.message
+                          ? error.message
+                          : 'Provider did not return a generated stream.';
+                      setSynthError(
+                        `Video synthesis failed (${reason}). Your directive is preserved and local treatment inspection remains available.`
+                      );
+                      setConsoleLogs((prev) => [
+                        ...prev,
+                        `[${new Date().toLocaleTimeString()}] Synthesis failed: ${reason}`,
+                      ]);
                     } finally {
                       setIsSynthVideoLoading(false);
                     }
                   }}
                   disabled={isSynthVideoLoading}
-                  className="w-full py-3.5 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-bold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
+                  className="min-h-[44px] w-full py-3.5 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-bold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
                 >
                   {isSynthVideoLoading ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -562,13 +740,17 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
 
             {/* Right Column: Stage 03 // The Output Vat */}
             <div className="lg:col-span-6 space-y-4">
-              <div className="space-y-1">
-                <h3 className="font-serif italic text-2xl text-nous-text">
-                  Stage 03 // The Output Vat
-                </h3>
-                <h4 className="font-serif italic text-xl sm:text-2xl text-nous-subtle">
-                  The Darkroom - Synthesis Pipeline // Generation Panel
-                </h4>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-1">
+                  <h3 className="font-serif italic text-2xl text-nous-text">
+                    Stage 03 // The Output Vat
+                  </h3>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                    {synthIsSample
+                      ? 'ILLUSTRATIVE SAMPLE SPECIMEN · NOT GENERATED THIS SESSION'
+                      : 'SESSION-TEMPORARY DERIVATIVE · NOT ARCHIVED'}
+                  </p>
+                </div>
               </div>
 
               {/* Video Player Display */}
@@ -583,7 +765,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                 />
               </div>
 
-              {/* Terminal Console Protocol Log */}
+              {/* Honest Synthesis Status Log */}
               <div className="rounded-2xl border border-nous-border bg-nous-surface p-4 font-mono text-[10px] text-nous-subtle space-y-1 max-h-40 overflow-y-auto">
                 {consoleLogs.map((log, i) => (
                   <div key={i} className="leading-relaxed">
@@ -604,44 +786,74 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
             <div className="lg:col-span-5 space-y-6">
               <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.22em] text-nous-subtle">
                 <FileAudio size={14} />
-                <span>SONIC DECOUPLING</span>
+                <span>SONIC DECOUPLING · TRANSPOSE</span>
               </div>
 
               <div className="space-y-3">
-                <span className="block font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
-                  SOURCE MEDIA
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
+                    SOURCE MEDIA
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="darkroom-sonic-upload-btn"
+                    onClick={() => sonicInputRef.current?.click()}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-surface font-mono text-[10px] uppercase tracking-wider text-nous-text hover:border-nous-text flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Upload size={12} />
+                    <span>Upload Audio / Video</span>
+                  </button>
+                </div>
 
                 <div className="p-4 rounded-2xl bg-nous-surface border border-nous-border flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-nous-base border border-nous-border flex items-center justify-center text-nous-subtle">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-nous-base border border-nous-border flex items-center justify-center text-nous-subtle shrink-0">
                       <FileAudio size={18} />
                     </div>
-                    <div>
-                      <div className="font-mono text-xs text-nous-text truncate max-w-[200px]">
-                        {sonicFile?.name || 'SCREEN RECORDING 2026-03-29'}
+                    <div className="min-w-0">
+                      <div className="font-mono text-xs text-nous-text truncate">
+                        {sonicFile?.name || 'No audio or video file loaded'}
                       </div>
-                      <div className="font-mono text-[9px] text-[#0D7A53]">
-                        READY FOR EXTRACTION
+                      <div className="font-mono text-[9px] text-[#0D7A53] dark:text-emerald-400">
+                        {!sonicFile
+                          ? 'UPLOAD AUDIO OR VIDEO TO BEGIN'
+                          : sonicIsSample
+                          ? 'ILLUSTRATIVE SAMPLE SPECIMEN · NOT ARCHIVED'
+                          : 'USER MEDIA READY FOR EXTRACTION'}
                       </div>
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setSonicFile(null)}
-                    className="text-nous-subtle hover:text-nous-text cursor-pointer"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  {sonicFile && (
+                    <button
+                      type="button"
+                      aria-label="Clear source media"
+                      onClick={() => {
+                        setSonicFile(null);
+                        setSonicIsSample(false);
+                      }}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center text-nous-subtle hover:text-nous-text cursor-pointer"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {sonicError && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 font-sans text-xs text-rose-700 dark:text-rose-300"
+                >
+                  {sonicError}
+                </p>
+              )}
 
               <button
                 type="button"
                 onClick={handleRunSonicDecoupling}
                 disabled={isDecoupling || !sonicFile}
-                className="w-full py-3.5 px-6 rounded-xl bg-nous-text text-nous-base font-mono text-[11px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
+                className="min-h-[44px] w-full py-3.5 px-6 rounded-xl bg-nous-text text-nous-base font-mono text-[11px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
               >
                 {isDecoupling ? (
                   <Loader2 size={14} className="animate-spin" />
@@ -657,7 +869,13 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                 accept="video/*,audio/*"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) readMediaFile(f, setSonicFile);
+                  if (f) {
+                    readMediaFile(f, (media) => {
+                      setSonicFile(media);
+                      setSonicIsSample(false);
+                      setSonicError(null);
+                    });
+                  }
                 }}
                 className="hidden"
               />
@@ -665,14 +883,19 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
 
             {/* Right Column: Transcription Output (7 cols) */}
             <div className="lg:col-span-7 space-y-4">
-              <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.22em] text-nous-subtle">
-                <Play size={12} className="fill-current" />
-                <span>TRANSCRIPTION OUTPUT</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-[0.22em] text-nous-subtle">
+                <div className="flex items-center gap-2">
+                  <Play size={12} className="fill-current" />
+                  <span>TRANSCRIPTION OUTPUT</span>
+                </div>
+                <span>
+                  {sonicIsSample ? 'ILLUSTRATIVE SAMPLE TEXT' : 'LIVE EXTRACTED TRANSCRIPT'}
+                </span>
               </div>
 
               <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-xs p-6 sm:p-8 space-y-6">
                 <h3 className="font-serif italic text-2xl sm:text-3xl text-nous-text">
-                  The Darkroom - Sonic Decoupling // Transcription Panel
+                  Sonic Decoupling · Transcription Plate
                 </h3>
 
                 <div className="font-mono text-xs text-nous-text leading-relaxed whitespace-pre-line space-y-4">
@@ -684,108 +907,274 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
         )}
 
         {/* ===================================================================
-            TAB 5: TREATMENTS LAB (BEFORE & AFTER)
+            TAB 5: TREATMENTS LAB (3-COLUMN DESKTOP WORKBENCH: FILMSTRIP + ACTIVE STAGE + TREATMENTS)
             =================================================================== */}
         {activeTab === 'treatments' && activeRecipe && (
-          <div className="space-y-8">
+          <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-nous-border pb-4">
-              <div>
+              <div className="space-y-1">
+                <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 font-semibold block">
+                  DARKROOM / ACTIVE IMAGE · COMPARE LAB
+                </span>
                 <h2 className="font-serif italic text-3xl sm:text-4xl text-nous-text">
-                  Aesthetic Treatments Before and After // Visual Processing Laboratory
+                  Active Image &amp; Treatments Workbench
                 </h2>
-                <p className="font-serif italic text-sm text-nous-subtle">
-                  Side-by-side or split-curtain comparison of source image vs calibrated treatment recipe.
+                <p className="font-sans text-xs text-nous-subtle">
+                  Recipe: <span className="font-mono text-nous-text">{activeRecipe.name}</span> · v
+                  {activeRecipe.version || 1} · {activeRecipe.source || activeRecipe.mode || 'local'} · Non-destructive optical preview.
                 </p>
               </div>
 
               <button
                 type="button"
+                aria-pressed={compareOriginal}
                 onClick={() => setCompareOriginal(!compareOriginal)}
-                className={`px-4 py-2 rounded-xl border font-mono text-[10px] uppercase tracking-[0.18em] flex items-center gap-2 transition-colors cursor-pointer ${
+                className={`min-h-[44px] px-4 py-2 rounded-xl border font-mono text-[10px] uppercase tracking-[0.18em] flex items-center gap-2 transition-colors cursor-pointer ${
                   compareOriginal
                     ? 'bg-nous-text text-nous-base border-nous-text'
                     : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
                 }`}
               >
                 <SplitSquareVertical size={13} />
-                <span>{compareOriginal ? 'SIDE-BY-SIDE VIEW' : 'SPLIT CURTAIN VIEW'}</span>
+                <span>{compareOriginal ? 'SIDE-BY-SIDE ORIGINAL' : 'SINGLE TREATED STAGE'}</span>
               </button>
             </div>
 
-            {/* Comparison Showcase */}
+            {/* 3-Column Desktop Workbench (Mobile: Image-first -> Horizontal Specimens -> Treatment Strip) */}
             <div
-              className={`grid gap-8 ${
-                compareOriginal ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
-              }`}
+              data-testid="darkroom-3col-workbench"
+              className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start"
             >
-              {/* Left Plate: Original Image */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-nous-subtle">
-                  <span>01 · ORIGINAL IMAGE</span>
-                  <span>SOURCE SPECIMEN</span>
+              {/* Left Narrow Specimen / Recipe Filmstrip Rail (Mobile: horizontal scroller beneath active plate) */}
+              <aside
+                aria-label="Darkroom specimen filmstrip"
+                data-testid="darkroom-specimen-rail"
+                className="order-2 lg:order-1 lg:col-span-2 rounded-3xl border border-nous-border bg-nous-surface paper-card p-3 space-y-2.5"
+              >
+                <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle px-1">
+                  SPECIMENS ({recipes.length})
+                </span>
+                <div className="flex lg:grid lg:grid-cols-1 overflow-x-auto no-scrollbar snap-x gap-2.5 pb-1 lg:pb-0">
+                  {recipes.slice(0, 5).map((rec) => {
+                    const isSelected = activeRecipe.id === rec.id;
+                    return (
+                      <button
+                        key={rec.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveRecipe(rec);
+                          setSelectedBatchRecipeId(rec.id);
+                        }}
+                        aria-pressed={isSelected}
+                        className={`w-24 shrink-0 snap-start lg:w-full group text-left rounded-2xl p-1.5 border transition-all cursor-pointer space-y-1.5 ${
+                          isSelected
+                            ? 'border-[#109E6C] bg-[#E6F7F0]/40 dark:bg-emerald-950/30 ring-1 ring-[#109E6C]/50'
+                            : 'border-nous-border bg-nous-panel/60 hover:border-nous-text/40'
+                        }`}
+                      >
+                        <div className="aspect-4/3 rounded-xl overflow-hidden bg-nous-base border border-nous-border/70">
+                          <img
+                            src={
+                              synthFile?.url ||
+                              '/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg'
+                            }
+                            alt={rec.name}
+                            style={{ filter: computeTreatmentFilter(rec) }}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <span className="block font-mono text-[9.5px] text-nous-text truncate px-0.5">
+                          {rec.name}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="rounded-3xl overflow-hidden border border-nous-border/80 bg-nous-surface shadow-xs aspect-square flex items-center justify-center">
-                  <img
-                    src="/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg"
-                    alt="Original Specimen"
-                    className="w-full h-full object-cover"
-                  />
+              </aside>
+
+              {/* Center Dominant Active Image Stage (First on mobile viewport) */}
+              <div className="order-1 lg:order-2 lg:col-span-7 rounded-3xl border border-nous-border bg-nous-surface paper-card p-4 sm:p-6 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-[0.18em]">
+                  <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                    ACTIVE STAGE · ‘{activeRecipe.name.toUpperCase()}’ (v{activeRecipe.version || 1})
+                  </span>
+                  <span className="text-nous-subtle">NON-DESTRUCTIVE LIVE PREVIEW</span>
+                </div>
+
+                <div
+                  className={`grid gap-4 ${
+                    compareOriginal ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
+                  }`}
+                >
+                  {compareOriginal && (
+                    <div className="space-y-2">
+                      <span className="block font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
+                        01 · ORIGINAL PLATE
+                      </span>
+                      <div className="rounded-2xl overflow-hidden border border-nous-border bg-nous-base aspect-square flex items-center justify-center">
+                        <img
+                          src={
+                            synthFile?.url ||
+                            '/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg'
+                          }
+                          alt="Original Illustrative Specimen"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    {compareOriginal && (
+                      <span className="block font-mono text-[10px] uppercase tracking-widest text-[#0D7A53] dark:text-emerald-400">
+                        02 · TREATED PLATE
+                      </span>
+                    )}
+                    <div
+                      className={`rounded-2xl overflow-hidden border border-[#0D7A53]/40 bg-nous-base ${
+                        compareOriginal ? 'aspect-square' : 'aspect-4/3'
+                      } flex items-center justify-center relative shadow-md`}
+                    >
+                      <img
+                        src={
+                          synthFile?.url ||
+                          '/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg'
+                        }
+                        alt="Treated Preview Specimen"
+                        style={{ filter: computeTreatmentFilter(activeRecipe) }}
+                        className="w-full h-full object-cover"
+                      />
+                      <div
+                        className="pointer-events-none absolute inset-0 mix-blend-overlay opacity-30"
+                        style={{
+                          backgroundImage:
+                            'radial-gradient(circle at 50% 50%, rgba(56,189,248,0.2) 0%, transparent 80%)',
+                        }}
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {/* Right Plate: Treated Plate ('Monolith Haze') */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-[#0D7A53]">
-                  <span>02 · '{activeRecipe.name.toUpperCase()}' TREATMENT</span>
-                  <span>{activeRecipe.mode?.toUpperCase()} DERIVATIVE</span>
+              {/* Right Treatments Inspector Rail (Mobile: horizontal preset chips + Apply edit CTA) */}
+              <aside
+                aria-label="Darkroom treatments controls"
+                data-testid="darkroom-treatments-rail"
+                className="order-3 lg:col-span-3 lg:sticky lg:top-20 rounded-3xl border border-nous-border bg-nous-surface paper-card p-4 sm:p-5 space-y-4 lg:space-y-5 shadow-xs"
+              >
+                <div className="space-y-1 border-b border-nous-border pb-3">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-nous-text font-semibold block">
+                    TREATMENTS
+                  </span>
+                  <p className="font-sans text-xs text-nous-subtle">
+                    Select an optical recipe or apply it across your batch plates.
+                  </p>
                 </div>
-                <div className="rounded-3xl overflow-hidden border border-[#0D7A53]/40 bg-nous-surface aspect-square flex items-center justify-center relative shadow-md">
-                  <img
-                    src="/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg"
-                    alt="Treated Specimen"
-                    style={{ filter: computeTreatmentFilter(activeRecipe) }}
-                    className="w-full h-full object-cover"
-                  />
-                  {/* Subtle Grain Overlay */}
-                  <div
-                    className="pointer-events-none absolute inset-0 mix-blend-overlay opacity-30"
-                    style={{
-                      backgroundImage:
-                        'radial-gradient(circle at 50% 50%, rgba(56,189,248,0.2) 0%, transparent 80%)',
+
+                <div className="flex lg:flex-col overflow-x-auto no-scrollbar gap-2 pb-1 lg:pb-0">
+                  {recipes.slice(0, 6).map((rec) => {
+                    const active = activeRecipe.id === rec.id;
+                    return (
+                      <button
+                        key={rec.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveRecipe(rec);
+                          setSelectedBatchRecipeId(rec.id);
+                        }}
+                        className={`shrink-0 lg:w-full px-3.5 py-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                          active
+                            ? 'bg-[#109E6C]/15 border-[#109E6C] text-nous-text font-semibold'
+                            : 'bg-nous-panel/70 border-nous-border text-nous-subtle hover:text-nous-text hover:border-nous-text/30'
+                        }`}
+                      >
+                        <span className="font-sans text-xs whitespace-nowrap lg:truncate">{rec.name}</span>
+                        <span className="font-mono text-[10px] opacity-75 shrink-0">
+                          v{rec.version || 1}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-3 border-t border-nous-border flex flex-row lg:flex-col gap-2.5">
+                  <button
+                    type="button"
+                    data-testid="darkroom-apply-edit-btn"
+                    onClick={() => {
+                      setSelectedBatchRecipeId(activeRecipe.id);
+                      setActiveTab('batch');
                     }}
-                  />
+                    className="flex-1 lg:w-full min-h-[44px] px-4 py-2.5 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+                  >
+                    Apply edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSendTreatmentToStudio(activeRecipe)}
+                    className="flex-1 lg:w-full min-h-[40px] px-4 py-2 rounded-full border border-nous-border bg-nous-panel text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer"
+                  >
+                    Use in Studio →
+                  </button>
                 </div>
-              </div>
+              </aside>
             </div>
           </div>
         )}
 
         {/* ===================================================================
-            TAB 6: IMAGE READING (Observed Facts vs Interpretive Hypotheses)
+            TAB 6: IMAGE READING (Observed Attributes vs Interpretive Hypotheses)
             =================================================================== */}
         {activeTab === 'reading' && (
           <div className="grid lg:grid-cols-12 gap-8 items-start">
             <div className="lg:col-span-5 space-y-4">
-              <span className="block font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle">
-                VISUAL SPECIMEN PLATE
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="block font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle">
+                  VISUAL SPECIMEN PLATE
+                </span>
+                <button
+                  type="button"
+                  onClick={() => readingInputRef.current?.click()}
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-surface font-mono text-[10px] uppercase tracking-wider text-nous-text hover:border-nous-text flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Upload size={12} />
+                  <span>Upload Specimen</span>
+                </button>
+              </div>
 
-              <div
+              <button
+                type="button"
                 onClick={() => readingInputRef.current?.click()}
-                className="cursor-pointer rounded-2xl overflow-hidden border border-nous-border bg-nous-surface aspect-square flex items-center justify-center relative group"
+                aria-label="Upload visual specimen for image reading"
+                className="w-full cursor-pointer rounded-2xl overflow-hidden border border-nous-border bg-nous-surface aspect-square flex items-center justify-center relative group focus:outline-none focus:ring-2 focus:ring-[#109E6C]"
               >
                 <img
                   src={readingPreviewUrl}
-                  alt="Darkroom Specimen"
+                  alt={readingFile?.name || 'Illustrative Darkroom Specimen'}
                   className="w-full h-full object-cover"
                 />
-              </div>
+              </button>
+
+              <p className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                {readingIsSample
+                  ? 'ILLUSTRATIVE SAMPLE SPECIMEN · UPLOAD AN IMAGE TO RUN LIVE READING'
+                  : `LOCAL SPECIMEN LOADED · ${readingFile?.name || 'USER IMAGE'}`}
+              </p>
+
+              {readingError && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 font-sans text-xs text-rose-700 dark:text-rose-300"
+                >
+                  {readingError}
+                </p>
+              )}
 
               <button
                 type="button"
                 onClick={() => handleRunImageReading(readingFile)}
                 disabled={isReadingImage}
-                className="w-full py-3.5 px-5 rounded-xl bg-nous-text text-nous-base font-mono text-[11px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
+                className="min-h-[44px] w-full py-3.5 px-5 rounded-xl bg-nous-text text-nous-base font-mono text-[11px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
               >
                 {isReadingImage ? (
                   <Loader2 size={14} className="animate-spin" />
@@ -807,6 +1196,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                     readMediaFile(f, (media) => {
                       setReadingFile(media);
                       setReadingPreviewUrl(media.url);
+                      setReadingIsSample(false);
                       handleRunImageReading(media);
                     });
                   }
@@ -816,14 +1206,14 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
             </div>
 
             <div className="lg:col-span-7 space-y-6">
-              {/* Box 1: OBSERVED VISUAL FACTS */}
+              {/* Box 1: OBSERVED VISUAL ATTRIBUTES */}
               <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-xs p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-nous-border pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border pb-3">
                   <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-text">
-                    01 · OBSERVED VISUAL FACTS (VERIFIABLE TELEMETRY)
+                    01 · OBSERVED VISUAL ATTRIBUTES (DRAFT ANALYSIS)
                   </span>
                   <span className="px-2.5 py-0.5 rounded-lg bg-nous-base border border-nous-border font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
-                    DIRECT OBSERVATION
+                    {readingIsSample ? 'ILLUSTRATIVE SAMPLE' : 'MODEL OBSERVATION'}
                   </span>
                 </div>
 
@@ -857,12 +1247,12 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
 
               {/* Box 2: INTERPRETIVE HYPOTHESES */}
               <div className="rounded-3xl border border-[#0D7A53]/40 bg-[#0D7A53]/10 shadow-xs p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-nous-border pb-3">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-[#0D7A53]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border pb-3">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-[#0D7A53] dark:text-emerald-400">
                     02 · INTERPRETIVE HYPOTHESES (CURATORIAL INFERENCE)
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-lg bg-nous-base text-[#0D7A53] border border-[#0D7A53]/40 font-mono text-[9px] uppercase tracking-widest">
-                    REQUIRES CURATOR APPROVAL
+                  <span className="px-2.5 py-0.5 rounded-lg bg-nous-base text-[#0D7A53] dark:text-emerald-400 border border-[#0D7A53]/40 font-mono text-[9px] uppercase tracking-widest">
+                    UNAPPROVED UNTIL CONFIRMED
                   </span>
                 </div>
 
@@ -881,7 +1271,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-3">
+                <div className="pt-3 space-y-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -902,15 +1292,18 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                       setAnchoredReading(true);
                     }}
                     disabled={anchoredReading}
-                    className="px-5 py-2.5 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-widest flex items-center gap-2 hover:opacity-90 cursor-pointer"
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-widest flex items-center gap-2 hover:opacity-90 cursor-pointer"
                   >
                     <Check size={13} />
                     <span>
                       {anchoredReading
-                        ? 'APPROVED & ANCHORED TO VAULT'
-                        : 'APPROVE READING AS ANCHOR'}
+                        ? 'APPROVED & ANCHORED (PRIVATE LOCAL)'
+                        : 'APPROVE READING AS PRIVATE ANCHOR'}
                     </span>
                   </button>
+                  <p className="font-sans text-[11px] text-nous-subtle">
+                    Approval saves a private anchor on this device only and never publishes your specimen.
+                  </p>
                 </div>
               </div>
             </div>
@@ -923,6 +1316,68 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
             <FormatFluidPlate />
           </div>
         )}
+
+        {/* Full-Width Darkroom Continuity Bar (Original · Variations · History · Save to Pocket) */}
+        <ChamberContinuityTray
+          data-testid="darkroom-continuity-bar"
+          label="DARKROOM CONTINUITY"
+          stickyMobile
+          actions={
+            <button
+              type="button"
+              data-testid="darkroom-save-to-pocket-btn"
+              onClick={handleSaveActiveToPocket}
+              disabled={isSavingToPocket}
+              className="min-h-[40px] px-4 py-2 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+            >
+              {isSavingToPocket ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <BookmarkPlus size={13} />
+              )}
+              <span>Save to Pocket</span>
+            </button>
+          }
+        >
+          <div className="flex flex-wrap items-center gap-2 text-xs font-sans">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('treatments');
+                setCompareOriginal((prev) => !prev);
+              }}
+              className={`px-3 py-1.5 rounded-full border transition-colors cursor-pointer ${
+                activeTab === 'treatments' && compareOriginal
+                  ? 'border-[#109E6C] bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                  : 'border-nous-border bg-nous-panel text-nous-text hover:border-[#109E6C]'
+              }`}
+            >
+              Original
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('batch')}
+              className={`px-3 py-1.5 rounded-full border transition-colors cursor-pointer ${
+                activeTab === 'batch'
+                  ? 'border-[#109E6C] bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                  : 'border-nous-border bg-nous-panel text-nous-text hover:border-[#109E6C]'
+              }`}
+            >
+              Variations
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('cabinet')}
+              className={`px-3 py-1.5 rounded-full border transition-colors cursor-pointer ${
+                activeTab === 'cabinet'
+                  ? 'border-[#109E6C] bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                  : 'border-nous-border bg-nous-panel text-nous-text hover:border-[#109E6C]'
+              }`}
+            >
+              History ({recipes.length})
+            </button>
+          </div>
+        </ChamberContinuityTray>
       </div>
     </ChamberInterior>
   );

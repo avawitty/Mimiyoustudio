@@ -20,15 +20,11 @@ import {
   ExternalLink,
   Upload,
   PhoneOff,
-  Sparkles,
   BookmarkPlus,
   ArrowRight,
-  Sliders,
-  Volume2,
-  VolumeX,
-  Layers,
-  Compass,
+  Check,
 } from 'lucide-react';
+import { describeSalonSessionBoundary } from '../utils/interiorContinuity';
 
 function floatTo16BitPCMBase64(float32Array: Float32Array): string {
   const buffer = new ArrayBuffer(float32Array.length * 2);
@@ -84,6 +80,8 @@ export const CuratorialSalon: React.FC = () => {
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatValidationError, setChatValidationError] = useState<string | null>(null);
   const [salonStatusNotice, setSalonStatusNotice] = useState<string | null>(null);
+  const [pinnedMessageIds, setPinnedMessageIds] = useState<Record<string, boolean>>({});
+  const [sessionPinnedCount, setSessionPinnedCount] = useState(0);
 
   // Live API Voice Conversation State (gemini-3.8-live)
   const [isLiveActive, setIsLiveActive] = useState(false);
@@ -94,11 +92,6 @@ export const CuratorialSalon: React.FC = () => {
   const outputAudioCtxRef = useRef<AudioContext | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const nextStartTimeRef = useRef<number>(0);
-
-  // Ambient Soundscape Mixer State
-  const [ambientActive, setAmbientActive] = useState(false);
-  const [ambientVolume, setAmbientVolume] = useState(0.4);
-  const [ambientLayer, setAmbientLayer] = useState<'rain' | 'vinyl' | 'cello'>('rain');
 
   // Video Generation & Photo-to-Video Studio State (gemini-omni-1.1-flash)
   const [videoPrompt, setVideoPrompt] = useState(
@@ -162,8 +155,10 @@ export const CuratorialSalon: React.FC = () => {
       };
       setMessages((prev) => [...prev, replyMsg]);
     } catch {
-      setChatValidationError('Mimi could not reply. Your message remains in this session; retry when the provider is available, or copy it into Studio.');
-      if (!promptOverride) setChatInput(textToSend);
+      setChatValidationError(
+        'Mimi could not reply. Your authored input has been retained below so you can retry or copy it into Studio.'
+      );
+      setChatInput(textToSend);
     } finally {
       setIsSendingChat(false);
     }
@@ -332,82 +327,105 @@ export const CuratorialSalon: React.FC = () => {
     }
   };
 
-  const handlePinToPocket = async (item: { type: string; title: string; url?: string; description?: string }) => {
+  const handlePinToPocket = async (
+    item: { type: string; title: string; url?: string; description?: string },
+    messageId?: string
+  ) => {
     try {
       await saveCompletePocketItem(uid, buildSalonPocketItem(uid, item));
-      showNotice(item.url ? 'Saved a media reference to your Pocket. Linked media depends on source availability.' : `Saved “${item.title}” to your Pocket.`);
+      setSessionPinnedCount((count) => count + 1);
+      if (messageId) {
+        setPinnedMessageIds((prev) => ({ ...prev, [messageId]: true }));
+      }
+      showNotice(
+        item.url
+          ? 'Saved a media reference to your Pocket (private · proposed). Linked media depends on source availability.'
+          : `Saved “${item.title}” to your Pocket (private · proposed).`
+      );
     } catch (error) {
-      showNotice(error instanceof Error ? error.message : 'Pocket could not save this artifact. Keep this session open and retry.');
+      showNotice(
+        error instanceof Error
+          ? error.message
+          : 'Pocket could not save this artifact. Keep this session open and retry.'
+      );
     }
   };
 
+  const salonBoundary = describeSalonSessionBoundary({
+    pinnedCount: sessionPinnedCount,
+    isLiveActive,
+    liveStatus,
+  });
+
   return (
-    <ChamberInterior chamber="salon" className="w-full max-w-7xl mx-auto px-4 sm:px-8 md:px-12 pt-6 sm:pt-10 pb-12 sm:pb-16 space-y-8 sm:space-y-12">
+    <ChamberInterior chamber="salon" className="w-full max-w-7xl mx-auto px-4 sm:px-8 md:px-12 pt-6 sm:pt-10 pb-12 sm:pb-16 space-y-8 sm:space-y-10">
       {/* Magazine Spread Grid Header */}
-      <header className="border-b border-nous-border pb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <header className="border-b border-nous-border pb-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
         <div className="space-y-2">
           <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.24em] text-emerald-600 dark:text-emerald-400 font-bold">
             <Radio size={13} className="text-[#109E6C]" />
-            <span>CHAMBER 08 · CURATORIAL SALON & MULTIMODAL ATELIER</span>
+            <span>CHAMBER 08 · INTERIOR · CURATORIAL SALON</span>
           </div>
           <h1 className="font-serif italic text-4xl sm:text-6xl text-nous-text tracking-tight">
             The Curatorial Salon.
           </h1>
           <p className="font-sans text-xs sm:text-sm text-nous-subtle max-w-2xl leading-relaxed">
-            An editorial conversation with Mimi. Pin useful responses to Pocket before leaving; unpinned conversation remains in this session. Voice and generative media are optional instruments.
+            Dialogue with Mimi for creative critique and discovery. Pin useful excerpts to Pocket explicitly; voice, video, and sound stay optional instruments.
           </p>
         </div>
 
-        {/* Ambient Soundscape Mixer Pill */}
-        <div className="p-3 rounded-2xl border border-nous-border bg-nous-surface flex items-center gap-3 shadow-2xs self-start md:self-auto">
-          <button
-            type="button"
-            onClick={() => setAmbientActive(!ambientActive)}
-            className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
-              ambientActive ? 'bg-[#109E6C] text-white shadow-md' : 'bg-nous-base text-nous-subtle border border-nous-border'
-            }`}
-          >
-            {ambientActive ? <Volume2 size={15} /> : <VolumeX size={15} />}
-          </button>
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-4 font-mono text-[9px] uppercase tracking-wider text-nous-text">
-              <span>SOUNDSCAPE MIXER</span>
-              <span className="text-[#109E6C]">{ambientLayer.toUpperCase()}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setAmbientLayer('rain')}
-                className={`px-2 py-0.5 rounded font-mono text-[8px] uppercase ${ambientLayer === 'rain' ? 'bg-[#109E6C] text-white' : 'bg-nous-base text-nous-subtle'}`}
-              >
-                Rain
-              </button>
-              <button
-                type="button"
-                onClick={() => setAmbientLayer('vinyl')}
-                className={`px-2 py-0.5 rounded font-mono text-[8px] uppercase ${ambientLayer === 'vinyl' ? 'bg-[#109E6C] text-white' : 'bg-nous-base text-nous-subtle'}`}
-              >
-                Vinyl
-              </button>
-              <button
-                type="button"
-                onClick={() => setAmbientLayer('cello')}
-                className={`px-2 py-0.5 rounded font-mono text-[8px] uppercase ${ambientLayer === 'cello' ? 'bg-[#109E6C] text-white' : 'bg-nous-base text-nous-subtle'}`}
-              >
-                Cello
-              </button>
-            </div>
+        {/* Truthful Session-Only & Explicit Pocket Preservation Boundary */}
+        <div
+          data-testid="salon-session-status"
+          className="p-4 rounded-2xl border border-nous-border bg-nous-surface max-w-sm space-y-1.5 shadow-2xs self-start lg:self-auto"
+        >
+          <div className="flex items-center justify-between gap-3 font-mono text-[9.5px] uppercase tracking-[0.18em]">
+            <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
+              {salonBoundary.sessionScopeLabel}
+            </span>
+            <span className="text-nous-subtle tabular-nums">{salonBoundary.pinnedCountLabel}</span>
           </div>
+          <p className="font-sans text-[11.5px] text-nous-subtle leading-relaxed">
+            {salonBoundary.preservationHint}
+          </p>
         </div>
       </header>
+
+      {/* Always-Visible Stoppable Live Recording Banner (Even When Instruments Are Collapsed) */}
+      {isLiveActive && salonBoundary.liveRecordingBannerLabel && (
+        <div
+          data-testid="salon-live-recording-banner"
+          role="status"
+          aria-live="assertive"
+          className="px-5 py-3.5 rounded-2xl bg-red-600/10 border border-red-500/50 text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5 font-mono text-xs uppercase tracking-wider">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse shrink-0" />
+            <span>{salonBoundary.liveRecordingBannerLabel}</span>
+          </div>
+          <button
+            type="button"
+            onClick={stopLiveSession}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-mono text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center gap-2 cursor-pointer"
+          >
+            <PhoneOff size={13} />
+            <span>Stop Voice Recording</span>
+          </button>
+        </div>
+      )}
 
       {salonStatusNotice && (
         <div
           role="status"
-          className="px-4 py-3 rounded-2xl bg-[#E6F7F0] dark:bg-emerald-950/70 border border-[#109E6C]/50 text-[#0D7A53] dark:text-emerald-300 font-mono text-xs uppercase tracking-wider flex items-center justify-between"
+          className="px-4 py-3 rounded-2xl bg-[#E6F7F0] dark:bg-emerald-950/70 border border-[#109E6C]/50 text-[#0D7A53] dark:text-emerald-300 font-mono text-xs uppercase tracking-wider flex items-center justify-between gap-3"
         >
           <span>{salonStatusNotice}</span>
-          <button type="button" onClick={() => setSalonStatusNotice(null)}>
+          <button
+            type="button"
+            aria-label="Dismiss status notice"
+            onClick={() => setSalonStatusNotice(null)}
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+          >
             ✕
           </button>
         </div>
@@ -415,15 +433,15 @@ export const CuratorialSalon: React.FC = () => {
 
       {/* Magazine Spread Grid */}
       <div className="grid lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-        {/* Left 7 Cols: Multi-Turn Gemini Chatbot & Preset Prompts */}
+        {/* Left 8 Cols: Multi-Turn Gemini Chatbot & Preset Prompts */}
         <section aria-label="Editorial conversation" className="lg:col-span-8 border border-nous-border/80 bg-nous-surface paper-card rounded-3xl flex flex-col h-[700px] shadow-md overflow-hidden">
           <div className="p-5 border-b border-nous-border flex flex-wrap items-center justify-between gap-3 bg-nous-panel">
             <div>
               <h2 className="font-serif text-2xl italic text-nous-text">
-                Editorial Dialogue & Critique
+                Editorial Dialogue &amp; Critique
               </h2>
               <p className="font-sans text-xs text-nous-subtle">
-                Multi-turn conversation with Mimi Curator
+                Session-local conversation · Pin excerpts to Pocket to keep them
               </p>
             </div>
 
@@ -438,8 +456,9 @@ export const CuratorialSalon: React.FC = () => {
                 <button
                   key={m.id}
                   type="button"
+                  aria-pressed={chatMode === m.id}
                   onClick={() => setChatMode(m.id)}
-                  className={`px-3 py-1.5 rounded-xl border text-[10px] font-mono uppercase tracking-wider transition-all whitespace-nowrap shrink-0 ${
+                  className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-[10px] font-mono uppercase tracking-wider transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     chatMode === m.id
                       ? 'bg-[#109E6C] text-white border-[#109E6C] shadow-xs'
                       : 'border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text'
@@ -452,18 +471,19 @@ export const CuratorialSalon: React.FC = () => {
           </div>
 
           {/* Grounding Bar */}
-          <div className="px-5 py-2.5 border-b border-nous-border bg-nous-base flex items-center gap-3 text-xs font-sans">
+          <div className="px-5 py-2.5 border-b border-nous-border bg-nous-base flex flex-wrap items-center gap-3 text-xs font-sans">
             <span className="font-mono text-[10px] text-nous-subtle uppercase tracking-wider">Grounding:</span>
             <button
               type="button"
+              aria-pressed={useSearch}
               onClick={() => {
                 setUseSearch(!useSearch);
                 if (!useSearch) setUseMaps(false);
               }}
-              className={`px-3 py-1 rounded-lg border font-mono text-[10px] flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg border font-mono text-[10px] flex items-center gap-1.5 transition-colors cursor-pointer ${
                 useSearch
                   ? 'bg-[#109E6C] text-white border-[#109E6C]'
-                  : 'border-nous-border text-nous-subtle'
+                  : 'border-nous-border text-nous-subtle hover:text-nous-text'
               }`}
             >
               <Globe size={11} />
@@ -471,14 +491,15 @@ export const CuratorialSalon: React.FC = () => {
             </button>
             <button
               type="button"
+              aria-pressed={useMaps}
               onClick={() => {
                 setUseMaps(!useMaps);
                 if (!useMaps) setUseSearch(false);
               }}
-              className={`px-3 py-1 rounded-lg border font-mono text-[10px] flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg border font-mono text-[10px] flex items-center gap-1.5 transition-colors cursor-pointer ${
                 useMaps
                   ? 'bg-[#109E6C] text-white border-[#109E6C]'
-                  : 'border-nous-border text-nous-subtle'
+                  : 'border-nous-border text-nous-subtle hover:text-nous-text'
               }`}
             >
               <MapPin size={11} />
@@ -534,22 +555,35 @@ export const CuratorialSalon: React.FC = () => {
                   
                   {/* Quick Actions on Model Messages */}
                   {msg.role === 'model' && (
-                    <div className="mt-3 pt-3 border-t border-nous-border/50 flex items-center justify-between gap-2">
+                    <div className="mt-3 pt-3 border-t border-nous-border/50 flex flex-wrap items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => handleExportToStudio(msg.text)}
-                        className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
+                        className="min-h-[36px] font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
                       >
                         <ArrowRight size={11} />
                         <span>Export to Studio Worktable</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => handlePinToPocket({ type: 'zine_card', title: 'Curatorial Salon Insight', description: msg.text })}
-                        className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:text-nous-text flex items-center gap-1 cursor-pointer"
+                        onClick={() =>
+                          handlePinToPocket(
+                            {
+                              type: 'zine_card',
+                              title: 'Curatorial Salon Insight',
+                              description: msg.text,
+                            },
+                            msg.id
+                          )
+                        }
+                        className={`min-h-[36px] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1 cursor-pointer ${
+                          pinnedMessageIds[msg.id]
+                            ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                            : 'text-nous-subtle hover:text-nous-text'
+                        }`}
                       >
-                        <BookmarkPlus size={11} />
-                        <span>Pin to Pocket</span>
+                        {pinnedMessageIds[msg.id] ? <Check size={11} /> : <BookmarkPlus size={11} />}
+                        <span>{pinnedMessageIds[msg.id] ? 'Pinned to Pocket' : 'Pin to Pocket'}</span>
                       </button>
                     </div>
                   )}
@@ -602,7 +636,7 @@ export const CuratorialSalon: React.FC = () => {
                 type="button"
                 onClick={() => handleSendChat()}
                 disabled={isSendingChat}
-                className="px-6 py-3 rounded-2xl bg-[#109E6C] text-white font-sans text-xs uppercase tracking-widest flex items-center gap-2 whitespace-nowrap shrink-0 hover:bg-[#0D7A53] transition-colors cursor-pointer"
+                className="min-h-[44px] px-6 py-3 rounded-2xl bg-[#109E6C] text-white font-sans text-xs uppercase tracking-widest flex items-center gap-2 whitespace-nowrap shrink-0 hover:bg-[#0D7A53] transition-colors cursor-pointer"
               >
                 {isSendingChat ? (
                   <Loader2 size={14} className="animate-spin" />
@@ -642,11 +676,11 @@ export const CuratorialSalon: React.FC = () => {
               </div>
             )}
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={startLiveSession}
-                className={`flex-1 py-3 px-4 rounded-2xl font-sans text-xs uppercase tracking-widest flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                className={`min-h-[44px] flex-1 py-3 px-4 rounded-2xl font-sans text-xs uppercase tracking-widest flex items-center justify-center gap-2 transition-all cursor-pointer ${
                   isLiveActive
                     ? 'bg-red-600 text-white shadow-md'
                     : 'bg-[#109E6C] text-white hover:bg-[#0D7A53]'
@@ -659,14 +693,30 @@ export const CuratorialSalon: React.FC = () => {
               </button>
 
               {liveTranscripts.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleExportToStudio(liveTranscripts.join('\n'))}
-                  title="Export live transcript to Studio"
-                  className="px-4 py-3 rounded-2xl border border-nous-border bg-nous-base font-mono text-xs hover:border-[#109E6C] text-nous-text cursor-pointer"
-                >
-                  Export
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handlePinToPocket({
+                        type: 'zine_card',
+                        title: 'Live Voice Salon Transcript',
+                        description: liveTranscripts.join('\n'),
+                      })
+                    }
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-2xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase tracking-wider hover:border-[#109E6C] text-nous-text flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <BookmarkPlus size={12} />
+                    <span>Pin</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportToStudio(liveTranscripts.join('\n'))}
+                    title="Export live transcript to Studio"
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-2xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase tracking-wider hover:border-[#109E6C] text-nous-text cursor-pointer"
+                  >
+                    Export
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -705,8 +755,9 @@ export const CuratorialSalon: React.FC = () => {
                   <button
                     key={r}
                     type="button"
+                    aria-pressed={videoRatio === r}
                     onClick={() => setVideoRatio(r)}
-                    className={`px-3 py-1 rounded-lg border font-mono text-[10px] ${
+                    className={`min-h-[36px] px-3 py-1 rounded-lg border font-mono text-[10px] cursor-pointer ${
                       videoRatio === r
                         ? 'bg-[#109E6C] text-white border-[#109E6C]'
                         : 'border-nous-border text-nous-subtle'
@@ -720,7 +771,7 @@ export const CuratorialSalon: React.FC = () => {
               <button
                 type="button"
                 onClick={() => videoPhotoInputRef.current?.click()}
-                className="px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base flex items-center gap-1.5 font-mono text-[10px] text-nous-text hover:border-[#109E6C]"
+                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base flex items-center gap-1.5 font-mono text-[10px] text-nous-text hover:border-[#109E6C] cursor-pointer"
               >
                 <Upload size={12} />
                 <span>{videoPhotoName ? videoPhotoName.slice(0, 14) : 'Upload Photo'}</span>
@@ -731,7 +782,7 @@ export const CuratorialSalon: React.FC = () => {
               type="button"
               onClick={handleGenerateVideo}
               disabled={isGeneratingVideo}
-              className="w-full py-3 px-4 rounded-2xl bg-nous-text text-nous-base font-sans text-xs uppercase tracking-widest flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
+              className="min-h-[44px] w-full py-3 px-4 rounded-2xl bg-nous-text text-nous-base font-sans text-xs uppercase tracking-widest flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
             >
               {isGeneratingVideo ? (
                 <Loader2 size={14} className="animate-spin" />
@@ -744,7 +795,7 @@ export const CuratorialSalon: React.FC = () => {
             </button>
 
             {videoStatusMsg && (
-              <p className="text-xs font-sans text-nous-subtle">{videoStatusMsg}</p>
+              <p role="alert" className="text-xs font-sans text-nous-subtle">{videoStatusMsg}</p>
             )}
             {generatedVideoUrl && (
               <div className="space-y-2">
@@ -756,10 +807,20 @@ export const CuratorialSalon: React.FC = () => {
                   muted
                   className="w-full max-h-48 rounded-2xl bg-black border border-nous-border object-cover"
                 />
+                <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                  {salonBoundary.mediaStorageNotice}
+                </p>
                 <button
                   type="button"
-                  onClick={() => handlePinToPocket({ type: 'zine_card', title: 'Curatorial Video Output', url: generatedVideoUrl, description: videoPrompt })}
-                  className="w-full py-2 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase text-nous-text hover:border-[#109E6C] flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={() =>
+                    handlePinToPocket({
+                      type: 'zine_card',
+                      title: 'Curatorial Video Output',
+                      url: generatedVideoUrl,
+                      description: videoPrompt,
+                    })
+                  }
+                  className="min-h-[44px] w-full py-2 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase text-nous-text hover:border-[#109E6C] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <BookmarkPlus size={12} />
                   <span>Save Video Reference to Pocket</span>
@@ -805,8 +866,9 @@ export const CuratorialSalon: React.FC = () => {
             <div className="flex items-center gap-2 text-xs font-sans">
               <button
                 type="button"
+                aria-pressed={musicDuration === 'clip'}
                 onClick={() => setMusicDuration('clip')}
-                className={`px-3 py-1.5 rounded-xl border font-mono text-[10px] ${
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl border font-mono text-[10px] cursor-pointer ${
                   musicDuration === 'clip'
                     ? 'bg-[#109E6C] text-white border-[#109E6C]'
                     : 'border-nous-border text-nous-subtle'
@@ -816,8 +878,9 @@ export const CuratorialSalon: React.FC = () => {
               </button>
               <button
                 type="button"
+                aria-pressed={musicDuration === 'full'}
                 onClick={() => setMusicDuration('full')}
-                className={`px-3 py-1.5 rounded-xl border font-mono text-[10px] ${
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl border font-mono text-[10px] cursor-pointer ${
                   musicDuration === 'full'
                     ? 'bg-[#109E6C] text-white border-[#109E6C]'
                     : 'border-nous-border text-nous-subtle'
@@ -831,7 +894,7 @@ export const CuratorialSalon: React.FC = () => {
               type="button"
               onClick={handleGenerateMusic}
               disabled={isGeneratingMusic}
-              className="w-full py-3 px-4 rounded-2xl bg-nous-text text-nous-base font-sans text-xs uppercase tracking-widest flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
+              className="min-h-[44px] w-full py-3 px-4 rounded-2xl bg-nous-text text-nous-base font-sans text-xs uppercase tracking-widest flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
             >
               {isGeneratingMusic ? (
                 <Loader2 size={14} className="animate-spin" />
@@ -842,7 +905,7 @@ export const CuratorialSalon: React.FC = () => {
             </button>
 
             {musicStatusMsg && (
-              <p className="text-xs font-sans text-nous-subtle">{musicStatusMsg}</p>
+              <p role="alert" className="text-xs font-sans text-nous-subtle">{musicStatusMsg}</p>
             )}
             {generatedMusicUrl && (
               <div className="space-y-3">
@@ -850,10 +913,20 @@ export const CuratorialSalon: React.FC = () => {
                 {generatedLyrics && (
                   <p className="font-serif italic text-xs text-nous-subtle bg-nous-base p-3 rounded-xl border border-nous-border">{generatedLyrics}</p>
                 )}
+                <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                  {salonBoundary.mediaStorageNotice}
+                </p>
                 <button
                   type="button"
-                  onClick={() => handlePinToPocket({ type: 'zine_card', title: 'Exhibition Soundscape', url: generatedMusicUrl, description: musicPrompt })}
-                  className="w-full py-2 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase text-nous-text hover:border-[#109E6C] flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={() =>
+                    handlePinToPocket({
+                      type: 'zine_card',
+                      title: 'Exhibition Soundscape',
+                      url: generatedMusicUrl,
+                      description: musicPrompt,
+                    })
+                  }
+                  className="min-h-[44px] w-full py-2 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase text-nous-text hover:border-[#109E6C] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <BookmarkPlus size={12} />
                   <span>Save Track Reference to Pocket</span>

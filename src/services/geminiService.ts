@@ -1171,18 +1171,26 @@ export interface AudioTranscriptionProvenanceResult {
   mode: 'verbatim' | 'editorial';
   model: string;
   transcriptionStatus: 'verified_model';
+  translatedToLanguage?: string;
 }
 
 export const transcribeAudioWithProvenance = async (
   dataUrl: string,
   mimeType: string,
-  mode: 'verbatim' | 'editorial' = 'editorial'
+  mode: 'verbatim' | 'editorial' = 'editorial',
+  translateTo?: string
 ): Promise<AudioTranscriptionProvenanceResult> => {
   const customApiKey = readIsolatedGeminiByokKey();
   const response = await fetch('/api/gemini/transcribe', {
     method: 'POST',
     headers: await buildAiRequestHeaders(customApiKey),
-    body: JSON.stringify({ data: dataUrl, mimeType, mode, customApiKey }),
+    body: JSON.stringify({
+      data: dataUrl,
+      mimeType,
+      mode,
+      ...(translateTo ? { translateTo } : {}),
+      customApiKey,
+    }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
@@ -1194,15 +1202,19 @@ export const transcribeAudioWithProvenance = async (
     mode: data.mode === 'verbatim' ? 'verbatim' : 'editorial',
     model: typeof data.model === 'string' ? data.model : 'gemini-3.5-transcribe',
     transcriptionStatus: 'verified_model',
+    ...(typeof data.translatedToLanguage === 'string'
+      ? { translatedToLanguage: data.translatedToLanguage }
+      : {}),
   };
 };
 
 export const transcribeAudio = async (
   dataUrl: string,
   mimeType: string,
-  mode: 'verbatim' | 'editorial' = 'editorial'
+  mode: 'verbatim' | 'editorial' = 'editorial',
+  translateTo?: string
 ): Promise<string> => {
-  const result = await transcribeAudioWithProvenance(dataUrl, mimeType, mode);
+  const result = await transcribeAudioWithProvenance(dataUrl, mimeType, mode, translateTo);
   return result.text;
 };
 
@@ -1242,6 +1254,83 @@ export const generateZineImage = async (
       '#109E6C'
     );
   }
+};
+
+export interface VisualTranslationProviderResult {
+  imageUrl: string;
+  model: string;
+  translationMode: 'reproduction' | 'translation' | 'interpretation';
+  providerTranslationStatus: string;
+  transmittedVisualRefIds: string[];
+  rejectedRefs: Array<{ objectId: string; handle: string; reason: string }>;
+  fallbackDisclosed: boolean;
+  fallbackNotice?: string;
+}
+
+export const translateVisualAssetWithProvider = async (params: {
+  prompt: string;
+  aspectRatio: AspectRatio;
+  size?: ImageSize;
+  studioQuality?: boolean;
+  translationMode: 'translation' | 'interpretation';
+  referenceImages?: Array<{
+    objectId: string;
+    assetId?: string;
+    sourceCollection?: string;
+    handle: string;
+    title?: string;
+    role: string;
+    imageInput?: string;
+    allowGeneration?: boolean;
+    preserveDirectives?: string[];
+    excludeDirectives?: string[];
+  }>;
+  allowFallbackToInterpretation?: boolean;
+}): Promise<VisualTranslationProviderResult> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const response = await fetch('/api/gemini/generate-image', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify({
+      prompt: params.prompt,
+      aspectRatio: params.aspectRatio,
+      size: params.size || '1K',
+      studioQuality: Boolean(params.studioQuality),
+      translationMode: params.translationMode,
+      referenceImages: params.referenceImages || [],
+      allowFallbackToInterpretation: Boolean(params.allowFallbackToInterpretation),
+      customApiKey,
+    }),
+  });
+  if (!response.ok) {
+    const errPayload = await response.json().catch(() => ({}));
+    const err = new Error(
+      redactGeminiSecrets(
+        errPayload?.error || `Asset translation failed (${response.status})`
+      )
+    ) as Error & { code?: string; status?: number; rejectedRefs?: any[] };
+    err.code = errPayload?.code;
+    err.status = response.status;
+    err.rejectedRefs = errPayload?.rejectedRefs;
+    throw err;
+  }
+  const data = await response.json();
+  return {
+    imageUrl: data.imageUrl,
+    model: data.model || 'gemini-nano-banana-2.1',
+    translationMode: data.translationMode || params.translationMode,
+    providerTranslationStatus:
+      data.providerTranslationStatus ||
+      (params.translationMode === 'translation'
+        ? 'native_visual_input'
+        : 'text_only_interpretation'),
+    transmittedVisualRefIds: Array.isArray(data.transmittedVisualRefIds)
+      ? data.transmittedVisualRefIds
+      : [],
+    rejectedRefs: Array.isArray(data.rejectedRefs) ? data.rejectedRefs : [],
+    fallbackDisclosed: Boolean(data.fallbackDisclosed),
+    fallbackNotice: data.fallbackNotice,
+  };
 };
 
 export const editZineImage = async (base64Image: string, prompt: string): Promise<string> => {

@@ -277,6 +277,11 @@ const ActSpread: React.FC<{
               treatmentExecutionMode={treatmentExecutionMode}
               treatmentScope={treatmentScope}
               treatmentSelectedPlates={treatmentSelectedPlates}
+              plateReferences={page.references}
+              sourceAssetRef={page.sourceAssetRef}
+              translationMode={page.translationMode}
+              derivativeLineage={page.derivativeLineage}
+              onOpenPlateTranslation={isReadingMode ? undefined : () => onEdit(index)}
               onProvenanceRecorded={(rec, url, imgOverride) =>
                 onProvenanceRecorded?.(index, rec, url, imgOverride)
               }
@@ -1816,6 +1821,7 @@ export const AnalysisDisplay: React.FC<{
           zineId={metadata.id}
           zineTitle={metadata.title}
           zineSeedPrompt={metadata.content.seedPrompt || metadata.content.oracular_mirror}
+          zineTreatment={metadata.content.activeTreatment || accountDefaultTreatment || null}
           onSavePage={handleStructuredSavePage}
         />
       )}

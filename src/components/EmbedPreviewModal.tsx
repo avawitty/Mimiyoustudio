@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Copy,
@@ -44,6 +44,18 @@ export const EmbedPreviewModal: React.FC<EmbedPreviewModalProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isExportingPng, setIsExportingPng] = useState(false);
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -272,22 +284,35 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+      onClick={onClose}
+    >
       <div
         className="w-full max-w-6xl max-h-[92vh] bg-nous-surface border border-nous-border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         role="dialog"
-        aria-label="Embed & Publishing Simulator"
+        aria-modal="true"
+        aria-label="Local Preview & Embed Simulator"
+        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 p-5 border-b border-nous-border bg-nous-base/40">
           <div>
-            <div className="flex items-center gap-2 text-xs font-mono text-[#109E6C]">
-              <span>DISTRIBUTION ENGINE</span>
-              <span>·</span>
-              <span>TOKEN: {token.substring(0, 14)}...</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[#109E6C]">
+              {canEmbed ? (
+                <>
+                  <span>PUBLISHED EMBED DISTRIBUTION</span>
+                  <span aria-hidden="true">·</span>
+                  <span>TOKEN: {token.substring(0, 14)}...</span>
+                </>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[10px]">
+                  LOCAL PREVIEW ONLY · HOSTED EMBED UNAVAILABLE
+                </span>
+              )}
             </div>
-            <h2 className="font-serif italic text-xl text-nous-text">
-              Embed & Commerce Simulator
+            <h2 className="font-serif italic text-xl text-nous-text mt-0.5">
+              {canEmbed ? 'Embed & Commerce Simulator' : 'Local Preview & Press Card Simulator'}
             </h2>
           </div>
 
@@ -374,8 +399,9 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
             </button>
 
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 text-nous-subtle hover:text-nous-text hover:bg-nous-base rounded-md transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-nous-base rounded-xl transition-colors cursor-pointer"
               aria-label="Close modal"
             >
               <X size={20} />

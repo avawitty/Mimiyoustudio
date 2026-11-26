@@ -141,15 +141,26 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
           >
             {(
               [
-                { id: 'scroll' as EditorialReadingMode, label: 'Scroll', Icon: ScrollText },
-                { id: 'spread' as EditorialReadingMode, label: 'Spread / Flip', Icon: BookOpen },
+                {
+                  id: 'scroll' as EditorialReadingMode,
+                  label: 'Scroll',
+                  title: 'Continuous vertical editorial scroll across all plates',
+                  Icon: ScrollText,
+                },
+                {
+                  id: 'spread' as EditorialReadingMode,
+                  label: 'Spread / Lightbox',
+                  title: 'Single-plate exhibition lightbox viewer with Prev/Next spread navigation',
+                  Icon: BookOpen,
+                },
               ] as const
-            ).map(({ id, label, Icon }) => {
+            ).map(({ id, label, title: modeTitle, Icon }) => {
               const active = presentation.readingMode === id;
               return (
                 <button
                   key={id}
                   type="button"
+                  title={modeTitle}
                   data-testid={`reading-mode-${id}`}
                   onClick={() => updateField('readingMode', id)}
                   className={`px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${

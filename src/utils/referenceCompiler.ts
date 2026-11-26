@@ -290,21 +290,29 @@ export function buildUnifiedSpecimenIndex(uid: string = 'ghost_user'): Specimen[
     if (seenIds.has(pkt.id)) continue;
     seenIds.add(pkt.id);
     const rawTitle =
+      pkt.content.plateHeadline ||
       pkt.content.zineTitle ||
       pkt.content.scriptHeadline ||
       pkt.content.omenText?.slice(0, 28) ||
       pkt.content.prompt?.slice(0, 28) ||
       `Pocket_${pkt.id.slice(-4)}`;
     const handle = toSpecimenHandle(rawTitle);
+    const actualMedia = pkt.content.imageUrl || pkt.content.coverImageUrl;
     const thumb =
-      pkt.content.imageUrl ||
+      actualMedia ||
       createEditorialSvgDataUri(rawTitle.slice(0, 22), `POCKET // ${pkt.type.toUpperCase()}`, '#F4F0E8', '#141413', '#109E6C');
+    const allowInGen = !pkt.archived && pkt.approvalState !== 'rejected';
     results.push({
       id: pkt.id,
       userId: pkt.userId || uid,
       handle,
       displayName: rawTitle,
-      kind: pkt.type === 'palette' ? 'palette' : pkt.type === 'image' ? 'artwork' : 'concept',
+      kind:
+        pkt.type === 'palette'
+          ? 'palette'
+          : pkt.type === 'image' || pkt.type === 'saved_plate'
+          ? 'artwork'
+          : 'concept',
       sourceChamber: 'pocket',
       summary:
         pkt.content.prompt ||
@@ -320,7 +328,7 @@ export function buildUnifiedSpecimenIndex(uid: string = 'ghost_user'): Specimen[
       palette: pkt.content.colors || ['#FBF9F5', '#141413', '#109E6C'],
       referenceImages: [{ id: `${pkt.id}_img`, url: thumb, isPrimary: true }],
       visibility: 'private',
-      allowInGeneration: true,
+      allowInGeneration: allowInGen,
       createdAt: new Date(pkt.savedAt).toISOString(),
       updatedAt: new Date(pkt.savedAt).toISOString(),
     });
@@ -536,16 +544,23 @@ export function resolvePlateReferences(
       provenanceVerified: true,
     };
 
+    const hasRealVisualMedia = Boolean(
+      primaryImageUrl &&
+        !/^data:image\/svg\+xml/i.test(primaryImageUrl) &&
+        !/^blob:/i.test(primaryImageUrl)
+    );
+    const roleTag = ref.translationRole ? ` · role:${ref.translationRole}` : '';
+
     const compiledTextDirective = ref.usage.includes('text')
-      ? `[SPECIMEN @${ref.handle} — ${displayName} (${sourceChamber.toUpperCase()} / ${strengthWeight})]: Weave the conceptual and material reality of "${summary}" into the prose.`
+      ? `[SPECIMEN @${ref.handle} — ${displayName} (${sourceChamber.toUpperCase()}${roleTag} / ${strengthWeight})]: Weave the conceptual and material reality of "${summary}" into the prose.`
       : '';
 
     const compiledImageDirective = ref.usage.includes('image')
-      ? `[VISUAL SPECIMEN @${ref.handle} (${strengthWeight})]: Include ${visualDescriptors.join(', ')}.`
+      ? `[VISUAL SPECIMEN @${ref.handle} (${strengthWeight}${roleTag})]: Include ${visualDescriptors.join(', ')}.`
       : '';
 
     const compiledStyleDirective = ref.usage.includes('style')
-      ? `[STYLE & CHROMATIC SPECIMEN @${ref.handle}]: Bias atmosphere toward ${palette.join(', ')} and tags ${(found?.styleTags || []).join(', ')}.`
+      ? `[STYLE & CHROMATIC SPECIMEN @${ref.handle}${roleTag}]: Bias atmosphere toward ${palette.join(', ')} and tags ${(found?.styleTags || []).join(', ')}.`
       : '';
 
     return {
@@ -554,12 +569,19 @@ export function resolvePlateReferences(
       displayName,
       kind,
       sourceChamber,
+      sourceCollection: ref.sourceCollection || sourceChamber,
       usage: ref.usage,
       strength: ref.strength,
+      translationRole: ref.translationRole,
+      referenceCategory: ref.referenceCategory,
       compiledTextDirective,
       compiledImageDirective,
       compiledStyleDirective,
       primaryImageUrl,
+      hasRealVisualMedia,
+      allowGeneration: ref.allowGeneration ?? found?.allowInGeneration ?? true,
+      allowPublication: ref.allowPublication ?? found?.visibility === 'public',
+      visibility: ref.visibility || (found?.visibility === 'public' ? 'public' : 'private'),
       intention,
     };
   });

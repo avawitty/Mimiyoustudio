@@ -19,6 +19,7 @@ interface SonicSignatureTailorControlProps {
   userId: string;
   zineId?: string;
   imageBase64?: string;
+  queryPremise?: string;
   onAudioGenerated?: (audioUrl: string) => void;
   onChangeSonicSpec?: (spec: SonicColophonSpec | null) => void;
   compact?: boolean;
@@ -30,6 +31,7 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
   userId,
   zineId,
   imageBase64,
+  queryPremise,
   onAudioGenerated,
   onChangeSonicSpec,
   compact = false,
@@ -39,11 +41,12 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
   const targetKey = zineId || 'studio_draft';
   const [isOpen, setIsOpen] = useState(embedded);
   const [signature, setSignature] = useState<SonicSignatureConfig>(() => loadSonicSignature(userId));
-  const [colophonMode, setColophonMode] = useState<SonicColophonMode>('inherited');
+  const [colophonMode, setColophonMode] = useState<SonicColophonMode>('query_curated');
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(
     SONIC_COLOPHON_PRESETS[0].id
   );
   const [activePromptInput, setActivePromptInput] = useState('');
+  const [preCompositionNotes, setPreCompositionNotes] = useState('');
   const userCtx = useOptionalUser();
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -53,16 +56,18 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
   useEffect(() => {
     const sig = loadSonicSignature(userId);
     setSignature(sig);
-    const storedMode = sig.perZineModes?.[targetKey] || 'inherited';
+    const storedMode = sig.perZineModes?.[targetKey] || 'query_curated';
     setColophonMode(storedMode);
     const overridePrompt =
       (storedMode === 'overridden' && sig.perZineOverrides?.[targetKey]) || sig.defaultStylePrompt;
     setActivePromptInput(overridePrompt);
+    setPreCompositionNotes(sig.perZineNotes?.[targetKey] || '');
     setSelectedPresetId(sig.defaultPresetId || SONIC_COLOPHON_PRESETS[0].id);
     const resolved = resolveEditionSonicColophon({
       userId,
       zineId: targetKey,
       modeOverride: storedMode,
+      preCompositionNotes: sig.perZineNotes?.[targetKey] || '',
     });
     onChangeSonicSpec?.(resolved);
   }, [userId, targetKey]);
@@ -71,8 +76,9 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
     userId,
     zineId: targetKey,
     modeOverride: colophonMode,
-    customPrompt: activePromptInput,
-    presetId: selectedPresetId,
+    customPrompt: colophonMode === 'query_curated' ? '' : activePromptInput,
+    preCompositionNotes,
+    presetId: colophonMode === 'query_curated' ? null : selectedPresetId,
   });
 
   const handleModeChange = (nextMode: SonicColophonMode) => {
@@ -81,18 +87,35 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
       userId,
       zineId: targetKey,
       mode: nextMode,
-      stylePrompt: nextMode === 'omitted' ? undefined : activePromptInput,
-      presetId: selectedPresetId,
+      stylePrompt:
+        nextMode === 'omitted' || nextMode === 'query_curated' ? undefined : activePromptInput,
+      preCompositionNotes: nextMode === 'omitted' ? undefined : preCompositionNotes,
+      presetId: nextMode === 'query_curated' ? null : selectedPresetId,
     });
     setSignature(loadSonicSignature(userId));
     onChangeSonicSpec?.(nextSpec);
+  };
+
+  const handleNotesChange = (nextNotes: string) => {
+    setPreCompositionNotes(nextNotes);
+    if (colophonMode !== 'omitted') {
+      const nextSpec = saveEditionSonicPreference({
+        userId,
+        zineId: targetKey,
+        mode: colophonMode,
+        stylePrompt: colophonMode === 'query_curated' ? undefined : activePromptInput,
+        preCompositionNotes: nextNotes,
+        presetId: colophonMode === 'query_curated' ? null : selectedPresetId,
+      });
+      onChangeSonicSpec?.(nextSpec);
+    }
   };
 
   const handleSelectPreset = (presetId: string) => {
     const preset = SONIC_COLOPHON_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     const effectiveMode: SonicColophonMode =
-      colophonMode === 'omitted' ? 'overridden' : colophonMode;
+      colophonMode === 'omitted' || colophonMode === 'query_curated' ? 'overridden' : colophonMode;
     setColophonMode(effectiveMode);
     setSelectedPresetId(preset.id);
     setActivePromptInput(preset.stylePrompt);
@@ -101,6 +124,7 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
       zineId: targetKey,
       mode: effectiveMode,
       stylePrompt: preset.stylePrompt,
+      preCompositionNotes,
       presetId: preset.id,
       title: preset.title,
     });
@@ -110,21 +134,22 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
 
   const handleSaveSignature = () => {
     const effectiveMode: SonicColophonMode =
-      colophonMode === 'omitted' ? 'overridden' : colophonMode;
+      colophonMode === 'omitted' ? 'query_curated' : colophonMode;
     setColophonMode(effectiveMode);
     const nextSpec = saveEditionSonicPreference({
       userId,
       zineId: targetKey,
       mode: effectiveMode,
-      stylePrompt: activePromptInput,
-      presetId: selectedPresetId,
+      stylePrompt: effectiveMode === 'query_curated' ? undefined : activePromptInput,
+      preCompositionNotes,
+      presetId: effectiveMode === 'query_curated' ? null : selectedPresetId,
     });
     setSignature(loadSonicSignature(userId));
     onChangeSonicSpec?.(nextSpec);
     setNoticeTone('success');
     setGenerationNotice(
       nextSpec
-        ? `Sonic Colophon saved (${nextSpec.registrationCode} · ${nextSpec.title}). No audio generation required.`
+        ? `Sonic direction saved (${nextSpec.registrationCode} · ${nextSpec.title}). Ready for zine formulation.`
         : 'Sonic Colophon omitted for this issue.'
     );
     setTimeout(() => setGenerationNotice(null), 3000);
@@ -135,21 +160,24 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
     setGenerationNotice(null);
     setNoticeTone('success');
     try {
+      const effectiveMode: SonicColophonMode =
+        colophonMode === 'omitted' ? 'query_curated' : colophonMode;
       const res = await generateZineSoundtrack({
         userId,
         zineId: targetKey,
-        customPrompt: activePromptInput,
+        customPrompt: effectiveMode === 'query_curated' ? undefined : activePromptInput,
+        preCompositionNotes,
+        queryPremise,
         imageBase64,
       });
-      const effectiveMode: SonicColophonMode =
-        colophonMode === 'omitted' ? 'overridden' : colophonMode;
       setColophonMode(effectiveMode);
       const nextSpec = saveEditionSonicPreference({
         userId,
         zineId: targetKey,
         mode: effectiveMode,
-        stylePrompt: activePromptInput,
-        presetId: selectedPresetId,
+        stylePrompt: effectiveMode === 'query_curated' ? undefined : activePromptInput,
+        preCompositionNotes,
+        presetId: effectiveMode === 'query_curated' ? null : selectedPresetId,
         audioAssetUrl: res.audioDataUrl,
       });
       onChangeSonicSpec?.(nextSpec);
@@ -197,6 +225,16 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
   };
 
   const expanded = embedded ? true : isOpen;
+  const modeSummaryLabel =
+    colophonMode === 'omitted'
+      ? 'Omitted for this edition'
+      : colophonMode === 'query_curated'
+      ? `${currentSpec?.registrationCode || 'SC-AUTO'} · Unique to Query${
+          preCompositionNotes.trim() ? ' · Pre-Composition Notes Set' : ''
+        }`
+      : `${currentSpec?.registrationCode || 'SC-0001'} · ${
+          currentSpec?.title || 'Tape & Travertine'
+        } · ${colophonMode === 'overridden' ? 'Custom Score' : 'Atelier Default'}`;
 
   return (
     <div
@@ -210,19 +248,17 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <span className="font-serif italic text-base text-nous-text font-medium block">
-              Tailor Sound · Sonic Colophon
+              Lyria · Sonic Direction
             </span>
             <span className="font-mono text-[10px] tabular-nums text-nous-subtle block truncate mt-0.5">
-              {colophonMode === 'omitted'
-                ? 'Omitted for this edition'
-                : `${currentSpec?.registrationCode || 'SC-0001'} · ${currentSpec?.title || 'Tape & Travertine'} · ${colophonMode === 'overridden' ? 'Issue Override' : 'Atelier Default'}`}
+              {modeSummaryLabel}
             </span>
           </div>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Sonic Colophon panel"
+              aria-label="Close Lyria Sonic Direction panel"
               className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer shrink-0"
             >
               <X size={15} />
@@ -243,12 +279,10 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
             </div>
             <div className="min-w-0">
               <span className="font-serif italic text-base text-nous-text font-medium block">
-                Tailor Sound · Sonic Colophon
+                Lyria · Sonic Direction
               </span>
               <span className="font-mono text-[9.5px] tabular-nums text-nous-subtle block truncate">
-                {colophonMode === 'omitted'
-                  ? 'Omitted for this edition'
-                  : `${currentSpec?.registrationCode || 'SC-0001'} · ${currentSpec?.title || 'Tape & Travertine'} · ${colophonMode === 'overridden' ? 'Issue Override' : 'Atelier Default'}`}
+                {modeSummaryLabel}
               </span>
             </div>
           </div>
@@ -261,16 +295,17 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
 
       {expanded && (
         <div className="space-y-3.5 pt-2.5 border-t border-nous-border/70 animate-in fade-in duration-150">
-          {/* 3-Mode Selector: Inherit Default / Override for Issue / Omit */}
+          {/* 4-Mode Selector: Unique to Query / Atelier Default / Custom Score / Omit */}
           <div className="space-y-1.5">
             <span className="block font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
-              Edition Colophon Mode
+              Composition Approach
             </span>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-nous-surface border border-nous-border">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl bg-nous-surface border border-nous-border">
               {(
                 [
-                  { id: 'inherited', label: 'Inherit Default' },
-                  { id: 'overridden', label: 'Override Issue' },
+                  { id: 'query_curated', label: 'Unique to Query' },
+                  { id: 'inherited', label: 'Atelier Default' },
+                  { id: 'overridden', label: 'Custom Score' },
                   { id: 'omitted', label: 'Omit' },
                 ] as const
               ).map((m) => (
@@ -280,7 +315,7 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
                   data-testid={`sonic-mode-${m.id}`}
                   aria-pressed={colophonMode === m.id}
                   onClick={() => handleModeChange(m.id)}
-                  className={`px-2.5 py-1.5 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2 py-1.5 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     colophonMode === m.id
                       ? 'bg-nous-text text-nous-base font-semibold'
                       : 'text-nous-subtle hover:text-nous-text'
@@ -294,62 +329,91 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
 
           {colophonMode !== 'omitted' && (
             <>
-              {/* Curated Sonic Colophon Presets */}
-              <div className="space-y-1.5">
-                <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle block">
-                  Sonic Colophon Register (Metadata Only — Audio Optional)
-                </span>
-                <div className="grid sm:grid-cols-3 gap-1.5">
-                  {SONIC_COLOPHON_PRESETS.map((preset) => {
-                    const active = selectedPresetId === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        data-testid={`sonic-preset-${preset.code}`}
-                        onClick={() => handleSelectPreset(preset.id)}
-                        className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'border-[#109E6C] bg-[#109E6C]/10'
-                            : 'border-nous-border bg-nous-surface hover:border-nous-text/40'
-                        }`}
-                      >
-                        <div className="font-mono text-[9px] tabular-nums text-[#0D7A53] font-semibold">
-                          {preset.code} · {preset.bpm} BPM
-                        </div>
-                        <div className="font-serif italic text-sm text-nous-text truncate">
-                          {preset.title}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
+              {/* Upfront Pre-Composition Notes / Directives — available in all active modes */}
               <div className="space-y-1.5">
                 <label
-                  htmlFor="sonic-colophon-prompt"
-                  className="block font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle"
+                  htmlFor="sonic-precomposition-notes"
+                  className="block font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-semibold"
                 >
-                  {colophonMode === 'overridden'
-                    ? 'Issue Sonic Direction'
-                    : 'Default Atelier Sonic Direction'}
+                  Pre-Composition Directives / Notes (Optional)
                 </label>
                 <textarea
-                  id="sonic-colophon-prompt"
+                  id="sonic-precomposition-notes"
+                  data-testid="sonic-precomposition-notes"
                   rows={2}
-                  value={activePromptInput}
-                  onChange={(e) => setActivePromptInput(e.target.value)}
-                  placeholder="Describe sonic texture, instruments, and tempo..."
-                  className="w-full rounded-xl bg-nous-surface border border-nous-border p-3 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  value={preCompositionNotes}
+                  onChange={(e) => handleNotesChange(e.target.value)}
+                  placeholder="Optional notes before zine formulation (e.g. 'sparse bowed cello, damp rain room tone, no drums, unhurried twilight pacing')..."
+                  className="w-full rounded-xl bg-nous-surface border border-[#109E6C]/35 p-3 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
+                <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                  {colophonMode === 'query_curated'
+                    ? 'Lyria will curate a unique composition derived directly from your Studio query—unconstrained by a fixed preset—incorporating any notes here upfront.'
+                    : 'Notes refine the selected Sonic Colophon before the edition soundtrack is formulated, reducing unnecessary Lyria regenerations.'}
+                </p>
               </div>
 
+              {/* Optional Presets & Custom Register (when not strictly query-curated, or as quick starting points) */}
+              {colophonMode !== 'query_curated' && (
+                <>
+                  <div className="space-y-1.5">
+                    <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle block">
+                      Sonic Colophon Register (Optional Presets)
+                    </span>
+                    <div className="grid sm:grid-cols-3 gap-1.5">
+                      {SONIC_COLOPHON_PRESETS.map((preset) => {
+                        const active = selectedPresetId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            data-testid={`sonic-preset-${preset.code}`}
+                            onClick={() => handleSelectPreset(preset.id)}
+                            className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'border-[#109E6C] bg-[#109E6C]/10'
+                                : 'border-nous-border bg-nous-surface hover:border-nous-text/40'
+                            }`}
+                          >
+                            <div className="font-mono text-[9px] tabular-nums text-[#0D7A53] font-semibold">
+                              {preset.code} · {preset.bpm} BPM
+                            </div>
+                            <div className="font-serif italic text-sm text-nous-text truncate">
+                              {preset.title}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="sonic-colophon-prompt"
+                      className="block font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle"
+                    >
+                      {colophonMode === 'overridden'
+                        ? 'Custom Score Breakdown'
+                        : 'Atelier Default Score Breakdown'}
+                    </label>
+                    <textarea
+                      id="sonic-colophon-prompt"
+                      rows={2}
+                      value={activePromptInput}
+                      onChange={(e) => setActivePromptInput(e.target.value)}
+                      placeholder="Describe sonic texture, instruments, and tempo..."
+                      className="w-full rounded-xl bg-nous-surface border border-nous-border p-3 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                    />
+                  </div>
+                </>
+              )}
+
               {!compact &&
+                colophonMode !== 'query_curated' &&
                 signature.tasteDerivedSuggestions &&
                 signature.tasteDerivedSuggestions.length > 0 && (
                   <div className="space-y-1.5">
-                    <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle block">
+                    <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle block">
                       Taste Profile Suggestions
                     </span>
                     <div className="flex flex-wrap gap-1.5">
@@ -395,7 +459,7 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
                     onClick={handleSaveSignature}
                     className="px-3.5 py-1.5 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-wider transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    Save Colophon
+                    Save Direction
                   </button>
                   <button
                     type="button"
@@ -408,7 +472,7 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
                     ) : (
                       <Sparkles size={12} />
                     )}
-                    <span>Generate Soundtrack (Optional)</span>
+                    <span>Preview Soundtrack (Optional)</span>
                   </button>
                 </div>
               </div>

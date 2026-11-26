@@ -60,6 +60,7 @@ export function getDefaultSonicSignature(userId: string): SonicSignatureConfig {
     tasteDerivedSuggestions: SONIC_COLOPHON_PRESETS.map((p) => p.stylePrompt),
     perZineOverrides: {},
     perZineModes: {},
+    perZineNotes: {},
     perZineSpecs: {},
     generationParameters: {
       durationMode: 'clip',
@@ -112,12 +113,53 @@ export function saveSonicSignature(config: SonicSignatureConfig): void {
   }
 }
 
+export function composeLyriaPromptWithNotes(params: {
+  mode: SonicColophonMode;
+  basePrompt?: string;
+  preCompositionNotes?: string;
+  queryPremise?: string;
+}): string {
+  const cleanNotes = (params.preCompositionNotes || '').trim();
+  const cleanBase = (params.basePrompt || '').trim();
+  const cleanPremise = (params.queryPremise || '').trim();
+
+  if (params.mode === 'query_curated') {
+    const segments: string[] = [
+      'Formulate a bespoke, unique-to-issue musical composition tailored directly to this edition’s atmosphere and imagery (not locked to a fixed house preset).',
+    ];
+    if (cleanPremise) {
+      segments.push(`Edition theme: ${cleanPremise.slice(0, 220)}`);
+    }
+    if (cleanNotes) {
+      segments.push(`Creator pre-composition sonic notes: ${cleanNotes}`);
+    }
+    return segments.join(' ');
+  }
+
+  if (cleanNotes) {
+    return cleanBase
+      ? `${cleanBase}. Creator pre-composition notes: ${cleanNotes}`
+      : cleanNotes;
+  }
+  return cleanBase;
+}
+
 export function resolveStylePromptForZine(userId: string, zineId?: string): string {
   const sig = loadSonicSignature(userId);
-  if (zineId && sig.perZineOverrides?.[zineId]) {
-    return sig.perZineOverrides[zineId];
+  const mode = zineId ? sig.perZineModes?.[zineId] : undefined;
+  const notes = zineId ? sig.perZineNotes?.[zineId] : undefined;
+  if (mode === 'query_curated') {
+    return composeLyriaPromptWithNotes({
+      mode: 'query_curated',
+      preCompositionNotes: notes,
+    });
   }
-  return sig.defaultStylePrompt;
+  const base = (zineId && sig.perZineOverrides?.[zineId]) || sig.defaultStylePrompt;
+  return composeLyriaPromptWithNotes({
+    mode: mode || 'inherited',
+    basePrompt: base,
+    preCompositionNotes: notes,
+  });
 }
 
 export function resolveEditionSonicColophon(params: {
@@ -128,6 +170,7 @@ export function resolveEditionSonicColophon(params: {
   existingSpec?: SonicColophonSpec | null;
   modeOverride?: SonicColophonMode;
   customPrompt?: string;
+  preCompositionNotes?: string;
   presetId?: string | null;
   titleOverride?: string;
 }): SonicColophonSpec | null {
@@ -142,7 +185,7 @@ export function resolveEditionSonicColophon(params: {
     params.modeOverride ||
     params.existingSpec?.sourceMode ||
     storedMode ||
-    (params.zineId && sig.perZineOverrides?.[params.zineId] ? 'overridden' : 'inherited');
+    (params.zineId && sig.perZineOverrides?.[params.zineId] ? 'overridden' : 'query_curated');
 
   if (effectiveMode === 'omitted') {
     return null;
@@ -151,38 +194,59 @@ export function resolveEditionSonicColophon(params: {
   const storedSpec = params.zineId ? sig.perZineSpecs?.[params.zineId] : undefined;
   const baseSpec = params.existingSpec || storedSpec;
 
-  const resolvedPrompt = (
+  const resolvedNotes = (
+    params.preCompositionNotes ??
+    baseSpec?.preCompositionNotes ??
+    (params.zineId ? sig.perZineNotes?.[params.zineId] : undefined) ??
+    ''
+  ).trim();
+
+  const rawBasePrompt = (
     params.customPrompt ??
     baseSpec?.stylePrompt ??
     (effectiveMode === 'overridden' && params.zineId
       ? sig.perZineOverrides?.[params.zineId]
       : undefined) ??
-    sig.defaultStylePrompt
+    (effectiveMode === 'query_curated' ? '' : sig.defaultStylePrompt)
   ).trim();
 
+  const resolvedPrompt = composeLyriaPromptWithNotes({
+    mode: effectiveMode,
+    basePrompt: effectiveMode === 'query_curated' ? '' : rawBasePrompt,
+    preCompositionNotes: resolvedNotes,
+  });
+
   const matchedPreset =
-    SONIC_COLOPHON_PRESETS.find(
-      (p) =>
-        p.id === (params.presetId ?? baseSpec?.presetId ?? sig.defaultPresetId) ||
-        p.stylePrompt.toLowerCase() === resolvedPrompt.toLowerCase()
-    ) || null;
+    effectiveMode === 'query_curated'
+      ? null
+      : SONIC_COLOPHON_PRESETS.find(
+          (p) =>
+            p.id === (params.presetId ?? baseSpec?.presetId ?? sig.defaultPresetId) ||
+            p.stylePrompt.toLowerCase() === rawBasePrompt.toLowerCase()
+        ) || null;
 
   const title =
     params.titleOverride?.trim() ||
-    baseSpec?.title ||
-    matchedPreset?.title ||
-    (effectiveMode === 'overridden' ? 'Custom Edition Score' : 'Atelier Sonic Signature');
+    (effectiveMode === 'query_curated'
+      ? 'Unique to Issue (Query-Curated)'
+      : baseSpec?.title ||
+        matchedPreset?.title ||
+        (effectiveMode === 'overridden' ? 'Custom Edition Score' : 'Atelier Sonic Signature'));
 
   const bpm =
-    baseSpec?.generationSettings?.bpm ??
-    matchedPreset?.bpm ??
-    sig.generationParameters.bpm ??
-    70;
+    effectiveMode === 'query_curated'
+      ? undefined
+      : baseSpec?.generationSettings?.bpm ??
+        matchedPreset?.bpm ??
+        sig.generationParameters.bpm ??
+        70;
   const keySignature =
-    baseSpec?.generationSettings?.keySignature ??
-    matchedPreset?.keySignature ??
-    sig.generationParameters.keySignature ??
-    'D Dorian';
+    effectiveMode === 'query_curated'
+      ? undefined
+      : baseSpec?.generationSettings?.keySignature ??
+        matchedPreset?.keySignature ??
+        sig.generationParameters.keySignature ??
+        'D Dorian';
 
   const audioAssetUrl =
     params.soundtrackUrl !== undefined
@@ -197,19 +261,31 @@ export function resolveEditionSonicColophon(params: {
     );
 
   const conciseDescriptor =
-    matchedPreset?.creditLine ||
-    `${title} · ${bpm} BPM · ${resolvedPrompt.split(',')[0]?.trim() || 'Ambient Register'}`;
+    effectiveMode === 'query_curated'
+      ? resolvedNotes
+        ? `Query-Curated Score · Notes: ${resolvedNotes.slice(0, 72)}${resolvedNotes.length > 72 ? '…' : ''}`
+        : 'Query-Curated Score · Bespoke to Issue Premise'
+      : matchedPreset?.creditLine
+      ? resolvedNotes
+        ? `${matchedPreset.creditLine} · Notes attached`
+        : matchedPreset.creditLine
+      : `${title}${bpm ? ` · ${bpm} BPM` : ''} · ${
+          resolvedNotes
+            ? resolvedNotes.slice(0, 64)
+            : rawBasePrompt.split(',')[0]?.trim() || 'Ambient Register'
+        }`;
 
   return {
-    presetId: matchedPreset?.id || baseSpec?.presetId || null,
+    presetId: matchedPreset?.id || (effectiveMode === 'query_curated' ? null : baseSpec?.presetId || null),
     title,
     stylePrompt: resolvedPrompt,
+    ...(resolvedNotes ? { preCompositionNotes: resolvedNotes } : {}),
     generationSettings: {
       model: baseSpec?.generationSettings?.model || sig.generationParameters.model || 'lyria-realtime-exp',
       durationMode:
         baseSpec?.generationSettings?.durationMode || sig.generationParameters.durationMode || 'clip',
-      bpm,
-      keySignature,
+      ...(bpm !== undefined ? { bpm } : {}),
+      ...(keySignature ? { keySignature } : {}),
     },
     audioAssetUrl,
     registrationCode,
@@ -224,6 +300,7 @@ export function saveEditionSonicPreference(params: {
   zineId?: string;
   mode: SonicColophonMode;
   stylePrompt?: string;
+  preCompositionNotes?: string;
   presetId?: string | null;
   title?: string;
   audioAssetUrl?: string | null;
@@ -233,6 +310,16 @@ export function saveEditionSonicPreference(params: {
   sig.perZineModes = sig.perZineModes || {};
   sig.perZineModes[targetKey] = params.mode;
 
+  if (params.preCompositionNotes !== undefined) {
+    sig.perZineNotes = sig.perZineNotes || {};
+    const trimmedNotes = params.preCompositionNotes.trim();
+    if (trimmedNotes) {
+      sig.perZineNotes[targetKey] = trimmedNotes;
+    } else {
+      delete sig.perZineNotes[targetKey];
+    }
+  }
+
   if (params.mode === 'omitted') {
     if (sig.perZineSpecs) {
       delete sig.perZineSpecs[targetKey];
@@ -241,7 +328,7 @@ export function saveEditionSonicPreference(params: {
     return null;
   }
 
-  if (params.stylePrompt) {
+  if (params.stylePrompt && params.mode !== 'query_curated') {
     if (params.mode === 'overridden') {
       sig.perZineOverrides = sig.perZineOverrides || {};
       sig.perZineOverrides[targetKey] = params.stylePrompt.trim();
@@ -255,8 +342,12 @@ export function saveEditionSonicPreference(params: {
     userId: params.userId,
     zineId: targetKey,
     modeOverride: params.mode,
-    customPrompt: params.stylePrompt,
-    presetId: params.presetId,
+    customPrompt: params.mode === 'query_curated' ? '' : params.stylePrompt,
+    preCompositionNotes:
+      params.preCompositionNotes !== undefined
+        ? params.preCompositionNotes
+        : sig.perZineNotes?.[targetKey],
+    presetId: params.mode === 'query_curated' ? null : params.presetId,
     titleOverride: params.title,
     soundtrackUrl: params.audioAssetUrl,
   });
@@ -273,10 +364,27 @@ export async function generateZineSoundtrack(params: {
   userId: string;
   zineId?: string;
   customPrompt?: string;
+  preCompositionNotes?: string;
+  queryPremise?: string;
   imageBase64?: string;
 }): Promise<{ audioDataUrl: string; lyrics: string; model: string; sourcePrompt: string }> {
   const sig = loadSonicSignature(params.userId);
-  const prompt = params.customPrompt || resolveStylePromptForZine(params.userId, params.zineId);
+  const mode = (params.zineId ? sig.perZineModes?.[params.zineId] : undefined) || 'query_curated';
+  const storedNotes = params.zineId ? sig.perZineNotes?.[params.zineId] : undefined;
+  const effectiveNotes = (params.preCompositionNotes ?? storedNotes ?? '').trim();
+
+  const prompt =
+    params.customPrompt ||
+    composeLyriaPromptWithNotes({
+      mode,
+      basePrompt:
+        mode === 'query_curated'
+          ? ''
+          : (params.zineId && sig.perZineOverrides?.[params.zineId]) || sig.defaultStylePrompt,
+      preCompositionNotes: effectiveNotes,
+      queryPremise: params.queryPremise,
+    }) ||
+    resolveStylePromptForZine(params.userId, params.zineId);
 
   const res = await generateAmbientMusic({
     prompt,

@@ -38,6 +38,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
 
   // Separate raw model transcription from creator-edited text (Update 105)
   const [transcriptionMode, setTranscriptionMode] = useState<'verbatim' | 'editorial'>('verbatim');
+  const [translateToLanguage, setTranslateToLanguage] = useState<string>('');
   const [rawModelTranscript, setRawModelTranscript] = useState<string>('');
   const [transcriptModel, setTranscriptModel] = useState<string | undefined>(undefined);
   const [transcriptionStatus, setTranscriptionStatus] = useState<
@@ -132,12 +133,18 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
     base64Data: string,
     cleanMimeType: string,
     mode: 'verbatim' | 'editorial',
-    generationToken: number
+    generationToken: number,
+    targetLanguage: string = translateToLanguage
   ) => {
     setIsTranscribing(true);
     setErrorMessage(null);
     try {
-      const result = await transcribeAudioWithProvenance(base64Data, cleanMimeType, mode);
+      const result = await transcribeAudioWithProvenance(
+        base64Data,
+        cleanMimeType,
+        mode,
+        targetLanguage || undefined
+      );
       if (captureGenerationRef.current !== generationToken) {
         return; // Ignore stale callback after close/retake
       }
@@ -234,7 +241,13 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
           const result = (reader.result as string) || '';
           const base64Data = result.includes(',') ? result.split(',')[1] : result;
           setAudioBase64(base64Data);
-          await runTranscriptionForCapture(base64Data, cleanMime, transcriptionMode, generationToken);
+          await runTranscriptionForCapture(
+            base64Data,
+            cleanMime,
+            transcriptionMode,
+            generationToken,
+            translateToLanguage
+          );
         };
         reader.readAsDataURL(fullBlob);
       };
@@ -302,6 +315,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
       transcriptionStatus,
       ...(transcriptModel ? { model: transcriptModel } : {}),
       ...(rawModelTranscript ? { rawTranscript: rawModelTranscript } : {}),
+      ...(translateToLanguage ? { translatedToLanguage: translateToLanguage } : {}),
       editedByCreator,
       retainAudioAsset,
       consentToScribe,
@@ -364,10 +378,10 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#141413] text-white font-mono text-[9px] uppercase tracking-[0.2em] font-semibold">
               <Mic size={11} className={isRecording ? 'text-red-500 animate-pulse' : 'text-[#109E6C]'} />
-              <span>SCRIBE SOUNDCHECK</span>
+              <span>VOICE DICTATION</span>
             </span>
             <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] font-semibold">
-              APP MIC CAPTURE
+              TRANSCRIBE & TRANSLATE
             </span>
           </div>
 
@@ -375,37 +389,85 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
             Record Spoken Reflection
           </h2>
           <p className="text-xs font-sans text-zinc-600">
-            Audio is captured inside this session, transcribed with explicit provenance, and only attached with your consent.
+            Single-session voice recorder with transcription, optional translation, and explicit audio retention control.
           </p>
         </div>
 
-        {/* Transcription Fidelity Mode */}
-        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-black/10">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-600">
-            Transcription Mode
-          </span>
-          <div className="inline-flex items-center gap-1">
-            {(['verbatim', 'editorial'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                disabled={isRecording || isTranscribing}
-                onClick={() => {
-                  setTranscriptionMode(m);
-                  if (audioBase64 && !isRecording && !isTranscribing) {
-                    const nextToken = captureGenerationRef.current;
-                    runTranscriptionForCapture(audioBase64, audioMimeType, m, nextToken);
-                  }
-                }}
-                className={`px-2.5 py-1 rounded-lg font-mono text-[10px] uppercase tracking-wider transition-colors ${
-                  transcriptionMode === m
-                    ? 'bg-[#141413] text-white'
-                    : 'text-zinc-600 hover:bg-black/5'
-                }`}
-              >
-                {m}
-              </button>
-            ))}
+        {/* Transcription Fidelity Mode & Optional Translation */}
+        <div className="grid sm:grid-cols-2 gap-2">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-black/10">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-600">
+              Mode
+            </span>
+            <div className="inline-flex items-center gap-1">
+              {(['verbatim', 'editorial'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={isRecording || isTranscribing}
+                  onClick={() => {
+                    setTranscriptionMode(m);
+                    if (audioBase64 && !isRecording && !isTranscribing) {
+                      const nextToken = captureGenerationRef.current;
+                      runTranscriptionForCapture(
+                        audioBase64,
+                        audioMimeType,
+                        m,
+                        nextToken,
+                        translateToLanguage
+                      );
+                    }
+                  }}
+                  className={`px-2 py-1 rounded-lg font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer ${
+                    transcriptionMode === m
+                      ? 'bg-[#141413] text-white'
+                      : 'text-zinc-600 hover:bg-black/5'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-black/10">
+            <label
+              htmlFor="voice-recorder-translate-select"
+              className="font-mono text-[10px] uppercase tracking-wider text-zinc-600 shrink-0"
+            >
+              Translate
+            </label>
+            <select
+              id="voice-recorder-translate-select"
+              data-testid="voice-recorder-translate-select"
+              disabled={isRecording || isTranscribing}
+              value={translateToLanguage}
+              onChange={(e) => {
+                const nextLang = e.target.value;
+                setTranslateToLanguage(nextLang);
+                if (audioBase64 && !isRecording && !isTranscribing) {
+                  const nextToken = captureGenerationRef.current;
+                  runTranscriptionForCapture(
+                    audioBase64,
+                    audioMimeType,
+                    transcriptionMode,
+                    nextToken,
+                    nextLang
+                  );
+                }
+              }}
+              className="flex-1 min-w-0 bg-transparent font-mono text-[10px] text-zinc-800 focus:outline-none cursor-pointer text-right"
+            >
+              <option value="">Original language</option>
+              <option value="English">→ English</option>
+              <option value="French">→ French</option>
+              <option value="Spanish">→ Spanish</option>
+              <option value="Japanese">→ Japanese</option>
+              <option value="Korean">→ Korean</option>
+              <option value="Italian">→ Italian</option>
+              <option value="German">→ German</option>
+              <option value="Portuguese">→ Portuguese</option>
+            </select>
           </div>
         </div>
 

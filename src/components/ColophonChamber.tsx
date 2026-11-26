@@ -13,6 +13,7 @@ import {
   ColophonPhaseId,
   filterColophonChambers,
 } from '../data/colophonData';
+import { describeColophonCapability } from '../utils/interiorContinuity';
 
 interface ColophonChamberProps {
   onSelectView: (view: ViewMode) => void;
@@ -52,6 +53,10 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
         {/* Top Archival Masthead */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-6 border-b border-nous-border/70">
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono tracking-wider text-nous-subtle">
+            <span className="uppercase text-[#0D7A53] dark:text-emerald-400 font-semibold">
+              CHAMBER 13 · INSTITUTION
+            </span>
+            <span aria-hidden="true">·</span>
             <span>{COLOPHON_ESSAY.kicker}</span>
             <span aria-hidden="true">·</span>
             <span>Imprint &amp; Reader’s Guide</span>
@@ -389,7 +394,7 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
                   aria-selected={active}
                   type="button"
                   onClick={() => setSelectedPhase(phase.id)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     active
                       ? 'bg-nous-text text-nous-base shadow-2xs'
                       : 'text-nous-subtle hover:text-nous-text hover:bg-nous-surface'
@@ -452,12 +457,43 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectView(chamber.id)}
-                    className="self-start sm:self-center px-4 py-2 rounded-xl border border-nous-border/80 hover:border-nous-text text-xs font-sans font-medium text-nous-text inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="min-h-[44px] self-start sm:self-center px-4 py-2 rounded-xl border border-nous-border/80 hover:border-nous-text text-xs font-sans font-medium text-nous-text inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <span>Open {chamber.title.replace(/\s*\(Atelier\)$/, '')}</span>
                     <ArrowRight size={13} />
                   </button>
                 </div>
+
+                {/* Audited Capability Status & Implementation Boundary (Section 13) */}
+                {(() => {
+                  const cap = describeColophonCapability(chamber.id);
+                  return (
+                    <div
+                      data-testid={`colophon-capability-${chamber.id}`}
+                      className="rounded-2xl border border-nous-border/60 bg-nous-base/60 px-4 py-3 space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        {cap.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className={`px-2.5 py-0.5 rounded-md font-mono text-[9.5px] uppercase tracking-wider border ${
+                              tag === 'Unavailable pending implementation'
+                                ? 'border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                                : tag === 'Available locally'
+                                ? 'border-[#0D7A53]/40 bg-[#0D7A53]/10 text-[#0D7A53] dark:text-emerald-400'
+                                : 'border-nous-border bg-nous-surface text-nous-subtle'
+                            }`}
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                      <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                        {cap.auditedNote}
+                      </p>
+                    </div>
+                  );
+                })()}
 
                 {/* Three-Column Editorial Specification: Purpose / Intention / How to Utilize */}
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-6 pt-5 border-t border-nous-border/60">
@@ -503,6 +539,9 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
                       <div><dt className="font-medium">Operation</dt><dd>{interior.operation}</dd></div>
                       <div><dt className="font-medium">Output</dt><dd>{interior.output}</dd></div>
                       <div><dt className="font-medium">Without an AI provider</dt><dd>{interior.independent}</dd></div>
+                      <div className="text-xs text-nous-subtle pt-1 border-t border-nous-border/50">
+                        Audited capability labels reflect current architectural contracts; static descriptions are not proof of live backend readiness.
+                      </div>
                     </dl>
                   </ChamberInstruments>;
                 })()}

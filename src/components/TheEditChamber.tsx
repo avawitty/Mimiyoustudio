@@ -1,4 +1,4 @@
-import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
+import { ChamberInterior, ChamberInstruments, ChamberContinuityTray } from './ChamberInterior';
 import { useUser } from '../contexts/UserContext';
 import { useRecordCollection } from '../hooks/useRecordCollection';
 import { useRecordDraft } from '../hooks/useRecordDraft';
@@ -77,6 +77,7 @@ import {
   EDIT_RELATIONSHIP_TYPE_LABELS,
   normalizeAliasHandle,
 } from '../utils/materialReferenceResolver';
+import { describeEditObjectFacets } from '../utils/interiorContinuity';
 import html2canvas from 'html2canvas';
 
 interface TheEditChamberProps {
@@ -104,6 +105,7 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
   const [highlightedEvidenceId, setHighlightedEvidenceId] = useState<string | null>(null);
   const [isEmbedModalOpen, setIsEmbedModalOpen] = useState(false);
   const [isTasteApprovalModalOpen, setIsTasteApprovalModalOpen] = useState(false);
+  const [isMobileChecklistOpen, setIsMobileChecklistOpen] = useState(false);
 
   // Curatorial Set Intelligence (Canonical Wardrobe links + Approved Relationships)
   const canonicalWardrobeItems = useMemo(() => getLocalWardrobeItems(uid), [uid]);
@@ -137,12 +139,26 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
 
   // Motifs and Tensions editor inputs
   const [newTensionInput, setNewTensionInput] = useState('');
+  const [customTensions, setCustomTensions] = useState<string[]>([]);
+  const [thesisOrigin, setThesisOrigin] = useState<'drafted' | 'authored'>('drafted');
   const [editorialMode, setEditorialMode] = useState<
     'independent_critique' | 'commissioned_editorial' | 'opt_in_research'
   >('independent_critique');
   const compilationPersistence = useRecordDraft(uid, 'editCompilations', { id: 'current_edit', compilation, editorialMode, pendingTension: newTensionInput }, saved => {
     setCompilation(saved.compilation); setEditorialMode(saved.editorialMode || 'independent_critique'); setNewTensionInput(saved.pendingTension || '');
   }, objectPersistence.ready, snapshot => objectPersistence.flush(undefined, snapshot.compilation.objectIds));
+
+  useEffect(() => {
+    if (!isTasteApprovalModalOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsTasteApprovalModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isTasteApprovalModalOpen]);
 
   // Load live ecosystem items on mount and merge them into the Source Registry
   useEffect(() => {
@@ -681,53 +697,126 @@ ${activeObjects
     }, 3500);
   };
 
+  const isWorkspaceReady = objectPersistence.ready && compilationPersistence.ready;
+  const activePersistenceError =
+    saveError || objectPersistence.error || compilationPersistence.error;
+  const namedCompilations = savedCompilations.filter((value) => value.id !== 'current_edit');
+
   return (
     <ChamberInterior chamber="the_edit" className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 text-nous-text">
-      <div aria-label="The Edit saving">
-        {canImportBrowserEdit && <button type="button" onClick={handleImportBrowserEdit}>Import this browser’s existing Edit work into this account</button>}
-        {(saveError || objectPersistence.error || compilationPersistence.error) && <p role="alert">{saveError || objectPersistence.error || compilationPersistence.error}</p>}
-        {objectPersistence.error && <button type="button" onClick={() => objectPersistence.flush().catch(() => {})}>Retry saving dossiers</button>}
-        {savedCompilations.filter(value => value.id !== 'current_edit').length > 0 && <label>Saved compilations <select value={compilation.id} onChange={event => {
-          const saved = savedCompilations.find(value => value.id === event.target.value); if (saved) setCompilation(saved);
-        }}>{savedCompilations.filter(value => value.id !== 'current_edit').map(value => <option key={value.id} value={value.id}>{value.title}</option>)}</select></label>}
-        {(!objectPersistence.ready || !compilationPersistence.ready) && <p role="status">Restoring your Edit workspace…</p>}
+      {/* Truthful Persistence & Compilation Bar */}
+      <div
+        aria-label="The Edit saving"
+        data-testid="edit-persistence-bar"
+        className="mb-5 rounded-2xl bg-nous-surface/90 paper-card border border-nous-border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+      >
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="inline-block w-2 h-2 rounded-full bg-[#109E6C] shrink-0" aria-hidden="true" />
+          {!isWorkspaceReady ? (
+            <p role="status" className="font-mono text-[11px] text-nous-subtle">
+              Restoring your Edit workspace…
+            </p>
+          ) : activePersistenceError ? (
+            <p role="alert" className="font-mono text-[11px] text-amber-700 dark:text-amber-300">
+              {activePersistenceError}
+            </p>
+          ) : (
+            <span className="font-mono text-[11px] text-nous-subtle">
+              Saved on this device · Private working compilation (saving does not publish)
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canImportBrowserEdit && (
+            <button
+              type="button"
+              onClick={handleImportBrowserEdit}
+              className="min-h-[44px] px-3 py-1.5 rounded-xl bg-nous-base border border-[#109E6C]/40 text-[11px] font-mono text-[#0D7A53] dark:text-[#109E6C] hover:bg-[#109E6C]/10 transition-colors cursor-pointer"
+            >
+              Import this browser’s existing Edit work into this account
+            </button>
+          )}
+          {objectPersistence.error && (
+            <button
+              type="button"
+              onClick={() => objectPersistence.flush().catch(() => {})}
+              className="min-h-[44px] px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] font-mono text-amber-800 dark:text-amber-200 hover:bg-amber-500/20 transition-colors cursor-pointer"
+            >
+              Retry saving dossiers
+            </button>
+          )}
+          {namedCompilations.length > 0 && (
+            <label className="inline-flex items-center gap-2 font-mono text-[11px] text-nous-subtle">
+              <span>Saved compilations</span>
+              <select
+                value={compilation.id}
+                onChange={(event) => {
+                  const saved = savedCompilations.find(
+                    (value) => value.id === event.target.value
+                  );
+                  if (saved) setCompilation(saved);
+                }}
+                className="min-h-[44px] px-2.5 py-1.5 rounded-xl bg-nous-base border border-nous-border text-xs text-nous-text"
+              >
+                {namedCompilations.map((value) => (
+                  <option key={value.id} value={value.id}>
+                    {value.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
       </div>
-      <fieldset className="contents" disabled={!objectPersistence.ready || !compilationPersistence.ready}>
+
+      <fieldset className="contents" disabled={!isWorkspaceReady}>
       {/* Toast Feedback */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl bg-nous-text text-nous-base text-xs font-medium shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-150">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl bg-nous-text text-nous-base text-xs font-medium shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-150"
+        >
           <Check size={14} className="text-[#109E6C]" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Chamber Header: Exactly adhering to Mimi's reclaimed purpose */}
+      {/* Chamber Header: Folio Typology */}
       <div className="mb-8 pb-6 border-b border-nous-border flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-[#109E6C] mb-1">
             <span>NO. 010</span>
             <span aria-hidden="true">·</span>
-            <span>MIMI STUDIO</span>
+            <span>FOLIO</span>
             <span aria-hidden="true">·</span>
-            <span>PRODUCT ARCHITECTURE & COMMERCE INTELLIGENCE</span>
+            <span>CURATORIAL COMPILATION & PROVENANCE DESK</span>
           </div>
           <h1 className="font-serif italic text-3xl sm:text-4xl text-nous-text tracking-tight">
             The Edit
           </h1>
           <p className="text-sm font-serif italic text-[#109E6C] mt-0.5">
-            An editorial intelligence and commerce desk.
+            An editorial intelligence and provenance folio.
           </p>
           <p className="text-xs sm:text-sm text-nous-subtle mt-1.5 max-w-3xl leading-relaxed">
-            Compile objects, materials, and references from across Mimi into structured aesthetic knowledge. Research provenance, compare products, construct curated collections, and circulate evidence-backed recommendations through shoppable editorial experiences.
+            Accession structured object dossiers, author curatorial direction, and stage evidence-backed compilations for Studio editions or local archival export.
           </p>
         </div>
 
-        {/* 3-Stage Navigation */}
-        <div className="flex items-center p-1 bg-nous-base rounded-xl border border-nous-border self-start md:self-auto text-xs font-mono shrink-0">
+        {/* 3-Stage Folio Navigation */}
+        <div
+          role="tablist"
+          aria-label="The Edit folio stages"
+          data-testid="edit-stage-tablist"
+          className="flex items-center p-1 bg-nous-base rounded-2xl border border-nous-border self-start md:self-auto text-xs font-mono shrink-0"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'accession'}
             onClick={() => setActiveTab('accession')}
-            className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl transition-colors cursor-pointer ${
               activeTab === 'accession'
                 ? 'bg-nous-surface text-nous-text shadow-xs font-semibold'
                 : 'text-nous-subtle hover:text-nous-text'
@@ -737,8 +826,10 @@ ${activeObjects
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'direction'}
             onClick={() => setActiveTab('direction')}
-            className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl transition-colors cursor-pointer ${
               activeTab === 'direction'
                 ? 'bg-nous-surface text-nous-text shadow-xs font-semibold'
                 : 'text-nous-subtle hover:text-nous-text'
@@ -748,8 +839,10 @@ ${activeObjects
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'circulation'}
             onClick={() => setActiveTab('circulation')}
-            className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl transition-colors cursor-pointer ${
               activeTab === 'circulation'
                 ? 'bg-nous-surface text-nous-text shadow-xs font-semibold'
                 : 'text-nous-subtle hover:text-nous-text'
@@ -774,14 +867,14 @@ ${activeObjects
                 01 / ACCESSION STAGE
               </span>
               <p className="text-xs text-nous-subtle mt-0.5">
-                Gather references, extract metadata, identify objects, verify provenance, and resolve duplicates.
+                Inspect selected source dossiers with separate identity, origin, ownership, commercial, and verification facets.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setIsSourcePickerOpen(true)}
-                className="px-4 py-2 rounded-xl bg-nous-text text-nous-base text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shadow-sm"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-nous-text text-nous-base text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shadow-sm"
               >
                 <Layers size={14} />
                 <span>Select Sources ({compilation.objectIds.length} Selected)</span>
@@ -789,7 +882,7 @@ ${activeObjects
               <button
                 type="button"
                 onClick={() => setActiveTab('direction')}
-                className="px-4 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text font-medium flex items-center gap-1.5 hover:bg-nous-base transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text font-medium flex items-center gap-1.5 hover:bg-nous-base transition-colors cursor-pointer"
               >
                 <span>Proceed to Direction</span>
                 <ArrowRight size={14} />
@@ -797,75 +890,164 @@ ${activeObjects
             </div>
           </div>
 
-          {/* Persistent Evidence & Provenance Audit Drawer / Status Bar */}
-          <ChamberInstruments label="Accession evidence & provenance ledger">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-mono">
-                <ShieldCheck size={16} className="text-[#109E6C]" />
-                <span className="font-semibold uppercase text-nous-text">
-                  Evidence & Provenance Audit Ledger
+          {/* Dominant Surface: Active Accessioned Dossiers Grid (First, above registry summary & audit instruments) */}
+          <div data-testid="edit-active-dossiers">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+              <div>
+                <span className="font-mono text-xs uppercase tracking-wider text-nous-subtle block">
+                  Active Accessioned Dossiers ({activeObjects.length} in compilation)
                 </span>
-                <span className="text-nous-subtle">·</span>
-                <span className="text-nous-subtle">
-                  {auditFlags.length === 0
-                    ? 'All active dossiers pass provenance checks'
-                    : `${auditFlags.length} notice(s) flagged for curatorial review`}
-                </span>
+                <p className="text-xs text-nous-subtle">
+                  Identity, source origin, ownership, commercial offer status, and evidence verification remain distinct on every dossier.
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setHighlightedEvidenceId(null);
-                  setIsEvidenceDrawerOpen(true);
-                }}
-                className="text-xs font-mono text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <span>Evidence Ledger</span>
-                <ArrowRight size={12} />
-              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsSourcePickerOpen(true)}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs text-nous-text hover:border-[#109E6C] cursor-pointer"
+                >
+                  + Add / Remove Sources
+                </button>
+              </div>
             </div>
 
-            {auditFlags.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
-                {auditFlags.map((flag) => {
-                  const targetObj = allEditObjects.find((o) => o.id === flag.objectId);
+            {activeObjects.length === 0 ? (
+              <div className="p-8 rounded-3xl bg-nous-base/50 border border-dashed border-nous-border text-center space-y-3">
+                <FolderPlus size={32} className="mx-auto text-nous-subtle" />
+                <p className="font-serif italic text-lg text-nous-text">No objects accessioned yet.</p>
+                <p className="text-xs text-nous-subtle max-w-md mx-auto">
+                  Open the Source Registry to select wardrobe garments, pocket references, or cover materials to begin compilation.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setIsSourcePickerOpen(true)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-nous-text text-nous-base text-xs font-medium cursor-pointer"
+                >
+                  Open Source Registry Picker
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {activeObjects.map((obj) => {
+                  const facets = describeEditObjectFacets(obj);
                   return (
-                    <div
-                      key={flag.id}
-                      className="p-3 rounded-lg bg-nous-surface border border-nous-border text-xs space-y-1.5 flex flex-col justify-between"
+                    <article
+                      key={obj.id}
+                      data-testid={`edit-dossier-card-${obj.id}`}
+                      className="p-4 rounded-2xl bg-nous-surface paper-card border border-nous-border flex flex-col justify-between hover:border-nous-subtle transition-all shadow-xs"
                     >
-                      <div className="flex items-start gap-2">
-                        {flag.severity === 'warning' ? (
-                          <AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" />
-                        ) : (
-                          <Info size={14} className="text-blue-500 shrink-0 mt-0.5" />
-                        )}
-                        <div className="min-w-0">
-                          <p className="font-medium text-nous-text leading-tight">{flag.message}</p>
-                          <p className="text-[11px] text-nous-subtle mt-0.5 leading-snug">
-                            {flag.suggestion}
-                          </p>
+                      <div>
+                        {/* Media & Identity */}
+                        <div className="flex items-start gap-3 mb-3">
+                          {obj.mediaUrl ? (
+                            <img
+                              src={obj.mediaUrl}
+                              alt={facets.title}
+                              className="w-16 h-16 rounded-xl object-cover border border-nous-border shrink-0"
+                            />
+                          ) : (
+                            <div className="w-16 h-16 rounded-xl bg-nous-base border border-nous-border flex flex-col items-center justify-center text-nous-subtle shrink-0 px-1 text-center">
+                              <ImageIcon size={18} />
+                              <span className="font-mono text-[8px] uppercase mt-0.5">No media</span>
+                            </div>
+                          )}
+
+                          <div className="min-w-0 flex-1">
+                            <span className="font-mono text-[10px] text-nous-subtle block truncate">
+                              ID: {facets.canonicalId}
+                            </span>
+                            <h3 className="font-serif italic text-base text-nous-text font-medium truncate">
+                              {facets.title}
+                            </h3>
+                            <p className="font-mono text-xs text-nous-subtle truncate">
+                              {facets.maker} · {facets.category}
+                            </p>
+                            {obj.materials && (
+                              <p className="text-xs text-nous-subtle line-clamp-1 mt-0.5">
+                                {obj.materials}
+                              </p>
+                            )}
+                          </div>
                         </div>
+
+                        {/* Five Distinct Dossier Facets (Never Collapsed) */}
+                        <dl className="p-3 rounded-xl bg-nous-base/60 border border-nous-border text-xs space-y-1.5 mb-3">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <dt className="text-nous-subtle font-mono">Origin</dt>
+                            <dd className="text-nous-text truncate text-right">{facets.originLabel}</dd>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <dt className="text-nous-subtle font-mono">Ownership</dt>
+                            <dd className="text-nous-text font-mono truncate text-right">
+                              {facets.ownershipLabel}
+                            </dd>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <dt className="text-nous-subtle font-mono">Commercial</dt>
+                            <dd className="font-mono truncate text-right">
+                              {facets.hasCommercialOffer ? (
+                                <span className="text-[#0D7A53] dark:text-[#109E6C]">
+                                  {facets.commercialLabel}
+                                </span>
+                              ) : (
+                                <span className="text-amber-700 dark:text-amber-300">
+                                  {facets.commercialLabel}
+                                </span>
+                              )}
+                            </dd>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <dt className="text-nous-subtle font-mono">Verification</dt>
+                            <dd
+                              className={`font-mono font-semibold text-right ${
+                                obj.verificationStatus === 'verified'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : obj.verificationStatus === 'partially_verified'
+                                  ? 'text-amber-700 dark:text-amber-300'
+                                  : 'text-nous-subtle'
+                              }`}
+                            >
+                              {facets.verificationLabel} · {facets.evidenceSummary}
+                            </dd>
+                          </div>
+                        </dl>
+
+                        <p className="text-[10.5px] text-nous-subtle leading-snug mb-3">
+                          {facets.permissionLabel}
+                        </p>
                       </div>
 
-                      {targetObj && (
+                      {/* Actions */}
+                      <div className="pt-2 border-t border-nous-border flex items-center justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => handleOpenDossier(targetObj)}
-                          className="self-end text-[11px] font-mono text-[#109E6C] hover:underline cursor-pointer pt-1"
+                          onClick={() => handleOpenDossier(obj)}
+                          className="min-h-[44px] px-2 text-xs font-mono text-[#0D7A53] dark:text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer"
                         >
-                          Resolve in Dossier →
+                          <span>Inspect Dossier</span>
+                          <ArrowRight size={12} />
                         </button>
-                      )}
-                    </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSelectObject(obj.id)}
+                          className="min-h-[44px] px-2 text-xs font-mono text-nous-subtle hover:text-red-500 cursor-pointer"
+                          title="Remove from active compilation"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </article>
                   );
                 })}
               </div>
             )}
-          </ChamberInstruments>
+          </div>
 
-          {/* Shared Source Registry Ecosystem Overview */}
-          <div>
+          {/* Secondary Instrument: Source Registry Ecosystem Overview (Collapsible below dossiers) */}
+          <ChamberInstruments label={`Source registry overview · ${allEditObjects.length} indexed records across 6 collections`}>
             <div className="flex items-center justify-between mb-3 text-xs font-mono">
               <span className="uppercase tracking-wider text-nous-subtle">
                 Mimi Source Registry (6 First-Class Collections)
@@ -873,7 +1055,7 @@ ${activeObjects
               <button
                 type="button"
                 onClick={() => setIsSourcePickerOpen(true)}
-                className="text-[#109E6C] hover:underline cursor-pointer"
+                className="text-[#0D7A53] dark:text-[#109E6C] hover:underline cursor-pointer"
               >
                 Browse & Filter Registry →
               </button>
@@ -916,7 +1098,7 @@ ${activeObjects
                   title: 'Zines',
                   count: allEditObjects.filter((o) => o.provenance.sourceEcosystemKind === 'zine')
                     .length,
-                  note: 'Published issues',
+                  note: 'Saved editions',
                 },
                 {
                   id: 'external',
@@ -926,7 +1108,8 @@ ${activeObjects
                   note: 'Web provenance',
                 },
               ].map((c) => (
-                <div
+                <button
+                  type="button"
                   key={c.id}
                   onClick={() => setIsSourcePickerOpen(true)}
                   className="p-3 rounded-xl bg-nous-surface border border-nous-border hover:border-[#109E6C] transition-colors cursor-pointer text-left"
@@ -940,165 +1123,77 @@ ${activeObjects
                   <span className="text-[10px] text-nous-subtle block mt-1 leading-tight">
                     {c.note}
                   </span>
-                </div>
+                </button>
               ))}
             </div>
-          </div>
+          </ChamberInstruments>
 
-          {/* Active Accessioned Dossiers Grid */}
-          <div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-              <div>
-                <span className="font-mono text-xs uppercase tracking-wider text-nous-subtle block">
-                  Active Accessioned Dossiers ({activeObjects.length} in compilation)
+          {/* Secondary Instrument: Persistent Evidence & Provenance Audit Ledger */}
+          <ChamberInstruments label="Accession evidence & provenance ledger">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-mono">
+                <ShieldCheck size={16} className="text-[#109E6C]" />
+                <span className="font-semibold uppercase text-nous-text">
+                  Evidence & Provenance Audit Ledger
                 </span>
-                <p className="text-xs text-nous-subtle">
-                  Every object below maintains a permanent structured record with provenance, ownership, evidence, and outbound merchant links.
-                </p>
+                <span className="text-nous-subtle">·</span>
+                <span className="text-nous-subtle">
+                  {auditFlags.length === 0
+                    ? 'All active dossiers pass provenance checks'
+                    : `${auditFlags.length} notice(s) flagged for curatorial review`}
+                </span>
               </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsSourcePickerOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-nous-surface border border-nous-border font-mono text-xs text-nous-text hover:border-[#109E6C] cursor-pointer"
-                >
-                  + Add / Remove Sources
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setHighlightedEvidenceId(null);
+                  setIsEvidenceDrawerOpen(true);
+                }}
+                className="text-xs font-mono text-[#0D7A53] dark:text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <span>Open Evidence Ledger</span>
+                <ArrowRight size={12} />
+              </button>
             </div>
 
-            {activeObjects.length === 0 ? (
-              <div className="p-8 rounded-2xl bg-nous-base/50 border border-dashed border-nous-border text-center space-y-3">
-                <FolderPlus size={32} className="mx-auto text-nous-subtle" />
-                <p className="font-serif italic text-lg text-nous-text">No objects accessioned yet.</p>
-                <p className="text-xs text-nous-subtle max-w-md mx-auto">
-                  Click below to open the Source Registry and select garments, pocket references, or cover materials to begin compilation.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setIsSourcePickerOpen(true)}
-                  className="px-4 py-2 rounded-xl bg-nous-text text-nous-base text-xs font-medium cursor-pointer"
-                >
-                  Open Source Registry Picker
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {activeObjects.map((obj) => (
-                  <div
-                    key={obj.id}
-                    className="p-4 rounded-2xl bg-nous-surface border border-nous-border flex flex-col justify-between hover:border-nous-subtle transition-all shadow-xs"
-                  >
-                    <div>
-                      {/* Top Badges */}
-                      <div className="flex items-center justify-between gap-2 mb-3 text-[10px] font-mono">
-                        <span className="uppercase text-nous-subtle">
-                          {obj.provenance.sourceEcosystemKind.replace('_', ' ')}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`px-1.5 py-0.5 rounded font-bold uppercase ${
-                              obj.verificationStatus === 'verified'
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                                : obj.verificationStatus === 'partially_verified'
-                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
-                                : 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-400'
-                            }`}
-                          >
-                            {obj.verificationStatus.replace('_', ' ')}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded bg-nous-base border border-nous-border uppercase text-nous-subtle">
-                            {obj.ownershipStatus}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Media & Identity */}
-                      <div className="flex items-start gap-3 mb-3">
-                        {obj.mediaUrl ? (
-                          <img
-                            src={obj.mediaUrl}
-                            alt={obj.title}
-                            className="w-16 h-16 rounded-xl object-cover border border-nous-border shrink-0"
-                          />
+            {auditFlags.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2">
+                {auditFlags.map((flag) => {
+                  const targetObj = allEditObjects.find((o) => o.id === flag.objectId);
+                  return (
+                    <div
+                      key={flag.id}
+                      className="p-3 rounded-xl bg-nous-surface border border-nous-border text-xs space-y-1.5 flex flex-col justify-between"
+                    >
+                      <div className="flex items-start gap-2">
+                        {flag.severity === 'warning' ? (
+                          <AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" />
                         ) : (
-                          <div className="w-16 h-16 rounded-xl bg-nous-base border border-nous-border flex items-center justify-center text-nous-subtle shrink-0">
-                            <ImageIcon size={22} />
-                          </div>
+                          <Info size={14} className="text-blue-500 shrink-0 mt-0.5" />
                         )}
-
-                        <div className="min-w-0 flex-1">
-                          <h3 className="font-serif italic text-base text-nous-text font-medium truncate">
-                            {obj.title}
-                          </h3>
-                          <p className="font-mono text-xs text-nous-subtle truncate">
-                            {obj.brandOrMaker} · {obj.category}
-                          </p>
-                          <p className="text-xs text-nous-subtle line-clamp-1 mt-0.5">
-                            {obj.materials || 'Textile / Material Spec'}
+                        <div className="min-w-0">
+                          <p className="font-medium text-nous-text leading-tight">{flag.message}</p>
+                          <p className="text-[11px] text-nous-subtle mt-0.5 leading-snug">
+                            {flag.suggestion}
                           </p>
                         </div>
                       </div>
 
-                      {/* Linked Intelligence Summary */}
-                      <div className="p-2.5 rounded-xl bg-nous-base/60 border border-nous-border text-xs space-y-1 mb-3">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-nous-subtle font-mono">Source</span>
-                          <span className="text-nous-text truncate ml-2">
-                            {obj.provenance.collection}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-nous-subtle font-mono">Commerce</span>
-                          <span className="text-nous-text font-mono truncate ml-2">
-                            {obj.commerceOffers.length > 0 ? (
-                              <span className="text-[#109E6C]">
-                                {obj.commerceOffers[0].merchantName}{' '}
-                                {obj.commerceOffers[0].price
-                                  ? `($${obj.commerceOffers[0].price})`
-                                  : ''}
-                              </span>
-                            ) : (
-                              <span className="text-amber-600 dark:text-amber-400">Link needed</span>
-                            )}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-nous-subtle font-mono">Evidence</span>
-                          <span className="text-nous-text font-mono">
-                            {obj.evidenceRecords.length} claim
-                            {obj.evidenceRecords.length === 1 ? '' : 's'} logged
-                          </span>
-                        </div>
-                      </div>
+                      {targetObj && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDossier(targetObj)}
+                          className="self-end text-[11px] font-mono text-[#0D7A53] dark:text-[#109E6C] hover:underline cursor-pointer pt-1"
+                        >
+                          Resolve in Dossier →
+                        </button>
+                      )}
                     </div>
-
-                    {/* Actions */}
-                    <div className="pt-2 border-t border-nous-border flex items-center justify-between">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenDossier(obj)}
-                        className="text-xs font-mono text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <span>Inspect Dossier</span>
-                        <ArrowRight size={12} />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSelectObject(obj.id)}
-                        className="text-xs font-mono text-nous-subtle hover:text-red-500 cursor-pointer"
-                        title="Remove from active compilation"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
-          </div>
+          </ChamberInstruments>
         </div>
       )}
 
@@ -1161,7 +1256,7 @@ ${activeObjects
             </div>
           </div>
 
-          {/* 01 // Compilation Intent (Top per inversion instructions) */}
+          {/* 01 // Compilation Intent */}
           <div className="p-6 rounded-3xl bg-nous-surface paper-card border border-nous-border/80 shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-nous-border">
               <div>
@@ -1172,7 +1267,7 @@ ${activeObjects
                   Select the structural purpose of this compilation.
                 </p>
               </div>
-              <span className="font-mono text-[11px] text-[#109E6C] uppercase font-semibold">
+              <span className="font-mono text-[11px] text-[#0D7A53] dark:text-[#109E6C] uppercase font-semibold">
                 ACTIVE: {compilation.intent.replace('_', ' ')}
               </span>
             </div>
@@ -1222,12 +1317,96 @@ ${activeObjects
             </div>
           </div>
 
+          {/* 02 // Editorial Thesis & Output Format (Promoted to lead Folio direction) */}
+          <div className="p-6 rounded-3xl bg-nous-surface paper-card border border-nous-border/80 shadow-xs space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-nous-border">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs uppercase tracking-wider text-nous-subtle">
+                    02 // Output Format & Curatorial Thesis
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-nous-base border border-nous-border font-mono text-[10px] text-[#0D7A53] dark:text-[#109E6C]">
+                    {thesisOrigin === 'authored' ? 'Authored curatorial thesis' : 'Drafted synthesis'}
+                  </span>
+                </div>
+                <p className="text-xs text-nous-subtle mt-0.5">
+                  Configure output format and author the monograph argument carried into Studio or export.
+                </p>
+              </div>
+
+              {/* Output Format Selector */}
+              <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-nous-base border border-nous-border font-mono text-[10px]">
+                {EDIT_OUTPUT_FORMATS.map((fmt) => (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    onClick={() => setCompilation({ ...compilation, outputFormat: fmt.id })}
+                    className={`min-h-[36px] px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                      compilation.outputFormat === fmt.id
+                        ? 'bg-[#0D7A53] text-white font-semibold'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    {fmt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs font-mono uppercase text-nous-subtle block mb-1">
+                  Compilation Monograph Title
+                </label>
+                <input
+                  type="text"
+                  value={compilation.title}
+                  onChange={(e) => {
+                    setThesisOrigin('authored');
+                    setCompilation({ ...compilation, title: e.target.value });
+                  }}
+                  className="w-full p-2.5 rounded-xl bg-nous-base border border-nous-border font-serif italic text-xl text-nous-text focus:outline-none focus:ring-1 focus:ring-[#109E6C]"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-mono uppercase text-nous-subtle block mb-1">
+                  Subtitle / Curatorial Premise
+                </label>
+                <input
+                  type="text"
+                  value={compilation.subtitle}
+                  onChange={(e) => {
+                    setThesisOrigin('authored');
+                    setCompilation({ ...compilation, subtitle: e.target.value });
+                  }}
+                  className="w-full p-2.5 rounded-xl bg-nous-base border border-nous-border text-sm text-nous-text focus:outline-none focus:ring-1 focus:ring-[#109E6C]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-mono uppercase text-nous-subtle block mb-1">
+                Curatorial Thesis & Intelligence Synthesis
+              </label>
+              <textarea
+                rows={4}
+                value={compilation.thesis}
+                onChange={(e) => {
+                  setThesisOrigin('authored');
+                  setCompilation({ ...compilation, thesis: e.target.value });
+                }}
+                className="w-full p-3 rounded-xl bg-nous-base border border-nous-border font-serif italic text-sm text-nous-text leading-relaxed focus:outline-none focus:ring-1 focus:ring-[#109E6C]"
+              />
+            </div>
+          </div>
+
           {/* 02 // Active Object Dossiers in Compilation */}
           <div className="p-6 rounded-3xl bg-nous-surface paper-card border border-nous-border/80 shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-nous-border">
               <div>
                 <span className="font-mono text-xs uppercase tracking-wider text-nous-subtle block">
-                  02 // Active Object Dossiers ({activeObjects.length})
+                  03 // Active Object Dossiers ({activeObjects.length})
                 </span>
                 <p className="text-xs text-nous-subtle">
                   Structured records forming the epistemic basis of this curation.
@@ -1298,7 +1477,7 @@ ${activeObjects
           {/* 03 // Aesthetic Relationships, Semiotic Motifs & Dialectical Tensions */}
           <div className="p-6 rounded-3xl bg-nous-surface paper-card border border-nous-border/80 shadow-xs space-y-4">
             <span className="font-mono text-xs uppercase tracking-wider text-nous-subtle block">
-              03 // Aesthetic Relationships, Semiotic Motifs & Dialectical Tensions
+              04 // Aesthetic Relationships, Canonical Wardrobe Links & Dialectical Tensions
             </span>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1594,108 +1773,70 @@ ${activeObjects
                   <span className="text-xs font-mono uppercase text-nous-subtle">
                     Dialectical Tensions
                   </span>
+                  <span className="text-[10px] font-mono text-nous-subtle">
+                    {2 + customTensions.length} active
+                  </span>
                 </div>
                 <div className="space-y-2">
-                  <div className="p-2 rounded-lg bg-nous-surface border border-nous-border text-xs font-serif italic text-nous-text">
+                  <div className="p-2.5 rounded-lg bg-nous-surface border border-nous-border text-xs font-serif italic text-nous-text">
                     {activeObjects[0] && activeObjects[1]
                       ? `${activeObjects[0].title} vs ${activeObjects[1].title}`
                       : 'Architectural Rigor vs Lived Patina'}
                   </div>
-                  <div className="p-2 rounded-lg bg-nous-surface border border-nous-border text-xs font-serif italic text-nous-text">
+                  <div className="p-2.5 rounded-lg bg-nous-surface border border-nous-border text-xs font-serif italic text-nous-text">
                     Documented Wear Economics vs Ephemeral Seasonal Novelty
                   </div>
+                  {customTensions.map((tension, idx) => (
+                    <div
+                      key={`${tension}-${idx}`}
+                      className="p-2.5 rounded-lg bg-nous-surface border border-[#109E6C]/35 text-xs font-serif italic text-nous-text flex items-center justify-between gap-2"
+                    >
+                      <span>{tension}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCustomTensions((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label={`Remove tension ${tension}`}
+                        className="text-nous-subtle hover:text-red-500 cursor-pointer shrink-0"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ))}
                 </div>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={newTensionInput}
                     onChange={(e) => setNewTensionInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newTensionInput.trim()) {
+                        e.preventDefault();
+                        const next = newTensionInput.trim();
+                        setCustomTensions((prev) => [...prev, next]);
+                        showToast(`Added tension: "${next}"`);
+                        setNewTensionInput('');
+                      }
+                    }}
                     placeholder="Add custom dialectical tension..."
-                    className="flex-1 px-2.5 py-1 rounded bg-nous-surface border border-nous-border text-xs text-nous-text"
+                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-nous-surface border border-nous-border text-xs text-nous-text"
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      if (!newTensionInput.trim()) return;
-                      showToast(`Added tension: "${newTensionInput.trim()}"`);
+                      const next = newTensionInput.trim();
+                      if (!next) return;
+                      setCustomTensions((prev) => [...prev, next]);
+                      showToast(`Added tension: "${next}"`);
                       setNewTensionInput('');
                     }}
-                    className="px-3 py-1 rounded bg-nous-text text-nous-base font-mono text-[10px] uppercase font-semibold cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-nous-text text-nous-base font-mono text-[10px] uppercase font-semibold cursor-pointer"
                   >
                     + Add
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
-
-          {/* 04 // Editorial Narrative & Output Format Configuration */}
-          <div className="p-6 rounded-3xl bg-nous-surface paper-card border border-nous-border/80 shadow-xs space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-nous-border">
-              <div>
-                <span className="font-mono text-xs uppercase tracking-wider text-nous-subtle block">
-                  04 // Output Format & Curatorial Narrative
-                </span>
-                <p className="text-xs text-nous-subtle">
-                  Configure output presentation format and author the editorial thesis.
-                </p>
-              </div>
-
-              {/* Output Format Selector */}
-              <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-nous-base border border-nous-border font-mono text-[10px]">
-                {EDIT_OUTPUT_FORMATS.map((fmt) => (
-                  <button
-                    key={fmt.id}
-                    type="button"
-                    onClick={() => setCompilation({ ...compilation, outputFormat: fmt.id })}
-                    className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                      compilation.outputFormat === fmt.id
-                        ? 'bg-[#0D7A53] text-white font-semibold'
-                        : 'text-nous-subtle hover:text-nous-text'
-                    }`}
-                  >
-                    {fmt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-mono uppercase text-nous-subtle block mb-1">
-                  Compilation Monograph Title
-                </label>
-                <input
-                  type="text"
-                  value={compilation.title}
-                  onChange={(e) => setCompilation({ ...compilation, title: e.target.value })}
-                  className="w-full p-2.5 rounded-lg bg-nous-base border border-nous-border font-serif italic text-xl text-nous-text focus:outline-none focus:ring-1 focus:ring-[#109E6C]"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-mono uppercase text-nous-subtle block mb-1">
-                  Subtitle / Curatorial Premise
-                </label>
-                <input
-                  type="text"
-                  value={compilation.subtitle}
-                  onChange={(e) => setCompilation({ ...compilation, subtitle: e.target.value })}
-                  className="w-full p-2.5 rounded-lg bg-nous-base border border-nous-border text-sm text-nous-text focus:outline-none focus:ring-1 focus:ring-[#109E6C]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-mono uppercase text-nous-subtle block mb-1">
-                Curatorial Thesis & Intelligence Synthesis
-              </label>
-              <textarea
-                rows={4}
-                value={compilation.thesis}
-                onChange={(e) => setCompilation({ ...compilation, thesis: e.target.value })}
-                className="w-full p-3 rounded-lg bg-nous-base border border-nous-border font-serif italic text-sm text-nous-text leading-relaxed focus:outline-none focus:ring-1 focus:ring-[#109E6C]"
-              />
             </div>
           </div>
         </div>
@@ -1706,311 +1847,505 @@ ${activeObjects
           Publish curated edits, generate shoppable modules, track attribution,
           and distribute intelligence across Mimi.
       ========================================================================= */}
-      {activeTab === 'circulation' && (
-        <div className="space-y-8 animate-in fade-in duration-200">
-          {/* Subheader */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-nous-border">
-            <div>
-              <span className="font-mono text-xs uppercase tracking-wider text-[#109E6C] font-semibold block">
-                03 / CIRCULATION STAGE
-              </span>
-              <p className="text-xs text-nous-subtle mt-0.5">
-                Prepare and inspect an editorial rendition. Local previews and exports do not publish this compilation.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleSaveCompilation}
-                className="px-3.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-nous-text font-mono text-[11px] flex items-center gap-1.5 hover:bg-nous-base transition-colors cursor-pointer"
-              >
-                <Bookmark size={13} className="text-[#109E6C]" />
-                <span>Save Compilation</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsEmbedModalOpen(true)}
-                className="px-3.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-nous-text font-mono text-[11px] flex items-center gap-1.5 hover:bg-nous-base transition-colors cursor-pointer"
-              >
-                <Code size={13} className="text-[#109E6C]" />
-                <span>Inspect Embed Preview</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadMarkdown}
-                className="px-3.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-nous-text font-mono text-[11px] flex items-center gap-1.5 hover:bg-nous-base transition-colors cursor-pointer"
-              >
-                <Download size={13} />
-                <span>Export Markdown</span>
-              </button>
-            </div>
-          </div>
+      {activeTab === 'circulation' && (() => {
+        const hasSequence = activeObjects.length > 0 && Boolean(compilation.title?.trim());
+        const hasSourceCredits =
+          activeObjects.length > 0 &&
+          !auditFlags.some((f) => f.type === 'missing_commerce_link');
+        const hasIntegrity = activeObjects.length > 0;
+        const leadObject = activeObjects.find((o) => o.mediaUrl) || activeObjects[0] || null;
+        const checklistRows = [
+          {
+            id: 'sequence',
+            label: 'Content & sequence',
+            complete: hasSequence,
+            detail: hasSequence
+              ? `${activeObjects.length} ${activeObjects.length === 1 ? 'dossier' : 'dossiers'} sequenced`
+              : 'Add title and dossiers in Accession',
+          },
+          {
+            id: 'credits',
+            label: 'Source credits',
+            complete: hasSourceCredits,
+            detail: hasSourceCredits
+              ? 'Outbound merchant links verified'
+              : 'Some dossiers need merchant links',
+          },
+          {
+            id: 'integrity',
+            label: 'Edition integrity',
+            complete: hasIntegrity,
+            detail: hasIntegrity
+              ? `${compilation.outputFormat.replace('_', ' ')} layout ready`
+              : 'Stage at least one dossier',
+          },
+          {
+            id: 'visibility',
+            label: 'Visibility',
+            complete: false,
+            detail: 'Private draft on this device',
+          },
+          {
+            id: 'destination',
+            label: 'Destination',
+            complete: false,
+            detail: 'Stage in Studio to configure audience',
+          },
+        ];
 
-          {/* Pre-Flight Evidence & Commerce Verification Gate */}
-          <div className="p-6 rounded-3xl bg-nous-surface paper-card border border-nous-border/80 shadow-xs space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        return (
+          <div className="space-y-6 animate-in fade-in duration-200">
+            {/* Top Strip: THE EDIT / EDITION PROOF */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-nous-border">
               <div>
-                <div className="flex items-center gap-2 text-xs font-mono">
-                  <span className="uppercase text-[#109E6C] font-bold">
-                    PRE-FLIGHT PUBLISHING GATE
-                  </span>
-                  <span className="text-nous-subtle">·</span>
-                  <span className="uppercase text-nous-subtle">
-                    {compilation.outputFormat.replace('_', ' ')}
-                  </span>
-                </div>
-                <h2 className="font-serif italic text-2xl text-nous-text mt-1">
-                  Verifiable Editorial Marketplace Check
-                </h2>
-                <p className="text-xs text-nous-subtle mt-1 max-w-2xl">
-                  Mimi’s differentiated value is discovery, interpretation, and curation. Outbound merchant links ensure creators are credited without transactional checkout overhead.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsTasteApprovalModalOpen(true)}
-                  className="px-4 py-2.5 rounded-xl bg-[#109E6C] text-white text-xs font-medium flex items-center gap-1.5 hover:bg-[#0D7A53] transition-colors cursor-pointer shadow-sm"
-                >
-                  <Sparkles size={14} />
-                  <span>Write Back to Taste Graph ({tasteObservations.length})</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Audit warning if unverified items exist */}
-            {auditFlags.some((f) => f.type === 'missing_commerce_link') && (
-              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle size={16} className="shrink-0" />
-                  <span>
-                    Some products lack verified outbound merchant links. Outbound links can be added via the Object Dossier Drawer before circulating to external readers.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('accession')}
-                  className="font-mono text-[11px] underline shrink-0 cursor-pointer"
-                >
-                  Review in Accession →
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Curated Marketplace Presentation */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="font-mono text-xs uppercase tracking-wider text-nous-subtle block">
-                  Shoppable Editorial Collection ({compilation.outputFormat.replace('_', ' ')})
+                <span className="font-mono text-xs uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C] font-semibold block">
+                  THE EDIT / EDITION PROOF · 03 CIRCULATION STAGE
                 </span>
-                <p className="text-xs text-nous-subtle">
-                  Curated objects with verified outbound merchant links and affiliate disclosures.
+                <p className="text-xs text-nous-subtle mt-0.5">
+                  Review your two-page editorial proof and release checklist. Local previews and exports never publish this compilation automatically.
                 </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEmbedModalOpen(true)}
+                  className="px-3.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-nous-text font-mono text-[11px] flex items-center gap-1.5 hover:bg-nous-base transition-colors cursor-pointer"
+                >
+                  <Code size={13} className="text-[#109E6C]" />
+                  <span>Inspect Embed Preview</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadMarkdown}
+                  className="px-3.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-nous-text font-mono text-[11px] flex items-center gap-1.5 hover:bg-nous-base transition-colors cursor-pointer"
+                >
+                  <Download size={13} />
+                  <span>Export Markdown</span>
+                </button>
               </div>
             </div>
 
-            {/* If Output format is Comparison Matrix */}
-            {compilation.outputFormat === 'comparison_matrix' ? (
-              <div className="p-6 rounded-3xl bg-nous-surface paper-card border border-nous-border/80 shadow-xs overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead>
-                    <tr className="border-b border-nous-border text-[10px] font-mono uppercase text-nous-subtle">
-                      <th className="pb-3 pr-4">Object & Maker</th>
-                      <th className="pb-3 px-4">Materials & Weight</th>
-                      <th className="pb-3 px-4">Verification</th>
-                      <th className="pb-3 px-4">Wear Economics</th>
-                      <th className="pb-3 pl-4 text-right">Outbound Sourcing</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-nous-border">
-                    {activeObjects.map((obj) => (
-                      <tr key={obj.id} className="hover:bg-nous-base/40 transition-colors">
-                        <td className="py-3 pr-4">
-                          <div className="font-serif italic text-sm text-nous-text font-medium">
-                            {obj.title}
-                          </div>
-                          <div className="font-mono text-[10px] text-nous-subtle">
-                            {obj.brandOrMaker} · {obj.category}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-nous-subtle">
-                          {obj.materials || 'Inferred spec'}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono uppercase ${
-                              obj.verificationStatus === 'verified'
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
-                            }`}
-                          >
-                            {obj.verificationStatus.replace('_', ' ')}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 font-mono text-nous-subtle">
-                          {obj.attributes.wearCount !== undefined
-                            ? `${obj.attributes.wearCount} wears`
-                            : obj.ownershipStatus}
-                        </td>
-                        <td className="py-3 pl-4 text-right">
-                          {obj.commerceOffers.length > 0 ? (
-                            <a
-                              href={obj.commerceOffers[0].merchantUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#109E6C]/10 text-[#0D7A53] dark:text-[#109E6C] font-mono text-[10.5px] hover:bg-[#109E6C]/20 transition-colors"
-                            >
-                              <span>Shop at {obj.commerceOffers[0].merchantName}</span>
-                              <ExternalLink size={10} />
-                            </a>
-                          ) : (
-                            <span className="text-[10px] font-mono text-nous-subtle">
-                              Link needed
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              /* Lookbook / Field Review / Curated Marketplace View */
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {activeObjects.map((obj) => (
+            {/* Desktop 8/4 Edition Proof + Release Checklist Split */}
+            <div
+              data-testid="edit-edition-proof-layout"
+              className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+            >
+              {/* Left Dominant Proof Spread & Curated Collection (8 cols) */}
+              <div className="lg:col-span-8 space-y-6">
+                {/* Framed Two-Page Editorial Proof Spread */}
+                <div
+                  data-testid="edit-proof-spread"
+                  className="rounded-3xl bg-nous-surface paper-card border border-nous-border/80 p-5 sm:p-6 shadow-xs space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
+                      EDITION PROOF SPREAD · {compilation.outputFormat.replace('_', ' ').toUpperCase()}
+                    </span>
+                    <span className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
+                      <span className="md:hidden">Swipe spread · </span>Private local proof
+                    </span>
+                  </div>
+
                   <div
-                    key={obj.id}
-                    className="p-5 rounded-2xl bg-nous-surface border border-nous-border flex flex-col justify-between space-y-4 hover:border-nous-subtle transition-all shadow-xs"
+                    data-testid="edit-swipeable-spread-track"
+                    className="flex md:grid md:grid-cols-2 overflow-x-auto md:overflow-visible snap-x snap-mandatory no-scrollbar gap-4 rounded-2xl bg-nous-panel/70 border border-nous-border p-3.5 sm:p-5"
                   >
-                    <div>
-                      {obj.mediaUrl && (
-                        <div className="relative mb-3.5 overflow-hidden rounded-xl border border-nous-border bg-nous-base aspect-4/3">
+                    {/* Spread Left: Cover Plate */}
+                    <div className="min-w-[88%] md:min-w-0 snap-center rounded-2xl bg-nous-base border border-nous-border p-4 sm:p-5 flex flex-col justify-between gap-4 min-h-[250px] sm:min-h-[260px]">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-nous-text font-semibold">
+                          MIMI::YOU
+                        </span>
+                        <span className="font-mono text-[10px] text-nous-subtle">
+                          THE EDIT · 01
+                        </span>
+                      </div>
+
+                      <div className="rounded-xl overflow-hidden border border-nous-border bg-nous-panel aspect-4/3 flex items-center justify-center">
+                        {leadObject?.mediaUrl ? (
                           <img
-                            src={obj.mediaUrl}
-                            alt={obj.title}
+                            src={leadObject.mediaUrl}
+                            alt={leadObject.title}
                             className="w-full h-full object-cover"
                           />
-                          <span
-                            className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded text-[9.5px] font-mono uppercase font-bold tracking-wider backdrop-blur-md shadow-xs ${
-                              obj.verificationStatus === 'verified'
-                                ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40'
-                                : 'bg-zinc-950/80 text-zinc-300 border border-zinc-500/40'
-                            }`}
-                          >
-                            {obj.verificationStatus.replace('_', ' ')}
-                          </span>
-                        </div>
-                      )}
+                        ) : (
+                          <div className="p-5 text-center space-y-1.5">
+                            <BookOpen size={22} className="mx-auto text-nous-subtle" aria-hidden="true" />
+                            <span className="block font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
+                              {activeObjects.length} Curated {activeObjects.length === 1 ? 'Object' : 'Objects'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
 
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-2 text-xs font-mono text-nous-subtle">
-                          <span>{obj.brandOrMaker}</span>
-                          <span>{obj.category}</span>
-                        </div>
-                        <h3 className="font-serif italic text-xl text-nous-text font-medium">
-                          {obj.title}
-                        </h3>
-                        <p className="text-xs text-nous-subtle leading-relaxed mt-1">
-                          {obj.materials || obj.notes}
+                      <div>
+                        <h2 className="font-serif italic text-xl sm:text-2xl text-nous-text leading-snug">
+                          {compilation.title || 'Untitled Working Compilation'}
+                        </h2>
+                        <p className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle mt-1">
+                          {activeObjects.length} dossiers · Private working proof
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Spread Right: Editorial Thesis & Sequence Ledger */}
+                    <div className="min-w-[88%] md:min-w-0 snap-center rounded-2xl bg-nous-base border border-nous-border p-4 sm:p-5 flex flex-col justify-between gap-4 min-h-[250px] sm:min-h-[260px]">
+                      <div className="space-y-3">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 block">
+                          EDITORIAL THESIS · 02
+                        </span>
+                        <p className="font-serif italic text-base text-nous-text leading-relaxed line-clamp-4">
+                          {compilation.thesis ||
+                            'No curatorial thesis drafted yet. Frame your organizing perspective in Stage 02.'}
                         </p>
                       </div>
 
-                      {/* Evidence Claims Bulleted */}
-                      {obj.evidenceRecords.length > 0 && (
-                        <div className="mt-3 p-3 rounded-xl bg-nous-base/50 border border-nous-border space-y-1 text-xs">
-                          <span className="text-[10px] font-mono text-nous-subtle uppercase block">
-                            Documented Evidence
-                          </span>
-                          {obj.evidenceRecords.slice(0, 2).map((ev) => (
-                            <p key={ev.id} className="text-nous-text leading-tight">
-                              · {ev.claim}
-                            </p>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Outbound Merchant Link */}
-                    <div className="pt-3 border-t border-nous-border">
-                      {obj.commerceOffers.length > 0 ? (
-                        <div className="space-y-1.5">
-                          <a
-                            href={obj.commerceOffers[0].merchantUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full py-2.5 px-4 rounded-xl bg-nous-text text-nous-base font-medium text-xs flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+                      <div className="space-y-2 border-t border-nous-border pt-3">
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle block">
+                          SEQUENCED OBJECTS ({activeObjects.length})
+                        </span>
+                        {activeObjects.slice(0, 3).map((obj, idx) => (
+                          <div
+                            key={obj.id}
+                            className="flex items-center justify-between gap-2 text-xs"
                           >
-                            <span>
-                              Shop at {obj.commerceOffers[0].merchantName}{' '}
-                              {obj.commerceOffers[0].price
-                                ? `· $${obj.commerceOffers[0].price}`
-                                : ''}
+                            <span className="font-serif italic text-nous-text truncate">
+                              0{idx + 1}. {obj.title}
                             </span>
-                            <ExternalLink size={13} />
-                          </a>
-                          <p className="text-[10px] text-nous-subtle text-center truncate">
-                            {obj.commerceOffers[0].affiliateDisclosure ||
-                              'Direct outbound merchant link.'}
+                            <span className="font-mono text-[10px] text-nous-subtle shrink-0">
+                              {obj.brandOrMaker}
+                            </span>
+                          </div>
+                        ))}
+                        {activeObjects.length > 3 && (
+                          <p className="font-mono text-[10px] text-nous-subtle">
+                            + {activeObjects.length - 3} more in collection below
                           </p>
-                        </div>
-                      ) : (
-                        <div className="text-center py-2 text-xs font-mono text-amber-600 dark:text-amber-400">
-                          Outbound merchant link needed
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Secondary Ecosystem Distribution Channels */}
-          <div className="p-6 rounded-3xl bg-nous-surface paper-card border border-nous-border/80 shadow-xs space-y-4">
-            <span className="font-mono text-xs uppercase tracking-wider text-nous-subtle block">
-              Mimi Ecosystem Circulation Channels
-            </span>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <button
-                type="button"
-                onClick={handleSendToStudioZine}
-                className="p-4 rounded-xl bg-nous-base/60 border border-nous-border hover:border-[#109E6C] text-left transition-colors cursor-pointer space-y-1.5"
-              >
-                <div className="flex items-center gap-1.5 font-serif italic text-base text-nous-text font-medium">
-                  <FileText size={16} className="text-[#109E6C]" />
-                  <span>Seed Studio Zine</span>
                 </div>
-                <p className="text-nous-subtle text-[11px] leading-relaxed">
-                  Bridge this compilation’s thesis and accessioned objects directly into Studio Zine generator.
-                </p>
-              </button>
 
-              <div className="p-4 border border-nous-border text-nous-subtle space-y-2" role="note">
-                <p className="font-serif italic text-base text-nous-text">Circulation requires an edition</p>
-                <p className="text-[11px] leading-relaxed">Send this Edit to Studio, then review its audience and source permissions in the edition’s publication controls. Saving an Edit does not publish it.</p>
+                {/* Curated Marketplace Presentation */}
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="font-mono text-xs uppercase tracking-wider text-nous-subtle block">
+                        Shoppable Editorial Collection ({compilation.outputFormat.replace('_', ' ')})
+                      </span>
+                      <p className="text-xs text-nous-subtle">
+                        Curated objects with verified outbound merchant links and affiliate disclosures.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* If Output format is Comparison Matrix */}
+                  {compilation.outputFormat === 'comparison_matrix' ? (
+                    <div className="p-6 rounded-3xl bg-nous-surface paper-card border border-nous-border/80 shadow-xs overflow-x-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead>
+                          <tr className="border-b border-nous-border text-[10px] font-mono uppercase text-nous-subtle">
+                            <th className="pb-3 pr-4">Object &amp; Maker</th>
+                            <th className="pb-3 px-4">Materials &amp; Weight</th>
+                            <th className="pb-3 px-4">Verification</th>
+                            <th className="pb-3 px-4">Wear Economics</th>
+                            <th className="pb-3 pl-4 text-right">Outbound Sourcing</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-nous-border">
+                          {activeObjects.map((obj) => (
+                            <tr key={obj.id} className="hover:bg-nous-base/40 transition-colors">
+                              <td className="py-3 pr-4">
+                                <div className="font-serif italic text-sm text-nous-text font-medium">
+                                  {obj.title}
+                                </div>
+                                <div className="font-mono text-[10px] text-nous-subtle">
+                                  {obj.brandOrMaker} · {obj.category}
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 text-nous-subtle">
+                                {obj.materials || 'Inferred spec'}
+                              </td>
+                              <td className="py-3 px-4">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono uppercase ${
+                                    obj.verificationStatus === 'verified'
+                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                                  }`}
+                                >
+                                  {obj.verificationStatus.replace('_', ' ')}
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 font-mono text-nous-subtle">
+                                {obj.attributes.wearCount !== undefined
+                                  ? `${obj.attributes.wearCount} wears`
+                                  : obj.ownershipStatus}
+                              </td>
+                              <td className="py-3 pl-4 text-right">
+                                {obj.commerceOffers.length > 0 ? (
+                                  <a
+                                    href={obj.commerceOffers[0].merchantUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#109E6C]/10 text-[#0D7A53] dark:text-[#109E6C] font-mono text-[10.5px] hover:bg-[#109E6C]/20 transition-colors"
+                                  >
+                                    <span>Shop at {obj.commerceOffers[0].merchantName}</span>
+                                    <ExternalLink size={10} />
+                                  </a>
+                                ) : (
+                                  <span className="text-[10px] font-mono text-nous-subtle">
+                                    Link needed
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    /* Lookbook / Field Review / Curated Marketplace View */
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      {activeObjects.map((obj) => (
+                        <div
+                          key={obj.id}
+                          className="p-5 rounded-2xl bg-nous-surface border border-nous-border flex flex-col justify-between space-y-4 hover:border-nous-subtle transition-all shadow-xs"
+                        >
+                          <div>
+                            {obj.mediaUrl && (
+                              <div className="relative mb-3.5 overflow-hidden rounded-xl border border-nous-border bg-nous-base aspect-4/3">
+                                <img
+                                  src={obj.mediaUrl}
+                                  alt={obj.title}
+                                  className="w-full h-full object-cover"
+                                />
+                                <span
+                                  className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded text-[9.5px] font-mono uppercase font-bold tracking-wider backdrop-blur-md shadow-xs ${
+                                    obj.verificationStatus === 'verified'
+                                      ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40'
+                                      : 'bg-zinc-950/80 text-zinc-300 border border-zinc-500/40'
+                                  }`}
+                                >
+                                  {obj.verificationStatus.replace('_', ' ')}
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-xs font-mono text-nous-subtle">
+                                <span>{obj.brandOrMaker}</span>
+                                <span>{obj.category}</span>
+                              </div>
+                              <h3 className="font-serif italic text-xl text-nous-text font-medium">
+                                {obj.title}
+                              </h3>
+                              <p className="text-xs text-nous-subtle leading-relaxed mt-1">
+                                {obj.materials || obj.notes}
+                              </p>
+                            </div>
+
+                            {obj.evidenceRecords.length > 0 && (
+                              <div className="mt-3 p-3 rounded-xl bg-nous-base/50 border border-nous-border space-y-1 text-xs">
+                                <span className="text-[10px] font-mono text-nous-subtle uppercase block">
+                                  Documented Evidence
+                                </span>
+                                {obj.evidenceRecords.slice(0, 2).map((ev) => (
+                                  <p key={ev.id} className="text-nous-text leading-tight">
+                                    · {ev.claim}
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="pt-3 border-t border-nous-border">
+                            {obj.commerceOffers.length > 0 ? (
+                              <div className="space-y-1.5">
+                                <a
+                                  href={obj.commerceOffers[0].merchantUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="w-full py-2.5 px-4 rounded-xl bg-nous-text text-nous-base font-medium text-xs flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+                                >
+                                  <span>
+                                    Shop at {obj.commerceOffers[0].merchantName}{' '}
+                                    {obj.commerceOffers[0].price
+                                      ? `· $${obj.commerceOffers[0].price}`
+                                      : ''}
+                                  </span>
+                                  <ExternalLink size={13} />
+                                </a>
+                                <p className="text-[10px] text-nous-subtle text-center truncate">
+                                  {obj.commerceOffers[0].affiliateDisclosure ||
+                                    'Direct outbound merchant link.'}
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="text-center py-2 text-xs font-mono text-amber-600 dark:text-amber-400">
+                                Outbound merchant link needed
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setIsEmbedModalOpen(true)}
-                className="p-4 rounded-xl bg-nous-base/60 border border-nous-border hover:border-[#109E6C] text-left transition-colors cursor-pointer space-y-1.5"
+              {/* Right Sticky Release Checklist & Honest Circulation Gate Rail (Collapsible summary on mobile, always open on lg+) */}
+              <aside
+                data-testid="edit-release-checklist"
+                aria-label="Edition release checklist"
+                className="lg:col-span-4 lg:sticky lg:top-20 space-y-4"
               >
-                <div className="flex items-center gap-1.5 font-serif italic text-base text-nous-text font-medium">
-                  <Code size={16} className="text-[#109E6C]" />
-                  <span>Embed Code Generator</span>
+                <div
+                  data-testid="edit-circulation-gate"
+                  className="p-4 sm:p-5 rounded-3xl bg-nous-surface paper-card border border-nous-border/80 shadow-xs space-y-4"
+                >
+                  <div className="flex items-start justify-between gap-3 border-b border-nous-border pb-3">
+                    <div className="space-y-1">
+                      <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-nous-text font-semibold block">
+                        RELEASE CHECKLIST ({checklistRows.filter((r) => r.complete).length}/{checklistRows.length})
+                      </span>
+                      <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                        Private Working Compilation · Local Preview &amp; Studio Handoff
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="edit-mobile-checklist-toggle"
+                      aria-expanded={isMobileChecklistOpen}
+                      onClick={() => setIsMobileChecklistOpen((prev) => !prev)}
+                      className="lg:hidden min-h-[36px] px-3 py-1 rounded-full border border-nous-border bg-nous-panel font-mono text-[10px] uppercase tracking-wider text-nous-text shrink-0 cursor-pointer"
+                    >
+                      {isMobileChecklistOpen ? 'Hide' : 'Details'}
+                    </button>
+                  </div>
+
+                  {/* Checklist Items & Gate Body (Always visible on desktop, expandable on mobile) */}
+                  <div className={`${isMobileChecklistOpen ? 'block' : 'hidden'} lg:block space-y-4`}>
+                    <ul className="space-y-2.5">
+                      {checklistRows.map((row) => (
+                        <li key={row.id} className="flex items-start gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                              row.complete
+                                ? 'bg-[#109E6C]/15 border-[#109E6C] text-[#0D7A53] dark:text-emerald-300'
+                                : 'bg-nous-panel border-nous-border text-transparent'
+                            }`}
+                          >
+                            <Check size={12} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="font-sans text-sm font-medium text-nous-text leading-tight">
+                              {row.label}
+                            </div>
+                            <div className="font-sans text-[11px] text-nous-subtle leading-snug">
+                              {row.detail}
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {/* Audit Warning if Unverified Links */}
+                    {auditFlags.some((f) => f.type === 'missing_commerce_link') && (
+                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                          <span>
+                            Some dossiers lack outbound merchant links. Add links before staging in Studio.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('accession')}
+                          className="font-mono text-[11px] underline cursor-pointer"
+                        >
+                          Review in Accession →
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Honest Circulation Boundary Note */}
+                    <div className="p-3 rounded-xl bg-nous-base/60 border border-nous-border space-y-1.5 text-[11px]">
+                      <span className="font-mono uppercase text-[10px] text-[#0D7A53] dark:text-[#109E6C] font-semibold block">
+                        Circulation requires an edition
+                      </span>
+                      <p className="text-nous-subtle leading-relaxed">
+                        Saving this Edit keeps it private on this device. Direct Edit hosted publication and account-generated iframe/Shopify embeds remain unavailable pending backend implementation.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsTasteApprovalModalOpen(true)}
+                      className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#0D7A53] text-white text-xs font-medium flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer shadow-xs"
+                    >
+                      <Sparkles size={14} />
+                      <span>Review Taste Graph Observations ({tasteObservations.length})</span>
+                    </button>
+                  </div>
+
+                  {/* Honest Visibility Status (Always visible even when collapsed on mobile) */}
+                  <div className="pt-2 border-t border-nous-border flex items-center justify-between gap-2 text-xs">
+                    <span className="font-sans text-nous-subtle">Visibility:</span>
+                    <span className="font-mono text-[11px] font-semibold text-nous-text">
+                      Private draft
+                    </span>
+                  </div>
                 </div>
-                <p className="text-nous-subtle text-[11px] leading-relaxed">
-                  Generate responsive iframe embeds for Substack, Shopify, or personal portfolio sites.
-                </p>
-              </button>
+              </aside>
             </div>
+
+            {/* Full-Width Bottom Action Continuity Bar */}
+            <ChamberContinuityTray
+              data-testid="edit-bottom-action-bar"
+              label="EDITION PROOF ACTIONS"
+              stickyMobile
+              actions={
+                <>
+                  <button
+                    type="button"
+                    data-testid="edit-save-draft-btn"
+                    onClick={handleSaveCompilation}
+                    className="min-h-[42px] px-4 py-2 rounded-full border border-nous-border bg-nous-panel text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Bookmark size={13} className="text-[#109E6C]" />
+                    <span>Save draft</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="edit-export-proof-btn"
+                    onClick={() => setIsEmbedModalOpen(true)}
+                    className="min-h-[42px] px-4 py-2 rounded-full border border-nous-border bg-nous-panel text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Code size={13} className="text-[#109E6C]" />
+                    <span>Export proof</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="edit-stage-in-studio-btn"
+                    onClick={handleSendToStudioZine}
+                    className="min-h-[42px] px-5 py-2 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs flex items-center gap-1.5"
+                  >
+                    <FileText size={13} />
+                    <span>Stage in Studio to Publish</span>
+                  </button>
+                </>
+              }
+            >
+              <span className="font-sans text-xs text-nous-subtle">
+                Visibility: <strong className="font-medium text-nous-text">Private draft</strong> · Local Markdown &amp; Press Card PNG supported.
+              </span>
+            </ChamberContinuityTray>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* =========================================================================
           MODALS & DRAWERS
@@ -2059,6 +2394,7 @@ ${activeObjects
           <div
             className="w-full max-w-lg bg-nous-surface paper-card border border-nous-border/80 rounded-3xl shadow-xl p-6 space-y-5"
             role="dialog"
+            aria-modal="true"
             aria-label="Approve Taste Graph Enrichment"
             onClick={(e) => e.stopPropagation()}
           >
@@ -2074,7 +2410,8 @@ ${activeObjects
               <button
                 type="button"
                 onClick={() => setIsTasteApprovalModalOpen(false)}
-                className="p-1 text-nous-subtle hover:text-nous-text rounded-lg"
+                aria-label="Close taste graph approval modal"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-nous-subtle hover:text-nous-text rounded-xl cursor-pointer"
               >
                 <X size={18} />
               </button>

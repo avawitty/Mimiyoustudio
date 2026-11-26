@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -24,6 +24,25 @@ export const EditorialCheckpointModal: React.FC<EditorialCheckpointModalProps> =
   onCancel,
   onConfirm,
 }) => {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!spec) return;
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isBusy) {
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      previouslyFocusedRef.current?.focus?.();
+    };
+  }, [spec, isBusy, onCancel]);
+
   if (!spec) return null;
 
   const ActionIcon =
@@ -40,7 +59,9 @@ export const EditorialCheckpointModal: React.FC<EditorialCheckpointModalProps> =
       aria-labelledby="editorial-checkpoint-title"
       data-testid={`editorial-checkpoint-${spec.actionType}`}
       className="fixed inset-0 z-[265] bg-black/65 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
-      onClick={onCancel}
+      onClick={() => {
+        if (!isBusy) onCancel();
+      }}
     >
       <div
         className="relative w-full max-w-lg bg-nous-base text-nous-text border border-nous-border rounded-2xl p-5 sm:p-7 space-y-5 my-auto shadow-2xl"
@@ -49,7 +70,7 @@ export const EditorialCheckpointModal: React.FC<EditorialCheckpointModalProps> =
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-nous-border pb-4">
           <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-2 font-mono text-[11px] text-[#0D7A53]">
+            <div className="flex items-center gap-2 font-mono text-[11px] text-[#0D7A53] dark:text-emerald-400">
               <ActionIcon size={13} className="shrink-0" aria-hidden="true" />
               <span className="truncate">{spec.kicker}</span>
             </div>
@@ -66,10 +87,12 @@ export const EditorialCheckpointModal: React.FC<EditorialCheckpointModalProps> =
           </div>
 
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onCancel}
+            disabled={isBusy}
             aria-label="Close Editorial Checkpoint"
-            className="min-h-[44px] min-w-[44px] -mr-2 -mt-2 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-nous-surface transition-colors shrink-0 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] -mr-2 -mt-2 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-nous-surface transition-colors shrink-0 cursor-pointer disabled:opacity-40"
           >
             <X size={17} />
           </button>

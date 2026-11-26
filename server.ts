@@ -18,6 +18,9 @@ import {
   searchScryTagsForMention,
 } from "./src/utils/referenceCompiler";
 import {
+  prepareProviderTranslationPayload,
+} from "./src/utils/providerTranslationAdapter";
+import {
   createUnauthorizedCelestialPlate,
   defaultCelestialProvider,
   sanitizeCelestialPlateForPublication,
@@ -2055,11 +2058,17 @@ MANDATE: Analyze the user inquiry, shared Research Intelligence Packet, uploaded
     }
   });
 
-  // Audio Memo Transcription with Verbatim vs Editorial mode (gemini-3.5-transcribe)
+  // Audio Memo Transcription (with optional target language translation) via gemini-3.5-transcribe
   app.post("/api/gemini/transcribe", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
     try {
-      const { audioData, data, mimeType = "audio/webm", mode = "editorial" } = req.body;
+      const {
+        audioData,
+        data,
+        mimeType = "audio/webm",
+        mode = "editorial",
+        translateTo = "",
+      } = req.body;
       const raw = audioData || data;
       if (!raw) {
         return res.status(400).json({ error: "Missing audioData/data in request body." });
@@ -2067,10 +2076,31 @@ MANDATE: Analyze the user inquiry, shared Research Intelligence Packet, uploaded
       const cleanBase64 = raw.includes(",") ? raw.split(",")[1] : raw;
       const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
 
-      const instruction =
+      const ALLOWED_TRANSLATION_LANGUAGES = new Set([
+        "English",
+        "French",
+        "Spanish",
+        "Japanese",
+        "Korean",
+        "Italian",
+        "German",
+        "Portuguese",
+        "Chinese (Simplified)",
+        "Arabic",
+      ]);
+      const normalizedTargetLang =
+        typeof translateTo === "string" && ALLOWED_TRANSLATION_LANGUAGES.has(translateTo.trim())
+          ? translateTo.trim()
+          : "";
+
+      const baseInstruction =
         mode === "verbatim"
           ? "Transcribe this spoken audio verbatim without any omissions, editorializing, or commentary. Preserve all exact wording, repetitions, filler pauses, conversational self-corrections, and hesitations as faithfully as possible for stylometric analysis."
           : "Transcribe this spoken thought faithfully into clean, natural editorial prose for an art and fashion zine. Correct minor speech stumbles while preserving idiosyncratic vocabulary and tone.";
+
+      const instruction = normalizedTargetLang
+        ? `${baseInstruction} Translate the final transcript faithfully into natural ${normalizedTargetLang} while preserving the speaker's intent, register, and key terminology. Output only the resulting ${normalizedTargetLang} text.`
+        : baseInstruction;
 
       const response = await ai.models.generateContent({
         model: "gemini-3.5-transcribe",
@@ -2096,6 +2126,7 @@ MANDATE: Analyze the user inquiry, shared Research Intelligence Packet, uploaded
         transcript,
         text: transcript,
         mode: requestedMode,
+        ...(normalizedTargetLang ? { translatedToLanguage: normalizedTargetLang } : {}),
         transcriptionStatus: "verified_model",
         model: "gemini-3.5-transcribe",
         provenanceKind: "model_transcription",
@@ -3281,76 +3312,6 @@ ${corpusContext}`;
     }
   });
 
-  // 5. Generate Image (gemini-3.1-flash-lite-image, gemini-nano-banana-2.1, and gemini-3-pro-image with aspect ratio & size 1K/2K/4K)
-  app.post("/api/gemini/generate-image", async (req, res) => {
-    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
-    try {
-      const { prompt, aspectRatio = "3:4", size = "1K", studioQuality = false } = req.body;
-      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
-      const preferredModel =
-        studioQuality || size === "2K" || size === "4K"
-          ? "gemini-3-pro-image"
-          : "gemini-nano-banana-2.1";
-      const imageModels =
-        aiCtx?.fundingMode === "byok"
-          ? [preferredModel]
-          : Array.from(new Set([preferredModel, "gemini-3.1-flash-lite-image"]));
-
-      let lastErr: any = null;
-      for (const model of imageModels) {
-        try {
-          const imgConfig: any = {
-            aspectRatio: normalizeAspectRatio(aspectRatio) as any,
-          };
-          if (model !== "gemini-3.1-flash-lite-image") {
-            imgConfig.imageSize = (["1K", "2K", "4K"].includes(size) ? size : "1K") as any;
-          }
-          const response = await ai.models.generateContent({
-            model,
-            contents: {
-              parts: [
-                {
-                  text: `${prompt}. Museum-grade editorial photography, medium format film grain, architectural lighting, composed negative space, requested frame ratio ${aspectRatio}.`,
-                },
-              ],
-            },
-            config: {
-              imageConfig: imgConfig,
-            },
-          });
-
-          const parts = response.candidates?.[0]?.content?.parts || [];
-          for (const part of parts) {
-            if (part.inlineData?.data) {
-              const mime = part.inlineData.mimeType || "image/png";
-              aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model });
-              return res.json({
-                imageUrl: `data:${mime};base64,${part.inlineData.data}`,
-                model,
-              });
-            }
-          }
-        } catch (imgErr: any) {
-          lastErr = imgErr;
-          if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(imgErr)) {
-            throw imgErr;
-          }
-          console.warn(`Image generation with ${model} failed:`, redactSecrets(String(imgErr?.message || imgErr)));
-        }
-      }
-      if (aiCtx?.fundingMode === "byok" && lastErr) {
-        return sendByokFailure(res, lastErr, aiCtx);
-      }
-      res.status(500).json({ error: "No image returned from model." });
-    } catch (error: any) {
-      if (aiCtx?.fundingMode === "byok") {
-        return sendByokFailure(res, error, aiCtx);
-      }
-      console.error("Image generation error:", redactSecrets(String(error?.message || error)));
-      res.status(500).json({ error: redactSecrets(error.message || "Image generation failed.") });
-    }
-  });
-
   // Helper: Resolve data URI, raw base64, or local /assets/... path into inlineData safely
   const resolveImageInputToInlineData = (
     imageInput: string,
@@ -3359,6 +3320,12 @@ ${corpusContext}`;
     const trimmed = String(imageInput || "").trim();
     if (!trimmed) {
       throw new Error("Image input is required.");
+    }
+    if (/^https?:\/\//i.test(trimmed)) {
+      throw new Error("External HTTP(S) URLs are not fetched server-side for visual conditioning.");
+    }
+    if (/^data:image\/svg\+xml/i.test(trimmed) || /^blob:/i.test(trimmed)) {
+      throw new Error("Synthetic SVG placeholder or ephemeral blob URI cannot be used as raster visual input.");
     }
     if (trimmed.startsWith("/assets/")) {
       const publicDir = path.resolve(process.cwd(), "public");
@@ -3384,6 +3351,150 @@ ${corpusContext}`;
     const mimeType = mimeMatch ? mimeMatch[1] : fallbackMime;
     return { data: cleanData, mimeType };
   };
+
+  // Shared Multimodal Image Generation Runner (used by /api/gemini/generate-image & plate regenerate-image)
+  const runGeminiImageTranslation = async (params: {
+    ai: GoogleGenAI;
+    aiCtx?: RouteAiContext;
+    prompt: string;
+    aspectRatio?: string;
+    size?: string;
+    studioQuality?: boolean;
+    translationMode?: "reproduction" | "translation" | "interpretation";
+    referenceImages?: any[];
+    allowFallbackToInterpretation?: boolean;
+  }) => {
+    const aspectRatio = params.aspectRatio || "3:4";
+    const size = params.size || "1K";
+    const studioQuality = Boolean(params.studioQuality);
+    const hasRefs = Array.isArray(params.referenceImages) && params.referenceImages.length > 0;
+    const mode = params.translationMode || (hasRefs ? "translation" : "interpretation");
+
+    const prepared = prepareProviderTranslationPayload({
+      prompt: params.prompt,
+      aspectRatio,
+      translationMode: mode,
+      referenceImages: params.referenceImages,
+      allowFallbackToInterpretation: Boolean(params.allowFallbackToInterpretation),
+      resolveInlineImage: (img) => resolveImageInputToInlineData(img),
+    });
+
+    if (!prepared.ok) {
+      return { ok: false as const, prepared };
+    }
+
+    const preferredModel =
+      studioQuality || size === "2K" || size === "4K"
+        ? "gemini-3-pro-image"
+        : "gemini-nano-banana-2.1";
+    const imageModels =
+      params.aiCtx?.fundingMode === "byok"
+        ? [preferredModel]
+        : Array.from(new Set([preferredModel, "gemini-3.1-flash-lite-image"]));
+
+    let lastErr: any = null;
+    for (const model of imageModels) {
+      try {
+        const imgConfig: any = {
+          aspectRatio: normalizeAspectRatio(aspectRatio) as any,
+        };
+        if (model !== "gemini-3.1-flash-lite-image") {
+          imgConfig.imageSize = (["1K", "2K", "4K"].includes(size) ? size : "1K") as any;
+        }
+        const response = await params.ai.models.generateContent({
+          model,
+          contents: {
+            parts: prepared.parts as any,
+          },
+          config: {
+            imageConfig: imgConfig,
+          },
+        });
+
+        const parts = response.candidates?.[0]?.content?.parts || [];
+        for (const part of parts) {
+          if (part.inlineData?.data) {
+            const mime = part.inlineData.mimeType || "image/png";
+            params.aiCtx?.finalize("completed", {
+              usageMetadata: (response as any).usageMetadata,
+              model,
+            });
+            return {
+              ok: true as const,
+              imageUrl: `data:${mime};base64,${part.inlineData.data}`,
+              model,
+              prepared,
+            };
+          }
+        }
+      } catch (imgErr: any) {
+        lastErr = imgErr;
+        if (params.aiCtx?.fundingMode === "byok" && isProviderRejectionError(imgErr)) {
+          throw imgErr;
+        }
+        console.warn(
+          `Image generation with ${model} failed:`,
+          redactSecrets(String(imgErr?.message || imgErr))
+        );
+      }
+    }
+    throw lastErr || new Error("No image returned from model.");
+  };
+
+  // 5. Generate Image (gemini-3.1-flash-lite-image, gemini-nano-banana-2.1, and gemini-3-pro-image with native multimodal visual conditioning)
+  app.post("/api/gemini/generate-image", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const {
+        prompt = "",
+        aspectRatio = "3:4",
+        size = "1K",
+        studioQuality = false,
+        translationMode,
+        referenceImages = [],
+        allowFallbackToInterpretation = false,
+      } = req.body || {};
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const result = await runGeminiImageTranslation({
+        ai,
+        aiCtx,
+        prompt: String(prompt || ""),
+        aspectRatio,
+        size,
+        studioQuality,
+        translationMode,
+        referenceImages,
+        allowFallbackToInterpretation,
+      });
+
+      if (!result.ok) {
+        return res.status(result.prepared.httpStatus).json({
+          error: result.prepared.errorMessage,
+          code: result.prepared.errorCode,
+          translationMode: result.prepared.translationMode,
+          providerTranslationStatus: result.prepared.providerTranslationStatus,
+          rejectedRefs: result.prepared.rejectedRefs,
+        });
+      }
+
+      return res.json({
+        imageUrl: result.imageUrl,
+        model: result.model,
+        translationMode: result.prepared.translationMode,
+        providerTranslationStatus: result.prepared.providerTranslationStatus,
+        transmittedVisualRefIds: result.prepared.transmittedVisualRefIds,
+        rejectedRefs: result.prepared.rejectedRefs,
+        fallbackDisclosed: result.prepared.fallbackDisclosed,
+        fallbackNotice: result.prepared.fallbackNotice,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("Image generation error:", redactSecrets(String(error?.message || error)));
+      res.status(500).json({ error: redactSecrets(error.message || "Image generation failed.") });
+    }
+  });
 
   const formatReadableAiError = (rawMsg: string): string => {
     const trimmed = String(rawMsg || "Image editing failed.").trim();
@@ -6012,54 +6123,88 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
   });
 
   // -------------------------------------------------------------------------
-  // 23. Candidate-First Plate Image Regeneration (MIMI-PLATE-003)
+  // 23. Candidate-First Plate Image Regeneration & Multimodal Asset Translation (MIMI-PLATE-003)
   //     POST /api/zines/:zineId/plates/:plateId/regenerate-image
   // -------------------------------------------------------------------------
-  app.post("/api/zines/:zineId/plates/:plateId/regenerate-image", async (req, res) => {
-    try {
-      const { plateId } = req.params;
-      const {
-        prompt = "",
-        references = [],
-        scryTags = [],
-        aspectRatio = "3:4",
-        headline = "PLATE CANDIDATE",
-      } = req.body || {};
+  app.post(
+    "/api/zines/:zineId/plates/:plateId/regenerate-image",
+    createAiRouteGuard("/api/zines/regenerate-image"),
+    async (req, res) => {
+      const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+      try {
+        const { plateId } = req.params;
+        const {
+          prompt = "",
+          references = [],
+          referenceImages = [],
+          scryTags = [],
+          aspectRatio = "3:4",
+          size = "1K",
+          studioQuality = false,
+          headline = "PLATE CANDIDATE",
+          translationMode = "interpretation",
+          allowFallbackToInterpretation = false,
+        } = req.body || {};
 
-      const compiled = compilePlateGenerationContext({
-        prompt: prompt || headline,
-        references,
-        scryTags,
-        scope: "plate",
-        novelty: "medium",
-        preserveApprovedQuotes: true,
-      });
+        const compiled = compilePlateGenerationContext({
+          prompt: prompt || headline,
+          references,
+          scryTags,
+          scope: "plate",
+          novelty: "medium",
+          preserveApprovedQuotes: true,
+        });
 
-      const refLabel =
-        compiled.resolvedReferences.map((r) => `@${r.handle}`).join(" · ") ||
-        "CANDIDATE RENDER";
-      const imageUrl = createEditorialSvgDataUri(
-        (headline || "PLATE CANDIDATE").slice(0, 24).toUpperCase(),
-        `${refLabel} · ${aspectRatio}`,
-        "#141413",
-        "#FBF9F5",
-        "#109E6C"
-      );
+        const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+        const result = await runGeminiImageTranslation({
+          ai,
+          aiCtx,
+          prompt: compiled.imagePromptBlock || prompt || headline,
+          aspectRatio,
+          size,
+          studioQuality,
+          translationMode,
+          referenceImages,
+          allowFallbackToInterpretation,
+        });
 
-      res.json({
-        id: `img_cand_${Date.now()}`,
-        plateId: String(plateId),
-        prompt: compiled.imagePromptBlock,
-        references,
-        imageUrl,
-        aspectRatio,
-        status: "candidate",
-        createdAt: new Date().toISOString(),
-      });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message || "Failed to generate image candidate." });
+        if (!result.ok) {
+          return res.status(result.prepared.httpStatus).json({
+            error: result.prepared.errorMessage,
+            code: result.prepared.errorCode,
+            translationMode: result.prepared.translationMode,
+            providerTranslationStatus: result.prepared.providerTranslationStatus,
+            rejectedRefs: result.prepared.rejectedRefs,
+          });
+        }
+
+        res.json({
+          id: `img_cand_${Date.now()}`,
+          plateId: String(plateId),
+          prompt: compiled.imagePromptBlock || prompt,
+          references,
+          imageUrl: result.imageUrl,
+          aspectRatio,
+          model: result.model,
+          translationMode: result.prepared.translationMode,
+          providerTranslationStatus: result.prepared.providerTranslationStatus,
+          transmittedVisualRefIds: result.prepared.transmittedVisualRefIds,
+          rejectedRefs: result.prepared.rejectedRefs,
+          fallbackDisclosed: result.prepared.fallbackDisclosed,
+          fallbackNotice: result.prepared.fallbackNotice,
+          status: "candidate",
+          createdAt: new Date().toISOString(),
+        });
+      } catch (error: any) {
+        if (aiCtx?.fundingMode === "byok") {
+          return sendByokFailure(res, error, aiCtx);
+        }
+        res.status(500).json({
+          error: redactSecrets(error.message || "Failed to generate image candidate."),
+        });
+      }
     }
-  });
+  );
 
   // -------------------------------------------------------------------------
   // 24. Three-Layer Celestial Calibration Endpoint

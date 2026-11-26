@@ -5,6 +5,7 @@ import {
   generateEditorialVideo,
   generateAndTreatZineImage,
   editImageWithTreatmentSpec,
+  translateVisualAssetWithProvider,
 } from '../services/geminiService';
 import {
   Loader2,
@@ -21,12 +22,20 @@ import {
 import {
   AspectRatio,
   ImageSize,
+  PlateReference,
   ProcessedAssetProvenance,
   ToneTag,
+  TranslationMode,
   TreatmentExecutionMode,
   TreatmentRecipe,
   TreatmentStudioScope,
+  ZinePage,
 } from '../types';
+import {
+  CanonicalSourceCollection,
+  isServerResolvableVisualInput,
+  resolveCanonicalAssetById,
+} from '../utils/assetTranslation';
 import { addToPocket } from '../services/firebase';
 import {
   getLocalTreatmentRecipes,
@@ -65,6 +74,11 @@ interface VisualizerProps {
   treatmentExecutionMode?: TreatmentExecutionMode;
   treatmentScope?: TreatmentStudioScope;
   treatmentSelectedPlates?: number[];
+  plateReferences?: PlateReference[];
+  sourceAssetRef?: ZinePage['sourceAssetRef'];
+  translationMode?: TranslationMode;
+  derivativeLineage?: Record<string, any> | null;
+  onOpenPlateTranslation?: () => void;
   onProvenanceRecorded?: (
     record: ProcessedAssetProvenance,
     newImageUrl: string,
@@ -93,6 +107,11 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   treatmentExecutionMode,
   treatmentScope,
   treatmentSelectedPlates,
+  plateReferences,
+  sourceAssetRef,
+  translationMode,
+  derivativeLineage,
+  onOpenPlateTranslation,
   onProvenanceRecorded,
 }) => {
   const { user } = useUser();
@@ -207,12 +226,107 @@ export const Visualizer: React.FC<VisualizerProps> = ({
     onProvenanceRecorded?.(rec, params.outputUrl, imageOverride);
   };
 
+  const activeVisualPlateRefs = useMemo(() => {
+    if (!plateReferences || plateReferences.length === 0) return [];
+    return plateReferences
+      .filter((ref) => ref.activeForGeneration !== false && ref.allowGeneration !== false)
+      .map((ref) => {
+        const resolved = resolveCanonicalAssetById(
+          ref.specimenId,
+          uid,
+          ref.sourceCollection as CanonicalSourceCollection | undefined
+        );
+        const mediaUrl = resolved?.mediaUrl || ref.thumbnailUrl;
+        if (!isServerResolvableVisualInput(mediaUrl)) return null;
+        return {
+          objectId: ref.specimenId,
+          handle: ref.handle,
+          title: ref.displayName || ref.handle,
+          role: ref.translationRole || 'image',
+          imageInput: mediaUrl!,
+          preserveDirectives: ref.preserveDirectives,
+          excludeDirectives: ref.excludeDirectives,
+          allowGeneration: resolved?.permissions.allowGeneration ?? ref.allowGeneration ?? true,
+        };
+      })
+      .filter(Boolean) as Array<{
+      objectId: string;
+      handle: string;
+      title: string;
+      role: NonNullable<PlateReference['translationRole']>;
+      imageInput: string;
+      preserveDirectives?: string[];
+      excludeDirectives?: string[];
+      allowGeneration?: boolean;
+    }>;
+  }, [plateReferences, uid]);
+
   const handleDevelop = async () => {
     setIsLoading(true);
     setStatusMsg(null);
     setTreatmentPassError(null);
     try {
       const studioPro = size === '2K' || size === '4K';
+
+      // Direct Reproduction mode places the authorized source asset without calling AI
+      if (translationMode === 'reproduction' && sourceAssetRef?.mediaUrl) {
+        setImageSrc(sourceAssetRef.mediaUrl);
+        setVideoUrl(null);
+        setIsSaved(false);
+        setBakedWithNanoBanana(false);
+        setStatusMsg(
+          `Direct Reproduction: placed original canonical asset @${sourceAssetRef.handle} without AI generation.`
+        );
+        return;
+      }
+
+      // Multimodal Reference-Conditioned Translation path when authorized visual refs are bound
+      if (activeVisualPlateRefs.length > 0 && translationMode !== 'interpretation') {
+        const translated = await translateVisualAssetWithProvider({
+          prompt,
+          aspectRatio,
+          size,
+          studioQuality: studioPro,
+          translationMode: 'translation',
+          referenceImages: activeVisualPlateRefs,
+          allowFallbackToInterpretation: false,
+        });
+        let finalUrl = translated.imageUrl;
+        let appliedTreat = false;
+        if (effectiveResolution.appliesToTarget && effectiveResolution.treatment) {
+          try {
+            const treated = await editImageWithTreatmentSpec({
+              imageUrl: translated.imageUrl,
+              treatment: effectiveResolution.treatment,
+              intensity: treatmentIntensity,
+              aspectRatio,
+            });
+            finalUrl = treated.imageUrl;
+            appliedTreat = true;
+            recordProvenance({
+              outputUrl: treated.imageUrl,
+              sourceUrl: translated.imageUrl,
+              usedTreatment: effectiveResolution.treatment,
+              model: treated.model,
+              latencyMs: treated.latencyMs,
+              status: 'completed',
+            });
+          } catch (treatErr: any) {
+            setTreatmentPassError(treatErr?.message || 'Treatment pass failed.');
+          }
+        }
+        setImageSrc(finalUrl);
+        setVideoUrl(null);
+        setIsSaved(false);
+        setBakedWithNanoBanana(appliedTreat);
+        setStatusMsg(
+          `Translated plate using ${translated.transmittedVisualRefIds.length} native visual reference${
+            translated.transmittedVisualRefIds.length === 1 ? '' : 's'
+          } via ${translated.model}.`
+        );
+        return;
+      }
+
       if (effectiveResolution.appliesToTarget && effectiveResolution.treatment) {
         const res = await generateAndTreatZineImage({
           prompt,
@@ -670,6 +784,47 @@ export const Visualizer: React.FC<VisualizerProps> = ({
           ))}
         </select>
       </div>
+
+      {/* Canonical Visual Reference Provenance & Translation Strip (only when references/lineage exist) */}
+      {(sourceAssetRef || derivativeLineage || activeVisualPlateRefs.length > 0) && (
+        <div
+          data-testid={`visualizer-translation-provenance-${plateNumber || 'cover'}`}
+          className="px-3.5 py-2 rounded-2xl border border-nous-border bg-nous-panel/70 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+        >
+          <div className="flex flex-wrap items-center gap-2 font-mono text-nous-subtle">
+            <span className="font-semibold text-[#0D7A53] dark:text-emerald-400 uppercase tracking-wider">
+              {translationMode === 'reproduction'
+                ? 'Direct Reproduction · No AI'
+                : translationMode === 'interpretation'
+                ? 'Conceptual Interpretation'
+                : activeVisualPlateRefs.length > 0
+                ? `Visual Translation (${activeVisualPlateRefs.length} Native Ref${
+                    activeVisualPlateRefs.length === 1 ? '' : 's'
+                  })`
+                : 'Canonical Lineage'}
+            </span>
+            {sourceAssetRef && (
+              <span>
+                Source: @{sourceAssetRef.handle} ({sourceAssetRef.sourceCollection})
+              </span>
+            )}
+            {derivativeLineage?.['prov:wasGeneratedBy']?.providerTranslationStatus && (
+              <span className="text-[10px]">
+                · {String(derivativeLineage['prov:wasGeneratedBy'].providerTranslationStatus)}
+              </span>
+            )}
+          </div>
+          {onOpenPlateTranslation && (
+            <button
+              type="button"
+              onClick={onOpenPlateTranslation}
+              className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
+            >
+              Inspect / Translate Reference →
+            </button>
+          )}
+        </div>
+      )}
 
       {statusMsg && (
         <div className="flex flex-wrap items-center justify-center gap-2 text-center">

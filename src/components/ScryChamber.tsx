@@ -61,14 +61,18 @@ import {
   notifyScryFindingsUpdated,
   queueScryLineageForTailor,
 } from '../utils/scryLineageBridge';
+import { describeScryFindingEvidence } from '../utils/interiorContinuity';
 import {
   ArrowUpRight,
   BarChart3,
   Bookmark,
   Check,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Cpu,
   ExternalLink,
+  Eye,
   Layers,
   Loader2,
   Network,
@@ -192,6 +196,21 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   const [inquiryHistory, setInquiryHistory] = useState<ScryInquiryRecord[]>(() =>
     loadScryInquiryHistory(uid)
   );
+  const [lastProviderFailure, setLastProviderFailure] = useState(false);
+  const [inspectedFindingIds, setInspectedFindingIds] = useState<
+    Record<string, boolean>
+  >(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 640) return {};
+    const firstId = getLocalScryFindings(uid)[0]?.id;
+    return firstId ? { [firstId]: true } : {};
+  });
+
+  const toggleEvidenceInspector = (findingId: string) => {
+    setInspectedFindingIds((prev) => ({
+      ...prev,
+      [findingId]: !prev[findingId],
+    }));
+  };
 
   // Hydrate live Firestore Zines & Pocket so Own Items and Shadow Memory reflect real cloud data
   useEffect(() => {
@@ -406,6 +425,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     const activeTarget = customTarget ?? searchTarget;
 
     setIsSearching(true);
+    setLastProviderFailure(false);
     setStatusMessage(null);
     setScryAnalysisOutput(null);
 
@@ -472,6 +492,16 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           timestamp: Date.now(),
         });
         setResultsTab('latest');
+        if (
+          typeof window !== 'undefined' &&
+          window.innerWidth >= 640 &&
+          bundle.findings[0]?.id
+        ) {
+          setInspectedFindingIds((prev) => ({
+            ...prev,
+            [bundle.findings[0].id]: true,
+          }));
+        }
 
         const nextHistory = saveScryInquiryRecord(
           {
@@ -539,6 +569,16 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           timestamp: Date.now(),
         });
         setResultsTab('latest');
+        if (
+          typeof window !== 'undefined' &&
+          window.innerWidth >= 640 &&
+          enrichedFindings[0]?.id
+        ) {
+          setInspectedFindingIds((prev) => ({
+            ...prev,
+            [enrichedFindings[0].id]: true,
+          }));
+        }
 
         const nextHistory = saveScryInquiryRecord(
           {
@@ -563,8 +603,9 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
         ]);
       }
     } catch {
+      setLastProviderFailure(true);
       setStatusMessage(
-        'Scry could not complete the remote request. Ranked your saved references using local Taste Vectors.'
+        'External Scry provider could not complete this request. Your saved references remain ranked locally, and Own Archive / Shadow Memory retrieval remains available.'
       );
     } finally {
       setIsSearching(false);
@@ -849,8 +890,8 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
       {/* Chamber Header */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-nous-border pb-6">
         <div className="space-y-1.5 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#0D7A53]">
-            <span>04. Cultural Discovery, Zine Keyword Telemetry & Taste Vectors</span>
+          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300">
+            <span>CHAMBER 03 · OBSERVATORY · CULTURAL DISCOVERY & ARCHIVE INTELLIGENCE</span>
             <span aria-hidden="true">·</span>
             <span className="text-nous-subtle tabular-nums">
               {archiveCorpus.zines.length} Zines Indexed · {tasteVectorSummary.positiveCount} Vector Attractors
@@ -860,7 +901,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             Scry.
           </h1>
           <p className="font-sans text-xs text-nous-subtle max-w-2xl leading-relaxed">
-            Dialectical cultural discovery powered by neural embeddings and your live Zine archive. Inspect recurring motif frequencies, collide concepts with vector arithmetic (<code className="font-mono text-[#0D7A53]">::</code>), and separate provenance fact from interpretive hypothesis.
+            Inspect cultural lineages, recurring archive motifs, and dialectical intersections (<code className="font-mono text-[#0D7A53]">::</code>). Retrieval method, local archive matches, deterministic classification, and unapproved model interpretation remain explicitly separated.
           </p>
         </div>
 
@@ -869,7 +910,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             type="button"
             onClick={() => handleSyncGeminiEmbeddings()}
             disabled={isSyncingEmbeddings}
-            className="px-4 py-2.5 rounded-full border border-nous-border bg-[#FBF9F5] dark:bg-zinc-900 font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-surface font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
             <RefreshCw
               size={12}
@@ -886,7 +927,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             <button
               type="button"
               onClick={onOpenTasteGraph}
-              className="px-4 py-2.5 rounded-full border border-nous-border bg-white dark:bg-zinc-900 font-sans text-[10px] font-semibold uppercase tracking-[0.18em] text-nous-text hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-surface font-sans text-[10px] font-semibold uppercase tracking-[0.18em] text-nous-text hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <Network size={13} className="text-[#109E6C] shrink-0" />
               <span>Inspect in Taste Graph</span>
@@ -894,6 +935,33 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           )}
         </div>
       </header>
+
+      {/* Observatory Provenance & Retrieval Honesty Strip */}
+      <div
+        data-testid="scry-observatory-status"
+        className="paper-card rounded-2xl border border-nous-border/80 bg-nous-surface/90 px-4 sm:px-5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5"
+      >
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
+          <span className="px-2.5 py-0.5 rounded-full bg-nous-base border border-nous-border text-nous-text font-semibold uppercase tracking-[0.14em]">
+            {searchTarget === 'web'
+              ? 'Scope: Web Archives'
+              : searchTarget === 'own_items'
+              ? 'Scope: Own Zines & Pocket'
+              : 'Scope: Shadow Memory'}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            {hasNeuralEmbeddings
+              ? 'Neural vector index synced'
+              : 'Local deterministic vector index active'}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>Saved findings stored on this device</span>
+        </div>
+        <p className="font-sans text-[11px] text-nous-subtle">
+          Embedding similarity scores rank relevance only and are never verified research. Local archive retrieval remains available even if external search fails.
+        </p>
+      </div>
 
       {/* 1. UNIFIED DIALECTICAL CONSOLE (INPUT :: INPUT + 6 Discovery Modes) */}
       <section className="porcelain-card rounded-3xl p-5 sm:p-7 space-y-5 border border-nous-border/80 bg-white dark:bg-[#121110] shadow-md">
@@ -905,6 +973,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             </span>
             <button
               type="button"
+              aria-expanded={showColonDefinition}
               onClick={() => setShowColonDefinition(!showColonDefinition)}
               className="text-[10px] font-mono text-nous-subtle underline hover:text-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
             >
@@ -912,7 +981,11 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 sm:inline-flex items-stretch sm:items-center gap-1 p-1 rounded-2xl sm:rounded-full bg-white dark:bg-zinc-800 border border-nous-border w-full lg:w-auto">
+          <div
+            role="group"
+            aria-label="Retrieval Scope"
+            className="grid grid-cols-3 sm:inline-flex items-stretch sm:items-center gap-1 p-1 rounded-2xl sm:rounded-full bg-nous-surface border border-nous-border w-full lg:w-auto"
+          >
             {[
               { id: 'web', label: 'Web Archives' },
               { id: 'own_items', label: 'Own Zines & Pocket' },
@@ -923,8 +996,9 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                 <button
                   key={btn.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setSearchTarget(btn.id as any)}
-                  className={`flex items-center justify-center px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-full font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.06em] sm:tracking-wider text-center leading-tight transition-all sm:whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[38px] flex items-center justify-center px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-full font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.06em] sm:tracking-wider text-center leading-tight transition-all sm:whitespace-nowrap cursor-pointer ${
                     active
                       ? 'bg-[#109E6C] text-white font-semibold shadow-2xs'
                       : 'text-nous-subtle hover:text-nous-text'
@@ -1092,11 +1166,12 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                 <button
                   key={m.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setSelectedMode(m.id)}
                   className={`min-w-0 p-2.5 sm:p-3 rounded-2xl border text-left transition-all flex flex-col justify-between gap-1 cursor-pointer ${
                     active
                       ? 'bg-[#E6F7F0] dark:bg-emerald-950/70 text-[#0D7A53] dark:text-emerald-300 border-[#109E6C] shadow-2xs font-semibold'
-                      : 'bg-white dark:bg-zinc-800/60 border-nous-border text-nous-text hover:border-nous-text/50'
+                      : 'bg-nous-surface border-nous-border text-nous-text hover:border-nous-text/50'
                   }`}
                 >
                   <span className="font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.1em] truncate">
@@ -1288,16 +1363,46 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
       {statusMessage && (
         <div
           role="status"
-          className="px-5 py-3 rounded-2xl bg-[#E6F7F0] border border-[#109E6C]/40 text-[#0D7A53] font-sans text-xs flex items-center justify-between gap-3"
+          className="px-5 py-3.5 rounded-2xl bg-[#E6F7F0] dark:bg-emerald-950/40 border border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <span className="min-w-0 break-words">{statusMessage}</span>
-          <button
-            type="button"
-            onClick={() => setStatusMessage(null)}
-            className="shrink-0 p-1 cursor-pointer"
-          >
-            <X size={14} />
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {lastProviderFailure && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTarget('own_items');
+                    handleRunScry(combinedQuery, selectedMode, 'own_items');
+                  }}
+                  className="min-h-[38px] px-3 py-1.5 rounded-full border border-[#109E6C]/50 bg-nous-surface text-nous-text font-mono text-[9.5px] uppercase tracking-wider hover:border-[#109E6C] cursor-pointer whitespace-nowrap"
+                >
+                  Search Own Archive
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTarget('shadow_memory');
+                    handleRunScry(combinedQuery, 'Shadow Memory', 'shadow_memory');
+                  }}
+                  className="min-h-[38px] px-3 py-1.5 rounded-full border border-[#109E6C]/50 bg-nous-surface text-nous-text font-mono text-[9.5px] uppercase tracking-wider hover:border-[#109E6C] cursor-pointer whitespace-nowrap"
+                >
+                  Try Shadow Memory
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss status message"
+              onClick={() => {
+                setStatusMessage(null);
+                setLastProviderFailure(false);
+              }}
+              className="min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1641,8 +1746,8 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
               <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
                 05. Extracted Visual Directives · Structural Signals
               </span>
-              <span className="font-mono text-[9px] uppercase tracking-widest text-[#0D7A53]">
-                Verified Source Provenance
+              <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                Proposed Structural Signals · Confirm to Anchor
               </span>
             </div>
 
@@ -1796,50 +1901,61 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             ) : (
               <div className="space-y-5">
                 {displayedFindings.map((finding, idx) => {
-                  const isApproved = finding.approvalState === 'approved';
-                  const isRejected = finding.approvalState === 'rejected';
+                  const isInLatestRun = Boolean(
+                    activeResults?.findingIds.includes(finding.id)
+                  );
+                  const evidence = describeScryFindingEvidence(
+                    finding,
+                    isInLatestRun ? activeResults?.resultOrigin : null
+                  );
+                  const isApproved = evidence.approvalStateKind === 'approved';
+                  const isRejected = evidence.approvalStateKind === 'rejected';
+                  const isEvidenceOpen = Boolean(inspectedFindingIds[finding.id]);
                   const rankNum = String(idx + 1).padStart(2, '0');
                   return (
                     <article
                       key={finding.id}
-                      className={`min-w-0 w-full overflow-hidden rounded-2xl border bg-white dark:bg-[#141413] p-5 sm:p-6 space-y-4 transition-all ${
+                      data-testid="scry-finding-card"
+                      className={`min-w-0 w-full overflow-hidden rounded-2xl border bg-nous-surface p-5 sm:p-6 space-y-4 transition-all ${
                         isApproved
                           ? 'border-[#109E6C] ring-1 ring-[#109E6C]/40'
                           : isRejected
-                          ? 'border-nous-border opacity-60'
+                          ? 'border-nous-border opacity-70'
                           : 'border-nous-border'
                       }`}
                     >
-                      {/* Clean Result Header: Rank + Scope/Origin + Scores */}
+                      {/* Clean Result Header: Rank + Explicit Retrieval Method, Evidence Status & Approval State */}
                       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                        <div className="space-y-1 min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-wider">
                             <span className="font-semibold text-[#0D7A53] dark:text-emerald-400 tabular-nums">
                               {rankNum}
                             </span>
-                            <span aria-hidden="true">·</span>
-                            <span>{finding.sourceChamber || finding.mode}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{finding.category}</span>
-                            {finding.grounded && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
-                                  Verified Source
-                                </span>
-                              </>
-                            )}
-                            <span aria-hidden="true">·</span>
+                            <span className="px-2 py-0.5 rounded-full border border-nous-border bg-nous-base text-nous-text">
+                              {evidence.retrievalMethodLabel}
+                            </span>
                             <span
-                              className={
-                                isApproved
-                                  ? 'text-[#0D7A53] dark:text-emerald-400 font-semibold'
-                                  : isRejected
-                                  ? 'text-red-600'
-                                  : ''
-                              }
+                              className={`px-2 py-0.5 rounded-full border ${
+                                evidence.originKind === 'external_grounded'
+                                  ? 'border-[#109E6C]/40 bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                                  : evidence.originKind === 'own_archive' ||
+                                    evidence.originKind === 'shadow_memory'
+                                  ? 'border-nous-border bg-nous-base text-nous-text'
+                                  : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                              }`}
                             >
-                              {finding.approvalState || 'proposed'}
+                              {evidence.evidenceStatusLabel}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full border font-semibold ${
+                                isApproved
+                                  ? 'border-[#109E6C]/50 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300'
+                                  : isRejected
+                                  ? 'border-red-400/50 bg-red-500/10 text-red-600 dark:text-red-400'
+                                  : 'border-nous-border bg-nous-base text-nous-subtle'
+                              }`}
+                            >
+                              {evidence.approvalStateLabel}
                             </span>
                           </div>
 
@@ -1847,14 +1963,20 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                             {finding.title}
                           </h3>
                           <p className="font-mono text-[11px] text-nous-subtle break-words">
-                            {finding.creatorOrEra}
+                            {finding.creatorOrEra} · {finding.category}
                           </p>
                         </div>
 
-                        {/* Compact Thumbnail Preview (if photographic/real image) or Tag Handle */}
-                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                          <span className="font-mono text-[11px] tabular-nums text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                        {/* Vector Similarity Heuristic (Explicitly Not Verified Research) + Tag Handle */}
+                        <div className="flex sm:flex-col items-start sm:items-end justify-between gap-1 shrink-0">
+                          <span
+                            title={evidence.similarityNotice}
+                            className="font-mono text-[11px] tabular-nums text-[#0D7A53] dark:text-emerald-400 font-semibold"
+                          >
                             Match {finding.queryAlignmentScore ?? 84}% · Taste {finding.tasteResonanceScore ?? 82}%
+                          </span>
+                          <span className="font-mono text-[9px] text-nous-subtle">
+                            Similarity heuristic · Not verified research
                           </span>
                           <span className="font-mono text-[10px] text-nous-subtle">
                             {formatScryTagHandle(finding.title)}
@@ -1862,41 +1984,18 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                         </div>
                       </div>
 
-                      {/* Clear "Why This Matches" Line */}
-                      {(finding.relevanceSummary || finding.whyItConnects) && (
-                        <div className="px-3.5 py-2.5 rounded-xl bg-[#E6F7F0]/60 dark:bg-emerald-950/35 border border-[#109E6C]/25">
-                          <p className="font-sans text-xs text-nous-text leading-relaxed">
-                            <span className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 font-semibold mr-2">
-                              Why it matches:
-                            </span>
-                            {finding.relevanceSummary || finding.whyItConnects}
-                          </p>
-                        </div>
-                      )}
-
-                      {/* Side-by-Side Verified Evidence vs Interpretive Hypothesis */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                        <div className="p-3.5 rounded-xl bg-[#FBF9F5] dark:bg-zinc-900 border border-nous-border space-y-1.5 min-w-0">
-                          <span className="block font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400">
-                            Verified Evidence & Facts
+                      {/* Concise Relationship Explanation (Actual Matching Signal or Undocumented Notice) */}
+                      <div className="px-3.5 py-2.5 rounded-xl bg-[#E6F7F0]/60 dark:bg-emerald-950/35 border border-[#109E6C]/25">
+                        <p className="font-sans text-xs text-nous-text leading-relaxed">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 font-semibold mr-2">
+                            Why it matches:
                           </span>
-                          <p className="font-sans text-xs text-nous-text leading-relaxed break-words">
-                            {finding.retrievedEvidence}
-                          </p>
-                        </div>
-
-                        <div className="p-3.5 rounded-xl bg-[#F7F4EE]/70 dark:bg-zinc-900/50 border border-dashed border-nous-border space-y-1.5 min-w-0">
-                          <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
-                            Editorial Hypothesis (Unapproved Until Confirmed)
-                          </span>
-                          <p className="font-serif italic text-sm text-nous-subtle leading-relaxed break-words">
-                            {finding.modelInterpretation}
-                          </p>
-                        </div>
+                          {evidence.relationshipExplanation}
+                        </p>
                       </div>
 
-                      {/* Matched Keywords + Source Link Footer */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono pt-1 min-w-0">
+                      {/* Source Link + Contextual Evidence Inspector Toggle */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono pt-0.5 min-w-0">
                         <a
                           href={finding.sourceUri}
                           target={finding.sourceUri?.startsWith('#') ? undefined : '_blank'}
@@ -1911,17 +2010,60 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                           )}
                         </a>
 
-                        <div className="flex flex-wrap items-center gap-2 text-[10px] text-nous-subtle">
-                          {finding.matchedZineKeywords && finding.matchedZineKeywords.length > 0 && (
-                            <span>
-                              Echoes: {finding.matchedZineKeywords.slice(0, 3).join(' · ')}
-                            </span>
-                          )}
-                          {finding.proposedRelation && (
-                            <span>{finding.proposedRelation}</span>
-                          )}
-                        </div>
+                        <button
+                          type="button"
+                          data-testid="scry-inspect-evidence-btn"
+                          aria-expanded={isEvidenceOpen}
+                          onClick={() => toggleEvidenceInspector(finding.id)}
+                          className="min-h-[40px] px-3 py-1.5 rounded-full border border-nous-border bg-nous-base hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                        >
+                          <Eye size={12} className="text-[#109E6C]" />
+                          <span>{isEvidenceOpen ? 'Hide Evidence' : 'Inspect Evidence'}</span>
+                          {isEvidenceOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                        </button>
                       </div>
+
+                      {/* Contextual Evidence & Provenance Inspector (Desktop contextual / Mobile explicitly opened) */}
+                      {isEvidenceOpen && (
+                        <div
+                          data-testid="scry-evidence-inspector"
+                          className="space-y-3 pt-2 border-t border-nous-border/70"
+                        >
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                            <div className="p-3.5 rounded-xl bg-nous-base border border-nous-border space-y-1.5 min-w-0">
+                              <span className="block font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400">
+                                {evidence.evidencePanelTitle}
+                              </span>
+                              <p className="font-sans text-xs text-nous-text leading-relaxed break-words">
+                                {finding.retrievedEvidence}
+                              </p>
+                            </div>
+
+                            <div className="p-3.5 rounded-xl bg-nous-base/60 border border-dashed border-nous-border space-y-1.5 min-w-0">
+                              <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
+                                Editorial Hypothesis (Unapproved Until Confirmed)
+                              </span>
+                              <p className="font-serif italic text-sm text-nous-subtle leading-relaxed break-words">
+                                {finding.modelInterpretation}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-nous-subtle">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {finding.matchedZineKeywords && finding.matchedZineKeywords.length > 0 && (
+                                <span>
+                                  Archive Echoes: {finding.matchedZineKeywords.slice(0, 3).join(' · ')}
+                                </span>
+                              )}
+                              {finding.proposedRelation && (
+                                <span>Proposed relation: {finding.proposedRelation}</span>
+                              )}
+                            </div>
+                            <span>{evidence.similarityNotice}</span>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Clean Action Bar */}
                       <div className="pt-3.5 border-t border-nous-border flex flex-wrap items-center justify-between gap-2.5">
@@ -1929,7 +2071,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                           <button
                             type="button"
                             onClick={() => handleApproveFinding(finding)}
-                            className={`min-h-[36px] py-1.5 px-3.5 rounded-lg font-sans text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                            className={`min-h-[40px] py-1.5 px-3.5 rounded-lg font-sans text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                               isApproved
                                 ? 'bg-[#109E6C] text-white'
                                 : 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/50 hover:bg-[#109E6C] hover:text-white'
@@ -1942,24 +2084,24 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                           <button
                             type="button"
                             onClick={() => handleRejectFinding(finding)}
-                            className="min-h-[36px] py-1.5 px-3 rounded-lg border border-nous-border hover:border-red-400 text-nous-subtle hover:text-red-600 font-sans text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                            className="min-h-[40px] py-1.5 px-3 rounded-lg border border-nous-border hover:border-red-400 text-nous-subtle hover:text-red-600 font-sans text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
                           >
                             <X size={13} className="shrink-0" />
-                            <span>Reject</span>
+                            <span>Dismiss / Reject</span>
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleSaveFindingToPocket(finding)}
                             disabled={savedPocketIds[finding.id]}
-                            className="min-h-[36px] py-1.5 px-3 rounded-lg border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                            className="min-h-[40px] py-1.5 px-3 rounded-lg border border-nous-border bg-nous-base hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
                           >
                             {savedPocketIds[finding.id] ? (
                               <Check size={11} className="text-[#109E6C] shrink-0" />
                             ) : (
                               <Bookmark size={11} className="shrink-0" />
                             )}
-                            <span>{savedPocketIds[finding.id] ? 'In Pocket' : 'Pocket'}</span>
+                            <span>{savedPocketIds[finding.id] ? 'In Pocket' : 'Preserve in Pocket'}</span>
                           </button>
                         </div>
 
@@ -1968,7 +2110,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                             type="button"
                             onClick={() => handleAddFindingToTailorLineage(finding)}
                             disabled={savedTailorIds[finding.id]}
-                            className="min-h-[34px] py-1 px-2.5 rounded-lg border border-nous-border bg-[#FBF9F5] dark:bg-zinc-900 hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                            className="min-h-[40px] py-1 px-2.5 rounded-lg border border-nous-border bg-nous-base hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
                           >
                             {savedTailorIds[finding.id] ? (
                               <Check size={10} className="text-[#109E6C]" />
@@ -1983,7 +2125,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                             onClick={() =>
                               handleInjectKeywordIntoVectors(finding.title, 'append_join')
                             }
-                            className="min-h-[34px] py-1 px-2.5 rounded-lg border border-nous-border bg-[#FBF9F5] dark:bg-zinc-900 hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                            className="min-h-[40px] py-1 px-2.5 rounded-lg border border-nous-border bg-nous-base hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
                           >
                             <Compass size={10} className="text-[#109E6C]" />
                             <span>+ :: Join</span>
@@ -1992,10 +2134,10 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                           <button
                             type="button"
                             onClick={() => handleBindFindingTagToStudio(finding)}
-                            className="min-h-[34px] py-1 px-2.5 rounded-lg border border-[#109E6C]/50 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:bg-[#109E6C] hover:text-white transition-colors"
+                            className="min-h-[40px] py-1 px-2.5 rounded-lg border border-[#109E6C]/50 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:bg-[#109E6C] hover:text-white transition-colors"
                           >
                             <Sparkles size={10} />
-                            <span>Bind #Tag</span>
+                            <span>{evidence.bindActionLabel}</span>
                           </button>
 
                           <button
@@ -2006,7 +2148,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                                 finding.title
                               )
                             }
-                            className="min-h-[34px] py-1 px-3 rounded-lg bg-[#141413] dark:bg-[#109E6C] text-white font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:opacity-90"
+                            className="min-h-[40px] py-1 px-3 rounded-lg bg-[#141413] dark:bg-[#109E6C] text-white font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:opacity-90"
                           >
                             <ArrowUpRight size={11} />
                             <span>Seed Studio</span>

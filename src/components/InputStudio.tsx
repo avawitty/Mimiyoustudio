@@ -1,4 +1,5 @@
-import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
+import { ChamberInterior, ChamberInstruments, MobileBottomSheet } from './ChamberInterior';
+import { describeStudioContinuity, getStudioStageDescriptors } from '../utils/interiorContinuity';
 import { useRecordDraft } from '../hooks/useRecordDraft';
 import { fetchCompleteDrafts, saveCompleteDraft, workspaceRecords } from '../services/workspaceRecords';
 import { getLocalPocket } from '../services/localArchive';
@@ -102,7 +103,17 @@ import {
   detectTrailingHashQuery,
   mapCompositionToEffortMode,
   mapEffortToCompositionMode,
+  resolveAestheticCalibrationMode,
 } from '../utils/studioSessionCompiler';
+import {
+  classifyAndNormalizeApertureFile,
+  STUDIO_APERTURE_ACCEPT_TYPES,
+} from '../utils/attachmentLogic';
+import { AscensionDrawerModal } from './AscensionDrawerModal';
+import {
+  AscensionReferenceSelection,
+  getAscensionDrawerSelections,
+} from '../utils/assetTranslation';
 import { buildDefaultWardrobeItems } from '../utils/wardrobeIntelligence';
 import {
   buildDefaultAccessions,
@@ -113,7 +124,6 @@ import {
 } from '../utils/editorialIntelligence';
 import { stripEditorialContextBundle, compileStyleDna } from '../utils/zineLogic';
 import { formatChamberActionTooltip, getChamberContract } from '../utils/chamberContract';
-import { globalAudioSession } from '../utils/audioSessionController';
 import { MioApprovalGatewayModal } from './MioApprovalGatewayModal';
 import { MioProvenanceTracerModal } from './MioProvenanceTracerModal';
 import { mimiIntelligenceService } from '../services/mimiIntelligenceService';
@@ -440,6 +450,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [customCoverSubtitle, setCustomCoverSubtitle] = useState('');
   const [customTitleStyle, setCustomTitleStyle] = useState<EditorialTitleStyle | ''>('');
   const [showCoverTitleExtras, setShowCoverTitleExtras] = useState(false);
+  const [isMobileDeskOpen, setIsMobileDeskOpen] = useState(false);
+  const [isMobilePreviewOpen, setIsMobilePreviewOpen] = useState(false);
   const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([]);
   const [facadeFile, setFacadeFile] = useState<MediaFile | null>(null);
   const [studioMediaItems, setStudioMediaItems] = useState<StudioMediaItem[]>([]);
@@ -605,178 +617,80 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [customTagInput, setCustomTagInput] = useState('');
 
   // Progressive Console Drawer & Modal States
+  const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false);
   const [isUniversalAttachmentOpen, setIsUniversalAttachmentOpen] = useState(false);
+  const [isAscensionDrawerOpen, setIsAscensionDrawerOpen] = useState(false);
+  const [ascensionSelections, setAscensionSelections] = useState<AscensionReferenceSelection[]>(
+    () => getAscensionDrawerSelections(uid)
+  );
   const [isMioGatewayOpen, setIsMioGatewayOpen] = useState(false);
   const [isMioTracerOpen, setIsMioTracerOpen] = useState(false);
   const [selectedTraceArtifactId, setSelectedTraceArtifactId] = useState<string>('mio_art_demo');
   const [isVoiceRecorderOpen, setIsVoiceRecorderOpen] = useState(false);
-  const [isDictating, setIsDictating] = useState(false);
-  const recognitionRef = useRef<any>(null);
-  const micTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastFinalResultIndexRef = useRef<number>(-1);
-
-  const stopOsDictation = () => {
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.onresult = null;
-        recognitionRef.current.onerror = null;
-        recognitionRef.current.onend = null;
-        recognitionRef.current.stop();
-      } catch {}
-      recognitionRef.current = null;
-    }
-    lastFinalResultIndexRef.current = -1;
-    setIsDictating(false);
-    globalAudioSession.releaseExternalLock('studio_os_dictation');
-  };
-
-  useEffect(() => {
-    return () => {
-      if (micTimerRef.current) {
-        clearTimeout(micTimerRef.current);
-        micTimerRef.current = null;
-      }
-      stopOsDictation();
-    };
-  }, []);
-
-  const handleStartDictation = () => {
-    if (isVoiceRecorderOpen) return;
-    const SpeechRecognition =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-      setIsVoiceRecorderOpen(true);
-      return;
-    }
-
-    if (isDictating && recognitionRef.current) {
-      stopOsDictation();
-      return;
-    }
-
-    const acquired = globalAudioSession.acquireExternalLock(
-      'studio_os_dictation',
-      'dictation',
-      'os_dictation',
-      'scribe'
-    );
-    if (!acquired) {
-      return;
-    }
-
-    try {
-      const recognition = new SpeechRecognition();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = 'en-US';
-      lastFinalResultIndexRef.current = -1;
-
-      recognition.onresult = (event: any) => {
-        // Deduplicate: only commit newly finalized segments, never interim repeats or overlapping listener duplicates
-        let finalizedText = '';
-        for (let i = Math.max(event.resultIndex || 0, lastFinalResultIndexRef.current + 1); i < event.results.length; i++) {
-          const result = event.results[i];
-          if (result?.isFinal && result[0]?.transcript) {
-            finalizedText += result[0].transcript;
-            lastFinalResultIndexRef.current = i;
-          }
-        }
-        const cleaned = finalizedText.trim();
-        if (cleaned && globalAudioSession.registerTranscriptCommit('studio_os_dictation', cleaned)) {
-          setInput((prev) => {
-            const trimmed = prev.trim();
-            return trimmed ? `${trimmed} ${cleaned}` : cleaned;
-          });
-        }
-      };
-
-      recognition.onerror = () => {
-        stopOsDictation();
-      };
-
-      recognition.onend = () => {
-        stopOsDictation();
-      };
-
-      recognition.start();
-      recognitionRef.current = recognition;
-      setIsDictating(true);
-    } catch {
-      stopOsDictation();
-      setIsVoiceRecorderOpen(true);
-    }
-  };
-
-  const handleMicMouseDown = () => {
-    micTimerRef.current = setTimeout(() => {
-      if (isDictating && recognitionRef.current) {
-        stopOsDictation();
-      }
-      setIsVoiceRecorderOpen(true);
-    }, 450);
-  };
-
-  const handleMicMouseUp = () => {
-    if (micTimerRef.current) {
-      clearTimeout(micTimerRef.current);
-      micTimerRef.current = null;
-    }
-  };
 
   const handleMicTap = () => {
-    if (isDictating) {
-      stopOsDictation();
-    } else if (isVoiceRecorderOpen) {
-      setIsVoiceRecorderOpen(false);
-    } else {
-      handleStartDictation();
-    }
+    setIsAttachmentMenuOpen(false);
+    setIsAddressMenuOpen(false);
+    setIsTagMenuOpen(false);
+    setIsVoiceRecorderOpen((prev) => !prev);
   };
 
-  const handleUniversalFileUpload = (files: FileList | File[]) => {
+  const ingestFilesThroughAperture = (
+    files: FileList | File[],
+    source: 'native_picker' | 'camera' | 'aperture_modal' = 'native_picker',
+    isFacade: boolean = false
+  ) => {
     const fileArray = Array.from(files);
     fileArray.forEach((file) => {
+      const normalized = classifyAndNormalizeApertureFile(file);
+      if (!normalized.isValid) {
+        setValidationError(normalized.validationError || `Unsupported attachment: ${file.name}`);
+        return;
+      }
+
       const reader = new FileReader();
       reader.onload = () => {
         const result = reader.result as string;
-        const extracted = extractPureBase64AndMime(result, file.type);
-        const mediaType: 'image' | 'video' | 'audio' = file.type.startsWith('video/')
-          ? 'video'
-          : file.type.startsWith('audio/')
-          ? 'audio'
-          : 'image';
+        const extracted = extractPureBase64AndMime(result, normalized.resolvedMimeType);
         const itemId = `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        const resolvedMime =
-          extracted.normalizedMimeType || file.type || 'image/png';
+        const resolvedMime = normalized.resolvedMimeType || extracted.normalizedMimeType || 'application/octet-stream';
+        const role: MediaRole = isFacade ? 'facade' : 'plate';
 
         const newItem: StudioMediaItem = {
           id: itemId,
           name: file.name,
-          type: mediaType,
-          role: 'plate',
-          data: extracted.pureBase64 || result,
+          type: normalized.mediaType,
+          apertureCategory: normalized.apertureCategory,
+          apertureSource: source,
+          role,
+          data: extracted.pureBase64 || (result.includes(',') ? result.split(',')[1] : result),
           mimeType: resolvedMime,
           url: result,
           timestamp: Date.now(),
         };
 
         setStudioMediaItems((prev) => [...prev, newItem]);
-        setMediaFiles((prev) => [
-          ...prev,
-          {
-            type: mediaType,
-            url: result,
-            data: extracted.pureBase64 || result,
-            mimeType: resolvedMime,
-            name: file.name,
-            isFacade: false,
-            accessionId: itemId,
-          },
-        ]);
+        const media: MediaFile = {
+          type: normalized.mediaType,
+          url: result,
+          data: newItem.data,
+          mimeType: resolvedMime,
+          name: file.name,
+          isFacade,
+          accessionId: itemId,
+        };
+        if (isFacade) {
+          setFacadeFile(media);
+        } else {
+          setMediaFiles((prev) => [...prev, media]);
+        }
       };
       reader.readAsDataURL(file);
     });
+  };
+
+  const handleUniversalFileUpload = (files: FileList | File[]) => {
+    ingestFilesThroughAperture(files, 'aperture_modal', false);
   };
 
   const [isMediaDrawerOpen, setIsMediaDrawerOpen] = useState(false);
@@ -857,14 +771,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   useEffect(() => {
     const targetUserId = user?.uid || 'guest';
     const sig = loadSonicSignature(targetUserId);
-    const storedMode = sig.perZineModes?.studio_draft || 'inherited';
+    const storedMode = sig.perZineModes?.studio_draft || 'query_curated';
     const resolved = resolveEditionSonicColophon({
       userId: targetUserId,
       zineId: 'studio_draft',
       modeOverride: storedMode,
+      preCompositionNotes: sig.perZineNotes?.studio_draft || '',
     });
     setEditionSonicSpec(resolved);
-  }, [user?.uid]);
+    setAscensionSelections(getAscensionDrawerSelections(uid));
+  }, [user?.uid, uid]);
 
   useEffect(() => {
     if (initialTreatment) {
@@ -1242,49 +1158,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleFileUpload = (file: File, isFacade: boolean = false) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
-      const extracted = extractPureBase64AndMime(dataUrl, file.type);
-      const base64 = extracted.pureBase64 || (dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl);
-      const mediaType: 'image' | 'video' | 'audio' = file.type.startsWith('image')
-        ? 'image'
-        : file.type.startsWith('video')
-        ? 'video'
-        : 'audio';
-      const role: MediaRole = isFacade ? 'facade' : 'plate';
-      const itemId = `media_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const resolvedMime = extracted.normalizedMimeType || file.type || 'image/png';
-
-      const newItem: StudioMediaItem = {
-        id: itemId,
-        name: file.name,
-        type: mediaType,
-        role,
-        data: base64,
-        mimeType: resolvedMime,
-        url: dataUrl,
-        timestamp: Date.now(),
-      };
-      setStudioMediaItems((prev) => [...prev, newItem]);
-
-      const media: MediaFile = {
-        type: mediaType,
-        url: dataUrl,
-        data: base64,
-        mimeType: resolvedMime,
-        name: file.name,
-        isFacade,
-        accessionId: itemId,
-      };
-      if (isFacade) {
-        setFacadeFile(media);
-      } else {
-        setMediaFiles((prev) => [...prev, media]);
-      }
-    };
-    reader.readAsDataURL(file);
+  const handleFileUpload = (
+    file: File,
+    isFacade: boolean = false,
+    source: 'native_picker' | 'camera' | 'aperture_modal' = 'native_picker'
+  ) => {
+    ingestFilesThroughAperture([file], source, isFacade);
   };
 
   const handleAddMediaFiles = (files: File[], defaultRole: MediaRole = 'plate') => {
@@ -1706,6 +1585,86 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     [input, promptIndex, selectedTone, outputType, compiledConcordance.manifest]
   );
 
+  const aestheticCalibrationSummary = useMemo(
+    () =>
+      resolveAestheticCalibrationMode({
+        personalTailorEnabled: tailorGuideState.enabled,
+        brandLikenessEnabled: brandLikenessState.enabled,
+        rawMode: rawModeActive,
+        brandHouseName: brandLikenessState.overlay?.brandName || resolvedBrandIdentity.brandName,
+      }),
+    [
+      tailorGuideState.enabled,
+      brandLikenessState.enabled,
+      brandLikenessState.overlay?.brandName,
+      rawModeActive,
+      resolvedBrandIdentity.brandName,
+    ]
+  );
+
+  const sonicDirectionSummary = useMemo(() => {
+    if (!editionSonicSpec) return 'Omitted for this edition';
+    const notesTag = editionSonicSpec.preCompositionNotes
+      ? ` · Notes: "${editionSonicSpec.preCompositionNotes.slice(0, 72)}${
+          editionSonicSpec.preCompositionNotes.length > 72 ? '…' : ''
+        }"`
+      : '';
+    return `${editionSonicSpec.title} (${editionSonicSpec.registrationCode})${notesTag}`;
+  }, [editionSonicSpec]);
+
+  const editorialLayoutSummary = useMemo(() => {
+    const presetName =
+      EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name || 'Asymmetric Monograph';
+    const readingLabel =
+      editionPresentation.readingMode === 'spread' ? 'Spread / Lightbox' : 'Scroll';
+    return `${presetName} · ${readingLabel} · ${editionPresentation.typography}`;
+  }, [editionPresentation]);
+
+  // Separate machine-inferred semantic associations from explicit user-authored # tags
+  const inferredSemanticSuggestions = useMemo(() => {
+    const inferred: string[] = [];
+    const lowerPrompt = input.toLowerCase();
+    const heuristicMap: Array<[RegExp, string]> = [
+      [/architect|stone|concrete|brutalis|travertine/i, '#architectural-materiality'],
+      [/light|shadow|nocturn|twilight|chiaroscuro/i, '#nocturnal-chiaroscuro'],
+      [/garment|silhouette|coat|fabric|wool|silk|tailor/i, '#archival-silhouettes'],
+      [/sound|sonic|music|cello|piano|ambient/i, '#acoustic-atmosphere'],
+      [/memory|archive|nostalg|relic|museum/i, '#material-memory'],
+      [/bio|organic|botan|flora|morpholog/i, '#biosemiotics'],
+    ];
+    for (const [rx, tag] of heuristicMap) {
+      if (rx.test(lowerPrompt) && !inferred.includes(tag)) {
+        inferred.push(tag);
+      }
+    }
+    if (selectedTone) {
+      const toneTag = `#${selectedTone.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+      if (!inferred.includes(toneTag)) inferred.push(toneTag);
+    }
+    return inferred.filter((t) => !customTopicTags.includes(t)).slice(0, 5);
+  }, [input, selectedTone, customTopicTags]);
+
+  // Account-level tags drawn from existing user editions & anchors
+  const accountSemanticTags = useMemo(() => {
+    const pool = new Set<string>();
+    for (const anc of approvedAnchors) {
+      const slug = `#${anc.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+      if (slug.length > 2) pool.add(slug);
+    }
+    for (const z of allContinuumZines.slice(0, 10)) {
+      if (z.tone) {
+        pool.add(`#${z.tone.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`);
+      }
+      if (Array.isArray(z.tags)) {
+        for (const tg of z.tags) {
+          const norm = tg.startsWith('#') ? tg.toLowerCase() : `#${tg.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}`;
+          if (norm.length > 2) pool.add(norm);
+        }
+      }
+    }
+    return Array.from(pool).slice(0, 10);
+  }, [approvedAnchors, allContinuumZines]);
+
   // Compiled Studio Session State (Pure Compiler)
   const activePresetObj = protocolPresets.find((p) => p.id === protocolPresetId) || null;
   const compiledSession = useMemo(
@@ -1753,6 +1712,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         rawMode: rawModeActive,
         publishApprovalRequired,
         explicitTopicTags: customTopicTags,
+        inferredSemanticTags: inferredSemanticSuggestions,
+        sonicDirectionSummary,
+        editorialLayoutSummary,
       }),
     [
       input,
@@ -1789,6 +1751,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       rawModeActive,
       publishApprovalRequired,
       customTopicTags,
+      inferredSemanticSuggestions,
+      sonicDirectionSummary,
+      editorialLayoutSummary,
     ]
   );
 
@@ -2113,24 +2078,67 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const trailingHashQuery = detectTrailingHashQuery(input);
 
   const addressCandidates = useMemo(() => {
-    const list: Array<{ id: string; token: string; title: string; kind: string }> = [
+    const pocketItems = getLocalPocket(uid);
+    const resolvePocketTitle = (p: (typeof pocketItems)[number]) =>
+      (
+        p.content?.plateHeadline ||
+        p.content?.zineTitle ||
+        p.content?.scriptHeadline ||
+        p.content?.metaphor ||
+        p.content?.prompt ||
+        p.content?.omenText ||
+        `Pocket ${p.type}`
+      )
+        .trim()
+        .slice(0, 64);
+
+    const list: Array<{
+      id: string;
+      token: string;
+      title: string;
+      kind: string;
+      hasVisual?: boolean;
+    }> = [
+      ...pocketItems.slice(0, 8).map((p) => {
+        const title = resolvePocketTitle(p);
+        return {
+          id: p.id,
+          token:
+            '@' +
+            (title || p.id)
+              .toLowerCase()
+              .replace(/[^a-z0-9_-]+/g, '-')
+              .replace(/^-|-$/g, ''),
+          title,
+          kind: `Pocket · ${p.type}`,
+          hasVisual: Boolean(p.content?.imageUrl || p.content?.coverImageUrl),
+        };
+      }),
+      ...allSpecimens.map((sp) => ({
+        id: sp.id,
+        token:
+          '@' +
+          (sp.starTag || sp.title)
+            .replace(/^[\*@]+/, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, '-'),
+        title: sp.title,
+        kind: `Specimen · ${sp.category}`,
+        hasVisual: Boolean(sp.imageUrl),
+      })),
       ...wardrobeLibrary.map((w) => ({
         id: w.id,
         token: buildWardrobeAlias(w),
         title: w.title,
         kind: `Wardrobe · ${w.category}`,
+        hasVisual: Boolean(w.imageUrl),
       })),
       ...savedEditLibrary.map((ed) => ({
         id: ed.id,
         token: buildEditAlias(ed),
         title: ed.title,
         kind: 'The Edit · Curatorial Set',
-      })),
-      ...allSpecimens.map((sp) => ({
-        id: sp.id,
-        token: '@' + (sp.starTag || sp.title).replace(/^[\*@]+/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-'),
-        title: sp.title,
-        kind: `Specimen · ${sp.category}`,
+        hasVisual: Boolean(ed.members && ed.members.length > 0),
       })),
       ...approvedAnchors.map((anc) => ({
         id: anc.id,
@@ -2142,18 +2150,21 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         id: z.id,
         token: '@' + (z.slug || z.title).toLowerCase().replace(/[^a-z0-9_-]+/g, '-'),
         title: z.title,
-        kind: 'Continuum',
+        kind: 'Edition · Project',
+        hasVisual: Boolean(z.coverImageUrl),
       })),
     ];
     const q = trailingAtQuery || '';
-    if (!q) return list.slice(0, 14);
+    if (!q) return list.slice(0, 16);
     return list
       .filter(
         (item) =>
-          item.token.toLowerCase().includes(q) || item.title.toLowerCase().includes(q)
+          item.token.toLowerCase().includes(q) ||
+          item.title.toLowerCase().includes(q) ||
+          item.kind.toLowerCase().includes(q)
       )
-      .slice(0, 14);
-  }, [wardrobeLibrary, savedEditLibrary, allSpecimens, approvedAnchors, allContinuumZines, trailingAtQuery]);
+      .slice(0, 16);
+  }, [uid, wardrobeLibrary, savedEditLibrary, allSpecimens, approvedAnchors, allContinuumZines, trailingAtQuery]);
 
   const defaultTopicMotifs = [
     '#material-memory',
@@ -2174,7 +2185,38 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         prev.includes(token) ? prev : prev.trim() ? `${prev.trim()} ${token} ` : `${token} `
       );
     }
-    if (id && kind?.startsWith('Wardrobe')) {
+    if (id && kind?.startsWith('Pocket')) {
+      const pItem = getLocalPocket(uid).find((p) => p.id === id);
+      if (pItem && !activeReferenceBindings.some((b) => b.sourceObjectId === pItem.id)) {
+        const objectName = (
+          pItem.content?.plateHeadline ||
+          pItem.content?.zineTitle ||
+          pItem.content?.scriptHeadline ||
+          pItem.content?.metaphor ||
+          pItem.content?.prompt ||
+          `Pocket ${pItem.type}`
+        )
+          .trim()
+          .slice(0, 80);
+        setActiveReferenceBindings((prev) => [
+          ...prev,
+          {
+            id: `ref_pocket_${pItem.id}`,
+            sourceObjectId: pItem.id,
+            sourceType: 'specimen',
+            objectName,
+            previewUrl: pItem.content?.imageUrl || pItem.content?.coverImageUrl,
+            roles: ['aesthetic'],
+            scope: 'zine',
+            influenceStrength: 0.65,
+            userInstruction:
+              pItem.content?.prompt ||
+              pItem.content?.metaphor ||
+              `Canonical Pocket reference (${pItem.type}) linked by @ mention without duplicating source.`,
+          },
+        ]);
+      }
+    } else if (id && kind?.startsWith('Wardrobe')) {
       const wItem = wardrobeLibrary.find((w) => w.id === id);
       if (wItem && !activeMaterialReferences.some((r) => r.sourceType === 'wardrobe_item' && r.sourceId === id)) {
         setActiveMaterialReferences((prev) => [...prev, createWardrobeMaterialReference(wItem)]);
@@ -2188,6 +2230,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       setSelectedSpecimenIds((prev) => [...prev, id]);
     } else if (id && kind?.startsWith('Anchor') && !activeAnchorIds.includes(id)) {
       setActiveAnchorIds((prev) => [...prev, id]);
+    } else if (id && kind?.startsWith('Edition') && !selectedContinuumIds.includes(id)) {
+      setSelectedContinuumIds((prev) => [...prev, id]);
     }
     setIsAddressMenuOpen(false);
   };
@@ -2377,6 +2421,42 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       ? 'Deep Monograph tier (reconciled on actual usage)'
       : 'Standard / Lite tier (reconciled on actual usage)';
 
+    const totalCanonicalRefs =
+      resolvedStudioAnchors.length +
+      selectedContinuumIds.length +
+      resolvedStudioRefs.matchedSpecimens.length +
+      resolvedStudioRefs.resolvedReferenceBindings.length +
+      compiledMaterialContext.resolved.length +
+      ascensionSelections.length;
+
+    const attachedAssetsSummary =
+      studioMediaItems.length > 0 || referenceMediaItems.length > 0
+        ? `${studioMediaItems.length} file${studioMediaItems.length === 1 ? '' : 's'}${
+            referenceMediaItems.length > 0 ? ` · ${referenceMediaItems.length} link${referenceMediaItems.length === 1 ? '' : 's'}` : ''
+          }`
+        : 'None attached';
+
+    const canonicalReferencesSummary =
+      totalCanonicalRefs > 0
+        ? `${totalCanonicalRefs} canonical reference${totalCanonicalRefs === 1 ? '' : 's'}${
+            ascensionSelections.length > 0
+              ? ` (${ascensionSelections.length} Ascension visual ref${
+                  ascensionSelections.length === 1 ? '' : 's'
+                })`
+              : ''
+          } · Private composition only`
+        : 'None bound';
+
+    const userTagsSummary =
+      (compiledSession.provenance.explicitUserTags || []).length > 0
+        ? (compiledSession.provenance.explicitUserTags || []).join(' ')
+        : 'None assigned';
+
+    const inferredAssociationsSummary =
+      (compiledSession.provenance.inferredSemanticTags || []).length > 0
+        ? `${(compiledSession.provenance.inferredSemanticTags || []).join(' ')} (secondary context)`
+        : undefined;
+
     const spec = buildEditorialCheckpoint({
       actionType: 'generate',
       premise: input.trim(),
@@ -2384,12 +2464,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       outputType: outputType.toUpperCase(),
       activeProofCode: activeApprovedProofCode,
       activeProofLabel: activeTasteVersion?.label || null,
+      aestheticCalibrationSummary: aestheticCalibrationSummary.label,
+      sonicDirectionSummary,
+      editorialLayoutSummary,
+      attachedAssetsSummary,
+      canonicalReferencesSummary,
+      userTagsSummary,
+      inferredAssociationsSummary,
       useSearchGrounding: useSearch,
-      boundReferencesCount:
-        resolvedStudioAnchors.length +
-        selectedContinuumIds.length +
-        studioMediaItems.length +
-        resolvedStudioRefs.matchedSpecimens.length,
+      boundReferencesCount: totalCanonicalRefs + studioMediaItems.length,
       fundingModeLabel,
       estimatedAllowanceLabel,
       blockers: compiledSession.preflight?.blockers || [],
@@ -2702,6 +2785,43 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     timestamp: Date.now(),
   };
 
+  const studioContinuityEntries = useMemo(
+    () =>
+      describeStudioContinuity({
+        referenceBindings: resolvedStudioRefs.resolvedReferenceBindings,
+        materialReferences: compiledMaterialContext.resolved.map((r) => r.reference),
+        missingMaterialReasons: compiledMaterialContext.missingReferences.map((m) => ({
+          sourceId: m.sourceId || m.referenceId || 'missing',
+          reason: m.reason,
+        })),
+        rawModeActive,
+      }),
+    [
+      resolvedStudioRefs.resolvedReferenceBindings,
+      compiledMaterialContext.resolved,
+      compiledMaterialContext.missingReferences,
+      rawModeActive,
+    ]
+  );
+
+  const studioStages = useMemo(
+    () =>
+      getStudioStageDescriptors({
+        hasInputOrMedia: Boolean(
+          input.trim() || studioMediaItems.length > 0 || activeReferenceBindings.length > 0
+        ),
+        isCheckpointOpen: Boolean(pendingLiftCheckpoint),
+        isThinking,
+      }),
+    [
+      input,
+      studioMediaItems.length,
+      activeReferenceBindings.length,
+      pendingLiftCheckpoint,
+      isThinking,
+    ]
+  );
+
   return (
     <ChamberInterior chamber="studio"
       className={`${
@@ -2729,8 +2849,61 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       )}
       <fieldset disabled={!sessionPersistence.ready} className="contents">
       <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-6xl'} mx-auto space-y-5 sm:space-y-6`}>
-        {/* 1. Daily Transmission / Clique Pulse Header (Hidden in Focus Mode for writing-first clarity) */}
-        {!isFocusMode && <ChamberInstruments label="Daily transmission · optional inspiration"><DailyTransmission /></ChamberInstruments>}
+        {/* Operational Sequence Orientation (Worktable → Editorial Checkpoint → Edition Proof) */}
+        {!isFocusMode && (
+          <div className="space-y-3">
+            <div
+              data-testid="studio-operational-sequence"
+              aria-label="Studio operational sequence"
+              className="px-4 py-3 rounded-2xl bg-nous-surface/90 paper-card border border-nous-border flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-nous-text whitespace-nowrap">
+                  STUDIO / CURRENT EDITION
+                </span>
+                <span aria-hidden="true" className="hidden sm:inline-block h-3.5 w-px bg-nous-border" />
+                <ol className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs">
+                  {studioStages.map((stage, idx) => (
+                    <li key={stage.id} className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-current={stage.status === 'active' ? 'step' : undefined}
+                        className={`inline-flex items-center gap-1.5 font-sans ${
+                          stage.status === 'active'
+                            ? 'text-nous-text font-semibold'
+                            : stage.status === 'ready'
+                            ? 'text-[#0D7A53] dark:text-emerald-400'
+                            : 'text-nous-subtle'
+                        }`}
+                      >
+                        <span className="font-mono text-[11px] opacity-75">{stage.index}</span>
+                        <span>{stage.label}</span>
+                      </span>
+                      {idx < studioStages.length - 1 && (
+                        <ChevronRight size={13} className="text-nous-subtle/60" aria-hidden="true" />
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <span
+                role="status"
+                className="font-mono text-[11px] text-nous-subtle whitespace-nowrap"
+              >
+                {sessionPersistence.error
+                  ? 'Local save interrupted · Work retained in session'
+                  : sessionPersistence.ready
+                  ? 'Draft · Saved on this device'
+                  : 'Restoring local draft…'}
+              </span>
+            </div>
+
+            {/* Optional Daily Transmission (Collapsed by Default) */}
+            <ChamberInstruments label="Daily transmission · optional inspiration">
+              <DailyTransmission />
+            </ChamberInstruments>
+          </div>
+        )}
 
         {/* 2. STUDIO EDITORIAL SPREAD: CENTERED SINGLE COLUMN IN FOCUS MODE, OR 7/5 SPREAD */}
         <div
@@ -2945,26 +3118,28 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             );
           })()}
 
-          {/* Compact Studio Instrument Icon Bar — Sonic Colophon, Editorial Layout, Brand Likeness */}
+          {/* Compact Studio Instrument Icon Bar — Lyria Sonic Direction, Editorial Layout, Aesthetic Calibration */}
           <div className="pb-2.5 pt-1 space-y-2.5">
             <div
               data-testid="studio-instrument-icon-bar"
               role="toolbar"
-              aria-label="Studio edition controls"
+              aria-label="Studio generative direction controls"
               className="flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2 shrink-0">
-                {/* 1. Sonic Colophon Icon Trigger */}
+                {/* 1. Lyria / Sonic Direction Icon Trigger */}
                 <button
                   type="button"
                   data-testid="tailor-sound-toggle"
-                  aria-label="Tailor Sound · Sonic Colophon"
+                  aria-label="Lyria · Sonic Direction"
                   aria-expanded={activeStudioInstrumentPanel === 'sonic'}
                   aria-pressed={activeStudioInstrumentPanel === 'sonic'}
                   title={
                     editionSonicSpec
-                      ? `Sonic Colophon · ${editionSonicSpec.registrationCode} · ${editionSonicSpec.title}`
-                      : 'Sonic Colophon · Omitted'
+                      ? `Lyria / Sonic Direction · ${editionSonicSpec.title}${
+                          editionSonicSpec.preCompositionNotes ? ' · Notes attached' : ''
+                        }`
+                      : 'Lyria / Sonic Direction · Omitted'
                   }
                   onClick={() =>
                     setActiveStudioInstrumentPanel((prev) => (prev === 'sonic' ? null : 'sonic'))
@@ -2990,7 +3165,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   title={`Editorial Layout · ${
                     EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name ||
                     'Asymmetric Monograph'
-                  } · ${editionPresentation.readingMode === 'spread' ? 'Spread / Flip' : 'Scroll'}`}
+                  } · ${editionPresentation.readingMode === 'spread' ? 'Spread / Lightbox' : 'Scroll'}`}
                   onClick={() =>
                     setActiveStudioInstrumentPanel((prev) => (prev === 'layout' ? null : 'layout'))
                   }
@@ -3003,27 +3178,23 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   <LayoutTemplate size={16} />
                 </button>
 
-                {/* 3. Brand Likeness Icon Trigger */}
+                {/* 3. Aesthetic Calibration Icon Trigger (Personal Tailor + Brand Likeness) */}
                 <button
                   type="button"
                   data-testid="studio-brand-likeness-icon-toggle"
-                  aria-label="Brand Likeness"
+                  aria-label="Aesthetic Calibration (Personal Tailor & Brand Likeness)"
                   aria-expanded={activeStudioInstrumentPanel === 'brand'}
                   aria-pressed={activeStudioInstrumentPanel === 'brand'}
-                  title={
-                    brandLikenessState.enabled
-                      ? `Brand Likeness · ON · ${brandLikenessState.overlay?.brandName || 'House Identity'}`
-                      : rawModeActive
-                      ? 'Brand Likeness · Bypassed (Raw)'
-                      : 'Brand Likeness · Personal Only'
-                  }
+                  title={`Aesthetic Calibration · ${aestheticCalibrationSummary.label}`}
                   onClick={() =>
                     setActiveStudioInstrumentPanel((prev) => (prev === 'brand' ? null : 'brand'))
                   }
                   className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 ${
                     activeStudioInstrumentPanel === 'brand'
                       ? 'bg-[#109E6C] text-white border-[#109E6C]'
-                      : brandLikenessState.enabled
+                      : aestheticCalibrationSummary.mode === 'dual' ||
+                        aestheticCalibrationSummary.mode === 'brand_only' ||
+                        aestheticCalibrationSummary.mode === 'personal_only'
                       ? 'bg-[#E6F7F0]/55 dark:bg-emerald-950/30 border-[#109E6C]/60 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C]'
                       : 'bg-[#FAF8F5] dark:bg-stone-900 border-nous-border text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/60'
                   }`}
@@ -3036,7 +3207,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               <div className="min-w-0 flex items-center justify-end gap-1.5 font-mono text-[10px] text-nous-subtle truncate">
                 {activeStudioInstrumentPanel === 'sonic' ? (
                   <span className="text-[#0D7A53] dark:text-emerald-300 font-medium truncate">
-                    Sonic Colophon
+                    Lyria / Sonic Direction
                   </span>
                 ) : activeStudioInstrumentPanel === 'layout' ? (
                   <span className="text-[#0D7A53] dark:text-emerald-300 font-medium truncate">
@@ -3044,22 +3215,26 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   </span>
                 ) : activeStudioInstrumentPanel === 'brand' ? (
                   <span className="text-[#0D7A53] dark:text-emerald-300 font-medium truncate">
-                    Brand Likeness
+                    Aesthetic Calibration · {aestheticCalibrationSummary.shortLabel}
                   </span>
                 ) : (
                   <span className="truncate">
-                    {editionSonicSpec ? `${editionSonicSpec.registrationCode} · ` : ''}
-                    {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name ||
-                      'Asymmetric Monograph'}
-                    {brandLikenessState.enabled
-                      ? ` · ${brandLikenessState.overlay?.brandName || 'Brand On'}`
+                    {editionSonicSpec
+                      ? `${
+                          editionSonicSpec.sourceMode === 'query_curated'
+                            ? 'Lyria Auto'
+                            : editionSonicSpec.registrationCode
+                        } · `
                       : ''}
+                    {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name ||
+                      'Asymmetric Monograph'}{' '}
+                    · {aestheticCalibrationSummary.shortLabel}
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Expandable Panel Drawer for Selected Icon */}
+            {/* Expandable Panel Drawer for Selected Instrument */}
             {activeStudioInstrumentPanel === 'sonic' && (
               <div
                 data-testid="studio-sonic-colophon-panel"
@@ -3067,6 +3242,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               >
                 <SonicSignatureTailorControl
                   userId={user?.uid || 'guest'}
+                  queryPremise={input}
                   compact={true}
                   embedded={true}
                   onChangeSonicSpec={setEditionSonicSpec}
@@ -3088,7 +3264,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     <span className="font-mono text-[10px] text-nous-subtle block truncate mt-0.5">
                       {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name ||
                         'Asymmetric Monograph'}{' '}
-                      · {editionPresentation.readingMode === 'spread' ? 'Spread / Flip' : 'Scroll'}
+                      · {editionPresentation.readingMode === 'spread' ? 'Spread / Lightbox' : 'Scroll'}
                     </span>
                   </div>
                   <button
@@ -3117,7 +3293,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               <div
                 data-testid="studio-brand-likeness-panel"
                 className={`rounded-2xl border p-4 space-y-3 transition-colors animate-in fade-in duration-150 ${
-                  brandLikenessState.enabled
+                  aestheticCalibrationSummary.mode === 'dual' ||
+                  aestheticCalibrationSummary.mode === 'brand_only' ||
+                  aestheticCalibrationSummary.mode === 'personal_only'
                     ? 'border-[#109E6C]/60 bg-[#E6F7F0]/35 dark:bg-emerald-950/25'
                     : 'border-nous-border bg-[#FAF8F5]/90 dark:bg-stone-900/75'
                 }`}
@@ -3125,42 +3303,80 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <span className="font-serif italic text-base text-nous-text font-medium block">
-                      Brand Likeness
+                      Aesthetic Calibration
                     </span>
-                    <span className="font-mono text-[10px] text-nous-subtle block truncate mt-0.5">
-                      {brandLikenessState.enabled
-                        ? `${brandLikenessState.overlay?.brandName || 'House Identity'} · Overlay Active`
-                        : rawModeActive
-                        ? 'Bypassed while Raw Mode is active'
-                        : 'Personal Taste Default · Overlay Off'}
+                    <span
+                      data-testid="studio-calibration-mode-readout"
+                      className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 font-semibold block truncate mt-0.5"
+                    >
+                      {aestheticCalibrationSummary.label}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setActiveStudioInstrumentPanel(null)}
-                    aria-label="Close Brand Likeness panel"
+                    aria-label="Close Aesthetic Calibration panel"
                     className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer shrink-0"
                   >
                     <X size={15} />
                   </button>
                 </div>
 
-                <div className="pt-2.5 border-t border-nous-border/70 flex flex-wrap items-center justify-between gap-3">
-                  <p className="font-sans text-xs text-nous-subtle max-w-md leading-relaxed">
-                    Toggle your house identity overlay on to enforce brand palette, typography
-                    cadence, and editorial voice for this Studio run.
-                  </p>
+                {/* Dual-source independent conditioning switches */}
+                <div className="pt-2.5 border-t border-nous-border/70 grid sm:grid-cols-2 gap-2.5">
+                  {/* Source 1: Personal Tailor */}
+                  <div className="p-3 rounded-xl bg-white/90 dark:bg-stone-900/90 border border-nous-border flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="font-serif text-sm font-semibold text-nous-text block">
+                        Personal Tailor
+                      </span>
+                      <span className="font-sans text-[11px] text-nous-subtle leading-snug block mt-0.5">
+                        {rawModeActive
+                          ? 'Bypassed in Raw Mode'
+                          : tailorGuideState.enabled
+                          ? activeApprovedProofCode
+                            ? `Unified profile active (${activeApprovedProofCode})`
+                            : 'Unified personal calibration active'
+                          : 'Off — personal taste excluded'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={tailorGuideState.enabled && !rawModeActive}
+                      aria-label="Toggle Personal Tailor calibration in Studio"
+                      data-testid="studio-personal-tailor-toggle"
+                      disabled={rawModeActive}
+                      onClick={() =>
+                        updateTailorGuideState((prev) => ({
+                          ...prev,
+                          enabled: !prev.enabled,
+                        }))
+                      }
+                      className={`px-3 py-1.5 rounded-lg border font-mono text-[10px] font-bold uppercase tracking-[0.16em] transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${
+                        tailorGuideState.enabled && !rawModeActive
+                          ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                          : 'bg-[#FAF8F5] dark:bg-zinc-800 border-nous-border text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      {tailorGuideState.enabled && !rawModeActive ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    {onOpenTailor && (
-                      <button
-                        type="button"
-                        onClick={onOpenTailor}
-                        className="px-3 py-1.5 rounded-lg border border-nous-border bg-nous-surface font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-nous-text/40 transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        Edit in Tailor
-                      </button>
-                    )}
+                  {/* Source 2: Brand Likeness */}
+                  <div className="p-3 rounded-xl bg-white/90 dark:bg-stone-900/90 border border-nous-border flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="font-serif text-sm font-semibold text-nous-text block truncate">
+                        Brand Likeness · {resolvedBrandIdentity.brandName || 'House'}
+                      </span>
+                      <span className="font-sans text-[11px] text-nous-subtle leading-snug block mt-0.5">
+                        {rawModeActive
+                          ? 'Bypassed in Raw Mode'
+                          : brandLikenessState.enabled
+                          ? 'House typography, swatches & mandatory rules active'
+                          : 'Off — organizational rules excluded'}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       role="switch"
@@ -3174,14 +3390,42 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                           applyBrandLikeness: !prev.applyBrandLikeness,
                         }))
                       }
-                      className={`px-3.5 py-1.5 rounded-lg border font-mono text-[10px] font-bold uppercase tracking-[0.16em] transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap ${
+                      className={`px-3 py-1.5 rounded-lg border font-mono text-[10px] font-bold uppercase tracking-[0.16em] transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${
                         brandLikenessState.enabled
                           ? 'bg-[#109E6C] text-white border-[#109E6C]'
-                          : 'bg-white dark:bg-zinc-800 border-nous-border text-nous-subtle hover:text-nous-text'
+                          : 'bg-[#FAF8F5] dark:bg-zinc-800 border-nous-border text-nous-subtle hover:text-nous-text'
                       }`}
                     >
                       {brandLikenessState.enabled ? 'ON' : 'OFF'}
                     </button>
+                  </div>
+                </div>
+
+                {/* Precedence & Conditioning Guidance */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-left">
+                  <p className="font-sans text-[11px] text-nous-subtle leading-relaxed flex-1 min-w-[200px]">
+                    {aestheticCalibrationSummary.description}
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveStudioInstrumentPanel(null);
+                        setActiveContextPanel('dna');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-nous-border bg-white/80 dark:bg-stone-800 font-mono text-[10px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Tailor Panel
+                    </button>
+                    {onOpenTailor && (
+                      <button
+                        type="button"
+                        onClick={onOpenTailor}
+                        className="px-2.5 py-1.5 rounded-lg border border-nous-border bg-nous-surface font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-nous-text/40 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Edit in Tailor
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -3214,7 +3458,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       </p>
                     </div>
                     <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300 shrink-0">
-                      Overlay Active
+                      {tailorGuideState.enabled ? 'Dual Calibration' : 'Brand Only'}
                     </span>
                   </div>
                 )}
@@ -3240,6 +3484,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
+                  setIsAttachmentMenuOpen(false);
                   setIsAddressMenuOpen(false);
                   setIsTagMenuOpen(false);
                   setIsStarTagTrayOpen(false);
@@ -3252,61 +3497,82 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             />
           </div>
 
-          {/* @ ADDRESSING AUTOCOMPLETE POPOVER */}
+          {/* @ ADDRESSING AUTOCOMPLETE POPOVER — Canonical Entities + Ascension Drawer Visual Linking */}
           {(isAddressMenuOpen || (trailingAtQuery !== null && dismissedAutocompleteInput !== input)) && (
             <div
               role="region"
-              aria-label="@ Addressing Picker"
+              aria-label="@ Canonical Entity Mentions"
               data-testid="studio-address-picker"
               className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-3.5 space-y-2.5 shadow-md mb-4"
             >
-              <div className="flex items-center justify-between gap-2 border-b border-nous-border/60 pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/60 pb-2">
                 <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#0D7A53]">
-                  @ Address Specimen, Anchor, or Project
+                  @ Reference Canonical Entity (No Duplication)
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAddressMenuOpen(false);
-                    setDismissedAutocompleteInput(input);
-                  }}
-                  aria-label="Close @ Addressing Picker"
-                  className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
-                >
-                  <X size={12} />
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="studio-at-open-ascension-btn"
+                    onClick={() => {
+                      setIsAddressMenuOpen(false);
+                      setIsAscensionDrawerOpen(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#109E6C]/15 border border-[#109E6C]/35 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white transition-colors cursor-pointer"
+                  >
+                    Ascension Visual Drawer
+                    {ascensionSelections.length > 0 ? ` (${ascensionSelections.length})` : ''} →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAddressMenuOpen(false);
+                      setDismissedAutocompleteInput(input);
+                    }}
+                    aria-label="Close @ Addressing Picker"
+                    className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
               </div>
-              <div className="grid sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto">
+              <div className="grid sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto">
                 {addressCandidates.map((cand) => (
                   <button
                     key={`${cand.kind}_${cand.id}`}
                     type="button"
                     onClick={() => handleInsertAtToken(cand.token, cand.id, cand.kind)}
-                    className="p-2.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] text-left cursor-pointer"
+                    className="p-2.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] text-left cursor-pointer flex items-center justify-between gap-2"
                   >
-                    <span className="font-mono text-[10px] font-bold text-[#0D7A53] block truncate">
-                      {cand.token}
-                    </span>
-                    <span className="font-serif text-xs text-nous-text block truncate">
-                      {cand.title} · {cand.kind}
-                    </span>
+                    <div className="min-w-0">
+                      <span className="font-mono text-[10px] font-bold text-[#0D7A53] block truncate">
+                        {cand.token}
+                      </span>
+                      <span className="font-serif text-xs text-nous-text block truncate">
+                        {cand.title} · {cand.kind}
+                      </span>
+                    </div>
+                    {cand.hasVisual && (
+                      <span className="font-mono text-[8.5px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 shrink-0">
+                        Visual
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
             </div>
           )}
 
-          {/* # TAGS POPOVER */}
+          {/* # SEMANTIC TAGS POPOVER — Explicit User Tags vs Account Tags vs Inferred Associations */}
           {(isTagMenuOpen || (trailingHashQuery !== null && dismissedAutocompleteInput !== input)) && (
             <div
               role="region"
-              aria-label="# Thematic Tag Picker"
+              aria-label="# Semantic Tag Associations"
               data-testid="studio-tag-picker"
-              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-3.5 space-y-2.5 shadow-md mb-4"
+              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-3.5 space-y-3 shadow-md mb-4"
             >
               <div className="flex items-center justify-between gap-2 border-b border-nous-border/60 pb-2">
                 <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#0D7A53]">
-                  # Assign Thematic Tags & Motifs
+                  # Semantic Tags & Associations
                 </span>
                 <button
                   type="button"
@@ -3331,7 +3597,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       handleInsertHashTag(customTagInput.trim());
                     }
                   }}
-                  placeholder="Add #tag (press Enter)..."
+                  placeholder="Create emergent user #tag (press Enter)..."
                   className="flex-1 px-3 py-1.5 rounded-lg bg-white dark:bg-stone-800 border border-nous-border font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
                 <button
@@ -3340,22 +3606,193 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   onClick={() => handleInsertHashTag(customTagInput.trim())}
                   className="px-3 py-1.5 rounded-lg bg-[#109E6C] text-white font-mono text-[10px] uppercase font-bold disabled:opacity-40 cursor-pointer"
                 >
-                  Add
+                  Add Tag
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {defaultTopicMotifs
-                  .filter((t) => !trailingHashQuery || t.includes(trailingHashQuery))
-                  .map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => handleInsertHashTag(tag)}
-                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] font-mono text-[10px] text-nous-text cursor-pointer"
-                    >
-                      {tag}
-                    </button>
-                  ))}
+
+              {/* Explicit User Tags assigned to this draft */}
+              {customTopicTags.length > 0 && (
+                <div className="space-y-1">
+                  <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] font-semibold block">
+                    Explicit User Tags (Assigned)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {customTopicTags.map((tag) => (
+                      <span
+                        key={`user_${tag}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#109E6C]/15 border border-[#109E6C]/40 font-mono text-[10px] font-semibold text-[#0D7A53] dark:text-emerald-300"
+                      >
+                        <span>{tag}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove user tag ${tag}`}
+                          onClick={() =>
+                            setCustomTopicTags((prev) => prev.filter((t) => t !== tag))
+                          }
+                          className="hover:text-red-600 cursor-pointer"
+                        >
+                          <X size={10} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Account-Level & Curatorial Reusable Tags */}
+              <div className="space-y-1">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle block">
+                  Account & Archive Tags
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {Array.from(new Set([...accountSemanticTags, ...defaultTopicMotifs]))
+                    .filter((t) => !trailingHashQuery || t.includes(trailingHashQuery))
+                    .slice(0, 12)
+                    .map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => handleInsertHashTag(tag)}
+                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] font-mono text-[10px] text-nous-text cursor-pointer"
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              {/* Machine-Inferred Semantic Associations (Distinct from Explicit User Tags) */}
+              {inferredSemanticSuggestions.length > 0 && (
+                <div
+                  data-testid="studio-inferred-semantic-tags"
+                  className="pt-2 border-t border-nous-border/50 space-y-1"
+                >
+                  <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle block">
+                    Inferred Associations (Machine-Suggested · Click to promote to user tag)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {inferredSemanticSuggestions.map((tag) => (
+                      <button
+                        key={`inferred_${tag}`}
+                        type="button"
+                        onClick={() => handleInsertHashTag(tag)}
+                        className="px-2.5 py-1 rounded-lg bg-transparent border border-dashed border-nous-border hover:border-[#109E6C] font-mono text-[10px] italic text-nous-subtle hover:text-nous-text cursor-pointer"
+                      >
+                        + {tag}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* LIGHTWEIGHT + EXTERNAL MATERIAL ATTACHMENT POPOVER (Replaces heavy default modal) */}
+          {isAttachmentMenuOpen && (
+            <div
+              role="region"
+              aria-label="External Material Attachment"
+              data-testid="studio-attachment-popover"
+              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-3.5 space-y-2.5 shadow-md mb-4 animate-in fade-in duration-150"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-nous-border/60 pb-2">
+                <div>
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#0D7A53] block">
+                    + Attach Material
+                  </span>
+                  <span className="font-sans text-[11px] text-nous-subtle">
+                    Images, SVGs, PDFs, documents, audio, video, or links — auto-classified by Common Aperture.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAttachmentMenuOpen(false)}
+                  aria-label="Close attachment menu"
+                  className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="studio-attach-native-files-btn"
+                  onClick={() => {
+                    setIsAttachmentMenuOpen(false);
+                    mediaInputRef.current?.click();
+                  }}
+                  className="p-3 rounded-xl bg-white dark:bg-stone-800 border border-[#109E6C]/45 hover:border-[#109E6C] text-left cursor-pointer flex items-start gap-2.5"
+                >
+                  <Upload size={15} className="text-[#109E6C] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <span className="font-mono text-[10.5px] font-bold text-nous-text block">
+                      Upload Files…
+                    </span>
+                    <span className="font-sans text-[11px] text-nous-subtle block">
+                      Native OS picker (images, PDF, SVG, docs, audio, video)
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="studio-attach-link-btn"
+                  onClick={() => {
+                    setIsAttachmentMenuOpen(false);
+                    handleOpenLinkModal();
+                  }}
+                  className="p-3 rounded-xl bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] text-left cursor-pointer flex items-start gap-2.5"
+                >
+                  <Globe size={15} className="text-[#0D7A53] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <span className="font-mono text-[10.5px] font-bold text-nous-text block">
+                      Attach Web Link / URL
+                    </span>
+                    <span className="font-sans text-[11px] text-nous-subtle block">
+                      Pin URL with OpenGraph preview metadata
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="studio-attach-ascension-btn"
+                  onClick={() => {
+                    setIsAttachmentMenuOpen(false);
+                    setIsAscensionDrawerOpen(true);
+                  }}
+                  className="p-3 rounded-xl bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] text-left cursor-pointer flex items-start gap-2.5"
+                >
+                  <Layers size={15} className="text-[#0D7A53] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <span className="font-mono text-[10.5px] font-bold text-nous-text block">
+                      Ascension Visual Drawer
+                    </span>
+                    <span className="font-sans text-[11px] text-nous-subtle block">
+                      Link canonical visual references for image generation
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="studio-attach-advanced-aperture-btn"
+                  onClick={() => {
+                    setIsAttachmentMenuOpen(false);
+                    setIsUniversalAttachmentOpen(true);
+                  }}
+                  className="p-3 rounded-xl bg-white/70 dark:bg-stone-800/70 border border-dashed border-nous-border hover:border-[#109E6C] text-left cursor-pointer flex items-start gap-2.5"
+                >
+                  <FileText size={15} className="text-nous-subtle shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <span className="font-mono text-[10.5px] font-bold text-nous-text block">
+                      Advanced Aperture Intake…
+                    </span>
+                    <span className="font-sans text-[11px] text-nous-subtle block">
+                      Optional full chamber category intake modal
+                    </span>
+                  </div>
+                </button>
               </div>
             </div>
           )}
@@ -3447,74 +3884,93 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             data-testid="studio-primary-toolbar"
             className="relative flex flex-wrap items-center justify-between gap-2.5 border-t border-nous-border/50 pt-3.5 pb-2.5"
           >
-            {/* Composition & Input Controls */}
+            {/* Composition & Input Controls (5 Direct Actions + Reset) */}
             <div className="flex flex-wrap items-center gap-1.5">
-              {/* + Media Attachment Drawer */}
+              {/* 1. + External Material Attachment */}
               <button
                 type="button"
-                onClick={() => setIsUniversalAttachmentOpen(true)}
-                title="Add images, links, files, or references"
-                aria-label="Add to composition"
-                className="h-8 px-2.5 rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 flex items-center gap-1 font-mono text-[10px] font-medium text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+                data-testid="studio-toolbar-attach-btn"
+                onClick={() => {
+                  setIsAttachmentMenuOpen((prev) => !prev);
+                  setIsAddressMenuOpen(false);
+                  setIsTagMenuOpen(false);
+                }}
+                aria-expanded={isAttachmentMenuOpen}
+                title="Attach external files, PDFs, SVGs, audio, video, or URLs"
+                aria-label="Attach external material"
+                className={`h-8 px-2.5 rounded-lg border flex items-center gap-1 font-mono text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  isAttachmentMenuOpen
+                    ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                    : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-text hover:border-[#109E6C]'
+                }`}
               >
                 <Plus size={13} />
-                <span className="hidden sm:inline">Media</span>
+                <span className="hidden sm:inline">Attach</span>
                 {studioMediaItems.length > 0 && (
-                  <span className="ml-0.5 text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                  <span
+                    className={`ml-0.5 font-semibold ${
+                      isAttachmentMenuOpen ? 'text-white' : 'text-[#0D7A53] dark:text-emerald-300'
+                    }`}
+                  >
                     ({studioMediaItems.length})
                   </span>
                 )}
               </button>
 
-              {/* Camera Capture */}
+              {/* 2. Camera — Direct Image Capture */}
               <button
                 type="button"
-                onClick={() => setActiveContextPanel('camera')}
-                title="Camera capture"
-                aria-label="Capture visual specimen"
+                data-testid="studio-toolbar-camera-btn"
+                onClick={() => {
+                  setIsAttachmentMenuOpen(false);
+                  setActiveContextPanel('camera');
+                }}
+                title="Direct camera capture"
+                aria-label="Direct camera capture"
                 className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
               >
                 <Camera size={15} />
               </button>
 
-              {/* Voice Dictation & Audio Recording */}
+              {/* 3. Microphone — Single-Session Voice Recorder (Transcribe & Translate) */}
               <button
                 type="button"
+                data-testid="studio-toolbar-mic-btn"
                 onClick={handleMicTap}
-                onMouseDown={handleMicMouseDown}
-                onMouseUp={handleMicMouseUp}
-                onTouchStart={handleMicMouseDown}
-                onTouchEnd={handleMicMouseUp}
                 title={
-                  isDictating
-                    ? 'Stop dictation'
-                    : isVoiceRecorderOpen
-                    ? 'Stop audio recording'
-                    : 'Tap to dictate · Hold to record audio'
+                  isVoiceRecorderOpen
+                    ? 'Close voice recorder'
+                    : 'Voice dictation — record, transcribe, and optionally translate'
                 }
-                aria-label={isDictating ? 'Stop speech dictation' : 'Start speech dictation or record voice note'}
+                aria-label={
+                  isVoiceRecorderOpen
+                    ? 'Close voice dictation recorder'
+                    : 'Open voice dictation recorder'
+                }
                 className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                  isDictating || isVoiceRecorderOpen
+                  isVoiceRecorderOpen
                     ? 'bg-red-600 text-white'
                     : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
                 }`}
               >
-                {isDictating || isVoiceRecorderOpen ? (
+                {isVoiceRecorderOpen ? (
                   <span className="text-[11px] font-bold font-mono">■</span>
                 ) : (
                   <Mic size={15} />
                 )}
               </button>
 
-              {/* @ Addressing */}
+              {/* 4. @ — Canonical Entity Mentions & Ascension Drawer Link */}
               <button
                 type="button"
+                data-testid="studio-toolbar-at-btn"
                 onClick={() => {
                   setIsAddressMenuOpen((prev) => !prev);
                   setIsTagMenuOpen(false);
+                  setIsAttachmentMenuOpen(false);
                 }}
-                title="Reference a saved specimen, anchor, or issue (@)"
-                aria-label="Address artifact with @"
+                title="Reference canonical entity (@) or link visual assets via Ascension Drawer"
+                aria-label="Reference canonical entity with @"
                 className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                   isAddressMenuOpen
                     ? 'bg-[#109E6C] text-white'
@@ -3524,15 +3980,17 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 <AtSign size={14} />
               </button>
 
-              {/* # Tags */}
+              {/* 5. # — Semantic Tag Associations */}
               <button
                 type="button"
+                data-testid="studio-toolbar-hash-btn"
                 onClick={() => {
                   setIsTagMenuOpen((prev) => !prev);
                   setIsAddressMenuOpen(false);
+                  setIsAttachmentMenuOpen(false);
                 }}
-                title="Add thematic tag (#)"
-                aria-label="Add thematic # tag"
+                title="Add semantic tag (#)"
+                aria-label="Add semantic # tag"
                 className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                   isTagMenuOpen
                     ? 'bg-[#109E6C] text-white'
@@ -3556,7 +4014,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               )}
             </div>
 
-            {/* Effort Mode + Tone + Generate */}
+            {/* Effort Mode + Tone + Lift */}
             <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
               {/* Effort Mode Selector: Lite | Normal | Deep (Strictly decoupled from Search Grounding) */}
               <div
@@ -3599,162 +4057,265 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 <ChevronDown size={11} className="absolute right-2 top-1/2 -translate-y-1/2 text-nous-subtle pointer-events-none" />
               </div>
 
-              {/* Submit / Generate Button */}
+              {/* Lift — Editorial Review Checkpoint Button */}
               <button
                 type="button"
                 data-testid="studio-generate-submit-btn"
                 onClick={handleRequestLift}
                 disabled={isThinking}
-                title="Lift issue"
-                aria-label="Lift composition"
-                className="h-8 px-4 rounded-lg bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                title="Lift — Review assembled composition context before generating"
+                aria-label="Lift — Editorial Review Checkpoint"
+                className="min-h-[40px] px-5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
               >
                 {isThinking ? (
-                  <Loader2 size={13} className="animate-spin" />
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Composing…</span>
+                  </>
                 ) : (
-                  <span>[ |Lift| ]</span>
+                  <span>Lift</span>
                 )}
               </button>
             </div>
           </div>
 
-          {/* CALM ZERO-PILL OPTIONS STRIP */}
+          {/* ORGANIZED INSTRUMENT STRIP: REFERENCE · DIRECTION · COMPOSITION */}
           <div
             data-testid="studio-quick-access-strip"
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-3 border-t border-nous-border/40"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 pt-3.5 border-t border-nous-border/40"
           >
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-              {/* Search Grounding */}
-              <button
-                type="button"
-                data-testid="quick-access-grounding"
-                onClick={() => setActiveContextPanel('grounding')}
-                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
-                  useSearch
-                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
-                    : 'text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                <Globe size={11} />
-                <span>Search{useSearch ? ' · On' : ''}</span>
-              </button>
-
-              {/* Wardrobe & The Edit Material References */}
-              <button
-                type="button"
-                data-testid="quick-access-material-refs"
-                onClick={() => setIsMaterialRefDrawerOpen(true)}
-                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
-                  compiledMaterialContext.resolved.length > 0
-                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
-                    : 'text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                <span>
-                  Wardrobe / Edit
-                  {compiledMaterialContext.resolved.length > 0
-                    ? ` (${compiledMaterialContext.resolved.length})`
-                    : ''}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              {/* Group 1: Reference */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle/80">
+                  Reference:
                 </span>
-              </button>
+                <button
+                  type="button"
+                  data-testid="quick-access-pocket"
+                  onClick={() => setIsPocketPickerOpen(true)}
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                    activeReferenceBindings.length > 0
+                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <span>
+                    Pocket{activeReferenceBindings.length > 0 ? ` (${activeReferenceBindings.length})` : ''}
+                  </span>
+                </button>
 
-              {/* Anchors */}
-              <button
-                type="button"
-                data-testid="quick-access-anchors"
-                onClick={() => setIsAnchorsDrawerOpen(true)}
-                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
-                  activeAnchorIds.length > 0
-                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
-                    : 'text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                <span>Anchors{activeAnchorIds.length > 0 ? ` (${activeAnchorIds.length})` : ''}</span>
-              </button>
+                <button
+                  type="button"
+                  data-testid="quick-access-material-refs"
+                  onClick={() => setIsMaterialRefDrawerOpen(true)}
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                    compiledMaterialContext.resolved.length > 0
+                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <span>
+                    Wardrobe / Edit
+                    {compiledMaterialContext.resolved.length > 0
+                      ? ` (${compiledMaterialContext.resolved.length})`
+                      : ''}
+                  </span>
+                </button>
 
-              {/* Continuum */}
-              <button
-                type="button"
-                data-testid="quick-access-continuum"
-                onClick={() => setIsContinuumDrawerOpen(true)}
-                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
-                  selectedContinuumIds.length > 0
-                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
-                    : 'text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                <span>Continuum{selectedContinuumIds.length > 0 ? ` (${selectedContinuumIds.length})` : ''}</span>
-              </button>
+                <button
+                  type="button"
+                  data-testid="quick-access-anchors"
+                  onClick={() => setIsAnchorsDrawerOpen(true)}
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                    activeAnchorIds.length > 0
+                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <span>Anchors{activeAnchorIds.length > 0 ? ` (${activeAnchorIds.length})` : ''}</span>
+                </button>
 
-              {/* Look / Visual Treatments */}
-              <button
-                type="button"
-                data-testid="quick-access-treatments"
-                onClick={() => setIsTreatmentsDrawerOpen(true)}
-                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
-                  activeTreatment || accountDefaultTreatment
-                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
-                    : 'text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                <span>
-                  {activeTreatment
-                    ? activeTreatment.name
-                    : accountDefaultTreatment
-                    ? `Look · ${accountDefaultTreatment.name}`
-                    : 'Look'}
+                <button
+                  type="button"
+                  data-testid="quick-access-continuum"
+                  onClick={() => setIsContinuumDrawerOpen(true)}
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                    selectedContinuumIds.length > 0
+                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <span>Continuum{selectedContinuumIds.length > 0 ? ` (${selectedContinuumIds.length})` : ''}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="quick-access-grounding"
+                  onClick={() => setActiveContextPanel('grounding')}
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                    useSearch
+                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <Globe size={11} aria-hidden="true" />
+                  <span>Search{useSearch ? ' · On' : ''}</span>
+                </button>
+              </div>
+
+              {/* Group 2: Direction */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle/80">
+                  Direction:
                 </span>
-              </button>
+                <button
+                  type="button"
+                  data-testid="quick-access-treatments"
+                  onClick={() => setIsTreatmentsDrawerOpen(true)}
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                    activeTreatment || accountDefaultTreatment
+                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <span>
+                    {activeTreatment
+                      ? activeTreatment.name
+                      : accountDefaultTreatment
+                      ? `Look · ${accountDefaultTreatment.name}`
+                      : 'Look'}
+                  </span>
+                </button>
 
-              {/* Style / DNA */}
-              <button
-                type="button"
-                data-testid="quick-access-dna"
-                onClick={() => setActiveContextPanel('dna')}
-                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
-                  rawModeActive
-                    ? 'text-nous-subtle/60 line-through'
-                    : tailorGuideState.enabled
-                    ? 'text-nous-text hover:text-[#0D7A53]'
-                    : 'text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                <span>
-                  Style{activeApprovedProofCode ? ` · ${activeApprovedProofCode}` : ''}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  data-testid="quick-access-dna"
+                  onClick={() => setActiveContextPanel('dna')}
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                    rawModeActive
+                      ? 'text-nous-subtle/60 line-through'
+                      : aestheticCalibrationSummary.mode === 'dual' ||
+                        aestheticCalibrationSummary.mode === 'brand_only' ||
+                        aestheticCalibrationSummary.mode === 'personal_only'
+                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <span>
+                    Tailor
+                    {aestheticCalibrationSummary.mode === 'dual'
+                      ? ' · Dual'
+                      : aestheticCalibrationSummary.mode === 'brand_only'
+                      ? ' · Brand'
+                      : activeApprovedProofCode
+                      ? ` · ${activeApprovedProofCode}`
+                      : aestheticCalibrationSummary.mode === 'neither'
+                      ? ' · Off'
+                      : ''}
+                  </span>
+                </button>
 
-              {/* Lenses */}
-              <button
-                type="button"
-                data-testid="quick-access-lens"
-                onClick={() => setActiveContextPanel('lens')}
-                className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
-                  activeLenses.some((l) => l.id !== 'editorial') || activeLenses.length > 1
-                    ? 'text-[#0D7A53] dark:text-emerald-300 font-bold underline underline-offset-4'
-                    : 'text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                <span>
-                  Lenses
-                  {activeLenses.length > 1 || activeLenses.some((l) => l.id !== 'editorial')
-                    ? ` (${activeLenses.length})`
-                    : ''}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  data-testid="quick-access-lens"
+                  onClick={() => setActiveContextPanel('lens')}
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                    activeLenses.some((l) => l.id !== 'editorial') || activeLenses.length > 1
+                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <span>
+                    Lenses
+                    {activeLenses.length > 1 || activeLenses.some((l) => l.id !== 'editorial')
+                      ? ` (${activeLenses.length})`
+                      : ''}
+                  </span>
+                </button>
+              </div>
             </div>
 
-            {/* All Tools Drawer Trigger */}
+            {/* Group 3: Composition (Full Instrument Drawer) */}
             <button
               type="button"
               data-testid="studio-open-instruments-drawer-btn"
               onClick={() => setIsInstrumentDrawerOpen(true)}
-              className="font-mono text-[10px] font-semibold uppercase tracking-wider text-nous-text hover:text-[#0D7A53] flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="min-h-[34px] font-mono text-[11px] font-semibold text-nous-text hover:text-[#0D7A53] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <Sliders size={11} />
+              <Sliders size={12} aria-hidden="true" />
               <span>All Tools →</span>
             </button>
           </div>
+
+          {/* CROSS-CHAMBER CONTINUITY & PERMISSION LEDGER */}
+          {studioContinuityEntries.length > 0 && (
+            <div
+              data-testid="studio-continuity-ledger"
+              aria-label="Bound cross-chamber references"
+              className="mt-3.5 pt-3.5 border-t border-nous-border/50 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[11px] text-[#0D7A53] dark:text-emerald-400 font-medium">
+                  Bound References ({studioContinuityEntries.length}) · Private composition context
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsReceiptOpen(true)}
+                  className="font-mono text-[11px] text-nous-subtle hover:text-nous-text underline underline-offset-2 cursor-pointer"
+                >
+                  Inspect full brief →
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {studioContinuityEntries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className={`px-3 py-2 rounded-xl border text-xs flex flex-wrap items-start justify-between gap-2 ${
+                      entry.missing
+                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+                        : 'border-nous-border bg-nous-panel/70 text-nous-text'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[11px] font-semibold text-[#0D7A53] dark:text-emerald-400">
+                          {entry.originChamber}
+                        </span>
+                        <span className="text-nous-subtle">·</span>
+                        <span className="font-serif italic text-sm text-nous-text truncate max-w-[220px]">
+                          {entry.label}
+                        </span>
+                        {entry.versionLabel && (
+                          <span className="font-mono text-[10px] text-nous-subtle">
+                            {entry.versionLabel}
+                          </span>
+                        )}
+                        <span className="font-mono text-[10px] text-nous-subtle">
+                          ({entry.canonicalId})
+                        </span>
+                      </div>
+                      <p className="font-sans text-[11px] text-nous-subtle">
+                        {entry.operationLabel} · {entry.permissionLabel}
+                      </p>
+                    </div>
+                    {!entry.missing && (entry.kind === 'pocket' || entry.kind === 'scry') && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveReferenceBindings((prev) => prev.filter((b) => b.id !== entry.id))
+                        }
+                        aria-label={`Remove bound reference ${entry.label}`}
+                        className="p-1 text-nous-subtle hover:text-rose-600 cursor-pointer shrink-0"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* ACTIVE MATERIAL REFERENCES INLINE STRIP (WARDROBE & THE EDIT) */}
           {compiledMaterialContext.resolved.length > 0 && (
@@ -3838,13 +4399,222 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </section>
           </div>
 
-          {/* RIGHT COLUMN: SINGLE UNIFIED EDITION DESK CARD */}
+          {/* MOBILE CONTEXTUAL MATERIAL DESK SUMMARY (<1024px) */}
           {!isFocusMode && (
-            <aside className="lg:col-span-5 lg:sticky lg:top-20 min-w-0">
+            <div
+              data-testid="studio-mobile-desk-summary"
+              className="lg:hidden rounded-2xl bg-nous-surface paper-card border border-nous-border p-4 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <span className="font-mono text-[11px] text-nous-subtle block">
+                  Cover &amp; Material Desk
+                </span>
+                <p className="font-sans text-xs text-nous-text truncate">
+                  {customCoverTitle.trim() ? `“${customCoverTitle.trim()}” · ` : ''}
+                  {studioMediaItems.length} media · {studioContinuityEntries.length} refs
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="studio-mobile-preview-trigger"
+                  onClick={() => setIsMobilePreviewOpen(true)}
+                  className="min-h-[40px] px-3 py-1.5 rounded-full border border-[#109E6C]/45 bg-[#E6F7F0] dark:bg-emerald-950/40 font-sans text-xs font-semibold text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] cursor-pointer"
+                >
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPocketPickerOpen(true)}
+                  className="min-h-[40px] px-3 py-1.5 rounded-full border border-nous-border bg-nous-panel font-sans text-xs text-nous-text hover:border-[#109E6C] cursor-pointer"
+                >
+                  Pocket
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={isMobileDeskOpen}
+                  aria-controls="studio-material-desk-panel"
+                  onClick={() => setIsMobileDeskOpen((prev) => !prev)}
+                  className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-nous-text text-nous-base font-sans text-xs font-medium cursor-pointer"
+                >
+                  {isMobileDeskOpen ? 'Hide Desk' : 'Open Desk'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* MOBILE LIVE EDITION PREVIEW BOTTOM SHEET (<1024px) */}
+          <MobileBottomSheet
+            isOpen={isMobilePreviewOpen}
+            onClose={() => setIsMobilePreviewOpen(false)}
+            kicker="STUDIO / CURRENT EDITION"
+            title={
+              customCoverTitle.trim() ||
+              (input.trim() ? input.trim().slice(0, 42) : 'Edition No. 01')
+            }
+            testId="studio-mobile-preview-sheet"
+          >
+            <div className="flex flex-col items-center space-y-4">
+              <div className="w-full max-w-[260px] rounded-2xl bg-[#F3EFE8] dark:bg-[#1A1918] border border-nous-border/80 shadow-xs px-4 py-4 space-y-3 text-center">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle block">
+                  {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name || 'Edition Proof'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => facadeInputRef.current?.click()}
+                  className="w-full aspect-[4/3] rounded-xl overflow-hidden border border-nous-border/80 bg-[#141413]/90 dark:bg-stone-800 flex items-center justify-center relative cursor-pointer"
+                >
+                  {facadeFile ? (
+                    <img
+                      src={facadeFile.url}
+                      alt="Edition cover preview"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : studioMediaItems.find(
+                      (m) =>
+                        m.type === 'image' &&
+                        m.url &&
+                        (m.url.startsWith('data:image/') ||
+                          m.url.startsWith('blob:') ||
+                          m.url.startsWith('http'))
+                    )?.url ? (
+                    <img
+                      src={
+                        studioMediaItems.find(
+                          (m) =>
+                            m.type === 'image' &&
+                            m.url &&
+                            (m.url.startsWith('data:image/') ||
+                              m.url.startsWith('blob:') ||
+                              m.url.startsWith('http'))
+                        )!.url
+                      }
+                      alt="Lead staged plate preview"
+                      className="w-full h-full object-cover opacity-90"
+                    />
+                  ) : (
+                    <span className="text-white/80 text-2xl font-serif">{mimiIcons.specimens}</span>
+                  )}
+                  <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-black/70 text-white font-mono text-[9px] uppercase tracking-wider">
+                    {facadeFile ? 'Swap cover' : '+ Cover'}
+                  </span>
+                </button>
+                <p className="font-serif text-xs text-nous-subtle line-clamp-3 text-left leading-relaxed">
+                  {input.trim()
+                    ? input.trim()
+                    : 'Your composition premise and editorial plates assemble here before Lift.'}
+                </p>
+                <div className="flex items-center justify-between pt-2 border-t border-nous-border/50 font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                  <span>{selectedTone}</span>
+                  <span>{editionPresentation.readingMode === 'spread' ? 'Lightbox' : 'Scroll'}</span>
+                </div>
+              </div>
+              <div className="w-full flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobilePreviewOpen(false);
+                    setIsReceiptOpen(true);
+                  }}
+                  className="flex-1 min-h-[42px] px-4 py-2 rounded-full border border-nous-border bg-nous-panel font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer"
+                >
+                  Inspect Brief
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobilePreviewOpen(false);
+                    handleRequestLift();
+                  }}
+                  disabled={isThinking}
+                  className="flex-1 min-h-[42px] px-4 py-2 rounded-full bg-[#109E6C] text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Lift · Create edition
+                </button>
+              </div>
+            </div>
+          </MobileBottomSheet>
+
+          {/* RIGHT COLUMN: SINGLE UNIFIED EDITION DESK CARD (Always visible on desktop 5/12; contextual toggle on mobile) */}
+          {!isFocusMode && (
+            <aside
+              id="studio-material-desk-panel"
+              className={`${isMobileDeskOpen ? 'block' : 'hidden'} lg:block lg:col-span-5 lg:sticky lg:top-20 min-w-0`}
+            >
               <section
                 data-testid="studio-accession-worktable"
                 className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-[#121110] paper-container paper-card border border-nous-border/80 shadow-xs space-y-5"
               >
+                {/* Live Desktop Edition Preview Specimen (Editorial Cover Proof) */}
+                <div
+                  data-testid="studio-edition-preview-card"
+                  className="hidden lg:flex flex-col items-center justify-center rounded-2xl bg-[#FAF8F5] dark:bg-stone-900/60 border border-nous-border/70 px-5 py-5"
+                >
+                  <div className="w-full max-w-[240px] rounded-xl bg-[#F3EFE8] dark:bg-[#1A1918] border border-nous-border/80 shadow-xs px-4 py-4 space-y-3 text-center">
+                    <div className="space-y-0.5">
+                      <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle block">
+                        {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name || 'Edition Proof'}
+                      </span>
+                      <p className="font-serif italic text-lg text-nous-text leading-tight line-clamp-2">
+                        {customCoverTitle.trim() ||
+                          (input.trim() ? input.trim().slice(0, 42) : 'Edition No. 01')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => facadeInputRef.current?.click()}
+                      title={facadeFile ? 'Replace cover image' : 'Attach optional cover image'}
+                      className="w-full aspect-[4/3] rounded-lg overflow-hidden border border-nous-border/80 bg-[#141413]/90 dark:bg-stone-800 flex items-center justify-center relative group cursor-pointer"
+                    >
+                      {facadeFile ? (
+                        <img
+                          src={facadeFile.url}
+                          alt="Edition cover preview"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : studioMediaItems.find(
+                          (m) =>
+                            m.type === 'image' &&
+                            m.url &&
+                            (m.url.startsWith('data:image/') ||
+                              m.url.startsWith('blob:') ||
+                              m.url.startsWith('http'))
+                        )?.url ? (
+                        <img
+                          src={
+                            studioMediaItems.find(
+                              (m) =>
+                                m.type === 'image' &&
+                                m.url &&
+                                (m.url.startsWith('data:image/') ||
+                                  m.url.startsWith('blob:') ||
+                                  m.url.startsWith('http'))
+                            )!.url
+                          }
+                          alt="Lead staged plate preview"
+                          className="w-full h-full object-cover opacity-90"
+                        />
+                      ) : (
+                        <span className="text-white/80 text-2xl font-serif">{mimiIcons.specimens}</span>
+                      )}
+                      <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-black/70 text-white font-mono text-[8.5px] uppercase tracking-wider opacity-85 group-hover:opacity-100 transition-opacity">
+                        {facadeFile ? 'Swap cover' : '+ Cover'}
+                      </span>
+                    </button>
+                    <div className="space-y-1 text-left pt-0.5">
+                      <p className="font-serif text-[11px] text-nous-subtle line-clamp-2 leading-snug">
+                        {input.trim()
+                          ? input.trim()
+                          : 'Your composition premise and editorial plates assemble here before Lift.'}
+                      </p>
+                      <div className="flex items-center justify-between pt-1 border-t border-nous-border/50 font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                        <span>{selectedTone}</span>
+                        <span>{editionPresentation.readingMode === 'spread' ? 'Lightbox' : 'Scroll'}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 {/* Cover + Live Draft Summary */}
                 <div className="flex items-center gap-4">
                   <button
@@ -3852,7 +4622,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     onClick={() => facadeInputRef.current?.click()}
                     title={facadeFile ? 'Replace cover image' : 'Attach optional cover image'}
                     aria-label={facadeFile ? 'Replace Facade Cover Image' : 'Attach Facade Cover Image'}
-                    className="relative w-20 h-20 rounded-2xl bg-[#141413] dark:bg-stone-900 flex items-center justify-center shrink-0 border border-nous-border overflow-hidden group cursor-pointer hover:border-[#109E6C] transition-colors"
+                    className="lg:hidden relative w-20 h-20 rounded-2xl bg-[#141413] dark:bg-stone-900 flex items-center justify-center shrink-0 border border-nous-border overflow-hidden group cursor-pointer hover:border-[#109E6C] transition-colors"
                   >
                     {facadeFile ? (
                       <img src={facadeFile.url} alt="Issue cover facade" className="w-full h-full object-cover" />
@@ -4078,6 +4848,93 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </aside>
           )}
         </div>
+
+        {/* 3. FULL-WIDTH BOTTOM REFERENCES & CONTINUITY TRAY (Sticky mobile thumb bar + Desktop full-width tray) */}
+        {!isFocusMode && (
+          <div
+            data-testid="studio-bottom-references-tray"
+            aria-label="Staged references and edition continuity bar"
+            className="sticky bottom-3 z-30 backdrop-blur-md shadow-lg lg:static lg:z-auto lg:backdrop-blur-none lg:shadow-2xs rounded-2xl border border-nous-border/80 bg-nous-surface/95 paper-card px-3.5 sm:px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
+          >
+            <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
+              <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-nous-text shrink-0">
+                REFERENCES
+              </span>
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 min-w-0">
+                {studioMediaItems.slice(0, 5).map((item) => {
+                  const hasPreview =
+                    item.type === 'image' &&
+                    item.url &&
+                    (item.url.startsWith('data:image/') ||
+                      item.url.startsWith('blob:') ||
+                      item.url.startsWith('http'));
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setIsMediaDrawerOpen(true)}
+                      title={item.name}
+                      className="w-9 h-9 rounded-lg border border-nous-border bg-nous-base overflow-hidden flex items-center justify-center shrink-0 hover:border-[#109E6C] transition-colors cursor-pointer"
+                    >
+                      {hasPreview ? (
+                        <img src={item.url} alt={item.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="font-mono text-[10px] text-nous-subtle uppercase">
+                          {item.apertureCategory || item.type}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                {studioContinuityEntries.slice(0, 4).map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onClick={() => setIsPocketPickerOpen(true)}
+                    title={`${entry.originChamber}: ${entry.label}`}
+                    className="h-9 px-2.5 rounded-lg border border-[#109E6C]/35 bg-[#E6F7F0]/45 dark:bg-emerald-950/30 font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 truncate max-w-[140px] hover:border-[#109E6C] transition-colors cursor-pointer shrink-0"
+                  >
+                    {entry.label}
+                  </button>
+                ))}
+                {studioMediaItems.length === 0 && studioContinuityEntries.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPocketPickerOpen(true)}
+                    className="h-9 px-3 rounded-lg border border-dashed border-nous-border bg-nous-base/60 font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    + Bind from Pocket or Material Desk
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsReceiptOpen(true)}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Inspect brief
+              </button>
+              <button
+                type="button"
+                onClick={handleRequestLift}
+                disabled={isThinking}
+                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                {isThinking ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin" />
+                    <span>Composing…</span>
+                  </>
+                ) : (
+                  <span>Lift · Create edition</span>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Voice Recorder Modal (App-controlled capture + Gemini 3.5 Transcribe into Scribe with Provenance) */}
@@ -4801,7 +5658,19 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         </div>
       )}
 
-      {/* UNIVERSAL ATTACHMENT DRAWER MODAL */}
+      {/* ASCENSION VISUAL REFERENCE DRAWER MODAL (@ Visual Asset Linking) */}
+      <AscensionDrawerModal
+        isOpen={isAscensionDrawerOpen}
+        onClose={() => setIsAscensionDrawerOpen(false)}
+        uid={uid}
+        destination="zine_image_plate"
+        translationMode="translation"
+        onSelectionsChange={(nextSelections) => {
+          setAscensionSelections(nextSelections);
+        }}
+      />
+
+      {/* OPTIONAL ADVANCED APERTURE INTAKE MODAL */}
       <UniversalAttachmentDrawer
         isOpen={isUniversalAttachmentOpen}
         onClose={() => setIsUniversalAttachmentOpen(false)}
@@ -4829,11 +5698,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       <input
         type="file"
         ref={mediaInputRef}
-        accept="image/*,video/*,audio/*"
+        accept={STUDIO_APERTURE_ACCEPT_TYPES}
         multiple
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
-          files.forEach((f) => handleFileUpload(f, false));
+          if (files.length > 0) {
+            ingestFilesThroughAperture(files, 'native_picker', false);
+          }
+          e.target.value = '';
         }}
         className="hidden"
       />

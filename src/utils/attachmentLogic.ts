@@ -119,3 +119,144 @@ export function sanitizeToneSelection(tone: string, availableTones: string[]): s
   if (availableTones.includes(tone)) return tone;
   return availableTones[0] || 'CHIC';
 }
+
+export type ApertureNormalizedCategory =
+  | 'image'
+  | 'svg'
+  | 'pdf'
+  | 'document'
+  | 'audio'
+  | 'video';
+
+export interface ApertureNormalizedFile {
+  apertureCategory: ApertureNormalizedCategory;
+  /** Compatibility media bucket for existing StudioMediaItem & MediaFile pipelines. */
+  mediaType: 'image' | 'video' | 'audio';
+  resolvedMimeType: string;
+  extension: string;
+  isValid: boolean;
+  validationError?: string;
+}
+
+export const STUDIO_APERTURE_ACCEPT_TYPES =
+  'image/*,.svg,application/pdf,.pdf,.txt,.md,.doc,.docx,.csv,.json,audio/*,video/*';
+
+const MAX_STUDIO_FILE_BYTES = 35 * 1024 * 1024; // 35MB safety ceiling
+
+/**
+ * Unified Common Aperture ingestion & normalization service.
+ * Automatically classifies images, SVGs, PDFs, text/documents, audio, and video
+ * regardless of whether the file arrived via native OS picker, drag-drop, camera,
+ * voice recorder, or the optional advanced Aperture intake modal.
+ */
+export function classifyAndNormalizeApertureFile(file: {
+  name: string;
+  type?: string;
+  size?: number;
+}): ApertureNormalizedFile {
+  const cleanName = String(file.name || 'attachment').trim();
+  const extMatch = cleanName.toLowerCase().match(/\.([a-z0-9]+)$/);
+  const extension = extMatch ? extMatch[1] : '';
+  const rawMime = String(file.type || '').trim().toLowerCase();
+
+  if (typeof file.size === 'number' && file.size > MAX_STUDIO_FILE_BYTES) {
+    return {
+      apertureCategory: 'document',
+      mediaType: 'image',
+      resolvedMimeType: rawMime || 'application/octet-stream',
+      extension,
+      isValid: false,
+      validationError: `"${cleanName}" exceeds the 35 MB Studio intake limit.`,
+    };
+  }
+
+  if (rawMime === 'image/svg+xml' || extension === 'svg') {
+    return {
+      apertureCategory: 'svg',
+      mediaType: 'image',
+      resolvedMimeType: 'image/svg+xml',
+      extension: extension || 'svg',
+      isValid: true,
+    };
+  }
+
+  if (rawMime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'heic'].includes(extension)) {
+    const mime =
+      rawMime && rawMime.startsWith('image/')
+        ? rawMime
+        : extension === 'jpg' || extension === 'jpeg'
+        ? 'image/jpeg'
+        : extension === 'webp'
+        ? 'image/webp'
+        : 'image/png';
+    return {
+      apertureCategory: 'image',
+      mediaType: 'image',
+      resolvedMimeType: mime,
+      extension: extension || 'png',
+      isValid: true,
+    };
+  }
+
+  if (rawMime === 'application/pdf' || extension === 'pdf') {
+    return {
+      apertureCategory: 'pdf',
+      mediaType: 'image',
+      resolvedMimeType: 'application/pdf',
+      extension: 'pdf',
+      isValid: true,
+    };
+  }
+
+  if (rawMime.startsWith('audio/') || ['mp3', 'wav', 'm4a', 'ogg', 'webm', 'aac', 'flac'].includes(extension)) {
+    return {
+      apertureCategory: 'audio',
+      mediaType: 'audio',
+      resolvedMimeType: rawMime && rawMime.startsWith('audio/') ? rawMime : 'audio/mpeg',
+      extension: extension || 'mp3',
+      isValid: true,
+    };
+  }
+
+  if (rawMime.startsWith('video/') || ['mp4', 'mov', 'm4v', 'avi', 'mkv'].includes(extension)) {
+    return {
+      apertureCategory: 'video',
+      mediaType: 'video',
+      resolvedMimeType: rawMime && rawMime.startsWith('video/') ? rawMime : 'video/mp4',
+      extension: extension || 'mp4',
+      isValid: true,
+    };
+  }
+
+  if (
+    rawMime.startsWith('text/') ||
+    rawMime.includes('word') ||
+    rawMime.includes('json') ||
+    ['txt', 'md', 'markdown', 'doc', 'docx', 'rtf', 'csv', 'json'].includes(extension)
+  ) {
+    const mime =
+      rawMime ||
+      (extension === 'md' || extension === 'markdown'
+        ? 'text/markdown'
+        : extension === 'json'
+        ? 'application/json'
+        : extension === 'csv'
+        ? 'text/csv'
+        : 'text/plain');
+    return {
+      apertureCategory: 'document',
+      mediaType: 'image',
+      resolvedMimeType: mime,
+      extension: extension || 'txt',
+      isValid: true,
+    };
+  }
+
+  return {
+    apertureCategory: 'document',
+    mediaType: 'image',
+    resolvedMimeType: rawMime || 'application/octet-stream',
+    extension,
+    isValid: true,
+  };
+}

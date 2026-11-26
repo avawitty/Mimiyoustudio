@@ -78,11 +78,14 @@ import {
   resolveActiveApprovedProof,
   resolveVersionProofState,
 } from '../utils/proofState';
+import { describeTailorProofLifecycle } from '../utils/interiorContinuity';
 import type { EditorialProofState, SavePersistenceState } from '../types';
 import {
   Camera,
   Check,
   CheckCheck,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Copy,
   Eye,
@@ -303,6 +306,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
     return initialApproved ? 'approved' : versions.length > 0 ? 'anchored' : 'draft';
   });
   const [activeProofId, setActiveProofId] = useState<string | null>(() => versions[0]?.id || null);
+  const [loadedHistoricalProofCode, setLoadedHistoricalProofCode] = useState<string | null>(null);
+  const [activeAxisId, setActiveAxisId] = useState<string>('tailor-commencer');
+  const [isMobileProofBarCollapsed, setIsMobileProofBarCollapsed] = useState(false);
   const [savePersistenceState, setSavePersistenceState] = useState<SavePersistenceState>('saved_local');
   const [compareBaseId, setCompareBaseId] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
@@ -457,6 +463,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
   const markWorkingDraftForked = () => {
     const { nextProofState } = forkDraftFromWorkingEdit(effectiveProofState, activeProofId);
     setApprovalStatus(nextProofState);
+    setLoadedHistoricalProofCode(null);
     setSavePersistenceState('saved_local');
   };
   const handleAnchorPlate = (plateId: string, plateTitle: string) => {
@@ -475,6 +482,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
     try { saveLocalTasteVersions(next, uid); } catch { /* Full history is retained in the vault. */ }
     persistTailor.save({ ...draft, versions: next }).catch(() => {});
     setActiveProofId(newVersion.id);
+    setLoadedHistoricalProofCode(null);
     setApprovalStatus('anchored');
     setSavePersistenceState('saved_local');
     setStatusBanner(
@@ -496,6 +504,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
     await writeSavedState(uid, `tailor_version_${approvedVersion.id}`, approvedVersion, 0, true).catch(() => {});
     await persistTailor.save({ ...draft, versions: nextVersions }).catch(() => {});
     setActiveProofId(approvedVersion.id);
+    setLoadedHistoricalProofCode(null);
     recordLocalTasteDecision(
       {
         id: `dec_${Date.now()}`,
@@ -663,6 +672,29 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
 
   const persistenceCopy = describePersistenceHonesty(effectiveSaveState);
 
+  const tailorLifecycle = useMemo(
+    () =>
+      describeTailorProofLifecycle({
+        effectiveProofState,
+        activeProofCode,
+        loadedHistoricalProofCode,
+        manifestationUrl,
+      }),
+    [effectiveProofState, activeProofCode, loadedHistoricalProofCode, manifestationUrl]
+  );
+
+  useEffect(() => {
+    if (!isFontModalOpen && !showEmbedModal && !showPinterestInfoModal) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (isFontModalOpen) setIsFontModalOpen(false);
+      if (showEmbedModal) setShowEmbedModal(false);
+      if (showPinterestInfoModal) setShowPinterestInfoModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFontModalOpen, showEmbedModal, showPinterestInfoModal]);
+
   const approvedCalibration = useRef<string | null>(null);
   const calibrationKey = JSON.stringify(effectiveCalibration);
   const latestCalibrationKey = useRef(calibrationKey); latestCalibrationKey.current = calibrationKey;
@@ -676,6 +708,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
       ...prev,
       celestialProfile: nextCelestial,
     }));
+    setLoadedHistoricalProofCode(null);
     setApprovalStatus('draft');
   };
 
@@ -781,6 +814,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
       );
 
       approvedCalibration.current = calibrationKey;
+      setLoadedHistoricalProofCode(null);
       setSavePersistenceState(finalSaveState);
       setApprovalStatus(latestCalibrationKey.current === calibrationKey ? 'approved' : 'draft');
       setStatusBanner(
@@ -819,10 +853,13 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
     }
     setManifestationUrl(ver.manifestationImageUrl || '');
     setActiveProofId(ver.id);
-    const loadedState = resolveVersionProofState(ver);
-    setApprovalStatus(loadedState);
+    const loadedCode = ver.proofCode || formatProofCode(ver.versionNumber) || 'Historical';
+    // Restoring historical proofs always enters editable draft state — never silently re-approves.
+    approvedCalibration.current = null;
+    setLoadedHistoricalProofCode(loadedCode);
+    setApprovalStatus('draft');
     setStatusBanner(
-      `Loaded ${ver.proofCode || formatProofCode(ver.versionNumber) || 'proof'} (${loadedState}) into worktable. Any edits will fork into a new draft.`
+      `Loaded historical proof ${loadedCode} into working draft for review. Re-approve explicitly when ready for Studio.`
     );
   };
 
@@ -1414,11 +1451,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
       {/* Chamber Header */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-nous-border pb-6">
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2.5">
-            <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C]/30 font-mono text-[9px] font-semibold uppercase tracking-[0.2em]">
-              CHAMBER 01 · COLLECT → READ → APPROVE → APPLY
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/30 font-mono text-[9px] font-semibold uppercase tracking-[0.2em]">
+              CHAMBER 02 · FOLIO · COLLECT → READ → APPROVE → APPLY
             </span>
-            <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle">
+            <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle tabular-nums">
               VERSION {versions.length + 1}.0 WORKING STATE
             </span>
           </div>
@@ -1435,10 +1472,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
             type="button"
             onClick={() => setCompareMode(!compareMode)}
             disabled={!previousVersion}
-            className={`px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.18em] transition-all flex items-center gap-1.5 ${
+            aria-pressed={compareMode}
+            className={`min-h-[44px] px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.18em] transition-all flex items-center gap-1.5 cursor-pointer ${
               compareMode
-                ? 'bg-[#E6F7F0] text-[#0D7A53] border-[#109E6C]'
-                : 'bg-white dark:bg-zinc-900 border-nous-border text-nous-subtle hover:text-nous-text disabled:opacity-40'
+                ? 'bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 border-[#109E6C]'
+                : 'bg-nous-surface border-nous-border text-nous-subtle hover:text-nous-text disabled:opacity-40 disabled:cursor-not-allowed'
             }`}
           >
             <Layers size={12} />
@@ -1449,10 +1487,12 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
             type="button"
             onClick={() => {
               setCalibration(DEFAULT_CALIBRATION);
+              approvedCalibration.current = null;
+              setLoadedHistoricalProofCode(null);
               setApprovalStatus('draft');
-              setStatusBanner('Reset working calibration to studio defaults.');
+              setStatusBanner('Reset working calibration to studio defaults (draft).');
             }}
-            className="px-4 py-2 rounded-full border border-nous-border bg-white dark:bg-zinc-900 font-sans text-[10px] font-semibold uppercase tracking-[0.18em] text-nous-subtle hover:text-nous-text flex items-center gap-1.5"
+            className="min-h-[44px] px-4 py-2 rounded-full border border-nous-border bg-nous-surface font-sans text-[10px] font-semibold uppercase tracking-[0.18em] text-nous-subtle hover:text-nous-text flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <RotateCcw size={12} />
             <span>RESET</span>
@@ -1462,6 +1502,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
 
       {/* Quick-Jump Axis Index Strip */}
       <nav
+        data-testid="tailor-axis-nav"
         aria-label="Calibration Axes Quick Jump"
         className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1"
       >
@@ -1481,29 +1522,82 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
           { id: 'tailor-axis-08b', label: '08.5 Frequency' },
           { id: 'tailor-axis-09', label: '09 Celestial' },
           { id: 'tailor-apparatus', label: '10 Brand Likeness' },
-        ].map((ax) => (
-          <button
-            key={ax.id}
-            type="button"
-            onClick={() =>
-              document.getElementById(ax.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-            }
-            className="px-3 py-1 rounded-full bg-[#FBF9F5] dark:bg-zinc-800 border border-nous-border hover:border-[#109E6C] hover:text-[#0D7A53] font-mono text-[9px] uppercase tracking-wider text-nous-text whitespace-nowrap shrink-0 transition-colors"
-          >
-            {ax.label}
-          </button>
-        ))}
+        ].map((ax) => {
+          const isActiveAxis = activeAxisId === ax.id;
+          return (
+            <button
+              key={ax.id}
+              type="button"
+              aria-current={isActiveAxis ? 'location' : undefined}
+              onClick={() => {
+                setActiveAxisId(ax.id);
+                document.getElementById(ax.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-full border font-mono text-[9.5px] uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                isActiveAxis
+                  ? 'bg-[#E6F7F0] dark:bg-emerald-950/50 border-[#109E6C] text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                  : 'bg-nous-surface border-nous-border hover:border-[#109E6C] hover:text-[#0D7A53] text-nous-text'
+              }`}
+            >
+              {ax.label}
+            </button>
+          );
+        })}
       </nav>
 
-      <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-nous-subtle">
-        <span>{persistTailor.status}</span>
-        <button type="button" onClick={() => persistTailor.save().catch(() => {})}>Save / retry</button>
-        {!uid.startsWith('ghost_') && <button type="button" onClick={persistTailor.loadAccountVersion}>Load account version (keep draft backup)</button>}
+      {/* Folio Persistence & Proof Lifecycle Bar */}
+      <div
+        data-testid="tailor-persistence-bar"
+        role="status"
+        aria-live="polite"
+        className="paper-card rounded-2xl border border-nous-border/80 bg-nous-surface/90 px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+      >
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tabular-nums">
+            <span
+              className={`px-2.5 py-0.5 rounded-full border uppercase tracking-[0.14em] font-semibold ${
+                tailorLifecycle.stateKind === 'approved'
+                  ? 'bg-[#E6F7F0] dark:bg-emerald-950/50 border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300'
+                  : tailorLifecycle.stateKind === 'historical_review'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400/50 text-amber-800 dark:text-amber-300'
+                  : 'bg-nous-base border-nous-border text-nous-text'
+              }`}
+            >
+              {tailorLifecycle.badgeLabel}
+            </span>
+            <span className="text-nous-subtle">·</span>
+            <span className="text-nous-subtle">{persistTailor.status || persistenceCopy.label}</span>
+          </div>
+          <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+            {tailorLifecycle.detailLabel}{' '}
+            <span className="text-nous-text/80">{tailorLifecycle.downstreamScopeLabel}</span>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => persistTailor.save().catch(() => {})}
+            className="min-h-[44px] px-3.5 py-2 rounded-full border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text transition-colors cursor-pointer"
+          >
+            Save / retry
+          </button>
+          {!uid.startsWith('ghost_') && (
+            <button
+              type="button"
+              onClick={persistTailor.loadAccountVersion}
+              className="min-h-[44px] px-3.5 py-2 rounded-full border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+            >
+              Load account version (keep draft backup)
+            </button>
+          )}
+        </div>
       </div>
+
       {statusBanner && (
         <div
           role="status"
-          className="px-5 py-3.5 rounded-2xl bg-[#E6F7F0] border border-[#109E6C]/40 text-[#0D7A53] font-sans text-xs flex items-center justify-between gap-4"
+          className="px-5 py-3.5 rounded-2xl bg-[#E6F7F0] dark:bg-emerald-950/40 border border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs flex items-center justify-between gap-4"
         >
           <div className="flex items-center gap-2">
             <Check size={14} className="shrink-0" />
@@ -1511,8 +1605,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
           </div>
           <button
             type="button"
+            aria-label="Dismiss status message"
             onClick={() => setStatusBanner(null)}
-            className="text-[#0D7A53] hover:opacity-70"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[#0D7A53] dark:text-emerald-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <X size={14} />
           </button>
@@ -4390,22 +4485,28 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
 
         {/* RIGHT COLUMN (5 cols): Living Visual Manifestation + A/B Comparison + Version History */}
         <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-24">
-          <div className="porcelain-card rounded-3xl p-6 space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
+          <div
+            data-testid="tailor-illustrative-preview"
+            className="porcelain-card rounded-3xl p-6 space-y-5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
                 <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle">
                   LIVING VISUAL MANIFESTATION
                 </span>
                 <h2 className="font-serif italic text-2xl text-nous-text">
                   Style DNA Plate Preview
                 </h2>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-nous-surface border border-nous-border font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle">
+                  {tailorLifecycle.previewLabel}
+                </span>
               </div>
 
               <button
                 type="button"
                 onClick={handleRegenerateManifestation}
                 disabled={isGenerating}
-                className="px-4 py-2 rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                className="min-h-[44px] px-4 py-2 rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
               >
                 {isGenerating ? (
                   <Loader2 size={12} className="animate-spin" />
@@ -4415,6 +4516,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
                 <span>{isGenerating ? 'RENDERING...' : 'REGENERATE'}</span>
               </button>
             </div>
+
+            <p className="font-sans text-[11px] text-nous-subtle leading-relaxed bg-nous-surface/70 border border-nous-border/70 rounded-xl px-3.5 py-2.5">
+              {tailorLifecycle.previewNotice}
+            </p>
 
             {/* Single or A/B Comparison Canvas */}
             {compareMode && previousVersion ? (
@@ -4472,8 +4577,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
             <div className="space-y-2">
               <button
                 type="button"
+                aria-expanded={showPromptPreview}
                 onClick={() => setShowPromptPreview(!showPromptPreview)}
-                className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle hover:text-nous-text flex items-center gap-1.5 underline"
+                className="min-h-[44px] font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle hover:text-nous-text flex items-center gap-1.5 underline cursor-pointer"
               >
                 <Eye size={12} />
                 <span>
@@ -4484,7 +4590,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
               </button>
 
               {showPromptPreview && (
-                <div className="p-3.5 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/90 border border-nous-border font-mono text-[10px] text-nous-text leading-relaxed">
+                <div className="p-3.5 rounded-2xl bg-nous-surface border border-nous-border font-mono text-[10px] text-nous-text leading-relaxed">
                   {compiledDna.compiledPromptBlock}
                 </div>
               )}
@@ -4608,35 +4714,52 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
       </div>
 
       {/* Bottom Proof State Summary Bar & Approve / Apply Controls */}
-      <div className="fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-1.5rem)] max-w-5xl">
+      <div className="fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-1.5rem)] max-w-5xl pb-[env(safe-area-inset-bottom)]">
         <div
           data-testid="tailor-proof-status-bar"
-          className="porcelain-card rounded-3xl sm:rounded-full px-5 sm:px-7 py-3.5 bg-white/95 dark:bg-[#121110]/95 backdrop-blur-xl border border-nous-border/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg"
+          className="porcelain-card rounded-3xl sm:rounded-full px-4 sm:px-7 py-3 sm:py-3.5 bg-white/95 dark:bg-[#121110]/95 backdrop-blur-xl border border-nous-border/80 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 shadow-lg"
         >
-          <div className="space-y-0.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
-              <Sliders size={12} className="text-[#109E6C] shrink-0" />
-              <span className="font-semibold text-nous-text">
-                {effectiveProofState === 'approved'
-                  ? `${activeProofCode || 'P/01'} Approved · Usable in Studio`
-                  : effectiveProofState === 'anchored'
-                  ? `${activeProofCode || 'P/01'} Anchored · Awaiting Approval`
-                  : 'Draft · Editable Working Calibration'}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{persistenceCopy.label}</span>
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
+                <Sliders size={12} className="text-[#109E6C] shrink-0" />
+                <span className="font-semibold text-nous-text">
+                  {tailorLifecycle.badgeLabel}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{persistenceCopy.label}</span>
+              </div>
+              <p
+                className={`font-serif italic text-sm sm:text-base text-nous-text truncate max-w-xl ${
+                  isMobileProofBarCollapsed ? 'hidden sm:block' : 'block'
+                }`}
+              >
+                {compiledDna.summaryStatement}
+              </p>
             </div>
-            <p className="font-serif italic text-sm sm:text-base text-nous-text truncate max-w-xl">
-              {compiledDna.summaryStatement}
-            </p>
+
+            <button
+              type="button"
+              data-testid="tailor-mobile-bar-toggle"
+              aria-expanded={!isMobileProofBarCollapsed}
+              aria-label={isMobileProofBarCollapsed ? 'Expand proof actions' : 'Minimize proof bar'}
+              onClick={() => setIsMobileProofBarCollapsed((prev) => !prev)}
+              className="sm:hidden min-h-[40px] min-w-[40px] rounded-full border border-nous-border bg-nous-surface flex items-center justify-center text-nous-subtle hover:text-nous-text shrink-0 cursor-pointer"
+            >
+              {isMobileProofBarCollapsed ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            </button>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-auto">
+          <div
+            className={`${
+              isMobileProofBarCollapsed ? 'hidden sm:flex' : 'flex'
+            } items-center gap-2.5 shrink-0 self-end sm:self-auto`}
+          >
             <button
               type="button"
               data-testid="tailor-approve-dna-btn"
               onClick={handleApproveVersion}
-              className={`min-h-[40px] px-4 py-2 rounded-full font-sans text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-full font-sans text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                 effectiveProofState === 'approved'
                   ? 'bg-[#109E6C] text-white shadow-sm'
                   : 'bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C] hover:bg-[#109E6C] hover:text-white'
@@ -4655,7 +4778,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
             <button
               type="button"
               onClick={handleApplyToStudio}
-              className="min-h-[40px] px-4 py-2 rounded-full bg-[#141413] text-white font-sans text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-full bg-[#141413] text-white font-sans text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
             >
               <Sparkles size={13} />
               <span>Apply to Studio</span>
@@ -4664,19 +4787,31 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
         </div>
       </div>
       {isFontModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tailor-font-registry-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsFontModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
+        >
           <div className="bg-white dark:bg-[#121110] paper-card border border-nous-border/80 rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-6 shadow-xl overflow-y-auto max-h-[85vh]">
             <div className="flex items-center justify-between border-b border-nous-border pb-4">
               <div className="flex items-center gap-2">
                 <Compass size={18} className="text-[#109E6C]" />
-                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.24em] text-[#0D7A53]">
+                <span
+                  id="tailor-font-registry-title"
+                  className="font-mono text-[10px] font-bold uppercase tracking-[0.24em] text-[#0D7A53]"
+                >
                   FOUNDRY // CURATED FONT REGISTRY
                 </span>
               </div>
               <button
                 type="button"
+                aria-label="Close curated font registry"
                 onClick={() => setIsFontModalOpen(false)}
-                className="text-nous-subtle hover:text-nous-text p-1"
+                className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-nous-surface transition-colors cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -4691,10 +4826,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
                 {CURATED_FONTS.map((font) => {
                   const isAlreadyLoaded = customFonts.some((f) => f.name === font.name);
                   return (
-                    <div
+                    <button
                       key={font.name}
+                      type="button"
                       onClick={() => handleFetchCuratedFont(font.name, font.url)}
-                      className="p-4 rounded-2xl bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] flex items-center justify-between cursor-pointer transition-all group shadow-2xs"
+                      className="w-full text-left p-4 rounded-2xl bg-nous-surface border border-nous-border hover:border-[#109E6C] flex items-center justify-between cursor-pointer transition-all group shadow-2xs"
                     >
                       <div className="space-y-1">
                         <div className="flex items-center gap-2">
@@ -4723,7 +4859,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
                       <span className="font-mono text-[9px] uppercase tracking-widest text-[#0D7A53] font-bold shrink-0 ml-3">
                         FETCH & APPLY →
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -4733,7 +4869,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
               <button
                 type="button"
                 onClick={() => setIsFontModalOpen(false)}
-                className="px-5 py-2 rounded-full border border-nous-border font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text"
+                className="min-h-[44px] px-5 py-2 rounded-full border border-nous-border font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer"
               >
                 Close Registry
               </button>

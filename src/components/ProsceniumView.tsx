@@ -50,6 +50,7 @@ import {
   normalizeProsceniumTab,
   buildAndFilterCirculationFeed,
 } from '../utils/circulationVisibility';
+import { describeProsceniumExhibitionScope } from '../utils/interiorContinuity';
 import {
   Globe,
   Users,
@@ -454,7 +455,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
       <header className="border-b border-nous-border pb-6 flex flex-col md:flex-row md:items-end justify-between gap-6 relative overflow-hidden">
         <div className="space-y-2.5 min-w-0 flex-1">
           <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.26em] text-[#0D7A53] dark:text-emerald-300">
-            <span>CHAMBER 09 · FIELD GUIDE, STAGE & CIRCULATION</span>
+            <span>CHAMBER 09 · INSTITUTION · THE PROSCENIUM</span>
           </div>
 
           <div className="flex items-center gap-4">
@@ -509,11 +510,13 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
       {/* Navigation Sub-Tabs: Field Guide | The Stage | My Circulation */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-nous-border pb-4">
-        <div className="flex flex-wrap items-center gap-2">
+        <div role="tablist" aria-label="Proscenium Exhibition Views" className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'field-guide'}
             onClick={() => setActiveTab('field-guide')}
-            className={`px-4 sm:px-5 py-2.5 rounded-xl font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.18em] flex items-center gap-2 transition-all border cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.18em] flex items-center gap-2 transition-all border cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'field-guide'
                 ? 'bg-[#109E6C] text-white border-[#109E6C] font-semibold shadow-sm'
                 : 'bg-nous-surface text-nous-subtle border-nous-border hover:text-nous-text'
@@ -526,8 +529,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'stage'}
             onClick={() => setActiveTab('stage')}
-            className={`px-4 sm:px-5 py-2.5 rounded-xl font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.18em] flex items-center gap-2 transition-all border cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.18em] flex items-center gap-2 transition-all border cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'stage'
                 ? 'bg-[#109E6C] text-white border-[#109E6C] font-semibold shadow-sm'
                 : 'bg-nous-surface text-nous-subtle border-nous-border hover:text-nous-text'
@@ -539,8 +544,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'circulation'}
             onClick={() => setActiveTab('circulation')}
-            className={`px-4 sm:px-5 py-2.5 rounded-xl font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.18em] flex items-center gap-2 transition-all border cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.18em] flex items-center gap-2 transition-all border cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'circulation'
                 ? 'bg-[#109E6C] text-white border-[#109E6C] font-semibold shadow-sm'
                 : 'bg-nous-surface text-nous-subtle border-nous-border hover:text-nous-text'
@@ -560,7 +567,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
               type="button"
               aria-expanded={isPeersDrawerOpen}
               onClick={() => setIsPeersDrawerOpen((prev) => !prev)}
-              className={`px-4 py-2.5 rounded-xl font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] px-4 py-2.5 rounded-xl font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 isPeersDrawerOpen
                   ? 'bg-nous-text text-nous-base border-nous-text font-semibold'
                   : 'bg-nous-surface text-nous-text border-nous-border hover:border-nous-text'
@@ -579,7 +586,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
             <button
               type="button"
               onClick={() => setIsComposerOpen(true)}
-              className="px-4 py-2.5 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-widest flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-widest flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
             >
               <Plus size={13} />
               <span>Compose Digest</span>
@@ -587,6 +594,29 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Exhibition Provenance & Publication Access Scope Banner (Section 09) */}
+      {(() => {
+        const scope = describeProsceniumExhibitionScope(activeTab);
+        return (
+          <div
+            data-testid="proscenium-scope-banner"
+            className="rounded-2xl border border-nous-border/80 bg-nous-surface/90 px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+          >
+            <div className="space-y-1 max-w-3xl">
+              <span className="block font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                {scope.hierarchyLabel}
+              </span>
+              <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                {scope.evidenceBoundary} {scope.accessBoundary}
+              </p>
+            </div>
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle shrink-0">
+              Server-validated publication controls
+            </span>
+          </div>
+        );
+      })()}
 
       {/* =====================================================================
           TAB 0: FIELD GUIDE (Curated Foundational Editions & Authored Worlds)
@@ -995,8 +1025,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
               <button
                 key={f.id}
                 type="button"
+                aria-pressed={stageFilter === f.id}
                 onClick={() => setStageFilter(f.id)}
-                className={`px-3.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider transition-all border ${
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider transition-all border cursor-pointer ${
                   stageFilter === f.id
                     ? 'bg-[#6E1E24] text-white border-[#6E1E24] font-semibold'
                     : 'bg-nous-surface text-nous-subtle border-nous-border hover:text-nous-text'
@@ -1132,8 +1163,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                   <button
                     key={tab.id}
                     type="button"
+                    aria-pressed={circulationScope === tab.id}
                     onClick={() => setCirculationScope(tab.id)}
-                    className={`px-3.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider border transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider border transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                       circulationScope === tab.id
                         ? 'bg-[#6E1E24] text-white border-[#6E1E24] font-semibold'
                         : 'bg-nous-base text-nous-subtle border-nous-border/80 hover:text-nous-text'

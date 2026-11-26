@@ -1158,7 +1158,24 @@ const MainApp: React.FC = () => {
               />
             )}
             {viewMode === 'graph' && (
-              <TasteGraphChamber onExploreInScry={handleLaunchScryWithSeed} />
+              <TasteGraphChamber
+                onExploreInScry={handleLaunchScryWithSeed}
+                onCreateBriefInStudio={(promptText) => {
+                  try {
+                    sessionStorage.setItem(
+                      'mimi_pending_studio_prompt',
+                      JSON.stringify({ promptText, timestamp: Date.now() })
+                    );
+                  } catch {}
+                  setViewMode('studio');
+                  setAppState(AppState.IDLE);
+                  window.dispatchEvent(
+                    new CustomEvent('mimi:bridge-to-studio', {
+                      detail: { promptText },
+                    })
+                  );
+                }}
+              />
             )}
             {(viewMode === 'clique' || (viewMode as any) === 'proscenium') && (
               <ProsceniumView
@@ -1207,6 +1224,18 @@ const MainApp: React.FC = () => {
                 onComposeInStudio={() => {
                   setPocketPickerRequested(true);
                   setViewMode('studio');
+                  setAppState(AppState.IDLE);
+                }}
+                onDevelopInDarkroom={() => {
+                  setViewMode('darkroom');
+                  setAppState(AppState.IDLE);
+                }}
+                onInspectInTasteGraph={() => {
+                  setViewMode('graph');
+                  setAppState(AppState.IDLE);
+                }}
+                onCalibrateInTailor={() => {
+                  setViewMode('tailor');
                   setAppState(AppState.IDLE);
                 }}
                 onSelectZine={(z) => {

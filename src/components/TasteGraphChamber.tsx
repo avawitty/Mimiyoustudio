@@ -1,4 +1,4 @@
-import { ChamberInterior } from './ChamberInterior';
+import { ChamberInterior, MobileBottomSheet } from './ChamberInterior';
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -20,6 +20,7 @@ import {
   saveLocalTasteGraph,
 } from '../services/localArchive';
 import { filterPositiveTasteNodes } from '../utils/zineLogic';
+import { describeTasteGraphNodeSummary } from '../utils/interiorContinuity';
 import { MioApprovalGatewayModal } from './MioApprovalGatewayModal';
 import { mimiIntelligenceService } from '../services/mimiIntelligenceService';
 import {
@@ -32,6 +33,7 @@ import {
   Network,
   Plus,
   RefreshCw,
+  Search,
   Shield,
   ShieldAlert,
   Sparkles,
@@ -40,6 +42,7 @@ import {
 
 interface TasteGraphChamberProps {
   onExploreInScry?: (query: string) => void;
+  onCreateBriefInStudio?: (promptSeed: string) => void;
 }
 
 const NODE_TYPE_LABELS: Record<TasteNodeType, string> = {
@@ -99,6 +102,7 @@ const CHAMBER_LABELS: Record<string, string> = {
 
 export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
   onExploreInScry,
+  onCreateBriefInStudio,
 }) => {
   const { user, profile } = useUser();
   const { resolvedMode, currentPalette } = useTheme();
@@ -112,6 +116,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
     typeof window !== 'undefined' && (window.innerWidth < 640 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) ? 'list' : '2d'
   );
   const [isMioGatewayOpen, setIsMioGatewayOpen] = useState(false);
+  const [graphSearchQuery, setGraphSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<TasteNodeType | 'all'>('all');
   const [filterRing, setFilterRing] = useState<TasteSemanticRing | 'all'>('all');
   const [filterApproval, setFilterApproval] = useState<
@@ -120,6 +125,8 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
   const [selectedNodeId, setSelectedNodeId] = useState<string>(
     () => graph.nodes[0]?.id || 'node_style_porcelain'
   );
+  const [mobileNodeSheetOpen, setMobileNodeSheetOpen] = useState(false);
+  const evidenceReceiptRef = useRef<HTMLDivElement | null>(null);
   const [newNodeLabel, setNewNodeLabel] = useState('');
   const [newNodeType, setNewNodeType] = useState<TasteNodeType>('cultural_reference');
   const [newEdgeTargetId, setNewEdgeTargetId] = useState<string>('');
@@ -180,22 +187,24 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
   };
 
   const filteredNodes = useMemo(() => {
+    const q = graphSearchQuery.trim().toLowerCase();
     return graph.nodes.filter((n) => {
       if (filterType !== 'all' && n.nodeType !== filterType) return false;
       if (filterRing !== 'all' && resolveSemanticRing(n) !== filterRing) return false;
       if (filterApproval === 'approved') {
-        return n.approvalState === 'approved' || n.approvalState === 'applied';
+        if (!(n.approvalState === 'approved' || n.approvalState === 'applied')) return false;
+      } else if (filterApproval === 'proposed') {
+        if (n.approvalState !== 'proposed') return false;
+      } else if (filterApproval === 'rejected') {
+        if (!(n.approvalState === 'rejected' || n.nodeType === 'rejected_characteristic')) return false;
       }
-      if (filterApproval === 'proposed') return n.approvalState === 'proposed';
-      if (filterApproval === 'rejected') {
-        return (
-          n.approvalState === 'rejected' ||
-          n.nodeType === 'rejected_characteristic'
-        );
+      if (q) {
+        const hay = `${n.label} ${n.subtitle || ''} ${n.description || ''} ${n.provenanceNote || ''} ${n.sourceChamber || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [graph.nodes, filterType, filterRing, filterApproval]);
+  }, [graph.nodes, filterType, filterRing, filterApproval, graphSearchQuery]);
 
   const filteredEdges = useMemo(() => {
     const nodeIds = new Set(filteredNodes.map((n) => n.id));
@@ -683,6 +692,19 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
     );
   }, [graph.edges, selectedNode]);
 
+  const isSignedInCloudAccount = Boolean(
+    user && !user.isAnonymous && !uid.startsWith('ghost_')
+  );
+
+  const selectedNodeDescriptor = useMemo(() => {
+    if (!selectedNode) return null;
+    return describeTasteGraphNodeSummary({
+      node: selectedNode,
+      connectedEdgeCount: connectedEdges.length,
+      isSignedInCloudAccount,
+    });
+  }, [selectedNode, connectedEdges.length, isSignedInCloudAccount]);
+
   return (
     <ChamberInterior chamber="graph" className="w-full max-w-7xl mx-auto px-3 sm:px-6 md:px-12 pt-4 sm:pt-8 pb-8 sm:pb-12 space-y-4 sm:space-y-6 overflow-x-hidden">
       {/* Header */}
@@ -690,22 +712,22 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
             <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
-              CHAMBER 02 · VISUAL TASTE INTELLIGENCE
+              CHAMBER 04 · OBSERVATORY · VISUAL TASTE CARTOGRAPHY
             </span>
             <span aria-hidden="true">·</span>
             <span>
               ACCOUNT: @{profile?.handle || uid.slice(0, 8)}
             </span>
             <span aria-hidden="true">·</span>
-            <span>
-              {positiveInfluenceCount} VERIFIED POSITIVE NODES · {graph.edges.length} EDGES
+            <span className="tabular-nums">
+              {positiveInfluenceCount} APPROVED SIGNALS · {graph.edges.length} EDGES
             </span>
           </div>
           <h1 className="font-serif italic text-3xl sm:text-6xl text-nous-text tracking-tight">
             Taste Graph.
           </h1>
           <p className="font-sans text-xs text-nous-subtle max-w-2xl">
-            Live semantic constellation synchronized with your Identity Vault, Tailor calibration, Continuum zines, Saved Edits, Wardrobe pieces, Specimens, Anchors, Scry research, and Darkroom recipes.
+            Inspect and organize relationships across Identity Vault, Tailor, Continuum zines, Edits, Wardrobe, Pocket, Anchors, Scry, and Darkroom. Proposed inferences stay distinct and never steer generation until explicitly approved.
           </p>
         </div>
 
@@ -714,7 +736,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
           <button
             type="button"
             onClick={handleManualReconcile}
-            className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <RefreshCw size={12} className="text-[#109E6C]" />
             <span>Reconcile Account Signals</span>
@@ -723,31 +745,36 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
           <button
             type="button"
             onClick={() => setIsMioGatewayOpen(true)}
-            className="px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-amber-500/20"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-amber-500/20"
           >
             <Shield size={12} />
             <span>MIO Consent Gateway ({mimiIntelligenceService.getPendingProposals(uid).length})</span>
           </button>
 
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-nous-surface border border-nous-border">
+          <div
+            data-testid="taste-graph-view-switcher"
+            role="group"
+            aria-label="Taste Graph Visualization Mode"
+            className="inline-flex items-center gap-1 p-1 rounded-xl bg-nous-surface border border-nous-border"
+          >
             <button
               type="button"
-              onClick={() => setViewMode('3d')}
-              aria-pressed={viewMode === '3d'}
-              className={`px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all ${
-                viewMode === '3d'
+              onClick={() => setViewMode('list')}
+              aria-pressed={viewMode === 'list'}
+              className={`min-h-[38px] px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'list'
                   ? 'bg-[#109E6C] text-white'
                   : 'text-nous-subtle hover:text-nous-text'
               }`}
             >
-              <Network size={12} />
-              <span>3D RINGS</span>
+              <List size={12} />
+              <span>LEDGER</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode('2d')}
               aria-pressed={viewMode === '2d'}
-              className={`px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all ${
+              className={`min-h-[38px] px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all cursor-pointer ${
                 viewMode === '2d'
                   ? 'bg-[#109E6C] text-white'
                   : 'text-nous-subtle hover:text-nous-text'
@@ -758,20 +785,41 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('list')}
-              aria-pressed={viewMode === 'list'}
-              className={`px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all ${
-                viewMode === 'list'
+              onClick={() => setViewMode('3d')}
+              aria-pressed={viewMode === '3d'}
+              className={`min-h-[38px] px-3 py-1.5 rounded-lg font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === '3d'
                   ? 'bg-[#109E6C] text-white'
                   : 'text-nous-subtle hover:text-nous-text'
               }`}
             >
-              <List size={12} />
-              <span>LEDGER</span>
+              <Network size={12} />
+              <span>3D RINGS</span>
             </button>
           </div>
         </div>
       </header>
+
+      {/* Observatory Persistence & Non-WebGL Accessibility Bar */}
+      <div
+        data-testid="taste-graph-observatory-status"
+        className="paper-card rounded-2xl border border-nous-border/80 bg-nous-surface/90 px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2"
+      >
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
+          <span className="px-2.5 py-0.5 rounded-full bg-nous-base border border-nous-border text-nous-text font-semibold uppercase tracking-[0.14em]">
+            {isSignedInCloudAccount
+              ? 'Local Workspace Graph · Reconciled'
+              : 'Guest Workspace Graph · Device Local'}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            {positiveInfluenceCount} Approved · {proposedNodes.length} Proposed · {chamberSummary.boundary} Excluded
+          </span>
+        </div>
+        <p className="font-sans text-[11px] text-nous-subtle">
+          Full relationship data remains accessible in Ledger and 2D Constellation views without WebGL.
+        </p>
+      </div>
 
       {syncNotice && (
         <div
@@ -779,7 +827,12 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
           className="px-4 py-2.5 rounded-xl bg-[#E6F7F0] dark:bg-emerald-950/60 border border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] uppercase tracking-wider flex items-center justify-between"
         >
           <span>{syncNotice}</span>
-          <button type="button" onClick={() => setSyncNotice(null)}>
+          <button
+            type="button"
+            aria-label="Dismiss reconcile notice"
+            onClick={() => setSyncNotice(null)}
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+          >
             <X size={13} />
           </button>
         </div>
@@ -897,38 +950,58 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
         </div>
       )}
 
-      {/* Filter Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 rounded-2xl border border-nous-border bg-nous-surface px-3.5 sm:px-4 py-2.5 sm:py-3">
-        <div className="flex flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0 min-w-0">
-          <Filter size={13} className="text-nous-subtle shrink-0 mr-1" />
-          {(
-            [
-              { id: 'all', label: 'All' },
-              { id: 'approved', label: 'Verified' },
-              { id: 'proposed', label: `Proposed (${proposedNodes.length})` },
-              { id: 'rejected', label: 'Excluded' },
-            ] as const
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setFilterApproval(f.id)}
-              className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] transition-all whitespace-nowrap shrink-0 ${
-                filterApproval === f.id
-                  ? 'bg-[#109E6C] text-white'
-                  : 'text-nous-subtle hover:text-nous-text bg-nous-base/40 border border-transparent'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
+      {/* Unified Search Graph / Filter Relationships Utility Bar */}
+      <div
+        data-testid="taste-graph-search-bar"
+        className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3 rounded-2xl border border-nous-border bg-nous-surface px-3.5 sm:px-4 py-2.5 sm:py-3"
+      >
+        <div className="flex flex-1 flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
+          <div className="relative flex-1 min-w-[200px] max-w-md">
+            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-nous-subtle pointer-events-none" aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Search graph nodes and relationships"
+              value={graphSearchQuery}
+              onChange={(e) => setGraphSearchQuery(e.target.value)}
+              placeholder="Search graph / filter relationships…"
+              className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl bg-nous-base border border-nous-border text-xs font-sans text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-[#109E6C]"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 min-w-0">
+            <Filter size={13} className="text-nous-subtle shrink-0 mr-0.5" aria-hidden="true" />
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'approved', label: 'Verified' },
+                { id: 'proposed', label: `Proposed (${proposedNodes.length})` },
+                { id: 'rejected', label: 'Excluded' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFilterApproval(f.id)}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  filterApproval === f.id
+                    ? 'bg-[#109E6C] text-white'
+                    : 'text-nous-subtle hover:text-nous-text bg-nous-base/40 border border-transparent'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {filterRing !== 'all' && (
+          {(filterRing !== 'all' || graphSearchQuery.trim()) && (
             <button
               type="button"
-              onClick={() => setFilterRing('all')}
+              onClick={() => {
+                setFilterRing('all');
+                setGraphSearchQuery('');
+              }}
               className="px-2.5 py-1.5 rounded-lg border border-nous-border font-mono text-[9px] uppercase text-nous-subtle hover:text-nous-text whitespace-nowrap cursor-pointer"
             >
               Clear ×
@@ -940,7 +1013,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
             onChange={(e) => setFilterType(e.target.value as any)}
             className="rounded-xl bg-nous-base border border-nous-border px-3 py-1.5 font-mono text-[9.5px] sm:text-[10px] uppercase tracking-wider text-nous-text appearance-none pr-7 relative bg-[url('data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20viewBox%3D%220%200%2020%2020%22%3E%3Cpath%20stroke%3D%22currentColor%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.5%22%20d%3D%22M6%208l4%204%204-4%22%2F%3E%3C%2Fsvg%3E')] bg-[position:right_0.5rem_center] bg-[size:1.1rem_1.1rem] bg-no-repeat cursor-pointer"
           >
-            <option value="all">TYPES ({graph.nodes.length})</option>
+            <option value="all">TYPES ({filteredNodes.length})</option>
             {Object.entries(NODE_TYPE_LABELS).map(([k, label]) => (
               <option key={k} value={k}>
                 {label.toUpperCase()}
@@ -950,9 +1023,9 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
         </div>
       </div>
 
-      {/* Main Grid: Canvas/List (7 cols) + Node Provenance Inspector & Weight Breakdown (5 cols) */}
-      <div className="grid lg:grid-cols-12 gap-4 sm:gap-8 items-start">
-        <div className="lg:col-span-7 space-y-4">
+      {/* Main Grid: Dominant Graph Canvas (8 cols) + Sticky Selected Node Inspector (4 cols) */}
+      <div className="grid lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+        <div className="lg:col-span-8 space-y-4">
           {viewMode === '3d' && (
             <div className="relative h-[320px] xs:h-[380px] sm:h-[540px] rounded-3xl overflow-hidden border border-nous-border/80 bg-nous-surface shadow-xs">
               <canvas
@@ -1031,7 +1104,13 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
 
           {viewMode === '2d' && (
             <div className="rounded-3xl border border-nous-border/80 p-2 sm:p-4 h-[320px] xs:h-[380px] sm:h-[520px] relative overflow-hidden bg-nous-surface paper-card shadow-xs">
-              <svg viewBox="0 0 840 520" className="w-full h-full" preserveAspectRatio="xMidYMid meet">
+              <svg
+                viewBox="0 0 840 520"
+                role="img"
+                aria-label={`2D Taste Graph constellation showing ${filteredNodes.length} nodes and ${filteredEdges.length} relationships across 4 semantic rings`}
+                className="w-full h-full"
+                preserveAspectRatio="xMidYMid meet"
+              >
                 {/* Semantic Domain Concentric Rings */}
                 {(Object.keys(SEMANTIC_RING_META) as TasteSemanticRing[]).map(
                   (ringKey) => {
@@ -1101,6 +1180,11 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                     node.nodeType === 'rejected_characteristic' ||
                     node.approvalState === 'rejected';
                   const isProposed = node.approvalState === 'proposed';
+                  const statusLabel = isRejected
+                    ? 'Excluded'
+                    : isProposed
+                    ? 'Proposed'
+                    : 'Approved';
                   const fill = isRejected
                     ? '#DC2626'
                     : isProposed
@@ -1115,8 +1199,18 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                   return (
                     <g
                       key={node.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${node.label}, ${NODE_TYPE_LABELS[node.nodeType]}, ${statusLabel}`}
+                      aria-pressed={isSelected}
                       onClick={() => setSelectedNodeId(node.id)}
-                      className="cursor-pointer"
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setSelectedNodeId(node.id);
+                        }
+                      }}
+                      className="cursor-pointer focus:outline-none"
                     >
                       <circle
                         cx={pos.x}
@@ -1145,19 +1239,29 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
           )}
 
           {viewMode === 'list' && (
-            <div className="space-y-2.5 max-h-[480px] sm:max-h-[540px] overflow-y-auto pr-1">
+            <div
+              data-testid="taste-graph-ledger"
+              className="space-y-2.5 max-h-[480px] sm:max-h-[540px] overflow-y-auto pr-1"
+            >
               {filteredNodes.map((node) => {
                 const active = node.id === selectedNode?.id;
                 const isRejected =
                   node.nodeType === 'rejected_characteristic' ||
                   node.approvalState === 'rejected';
+                const isProposed = !isRejected && node.approvalState === 'proposed';
+                const statusText = isRejected
+                  ? 'Excluded'
+                  : isProposed
+                  ? 'Proposed'
+                  : 'Approved';
                 const ring = resolveSemanticRing(node);
                 return (
                   <button
                     key={node.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setSelectedNodeId(node.id)}
-                    className={`w-full text-left rounded-2xl border bg-nous-surface p-3.5 sm:p-4 flex items-center justify-between gap-3 sm:gap-4 transition-all cursor-pointer ${
+                    className={`min-h-[44px] w-full text-left rounded-2xl border bg-nous-surface p-3.5 sm:p-4 flex items-center justify-between gap-3 sm:gap-4 transition-all cursor-pointer ${
                       active
                         ? 'border-[#109E6C] ring-1 ring-[#109E6C]'
                         : 'border-nous-border hover:border-nous-text'
@@ -1176,6 +1280,18 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                           <span>{NODE_TYPE_LABELS[node.nodeType]}</span>
                           <span aria-hidden="true">·</span>
                           <span className="truncate">{SEMANTIC_RING_META[ring].label.split('·')[0]}</span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full border font-semibold ${
+                              isRejected
+                                ? 'border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400'
+                                : isProposed
+                                ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                : 'border-[#109E6C]/40 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300'
+                            }`}
+                          >
+                            {statusText}
+                          </span>
                         </div>
                         <h3 className="font-serif italic text-lg sm:text-xl text-nous-text truncate">
                           {node.label}
@@ -1185,7 +1301,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                         </p>
                       </div>
                     </div>
-                    <div className="text-right shrink-0 font-mono text-xs text-nous-text font-semibold">
+                    <div className="text-right shrink-0 font-mono text-xs text-nous-text font-semibold tabular-nums">
                       {node.weightBreakdown?.total ?? (node.weight || 5) * 10}%
                     </div>
                   </button>
@@ -1202,16 +1318,17 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
             <div className="flex flex-col sm:grid sm:grid-cols-3 gap-2 sm:gap-2.5">
               <input
                 type="text"
+                aria-label="New Curatorial Node Label"
                 value={newNodeLabel}
                 onChange={(e) => setNewNodeLabel(e.target.value)}
                 placeholder="Node label (e.g. Donald Judd)..."
-                className="rounded-xl bg-nous-base border border-nous-border px-3.5 py-2 sm:py-2.5 text-xs font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="min-h-[44px] rounded-xl bg-nous-base border border-nous-border px-3.5 py-2 sm:py-2.5 text-xs font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
               <select
                 aria-label="New Node Type"
                 value={newNodeType}
                 onChange={(e) => setNewNodeType(e.target.value as TasteNodeType)}
-                className="rounded-xl bg-nous-base border border-nous-border px-3 py-2 sm:py-2.5 text-[9.5px] sm:text-[10px] font-mono uppercase text-nous-text focus:outline-none focus:border-[#109E6C] cursor-pointer"
+                className="min-h-[44px] rounded-xl bg-nous-base border border-nous-border px-3 py-2 sm:py-2.5 text-[9.5px] sm:text-[10px] font-mono uppercase text-nous-text focus:outline-none focus:border-[#109E6C] cursor-pointer"
               >
                 {Object.entries(NODE_TYPE_LABELS).map(([k, label]) => (
                   <option key={k} value={k}>
@@ -1222,7 +1339,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
               <button
                 type="button"
                 onClick={handleAddManualNode}
-                className="px-4 py-2.5 sm:py-3 rounded-xl bg-[#109E6C] text-white font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-1.5 shadow-sm cursor-pointer hover:opacity-95 transition-opacity"
+                className="min-h-[44px] px-4 py-2.5 sm:py-3 rounded-xl bg-[#109E6C] text-white font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-1.5 shadow-sm cursor-pointer hover:opacity-95 transition-opacity"
               >
                 <Plus size={12} />
                 <span>ANCHOR NODE</span>
@@ -1231,42 +1348,300 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
           </div>
         </div>
 
-        {/* Right 5 Columns (Desktop) / Below Canvas (Mobile): Selected Node Inspector, Provenance, Breakdown & Relationships */}
-        <div className="lg:col-span-5 space-y-6">
-          {selectedNode && (
-            <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-xs p-4 sm:p-7 space-y-5 sm:space-y-6">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.18em] text-nous-subtle">
-                    <span>{NODE_TYPE_LABELS[selectedNode.nodeType]}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {CHAMBER_LABELS[selectedNode.sourceChamber || ''] ||
-                        selectedNode.source.toUpperCase()}
-                    </span>
-                  </div>
-                  <h2 className="font-serif italic text-2xl sm:text-3xl text-nous-text truncate">
-                    {selectedNode.label}
-                  </h2>
-                </div>
+        {/* Mobile Sticky Selected-Node Thumb Bar (<1024px) */}
+        {selectedNode && selectedNodeDescriptor && (
+          <div
+            data-testid="taste-graph-mobile-node-bar"
+            className="lg:hidden sticky bottom-3 z-30 rounded-2xl border border-[#109E6C]/45 bg-nous-surface/95 backdrop-blur-md shadow-lg px-3.5 py-2.5 flex items-center justify-between gap-3"
+          >
+            <div className="min-w-0">
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 font-semibold block">
+                SELECTED NODE
+              </span>
+              <span className="font-serif italic text-base text-nous-text truncate block">
+                {selectedNode.label}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileNodeSheetOpen(true)}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold cursor-pointer"
+              >
+                Inspect node
+              </button>
+            </div>
+          </div>
+        )}
 
-                <span
-                  className={`px-2.5 py-1 rounded-lg font-mono text-[8.5px] sm:text-[9px] font-semibold uppercase tracking-wider shrink-0 ${
-                    selectedNode.nodeType === 'rejected_characteristic' ||
-                    selectedNode.approvalState === 'rejected'
-                      ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30'
-                      : selectedNode.approvalState === 'approved' ||
-                        selectedNode.approvalState === 'applied'
-                      ? 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/40'
-                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30'
-                  }`}
-                >
-                  {selectedNode.approvalState}
+        {/* Mobile Selected-Node Bottom Sheet (<1024px) */}
+        {selectedNode && selectedNodeDescriptor && (
+          <MobileBottomSheet
+            isOpen={mobileNodeSheetOpen}
+            onClose={() => setMobileNodeSheetOpen(false)}
+            kicker={`SELECTED NODE · ${NODE_TYPE_LABELS[selectedNode.nodeType].toUpperCase()}`}
+            title={selectedNode.label}
+            testId="taste-graph-mobile-node-sheet"
+          >
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
+                <span className="px-2.5 py-0.5 rounded-full bg-nous-panel border border-nous-border text-nous-text">
+                  {selectedNodeDescriptor.approvalBadgeLabel}
+                </span>
+                <span className="text-nous-subtle">
+                  {connectedEdges.length} {connectedEdges.length === 1 ? 'connection' : 'connections'}
                 </span>
               </div>
+              {selectedNode.description && (
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  {selectedNode.description}
+                </p>
+              )}
+              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-nous-border">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileNodeSheetOpen(false);
+                    setTimeout(() => {
+                      evidenceReceiptRef.current?.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'center',
+                      });
+                    }, 80);
+                  }}
+                  className="min-h-[42px] px-3.5 py-2 rounded-full border border-nous-border bg-nous-panel text-nous-text font-sans text-xs font-semibold cursor-pointer"
+                >
+                  Inspect evidence
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileNodeSheetOpen(false);
+                    if (onCreateBriefInStudio) {
+                      onCreateBriefInStudio(
+                        `Explore ${selectedNode.label} (${NODE_TYPE_LABELS[selectedNode.nodeType]}): ${
+                          selectedNode.description || selectedNodeDescriptor.downstreamEffectLabel
+                        }`
+                      );
+                    } else {
+                      setSyncNotice(`Prepared brief note for “${selectedNode.label}”. Open Studio to compose.`);
+                    }
+                  }}
+                  className="min-h-[42px] px-3.5 py-2 rounded-full bg-[#109E6C] text-white font-sans text-xs font-semibold cursor-pointer"
+                >
+                  Create brief
+                </button>
+              </div>
+            </div>
+          </MobileBottomSheet>
+        )}
 
-              {/* Live Artifact Receipt Card */}
-              <div className="p-3.5 sm:p-4 rounded-2xl bg-nous-base border border-nous-border space-y-2.5">
+        {/* Right 4 Columns (Desktop Sticky) / Below Canvas (Mobile): Selected Node Inspector */}
+        <div className="lg:col-span-4 lg:sticky lg:top-20 space-y-6">
+          {selectedNode && selectedNodeDescriptor && (
+            <div
+              data-testid="taste-graph-inspector"
+              className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-xs p-4 sm:p-6 space-y-5"
+            >
+              {/* 01. Selected Node Identity / Type & 02. Approval State */}
+              <div className="space-y-2.5">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle block">
+                  SELECTED NODE
+                </span>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.18em] text-nous-subtle">
+                      <span>{NODE_TYPE_LABELS[selectedNode.nodeType]}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {CHAMBER_LABELS[selectedNode.sourceChamber || ''] ||
+                          selectedNode.source.toUpperCase()}
+                      </span>
+                    </div>
+                    <h2 className="font-serif italic text-2xl sm:text-3xl text-nous-text truncate">
+                      {selectedNode.label}
+                    </h2>
+                  </div>
+
+                  <span
+                    className={`px-2.5 py-1 rounded-lg font-mono text-[8.5px] sm:text-[9px] font-semibold uppercase tracking-wider shrink-0 ${
+                      selectedNodeDescriptor.approvalKind === 'excluded'
+                        ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30'
+                        : selectedNodeDescriptor.approvalKind === 'approved'
+                        ? 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/40'
+                        : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                    }`}
+                  >
+                    {selectedNodeDescriptor.approvalBadgeLabel}
+                  </span>
+                </div>
+
+                <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                  {selectedNodeDescriptor.downstreamEffectLabel}
+                </p>
+
+                {/* Primary Observatory Actions: Inspect Evidence & Create Brief */}
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    data-testid="taste-graph-inspect-evidence-btn"
+                    onClick={() =>
+                      evidenceReceiptRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                    }
+                    className="min-h-[40px] px-3 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-text hover:border-[#109E6C] font-sans text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    Inspect evidence
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="taste-graph-create-brief-btn"
+                    onClick={() => {
+                      const neighborLabels = connectedEdges
+                        .slice(0, 4)
+                        .map((e) => {
+                          const otherId =
+                            e.sourceNodeId === selectedNode.id ? e.targetNodeId : e.sourceNodeId;
+                          return graph.nodes.find((n) => n.id === otherId)?.label;
+                        })
+                        .filter(Boolean);
+                      const briefSeed = neighborLabels.length
+                        ? `Editorial brief anchored in ${selectedNode.label} (${NODE_TYPE_LABELS[selectedNode.nodeType]}), in dialogue with ${neighborLabels.join(', ')}.`
+                        : `Editorial brief anchored in ${selectedNode.label} (${NODE_TYPE_LABELS[selectedNode.nodeType]}): ${selectedNode.description}`;
+                      if (onCreateBriefInStudio) {
+                        onCreateBriefInStudio(briefSeed);
+                      } else {
+                        onExploreInScry?.(selectedNode.label);
+                      }
+                    }}
+                    className="min-h-[40px] px-3 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Create brief
+                  </button>
+                </div>
+              </div>
+
+              {/* 03. Typed Relationships + Accessible Source / Relation / Target Editor */}
+              <div
+                data-testid="taste-graph-relationship-editor"
+                className="space-y-3 pt-3.5 border-t border-nous-border"
+              >
+                <span className="block font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.2em] text-nous-subtle font-semibold">
+                  TYPED RELATIONSHIPS ({connectedEdges.length})
+                </span>
+                <div className="space-y-1.5 max-h-40 sm:max-h-48 overflow-y-auto pr-1 no-scrollbar">
+                  {connectedEdges.length === 0 ? (
+                    <p className="font-sans text-xs text-nous-subtle italic py-1">
+                      No relationships linked yet. Connect a target node below.
+                    </p>
+                  ) : (
+                    connectedEdges.map((edge) => {
+                      const otherId =
+                        edge.sourceNodeId === selectedNode.id
+                          ? edge.targetNodeId
+                          : edge.sourceNodeId;
+                      const otherNode = graph.nodes.find((n) => n.id === otherId);
+                      return (
+                        <button
+                          key={edge.id}
+                          type="button"
+                          onClick={() => otherNode && setSelectedNodeId(otherNode.id)}
+                          className="min-h-[44px] w-full text-left p-2.5 sm:p-3 rounded-2xl bg-nous-base border border-nous-border space-y-0.5 cursor-pointer hover:border-[#109E6C] transition-colors"
+                        >
+                          <div className="flex items-center justify-between text-[9.5px] sm:text-[10px] font-mono uppercase">
+                            <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold truncate mr-2">
+                              {edge.relation.replace('_', ' ')} → {otherNode?.label || otherId}
+                            </span>
+                            <span className="text-nous-subtle shrink-0">{edge.approvalState}</span>
+                          </div>
+                          <p className="font-serif italic text-xs text-nous-subtle truncate">
+                            {edge.rationale}
+                          </p>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Accessible Source -> Relation -> Target Edge Creation */}
+                <div className="p-3 rounded-2xl bg-nous-base border border-nous-border space-y-2.5">
+                  <span className="block font-mono text-[8.5px] uppercase tracking-[0.18em] text-nous-subtle">
+                    Create Relationship (Source → Relation → Target)
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="space-y-1 block">
+                      <span className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                        Source Node
+                      </span>
+                      <input
+                        type="text"
+                        readOnly
+                        aria-label="Source Node"
+                        value={selectedNode.label}
+                        className="w-full min-h-[40px] rounded-xl bg-nous-surface border border-nous-border px-3 py-1.5 text-[10px] font-mono text-nous-text truncate"
+                      />
+                    </label>
+
+                    <label className="space-y-1 block">
+                      <span className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                        Relation
+                      </span>
+                      <select
+                        aria-label="Relationship Type"
+                        value={newEdgeRelation}
+                        onChange={(e) =>
+                          setNewEdgeRelation(e.target.value as TasteEdgeRelation)
+                        }
+                        className="w-full min-h-[40px] rounded-xl bg-nous-surface border border-nous-border px-3 py-1.5 text-[10px] font-mono uppercase text-nous-text cursor-pointer"
+                      >
+                        <option value="references">references</option>
+                        <option value="resembles">resembles</option>
+                        <option value="contrasts">contrasts</option>
+                        <option value="influenced">influenced</option>
+                        <option value="appears_in">appears_in</option>
+                        <option value="derived_from">derived_from</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
+                    <label className="flex-1 space-y-1 block min-w-0">
+                      <span className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                        Target Node
+                      </span>
+                      <select
+                        aria-label="Target Node"
+                        value={newEdgeTargetId}
+                        onChange={(e) => setNewEdgeTargetId(e.target.value)}
+                        className="w-full min-h-[44px] rounded-xl bg-nous-surface border border-nous-border px-3 py-1.5 text-[10px] font-mono text-nous-text cursor-pointer truncate"
+                      >
+                        <option value="">Select target node...</option>
+                        {graph.nodes
+                          .filter((n) => n.id !== selectedNode.id)
+                          .map((n) => (
+                            <option key={n.id} value={n.id}>
+                              {n.label}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+
+                    <button
+                      type="button"
+                      disabled={!newEdgeTargetId}
+                      onClick={handleLinkToTarget}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#109E6C] text-white font-mono text-[9.5px] uppercase tracking-wider font-semibold cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Link
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* 04. Evidence: Live Artifact Provenance Receipt & Influence Weight Breakdown */}
+              <div
+                ref={evidenceReceiptRef}
+                className="p-3.5 sm:p-4 rounded-2xl bg-nous-base border border-nous-border space-y-2.5"
+              >
                 <div className="flex items-center justify-between font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.18em] text-nous-subtle">
                   <span>ARTIFACT PROVENANCE RECEIPT</span>
                   <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold truncate ml-2">
@@ -1288,13 +1663,12 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                       “{selectedNode.description}”
                     </p>
                     <p className="font-sans text-[11px] sm:text-xs text-nous-subtle">
-                      {selectedNode.provenanceNote}
+                      {selectedNode.provenanceNote || 'Origin not documented'}
                     </p>
                   </div>
                 </div>
 
-                {(selectedNode.nodeType === 'rejected_characteristic' ||
-                  selectedNode.approvalState === 'rejected') && (
+                {selectedNodeDescriptor.approvalKind === 'excluded' && (
                   <p className="font-mono text-[9.5px] text-red-600 dark:text-red-400 flex items-center gap-1.5 pt-1">
                     <ShieldAlert size={12} className="shrink-0" />
                     <span>
@@ -1304,7 +1678,6 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                 )}
               </div>
 
-              {/* Node Weight & Influence Breakdown */}
               {selectedBreakdown && (
                 <div className="p-3.5 sm:p-4 rounded-2xl bg-nous-base border border-nous-border space-y-2.5">
                   <div className="flex items-center justify-between font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.18em]">
@@ -1312,7 +1685,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                       <Layers size={11} className="text-[#109E6C]" />
                       <span>INFLUENCE WEIGHT BREAKDOWN</span>
                     </span>
-                    <span className="font-bold text-nous-text">
+                    <span className="font-bold text-nous-text tabular-nums">
                       {selectedBreakdown.total} / 100
                     </span>
                   </div>
@@ -1321,7 +1694,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                     <div className="space-y-1">
                       <div className="flex justify-between font-mono text-[8.5px] sm:text-[9px] text-nous-subtle">
                         <span>Explicit Curatorial Approval (Max 40)</span>
-                        <span className="text-nous-text font-semibold">
+                        <span className="text-nous-text font-semibold tabular-nums">
                           {selectedBreakdown.explicitApproval}/40
                         </span>
                       </div>
@@ -1338,7 +1711,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                     <div className="space-y-1">
                       <div className="flex justify-between font-mono text-[8.5px] sm:text-[9px] text-nous-subtle">
                         <span>Cross-Chamber Recurrence & Edges (Max 35)</span>
-                        <span className="text-nous-text font-semibold">
+                        <span className="text-nous-text font-semibold tabular-nums">
                           {selectedBreakdown.crossChamberRecurrence}/35
                         </span>
                       </div>
@@ -1355,7 +1728,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                     <div className="space-y-1">
                       <div className="flex justify-between font-mono text-[8.5px] sm:text-[9px] text-nous-subtle">
                         <span>Aesthetic Dossier Alignment (Max 25)</span>
-                        <span className="text-nous-text font-semibold">
+                        <span className="text-nous-text font-semibold tabular-nums">
                           {selectedBreakdown.dossierAlignment}/25
                         </span>
                       </div>
@@ -1372,118 +1745,42 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                 </div>
               )}
 
-              {/* Approve / Reject Decision Controls */}
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                <button
-                  type="button"
-                  onClick={() => handleNodeDecision(selectedNode.id, 'approved')}
-                  className={`py-2.5 px-3 sm:px-4 rounded-xl font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] sm:tracking-[0.18em] flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    selectedNode.approvalState === 'approved' ||
-                    selectedNode.approvalState === 'applied'
-                      ? 'bg-[#109E6C] text-white'
-                      : 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]'
-                  }`}
-                >
-                  <Check size={13} />
-                  <span>APPROVE NODE</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleNodeDecision(selectedNode.id, 'rejected')}
-                  className="py-2.5 px-3 sm:px-4 rounded-xl border border-red-400/50 text-red-600 dark:text-red-400 hover:bg-red-500/10 font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] sm:tracking-[0.18em] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                >
-                  <X size={13} />
-                  <span>MARK EXCLUDED</span>
-                </button>
-              </div>
-
-              {/* Connected Edges */}
-              <div className="space-y-2.5 pt-3.5 border-t border-nous-border">
-                <span className="block font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.2em] text-nous-subtle font-semibold">
-                  TYPED RELATIONSHIPS ({connectedEdges.length})
-                </span>
-                <div className="space-y-1.5 max-h-40 sm:max-h-48 overflow-y-auto pr-1 no-scrollbar">
-                  {connectedEdges.map((edge) => {
-                    const otherId =
-                      edge.sourceNodeId === selectedNode.id
-                        ? edge.targetNodeId
-                        : edge.sourceNodeId;
-                    const otherNode = graph.nodes.find((n) => n.id === otherId);
-                    return (
-                      <div
-                        key={edge.id}
-                        onClick={() => otherNode && setSelectedNodeId(otherNode.id)}
-                        className="p-2.5 sm:p-3 rounded-2xl bg-nous-base border border-nous-border space-y-0.5 cursor-pointer hover:border-[#109E6C] transition-colors"
-                      >
-                        <div className="flex items-center justify-between text-[9.5px] sm:text-[10px] font-mono uppercase">
-                          <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold truncate mr-2">
-                            {edge.relation.replace('_', ' ')} → {otherNode?.label}
-                          </span>
-                          <span className="text-nous-subtle shrink-0">{edge.approvalState}</span>
-                        </div>
-                        <p className="font-serif italic text-xs text-nous-subtle truncate">
-                          {edge.rationale}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Add Edge from Selected Node */}
-                <div className="pt-2 flex flex-col sm:flex-row gap-2">
-                  <select
-                    aria-label="Relationship Type"
-                    value={newEdgeRelation}
-                    onChange={(e) =>
-                      setNewEdgeRelation(e.target.value as TasteEdgeRelation)
-                    }
-                    className="rounded-xl bg-nous-base border border-nous-border px-3 py-1.5 text-[9.5px] font-mono uppercase text-nous-text cursor-pointer"
+              {/* 05. Supported Actions */}
+              <div className="space-y-3 pt-2 border-t border-nous-border">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleNodeDecision(selectedNode.id, 'approved')}
+                    className={`min-h-[44px] py-2.5 px-3 sm:px-4 rounded-xl font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] sm:tracking-[0.18em] flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      selectedNodeDescriptor.approvalKind === 'approved'
+                        ? 'bg-[#109E6C] text-white'
+                        : 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]'
+                    }`}
                   >
-                    <option value="references">references</option>
-                    <option value="resembles">resembles</option>
-                    <option value="contrasts">contrasts</option>
-                    <option value="influenced">influenced</option>
-                    <option value="appears_in">appears_in</option>
-                    <option value="derived_from">derived_from</option>
-                  </select>
-
-                  <select
-                    aria-label="Target Node"
-                    value={newEdgeTargetId}
-                    onChange={(e) => setNewEdgeTargetId(e.target.value)}
-                    className="flex-1 rounded-xl bg-nous-base border border-nous-border px-3 py-1.5 text-[9.5px] font-mono text-nous-text cursor-pointer truncate"
-                  >
-                    <option value="">Select target node...</option>
-                    {graph.nodes
-                      .filter((n) => n.id !== selectedNode.id)
-                      .map((n) => (
-                        <option key={n.id} value={n.id}>
-                          {n.label}
-                        </option>
-                      ))}
-                  </select>
+                    <Check size={13} />
+                    <span>APPROVE NODE</span>
+                  </button>
 
                   <button
                     type="button"
-                    onClick={handleLinkToTarget}
-                    className="px-3.5 py-1.5 rounded-xl bg-[#109E6C] text-white font-mono text-[9px] uppercase tracking-wider font-semibold cursor-pointer shrink-0"
+                    onClick={() => handleNodeDecision(selectedNode.id, 'rejected')}
+                    className="min-h-[44px] py-2.5 px-3 sm:px-4 rounded-xl border border-red-400/50 text-red-600 dark:text-red-400 hover:bg-red-500/10 font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] sm:tracking-[0.18em] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   >
-                    Link
+                    <X size={13} />
+                    <span>MARK EXCLUDED</span>
                   </button>
                 </div>
-              </div>
 
-              {/* Launch Scry Discovery from Selected Node */}
-              <button
-                type="button"
-                onClick={() => onExploreInScry?.(selectedNode.label)}
-                className="w-full py-2.5 sm:py-3 px-4 sm:px-5 rounded-xl bg-nous-text text-nous-base font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.18em] sm:tracking-[0.22em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
-              >
-                <Compass size={13} />
-                <span className="truncate">SCRY LINEAGE FOR “{selectedNode.label.slice(0, 18)}”</span>
-                <Sparkles size={12} />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onExploreInScry?.(selectedNode.label)}
+                  className="min-h-[44px] w-full py-2.5 sm:py-3 px-4 sm:px-5 rounded-xl bg-nous-text text-nous-base font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.18em] sm:tracking-[0.22em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  <Compass size={13} />
+                  <span className="truncate">SCRY LINEAGE FOR “{selectedNode.label.slice(0, 18)}”</span>
+                  <Sparkles size={12} />
+                </button>
+              </div>
             </div>
           )}
         </div>

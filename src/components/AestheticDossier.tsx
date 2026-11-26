@@ -1,4 +1,4 @@
-import { ChamberInterior } from './ChamberInterior';
+import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   AestheticDossierRecord,
@@ -38,6 +38,10 @@ import {
   setSignatureSignalApproval,
 } from '../utils/signatureCompiler';
 import { createUniversalReference } from '../utils/universalReferenceCompiler';
+import {
+  DOSSIER_FOLIO_CHAPTERS,
+  describeDossierEpistemicSummary,
+} from '../utils/interiorContinuity';
 import {
   synthesizeLinguisticSignature,
   computeDeterministicStylometry,
@@ -281,6 +285,46 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
     setLinguisticSignature(getLocalLinguisticSignature(uid));
     setLexiconRecords(getUnratifiedLexicon(uid));
   }, [uid, profile, user?.email]);
+
+  // Escape key dismissal for Dossier modal drawers
+  useEffect(() => {
+    if (!activeEvidenceModal && !showCalibrationModal && !showAddSampleDrawer) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      if (activeEvidenceModal) setActiveEvidenceModal(null);
+      else if (showCalibrationModal) setShowCalibrationModal(false);
+      else if (showAddSampleDrawer) setShowAddSampleDrawer(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeEvidenceModal, showCalibrationModal, showAddSampleDrawer]);
+
+  const excludedSignalCount = useMemo(
+    () =>
+      Object.values(signatureOverrides).filter((state) => state === 'excluded').length,
+    [signatureOverrides]
+  );
+
+  const epistemicSummary = useMemo(
+    () =>
+      describeDossierEpistemicSummary({
+        approvedSignals: compiledSignature.totalApprovedSignals,
+        proposedSignals: compiledSignature.totalProposedSignals,
+        excludedSignals: excludedSignalCount,
+        authoredBoundaries: dossier.boundaries.length,
+        snapshotCount: snapshots.length,
+        isSignedInCloudAccount,
+      }),
+    [
+      compiledSignature.totalApprovedSignals,
+      compiledSignature.totalProposedSignals,
+      excludedSignalCount,
+      dossier.boundaries.length,
+      snapshots.length,
+      isSignedInCloudAccount,
+    ]
+  );
 
   const triggerToast = (msg: string) => {
     setStatusMessage(msg);
@@ -899,23 +943,71 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
     }
   };
 
+  const dossierTabs: Array<{ id: typeof activeTab; label: string }> = [
+    { id: 'bento', label: '00. Signature Overview' },
+    {
+      id: 'audit',
+      label: `01. Evidence Audit (${dossier.accountAudit?.coverageScore ?? 100}%)`,
+    },
+    { id: 'formal', label: '02. Formal' },
+    { id: 'atmospheric', label: '03. Atmosphere' },
+    { id: 'cultural', label: '04. Lineages' },
+    { id: 'symbolic', label: '05. Motifs' },
+    { id: 'dialectics', label: '06. Dialectics' },
+    { id: 'boundaries', label: '07. Boundaries' },
+    { id: 'provenance', label: '08. Provenance' },
+    { id: 'idiolect', label: '09. Idiolect' },
+    {
+      id: 'jsonld',
+      label: `10. JSON-LD Graph${dossier.jsonLdSources?.length ? ` (${dossier.jsonLdSources.length})` : ''}`,
+    },
+    {
+      id: 'lexicon',
+      label: `11. Unratified Lexicon (${lexiconRecords.length})`,
+    },
+  ];
+
   return (
-    <ChamberInterior chamber="dossier" className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-8 pb-32 space-y-10 animate-in fade-in duration-200">
+    <ChamberInterior chamber="dossier" className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-8 pb-32 space-y-8 animate-in fade-in duration-200">
       {/* Toast Notification Banner */}
       {statusMessage && (
-        <div className="fixed bottom-6 right-6 z-50 p-4 rounded-2xl bg-[#109E6C] text-white shadow-2xl font-mono text-xs uppercase tracking-wider flex items-center gap-3 animate-in slide-in-from-bottom-2">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 p-4 rounded-2xl bg-[#109E6C] text-white shadow-2xl font-mono text-xs uppercase tracking-wider flex items-center gap-3 animate-in slide-in-from-bottom-2"
+        >
           <CheckCircle2 size={16} />
           <span>{statusMessage}</span>
         </div>
       )}
 
+      {/* Truthful Persistence & Signal State Bar */}
+      <div
+        data-testid="dossier-folio-status"
+        className="rounded-2xl bg-nous-surface/90 paper-card border border-nous-border px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-block w-2 h-2 rounded-full bg-[#109E6C] shrink-0" aria-hidden="true" />
+          <span className="font-mono text-[11px] text-nous-text font-medium">
+            {epistemicSummary.storageLabel}
+          </span>
+          <span className="text-nous-subtle" aria-hidden="true">·</span>
+          <span className="font-mono text-[11px] text-nous-subtle tabular-nums">
+            {epistemicSummary.approvedSignals} approved · {epistemicSummary.proposedSignals} proposed · {epistemicSummary.excludedSignals} excluded · {epistemicSummary.authoredBoundaries} boundaries
+          </span>
+        </div>
+        <span className="text-[11px] text-nous-subtle">
+          {epistemicSummary.permissionNotice}
+        </span>
+      </div>
+
       {/* Institutional Dossier Masthead */}
-      <header className="border-b border-nous-border pb-8 space-y-4">
+      <header className="border-b border-nous-border pb-8 space-y-5">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle">
               <span className="text-[#0D7A53] dark:text-emerald-300 font-bold">
-                CHAMBER 00 · TASTE INTELLIGENCE SPECIFICATION
+                CHAMBER 00 · FOLIO · TASTE INTELLIGENCE SPECIFICATION
               </span>
               <span aria-hidden="true">·</span>
               <span>ACCOUNT: @{profile?.handle || uid.slice(0, 8)}</span>
@@ -928,7 +1020,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               The Aesthetic Dossier.
             </h1>
             <p className="font-sans text-xs sm:text-sm text-nous-subtle max-w-3xl leading-relaxed">
-              A living, multidimensional editorial document synchronized with your Identity Vault, Tailor frequency, Celestial profile, Wardrobe, Zines, Specimens, Anchors, and Darkroom—separating what you admire from what you personally identify with.
+              A revisable editorial folio compiled from your local Identity Vault, Tailor calibration, Wardrobe, Zines, Specimens, Anchors, and Darkroom—keeping authored narrative, retrieved evidence, proposed inferences, approved preferences, and excluded signals distinct.
             </p>
           </div>
 
@@ -938,7 +1030,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               type="button"
               data-testid="dossier-header-jsonld-btn"
               onClick={() => setShowJsonLdModal(true)}
-              className="px-3.5 py-2 rounded-xl border border-[#109E6C]/50 bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-mono text-[10px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#109E6C]/50 bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-mono text-[10px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <FileJson size={13} />
               <span>
@@ -949,7 +1041,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
             <button
               type="button"
               onClick={handleManualReconcile}
-              className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-mono text-[10px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-mono text-[10px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <RefreshCw size={13} className="text-[#109E6C]" />
               <span>Reconcile</span>
@@ -958,7 +1050,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
             <button
               type="button"
               onClick={handleCreateSnapshot}
-              className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[10px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[10px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <History size={13} className="text-[#109E6C]" />
               <span>Snapshot</span>
@@ -967,7 +1059,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
             <button
               type="button"
               onClick={handlePrintDossier}
-              className="p-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text transition-colors cursor-pointer"
               title="Print / Export Dossier Folio"
               aria-label="Print dossier folio"
             >
@@ -978,10 +1070,10 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               <button
                 type="button"
                 onClick={onOpenTailor}
-                className="px-3.5 py-2 rounded-xl bg-[#109E6C] text-white hover:bg-[#0D7A53] font-mono text-[10px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0D7A53] text-white hover:opacity-95 font-mono text-[10px] font-semibold flex items-center gap-1.5 transition-opacity cursor-pointer whitespace-nowrap"
               >
                 <Sliders size={13} />
-                <span>Tailor</span>
+                <span>Open Tailor</span>
               </button>
             )}
           </div>
@@ -989,21 +1081,28 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
 
         {/* Living Core Thesis Block */}
         <div className="p-5 sm:p-6 rounded-3xl border border-nous-border/80 bg-nous-surface paper-card space-y-3 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
-              01. LIVING CORE THESIS & ORIENTATION
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle font-bold">
+                01. LIVING CORE THESIS & ORIENTATION
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-nous-base border border-nous-border font-mono text-[9.5px] text-[#0D7A53] dark:text-emerald-300">
+                Authored narrative
+              </span>
+            </div>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[9px] text-[#0D7A53] dark:text-emerald-300 font-semibold">
+              <span className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 font-semibold">
                 ACTIVE: {dossier.versionLabel.toUpperCase()}
               </span>
               <button
                 type="button"
                 onClick={() => setIsEditingStatement(!isEditingStatement)}
-                className="p-1 rounded-md text-nous-subtle hover:text-nous-text"
-                title="Edit thesis statement"
+                aria-expanded={isEditingStatement}
+                className="min-h-[44px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base text-nous-text hover:border-[#109E6C] font-mono text-[10px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                title="Edit authored thesis statement"
               >
-                <Edit3 size={13} />
+                <Edit3 size={12} />
+                <span>{isEditingStatement ? 'Close Editor' : 'Edit Thesis'}</span>
               </button>
             </div>
           </div>
@@ -1011,6 +1110,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
           {isEditingStatement ? (
             <div className="space-y-3">
               <textarea
+                aria-label="Authored aesthetic core thesis"
                 value={statementDraft}
                 onChange={(e) => setStatementDraft(e.target.value)}
                 rows={3}
@@ -1020,84 +1120,127 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                 <button
                   type="button"
                   onClick={() => setIsEditingStatement(false)}
-                  className="px-3 py-1.5 rounded-xl border border-nous-border font-mono text-[10px] uppercase text-nous-subtle"
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-nous-border font-mono text-[10px] uppercase text-nous-subtle cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleSaveStatement}
-                  className="px-4 py-1.5 rounded-xl bg-[#109E6C] text-white font-mono text-[10px] font-bold uppercase"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase cursor-pointer"
                 >
                   Save Thesis
                 </button>
               </div>
             </div>
           ) : (
-            <p className="font-serif italic text-lg sm:text-xl text-nous-text leading-relaxed">
+            <p className="font-serif italic text-lg sm:text-xl text-nous-text leading-relaxed max-w-[70ch]">
               “{dossier.statement}”
             </p>
           )}
 
           {/* Snapshot History Drawer if snapshots exist */}
           {snapshots.length > 0 && (
-            <div className="pt-2 border-t border-nous-border/60 flex items-center gap-2 overflow-x-auto no-scrollbar">
-              <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle shrink-0">
-                HISTORY LEDGER:
+            <div className="pt-3 border-t border-nous-border/60 flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle shrink-0">
+                HISTORICAL SNAPSHOTS (RESTORE INTO WORKING DOSSIER):
               </span>
               {snapshots.map((snap) => (
                 <button
                   key={snap.versionLabel}
                   type="button"
                   onClick={() => handleRollbackSnapshot(snap)}
-                  className="px-2.5 py-1 rounded-xl border border-nous-border bg-nous-base hover:border-[#109E6C] font-mono text-[9px] uppercase text-nous-subtle hover:text-nous-text shrink-0 flex items-center gap-1.5"
+                  className="min-h-[36px] px-3 py-1 rounded-xl border border-nous-border bg-nous-base hover:border-[#109E6C] font-mono text-[10px] uppercase text-nous-subtle hover:text-nous-text shrink-0 flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>{snap.versionLabel}</span>
-                  <History size={10} className="text-[#109E6C]" />
+                  <History size={11} className="text-[#109E6C]" />
                 </button>
               ))}
             </div>
           )}
         </div>
+
+        {/* Collapsible 7-Chapter Folio Reading Outline */}
+        <ChamberInstruments label="Folio reading sequence · 7 chapters mapped to Dossier sections">
+          <div
+            data-testid="dossier-folio-outline"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1"
+          >
+            {DOSSIER_FOLIO_CHAPTERS.map((chapter) => {
+              const isCurrent = chapter.relatedTabs.includes(activeTab);
+              return (
+                <button
+                  key={chapter.index}
+                  type="button"
+                  onClick={() => setActiveTab(chapter.primaryTab)}
+                  className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                    isCurrent
+                      ? 'border-[#109E6C] bg-[#109E6C]/10'
+                      : 'border-nous-border bg-nous-surface hover:border-nous-subtle'
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-mono text-[10px]">
+                    <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                      {chapter.index} · {chapter.role}
+                    </span>
+                    {isCurrent && (
+                      <span className="text-[9px] uppercase text-[#0D7A53] dark:text-emerald-300">
+                        Active
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-nous-subtle mt-1 leading-snug">
+                    {chapter.summary}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </ChamberInstruments>
       </header>
 
-      {/* Dossier Room Navigator Tabs */}
+      {/* Mobile Compact Section Selector (Document-First Reading on <640px) */}
+      <div className="sm:hidden">
+        <label
+          htmlFor="dossier-mobile-section-select"
+          className="block font-mono text-[10px] uppercase tracking-wider text-nous-subtle mb-1.5"
+        >
+          Dossier Section
+        </label>
+        <select
+          id="dossier-mobile-section-select"
+          data-testid="dossier-mobile-section-select"
+          value={activeTab}
+          onChange={(e) => setActiveTab(e.target.value as typeof activeTab)}
+          className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs text-nous-text"
+        >
+          {dossierTabs.map((tab) => (
+            <option key={tab.id} value={tab.id}>
+              {tab.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Desktop & Tablet Dossier Section Navigator Tabs */}
       <nav
         aria-label="Aesthetic Dossier Sections"
-        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 border-b border-nous-border/80"
+        role="tablist"
+        data-testid="dossier-section-tablist"
+        className="hidden sm:flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 border-b border-nous-border/80"
       >
-        {[
-          { id: 'bento', label: '00. Bento Dashboard' },
-          {
-            id: 'audit',
-            label: `01. Evidence Audit (${dossier.accountAudit?.coverageScore ?? 100}%)`,
-          },
-          { id: 'formal', label: '02. Formal' },
-          { id: 'atmospheric', label: '03. Atmosphere' },
-          { id: 'cultural', label: '04. Lineages' },
-          { id: 'symbolic', label: '05. Motifs' },
-          { id: 'dialectics', label: '06. Dialectics' },
-          { id: 'boundaries', label: '07. Boundaries' },
-          { id: 'provenance', label: '08. Provenance' },
-          { id: 'idiolect', label: '09. Idiolect' },
-          {
-            id: 'jsonld',
-            label: `10. JSON-LD Graph${dossier.jsonLdSources?.length ? ` (${dossier.jsonLdSources.length})` : ''}`,
-          },
-          {
-            id: 'lexicon',
-            label: `11. Unratified Lexicon (${lexiconRecords.length})`,
-          },
-        ].map((tab) => {
+        {dossierTabs.map((tab) => {
           const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`px-3.5 py-2 rounded-xl font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl font-mono text-[11px] font-medium shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
                 active
-                  ? 'bg-[#109E6C] text-white font-semibold'
+                  ? 'bg-[#0D7A53] text-white font-semibold'
                   : 'bg-nous-surface border border-nous-border text-nous-subtle hover:text-nous-text hover:border-nous-text'
               }`}
             >
@@ -1178,42 +1321,68 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
 
                     {dim.signals.length > 0 && (
                       <div className="divide-y divide-nous-border/70 border-t border-nous-border/70 pt-2 space-y-1">
-                        {dim.signals.slice(0, 4).map((sig) => (
-                          <div
-                            key={sig.id}
-                            className="py-1.5 flex items-start justify-between gap-2"
-                          >
-                            <div className="min-w-0">
-                              <p className="text-xs text-nous-text truncate">{sig.label}</p>
-                              <span className="font-mono text-[9px] text-nous-subtle">
-                                {sig.sourceChamber} · {sig.origin.replace(/_/g, ' ')}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleToggleSignatureSignal(
-                                  sig.id,
-                                  sig.approvalState === 'approved' ? 'excluded' : 'approved'
-                                )
-                              }
-                              className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] cursor-pointer shrink-0 pt-0.5"
+                        {dim.signals.slice(0, 4).map((sig) => {
+                          const sigStateLabel =
+                            sig.approvalState === 'approved'
+                              ? 'Approved'
+                              : sig.approvalState === 'excluded'
+                              ? 'Excluded'
+                              : 'Proposed';
+                          return (
+                            <div
+                              key={sig.id}
+                              className="py-2 flex items-start justify-between gap-2"
                             >
-                              {sig.approvalState === 'approved' ? 'Exclude' : 'Approve'}
-                            </button>
-                          </div>
-                        ))}
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <p className="text-xs text-nous-text truncate">{sig.label}</p>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded font-mono text-[9px] uppercase ${
+                                      sig.approvalState === 'approved'
+                                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                        : sig.approvalState === 'excluded'
+                                        ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                        : 'bg-nous-surface border border-nous-border text-nous-subtle'
+                                    }`}
+                                  >
+                                    {sigStateLabel}
+                                  </span>
+                                </div>
+                                <span className="font-mono text-[9.5px] text-nous-subtle block">
+                                  {sig.sourceChamber} · {sig.origin.replace(/_/g, ' ')}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleToggleSignatureSignal(
+                                    sig.id,
+                                    sig.approvalState === 'approved' ? 'excluded' : 'approved'
+                                  )
+                                }
+                                className="min-h-[32px] px-2 rounded-lg border border-nous-border font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] hover:border-[#0D7A53] cursor-pointer shrink-0"
+                              >
+                                {sig.approvalState === 'approved' ? 'Exclude' : 'Approve'}
+                              </button>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleStageSignatureDimension(dim.key)}
-                    className="w-full py-2 rounded-lg border border-nous-border hover:border-[#0D7A53] hover:text-[#0D7A53] font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
-                  >
-                    Address {dim.aliasToken} in Studio
-                  </button>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleStageSignatureDimension(dim.key)}
+                      className="w-full min-h-[40px] py-2 rounded-xl border border-nous-border hover:border-[#0D7A53] hover:text-[#0D7A53] font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
+                    >
+                      Stage {dim.aliasToken} in Studio
+                    </button>
+                    <p className="text-[10px] text-nous-subtle text-center">
+                      Private composition directive · Not a publication grant
+                    </p>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1322,11 +1491,14 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
           <div className="lg:col-span-7 rounded-2xl border border-nous-border bg-nous-surface p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/70 pb-3">
               <div>
-                <h2 className="text-xs font-medium text-nous-subtle">
+                <span className="font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-semibold block">
+                  Technical Interoperability Instrument · Machine-Readable Metadata
+                </span>
+                <h2 className="text-xs font-medium text-nous-text mt-0.5">
                   Canonical Account Dossier JSON-LD
                 </h2>
                 <p className="text-[11.5px] text-nous-subtle mt-0.5">
-                  Live Schema.org + Mimi graph reflecting your current identity, idiomatic dialectical syntheses, and inferences.
+                  Structured export graph reflecting your local dossier state. Raw metadata is kept separate from authored editorial narrative.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -2793,8 +2965,17 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
 
       {/* Modal: Evidence Inspection Drawer */}
       {activeEvidenceModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-          <div className="max-w-2xl w-full p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-base shadow-2xl space-y-6">
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in"
+          onClick={() => setActiveEvidenceModal(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Verifiable Citation Evidence"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-2xl w-full p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-base shadow-2xl space-y-6"
+          >
             <div className="flex items-center justify-between border-b border-nous-border pb-3">
               <div>
                 <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
@@ -2807,7 +2988,8 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               <button
                 type="button"
                 onClick={() => setActiveEvidenceModal(null)}
-                className="p-2 text-nous-subtle hover:text-nous-text"
+                aria-label="Close evidence drawer"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-nous-subtle hover:text-nous-text cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -2833,7 +3015,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               <button
                 type="button"
                 onClick={() => setActiveEvidenceModal(null)}
-                className="px-4 py-2 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs uppercase tracking-wider text-nous-text hover:border-nous-text"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs uppercase tracking-wider text-nous-text hover:border-nous-text cursor-pointer"
               >
                 CLOSE
               </button>
@@ -2844,8 +3026,17 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
 
       {/* Modal: Guided Calibration (Route B) */}
       {showCalibrationModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in overflow-y-auto">
-          <div className="max-w-3xl w-full my-8 p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-base shadow-2xl space-y-6">
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in overflow-y-auto"
+          onClick={() => setShowCalibrationModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Three-Prompt Linguistic Diagnostic"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-3xl w-full my-8 p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-base shadow-2xl space-y-6"
+          >
             <div className="flex items-center justify-between border-b border-nous-border pb-3">
               <div>
                 <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
@@ -2858,7 +3049,8 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               <button
                 type="button"
                 onClick={() => setShowCalibrationModal(false)}
-                className="p-2 text-nous-subtle hover:text-nous-text"
+                aria-label="Close linguistic diagnostic modal"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-nous-subtle hover:text-nous-text cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -2952,8 +3144,17 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
 
       {/* Drawer: Add Language Sample */}
       {showAddSampleDrawer && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-          <div className="max-w-xl w-full p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-base shadow-2xl space-y-5">
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in"
+          onClick={() => setShowAddSampleDrawer(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add Language Sample"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-xl w-full p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-base shadow-2xl space-y-5"
+          >
             <div className="flex items-center justify-between border-b border-nous-border pb-3">
               <div>
                 <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
@@ -2966,7 +3167,8 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               <button
                 type="button"
                 onClick={() => setShowAddSampleDrawer(false)}
-                className="p-2 text-nous-subtle hover:text-nous-text"
+                aria-label="Close add language sample dialog"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-nous-subtle hover:text-nous-text cursor-pointer"
               >
                 <X size={16} />
               </button>

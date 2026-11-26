@@ -547,6 +547,14 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
   },
+  '/api/zines/regenerate-image': {
+    endpointKey: '/api/zines/regenerate-image',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-nano-banana-2.1',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
   '/api/scrape/opengraph': {
     endpointKey: '/api/scrape/opengraph',
     requiredScope: 'studio:compose',
@@ -639,6 +647,9 @@ export function normalizeEndpointPolicyKey(rawPath: string): string {
   const clean = (rawPath || '').split('?')[0].trim();
   if (/^\/api\/zines\/[^/]+\/plates\/[^/]+\/regenerate-text$/.test(clean)) {
     return '/api/zines/regenerate-text';
+  }
+  if (/^\/api\/zines\/[^/]+\/plates\/[^/]+\/regenerate-image$/.test(clean)) {
+    return '/api/zines/regenerate-image';
   }
   return clean;
 }

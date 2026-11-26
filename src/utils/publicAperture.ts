@@ -312,6 +312,26 @@ export function projectPublicAperture(
         withheldCount += 1;
         redactedCategories.add('private_notes');
       }
+      if (Array.isArray(pg.references) && pg.references.length > 0) {
+        const privateRefs = pg.references.filter(
+          (r: any) => !r?.allowPublication && r?.visibility !== 'public'
+        );
+        if (privateRefs.length > 0) {
+          withheldCount += privateRefs.length;
+          redactedCategories.add('private_pocket_references');
+        }
+      }
+      if (
+        pg.sourceAssetRef ||
+        (pg.derivativeLineage && pg.derivativeLineage.disclosureScope !== 'public_authorized')
+      ) {
+        withheldCount += 1;
+        redactedCategories.add('private_reference_lineage');
+      }
+      if (pg.tailorConditioningEnabled || pg.brandLikenessConditioningEnabled) {
+        withheldCount += 1;
+        redactedCategories.add('tailor_directives');
+      }
       const cleanPage: Record<string, any> = {
         pageNumber: pg.pageNumber,
         headline: pg.headline,

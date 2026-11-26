@@ -10,6 +10,10 @@ import {
   PlateImageCandidate,
   Specimen,
   TreatmentRecipe,
+  TranslationMode,
+  VisualReferenceRole,
+  TailorStudioGuideConfig,
+  BrandLikenessOverlayConfig,
 } from '../types';
 import {
   searchSpecimensForMention,
@@ -30,6 +34,18 @@ import {
 import { CANONICAL_TREATMENT_SETS } from '../utils/editorialIntelligence';
 import { buildAuthenticatedAiHeaders } from '../services/commerceClient';
 import { readIsolatedGeminiByokKey } from '../services/geminiService';
+import { addToPocket } from '../services/firebase';
+import { resolveBrandLikenessOverlay } from '../utils/brandLikeness';
+import {
+  CanonicalSourceCollection,
+  SOURCE_COLLECTION_LABELS,
+  VISUAL_REFERENCE_ROLES,
+  buildDerivativeLineage,
+  compileAssetTranslationContext,
+  resolveCanonicalAssetById,
+} from '../utils/assetTranslation';
+import { AscensionDrawerModal } from './AscensionDrawerModal';
+import { ReferencePassportPanel } from './ReferencePassportPanel';
 import { useUser } from '../contexts/UserContext';
 import {
   Edit3,
@@ -41,11 +57,16 @@ import {
   Hash,
   Asterisk,
   ShieldCheck,
+  ShieldAlert,
   Image as ImageIcon,
   FileText,
   Sliders,
   Loader2,
   RotateCcw,
+  Layers,
+  Eye,
+  Bookmark,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface StructuredPlateEditorModalProps {
@@ -56,6 +77,9 @@ interface StructuredPlateEditorModalProps {
   zineId?: string;
   zineTitle?: string;
   zineSeedPrompt?: string;
+  zineTailorGuide?: TailorStudioGuideConfig | null;
+  zineBrandLikeness?: BrandLikenessOverlayConfig | null;
+  zineTreatment?: TreatmentRecipe | null;
   onSavePage: (updatedPage: ZinePage, revisionNote: string) => void;
 }
 
@@ -76,6 +100,9 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
   zineId = 'zine_active',
   zineTitle = 'THE THRESHOLD OF OBSOLESCENCE',
   zineSeedPrompt = '',
+  zineTailorGuide = null,
+  zineBrandLikeness = null,
+  zineTreatment = null,
   onSavePage,
 }) => {
   const { user, profile } = useUser();
@@ -95,6 +122,29 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
   const [hardwareOrFinishes, setHardwareOrFinishes] = useState(page.tactileLedger?.hardwareOrFinishes || '');
   const [treatmentOverride, setTreatmentOverride] = useState<TreatmentRecipe | null>(
     page.treatmentOverride || null
+  );
+
+  // Canonical Asset Translation & Independent Conditioning Controls (plate-scoped)
+  const [translationMode, setTranslationMode] = useState<TranslationMode>(
+    page.translationMode || 'translation'
+  );
+  const [tailorConditioningEnabled, setTailorConditioningEnabled] = useState<boolean>(
+    page.tailorConditioningEnabled ?? false
+  );
+  const [brandLikenessConditioningEnabled, setBrandLikenessConditioningEnabled] =
+    useState<boolean>(page.brandLikenessConditioningEnabled ?? false);
+  const [allowFallbackToInterpretation, setAllowFallbackToInterpretation] =
+    useState<boolean>(false);
+  const [showAscensionDrawer, setShowAscensionDrawer] = useState<boolean>(false);
+  const [inspectedPassportId, setInspectedPassportId] = useState<string | null>(null);
+  const [isSavingDerivativeToPocket, setIsSavingDerivativeToPocket] =
+    useState<boolean>(false);
+  const [derivativeSavedToPocket, setDerivativeSavedToPocket] = useState<boolean>(false);
+  const [sourceAssetRef, setSourceAssetRef] = useState<ZinePage['sourceAssetRef']>(
+    page.sourceAssetRef || null
+  );
+  const [derivativeLineage, setDerivativeLineage] = useState<Record<string, any> | null>(
+    page.derivativeLineage || null
   );
 
   // @ Specimen References & # Scry Tags
@@ -187,6 +237,109 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
     () => resolveStarTagsForScene(platePrompt, starTagCatalog),
     [platePrompt, starTagCatalog]
   );
+
+  const savedTailorGuide = useMemo<TailorStudioGuideConfig | null>(() => {
+    if (zineTailorGuide) return zineTailorGuide;
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    try {
+      const raw = window.localStorage.getItem('mimi_studio_tailor_guide_v1');
+      if (!raw) return null;
+      return JSON.parse(raw) as TailorStudioGuideConfig;
+    } catch {
+      return null;
+    }
+  }, [zineTailorGuide, isOpen]);
+
+  const availableBrandOverlay = useMemo<BrandLikenessOverlayConfig | null>(() => {
+    if (zineBrandLikeness) return zineBrandLikeness;
+    const resolved = resolveBrandLikenessOverlay({
+      brandLikeness: true,
+      brandLikenessOverlay: null,
+      tailorGuide: savedTailorGuide,
+      rawModeActive: false,
+    });
+    return resolved.overlay || null;
+  }, [zineBrandLikeness, savedTailorGuide]);
+
+  const effectiveTreatment = treatmentOverride || zineTreatment || null;
+
+  const resolvedCanonicalReferences = useMemo(() => {
+    return references.map((ref) => {
+      const resolved = resolveCanonicalAssetById(
+        ref.specimenId,
+        activeUid,
+        ref.sourceCollection as CanonicalSourceCollection | undefined
+      );
+      return {
+        plateRef: ref,
+        asset: resolved,
+        objectId: ref.specimenId,
+        handle: ref.handle,
+        role: (ref.translationRole ||
+          resolved?.suggestedRole ||
+          (ref.kind === 'garment'
+            ? 'garment'
+            : ref.kind === 'palette'
+            ? 'palette'
+            : ref.kind === 'character'
+            ? 'character'
+            : 'image')) as VisualReferenceRole,
+        roleAssignmentOrigin: ref.roleAssignmentOrigin || ('explicit' as const),
+        referenceCategory: ref.referenceCategory || resolved?.suggestedCategory,
+        activeForGeneration: ref.activeForGeneration ?? ref.usage.includes('image'),
+        preserveDirectives: ref.preserveDirectives,
+        excludeDirectives: ref.excludeDirectives,
+      };
+    });
+  }, [references, activeUid]);
+
+  const compiledTranslation = useMemo(
+    () =>
+      compileAssetTranslationContext({
+        destinationType: 'ZineImagePlate',
+        editionId: zineId,
+        plateId: `plate_0${pageIndex + 1}`,
+        translationMode,
+        references: resolvedCanonicalReferences,
+        creativeDirective: resolvedStarScene.enrichedPrompt || platePrompt,
+        plateContext: {
+          headline,
+          subhead,
+          layoutType,
+          aspectRatio: '3:4',
+        },
+        tailorEnabled: tailorConditioningEnabled,
+        tailorGuide: savedTailorGuide,
+        brandLikenessEnabled: brandLikenessConditioningEnabled,
+        brandLikenessOverlay: availableBrandOverlay,
+        treatment: effectiveTreatment,
+        allowFallbackToInterpretation,
+      }),
+    [
+      zineId,
+      pageIndex,
+      translationMode,
+      resolvedCanonicalReferences,
+      resolvedStarScene.enrichedPrompt,
+      platePrompt,
+      headline,
+      subhead,
+      layoutType,
+      tailorConditioningEnabled,
+      savedTailorGuide,
+      brandLikenessConditioningEnabled,
+      availableBrandOverlay,
+      effectiveTreatment,
+      allowFallbackToInterpretation,
+    ]
+  );
+
+  const primaryVisualSource = useMemo(() => {
+    const firstActive = resolvedCanonicalReferences.find(
+      (r) => r.activeForGeneration && r.asset?.hasRealVisualMedia && r.asset.mediaUrl
+    );
+    return firstActive?.asset || null;
+  }, [resolvedCanonicalReferences]);
 
   if (!isOpen) return null;
 
@@ -288,6 +441,41 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
 
   const handleRemoveRef = (specimenId: string) => {
     setReferences((prev) => prev.filter((r) => r.specimenId !== specimenId));
+    if (inspectedPassportId === specimenId) {
+      setInspectedPassportId(null);
+    }
+  };
+
+  const handleUpdateRefRole = (specimenId: string, role: VisualReferenceRole) => {
+    setReferences((prev) =>
+      prev.map((r) =>
+        r.specimenId === specimenId
+          ? {
+              ...r,
+              translationRole: role,
+              roleAssignmentOrigin: 'explicit',
+            }
+          : r
+      )
+    );
+  };
+
+  const handleToggleRefActiveForGeneration = (specimenId: string) => {
+    setReferences((prev) =>
+      prev.map((r) => {
+        if (r.specimenId !== specimenId) return r;
+        const currentlyActive = r.activeForGeneration ?? r.usage.includes('image');
+        const nextActive = !currentlyActive;
+        const nextUsage: PlateReferenceUsage[] = nextActive
+          ? Array.from(new Set([...r.usage, 'image']))
+          : r.usage.filter((u) => u !== 'image');
+        return {
+          ...r,
+          activeForGeneration: nextActive,
+          usage: nextUsage.length > 0 ? nextUsage : ['text'],
+        };
+      })
+    );
   };
 
   const handleRemoveScryTag = (tag: string) => {
@@ -306,6 +494,11 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
       layoutType,
       references,
       treatmentOverride,
+      translationMode,
+      sourceAssetRef,
+      derivativeLineage,
+      tailorConditioningEnabled,
+      brandLikenessConditioningEnabled,
       textRevisions: page.textRevisions || [],
       imageCandidates: page.imageCandidates || [],
       tactileLedger: primarySubstrate.trim() || hardwareOrFinishes.trim() ? {
@@ -389,6 +582,11 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
       layoutType,
       references,
       treatmentOverride,
+      translationMode,
+      sourceAssetRef,
+      derivativeLineage,
+      tailorConditioningEnabled,
+      brandLikenessConditioningEnabled,
       textRevisions: [approvedRev, ...(page.textRevisions || [])],
     };
     onSavePage(
@@ -398,10 +596,63 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
     setStatusMessage('Approved text revision applied to plate.');
   };
 
-  // Action 3: Regenerate Image Candidate
+  // Action 3A: Direct Reproduction — Place Original Canonical Asset (Zero AI Generation)
+  const handlePlaceOriginalAsset = () => {
+    if (!primaryVisualSource || !primaryVisualSource.mediaUrl) {
+      setStatusMessage(
+        'Direct Reproduction requires an authorized active canonical reference with available visual media.'
+      );
+      return;
+    }
+    const now = Date.now();
+    const candidateId = `img_repro_${now}`;
+    const lineage = buildDerivativeLineage({
+      derivativeIdentifier: candidateId,
+      destinationIdentifier: `${zineId}:plate_0${pageIndex + 1}`,
+      context: compiledTranslation,
+      generationProvider: null,
+      treatment: null,
+      creativeDirective: 'Direct canonical asset placement (zero AI)',
+      previousRevisionId: page.imageCandidates?.[0]?.id || null,
+    });
+    const candidate: PlateImageCandidate = {
+      id: candidateId,
+      plateId: `plate_0${pageIndex + 1}`,
+      prompt: `Direct Reproduction of @${primaryVisualSource.handle} (No AI generation)`,
+      imageUrl: primaryVisualSource.mediaUrl,
+      aspectRatio: '3:4',
+      references,
+      status: 'candidate',
+      createdAt: new Date(now).toISOString(),
+      translationMode: 'reproduction',
+      providerTranslationStatus: 'direct_reproduction_no_ai',
+      model: 'none (direct placement)',
+      transmittedVisualRefIds: [],
+      fallbackDisclosed: false,
+      sourceAssetUrl: primaryVisualSource.mediaUrl,
+      lineage,
+    };
+    setImageCandidate(candidate);
+    setDerivativeSavedToPocket(false);
+    setStatusMessage(
+      `Direct Reproduction ready for @${primaryVisualSource.handle} — zero AI model called. Approve below to place into Plate 0${pageIndex + 1}.`
+    );
+  };
+
+  // Action 3B: Regenerate / Translate Image Candidate (Native Multimodal inlineData or Interpretation)
   const handleRegenerateImageCandidate = async () => {
+    if (translationMode === 'reproduction') {
+      handlePlaceOriginalAsset();
+      return;
+    }
+    if (!compiledTranslation.canExecute) {
+      setStatusMessage(compiledTranslation.disclosureMessage);
+      return;
+    }
+
     setIsGeneratingImage(true);
     setStatusMessage(null);
+    setDerivativeSavedToPocket(false);
     try {
       const customApiKey = readIsolatedGeminiByokKey();
       const resp = await fetch(
@@ -410,26 +661,93 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
           method: 'POST',
           headers: await buildAuthenticatedAiHeaders(customApiKey),
           body: JSON.stringify({
-            prompt: resolvedStarScene.enrichedPrompt,
+            prompt: compiledTranslation.compiledPrompt || resolvedStarScene.enrichedPrompt,
             references,
             scryTags,
             aspectRatio: '3:4',
             headline,
+            translationMode,
+            referenceImages: compiledTranslation.activeVisualInputs.map((v) => ({
+              objectId: v.objectId,
+              assetId: v.assetId,
+              sourceCollection: v.sourceCollection,
+              handle: v.handle,
+              title: v.title,
+              role: v.role,
+              imageInput: v.imageInput,
+              preserveDirectives: v.preserveDirectives,
+              excludeDirectives: v.excludeDirectives,
+              allowGeneration: true,
+            })),
+            allowFallbackToInterpretation,
+            ...(customApiKey ? { customApiKey } : {}),
           }),
         }
       );
       if (!resp.ok) {
-        throw new Error('Failed to generate image candidate.');
+        const errBody = await resp.json().catch(() => ({}));
+        throw new Error(
+          errBody?.error || 'Failed to generate visual candidate from provider.'
+        );
       }
-      const candidate: PlateImageCandidate = await resp.json();
+      const rawCandidate = await resp.json();
+      const lineage = buildDerivativeLineage({
+        derivativeIdentifier: rawCandidate.id || `img_cand_${Date.now()}`,
+        destinationIdentifier: `${zineId}:plate_0${pageIndex + 1}`,
+        context: compiledTranslation,
+        generationProvider: rawCandidate.model || 'gemini-nano-banana-2.1',
+        treatment: effectiveTreatment,
+        creativeDirective: platePrompt.trim(),
+        previousRevisionId: page.imageCandidates?.[0]?.id || null,
+      });
+      const candidate: PlateImageCandidate = {
+        ...rawCandidate,
+        translationMode: rawCandidate.translationMode || translationMode,
+        providerTranslationStatus:
+          rawCandidate.providerTranslationStatus ||
+          compiledTranslation.providerTranslationStatus,
+        sourceAssetUrl: primaryVisualSource?.mediaUrl || undefined,
+        lineage,
+      };
       setImageCandidate(candidate);
       setStatusMessage(
-        'Generated image candidate. Compare below and approve to replace the current plate artwork.'
+        candidate.providerTranslationStatus === 'native_visual_input'
+          ? `Translated visual candidate via ${candidate.model || 'Gemini'} using ${
+              candidate.transmittedVisualRefIds?.length ||
+              compiledTranslation.activeVisualInputs.length
+            } native visual reference input(s). Compare with original below.`
+          : candidate.fallbackNotice ||
+              'Generated conceptual image candidate. Compare below and approve to apply to this plate.'
       );
     } catch (err: any) {
       setStatusMessage(err?.message || 'Error generating image candidate.');
     } finally {
       setIsGeneratingImage(false);
+    }
+  };
+
+  const handleSaveDerivativeToPocket = async () => {
+    if (!imageCandidate || isSavingDerivativeToPocket || derivativeSavedToPocket) return;
+    setIsSavingDerivativeToPocket(true);
+    try {
+      await addToPocket(activeUid, 'saved_plate', {
+        imageUrl: imageCandidate.imageUrl,
+        prompt: platePrompt.trim(),
+        aspectRatio: imageCandidate.aspectRatio || '3:4',
+        zineId,
+        zineTitle,
+        plateNumber: pageIndex + 1,
+        plateHeadline: headline.trim(),
+        plateLayout: layoutType,
+      });
+      setDerivativeSavedToPocket(true);
+      setStatusMessage(
+        'Saved generated derivative to The Pocket as a new canonical artifact (original source reference untouched).'
+      );
+    } catch (err: any) {
+      setStatusMessage(err?.message || 'Could not save derivative to Pocket.');
+    } finally {
+      setIsSavingDerivativeToPocket(false);
     }
   };
 
@@ -439,7 +757,21 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
       ...imageCandidate,
       status: 'approved',
     };
+    const nextSourceRef: ZinePage['sourceAssetRef'] = primaryVisualSource
+      ? {
+          objectId: primaryVisualSource.objectId,
+          assetId: primaryVisualSource.assetId,
+          sourceCollection: primaryVisualSource.sourceCollection,
+          sourceRevision: primaryVisualSource.sourceRevision,
+          handle: primaryVisualSource.handle,
+          title: primaryVisualSource.title,
+          mediaUrl: primaryVisualSource.mediaUrl,
+        }
+      : sourceAssetRef;
+
     setOriginalMediaUrl(approvedImg.imageUrl);
+    setSourceAssetRef(nextSourceRef || null);
+    setDerivativeLineage(approvedImg.lineage || derivativeLineage);
     setImageCandidate(null);
     const updated: ZinePage = {
       ...page,
@@ -451,10 +783,24 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
       layoutType,
       references,
       treatmentOverride,
+      translationMode: approvedImg.translationMode || translationMode,
+      sourceAssetRef: nextSourceRef || null,
+      derivativeLineage: approvedImg.lineage || derivativeLineage,
+      tailorConditioningEnabled,
+      brandLikenessConditioningEnabled,
       imageCandidates: [approvedImg, ...(page.imageCandidates || [])],
     };
-    onSavePage(updated, `Approved Plate 0${pageIndex + 1} Image Candidate`);
-    setStatusMessage('Approved image candidate applied to plate.');
+    onSavePage(
+      updated,
+      approvedImg.translationMode === 'reproduction'
+        ? `Placed Original Canonical Asset into Plate 0${pageIndex + 1} (No AI)`
+        : `Approved Plate 0${pageIndex + 1} Visual Translation Candidate`
+    );
+    setStatusMessage(
+      approvedImg.translationMode === 'reproduction'
+        ? 'Original canonical asset placed into plate with lineage preserved.'
+        : 'Approved visual derivative applied to plate with full provenance and source reference preserved.'
+    );
   };
 
   return (
@@ -949,34 +1295,350 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
           </div>
         </div>
 
-        {/* Plate-Level Nano Banana Treatment Override (Visible Top-Level Control) */}
-        <div className="p-4 rounded-xl border border-black/15 bg-[#FAF8F5]/70 space-y-1.5">
-          <label
-            htmlFor="plate-treatment-override-select"
-            className="block font-mono text-[9.5px] font-semibold uppercase tracking-wider text-zinc-700"
+        {/* Canonical Visual Reference Translation & Conditioning Panel (Vertical Slice I) */}
+        <section
+          aria-label="Visual Reference Translation and Conditioning"
+          data-testid="plate-visual-translation-panel"
+          className="p-4 sm:p-5 rounded-2xl border border-[#109E6C]/35 bg-[#FAF8F5] space-y-4 shadow-2xs"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/10 pb-3">
+            <div className="space-y-1">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#0D7A53] flex items-center gap-1.5">
+                <Layers size={12} aria-hidden="true" />
+                <span>Visual Reference Translation · Ascension &amp; Pocket</span>
+              </span>
+              <p className="font-sans text-xs text-zinc-600">
+                Place an original Pocket asset directly without AI, translate it via native multimodal
+                provider input, or interpret its conceptual attributes.
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="plate-open-ascension-drawer"
+              onClick={() => setShowAscensionDrawer(true)}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <Layers size={13} aria-hidden="true" />
+              <span>Open Ascension Drawer / Pick Pocket Asset</span>
+            </button>
+          </div>
+
+          {/* 3-Mode Translation Selector */}
+          <div
+            role="radiogroup"
+            aria-label="Asset Translation Mode"
+            data-testid="plate-translation-mode-selector"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-2"
           >
-            PLATE TREATMENT OVERRIDE (PRECEDENCE ABOVE ZINE LOOK)
-          </label>
-          <select
-            id="plate-treatment-override-select"
-            data-testid="plate-treatment-override-select"
-            value={treatmentOverride?.id || ''}
-            onChange={(e) => {
-              const id = e.target.value;
-              setTreatmentOverride(
-                id ? availableTreatments.find((t) => t.id === id) || null : null
-              );
-            }}
-            className="w-full px-3 py-2 rounded-lg bg-white border border-black/15 font-mono text-xs text-zinc-900"
-          >
-            <option value="">Inherit Zine Treatment / Account Default</option>
-            {availableTreatments.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} {t.version ? `(v${t.version})` : ''}
-              </option>
+            {(
+              [
+                {
+                  id: 'reproduction' as const,
+                  title: 'Reproduction',
+                  subtitle: 'Place original · Zero AI',
+                },
+                {
+                  id: 'translation' as const,
+                  title: 'Visual Translation',
+                  subtitle: 'Native multimodal image input',
+                },
+                {
+                  id: 'interpretation' as const,
+                  title: 'Interpretation',
+                  subtitle: 'Conceptual / semantic only',
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={translationMode === opt.id}
+                data-testid={`translation-mode-${opt.id}`}
+                onClick={() => {
+                  setTranslationMode(opt.id);
+                  setAllowFallbackToInterpretation(false);
+                }}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  translationMode === opt.id
+                    ? 'bg-[#E6F7F0] border-[#109E6C] text-[#0D7A53] shadow-2xs'
+                    : 'bg-white border-black/15 text-zinc-700 hover:border-black/35'
+                }`}
+              >
+                <span className="block font-mono text-[11px] font-bold uppercase tracking-wider">
+                  {opt.title}
+                </span>
+                <span className="block font-sans text-[11px] opacity-85 mt-0.5">
+                  {opt.subtitle}
+                </span>
+              </button>
             ))}
-          </select>
-        </div>
+          </div>
+
+          {/* Bound Canonical References with Actual Source Previews, Role Selectors & Passports */}
+          {resolvedCanonicalReferences.length > 0 && (
+            <div className="space-y-2.5">
+              <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-600">
+                Bound Canonical References ({resolvedCanonicalReferences.length})
+              </span>
+              <div className="space-y-2">
+                {resolvedCanonicalReferences.map((entry) => {
+                  const passport = compiledTranslation.passports.find(
+                    (p) => p.source.canonicalObjectId === entry.objectId
+                  );
+                  const isPassportExpanded = inspectedPassportId === entry.objectId;
+                  const sourceMedia = entry.asset?.hasRealVisualMedia
+                    ? entry.asset.mediaUrl
+                    : undefined;
+
+                  return (
+                    <div
+                      key={entry.objectId}
+                      className="rounded-xl border border-black/15 bg-white p-3 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {sourceMedia ? (
+                            <img
+                              src={sourceMedia}
+                              alt={entry.asset?.title || entry.handle}
+                              referrerPolicy="no-referrer"
+                              className="w-12 h-12 rounded-lg object-cover border border-black/10 shrink-0 bg-zinc-100"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-lg border border-black/10 bg-zinc-100 flex items-center justify-center font-mono text-[9px] text-zinc-500 shrink-0">
+                              SEMANTIC
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-xs font-bold text-[#141413]">
+                                @{entry.handle}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-black/5 font-mono text-[9px] uppercase text-zinc-600">
+                                {entry.asset
+                                  ? SOURCE_COLLECTION_LABELS[entry.asset.sourceCollection]
+                                  : entry.plateRef.sourceChamber || 'canonical'}
+                              </span>
+                            </div>
+                            <p className="font-serif italic text-xs text-zinc-600 truncate">
+                              {entry.asset?.title || entry.plateRef.displayName}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={`Visual role for @${entry.handle}`}
+                            value={entry.role}
+                            onChange={(e) =>
+                              handleUpdateRefRole(
+                                entry.objectId,
+                                e.target.value as VisualReferenceRole
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-[#FAF8F5] border border-black/15 font-mono text-[10px] text-zinc-900"
+                          >
+                            {VISUAL_REFERENCE_ROLES.map((r) => (
+                              <option key={r.key} value={r.key}>
+                                {r.label}
+                              </option>
+                            ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            aria-pressed={entry.activeForGeneration}
+                            onClick={() => handleToggleRefActiveForGeneration(entry.objectId)}
+                            className={`px-2.5 py-1 rounded-full font-mono text-[10px] uppercase cursor-pointer ${
+                              entry.activeForGeneration
+                                ? 'bg-[#109E6C] text-white font-semibold'
+                                : 'bg-zinc-100 text-zinc-600 border border-black/15'
+                            }`}
+                          >
+                            {entry.activeForGeneration ? 'Active' : 'Inactive'}
+                          </button>
+
+                          {passport && (
+                            <button
+                              type="button"
+                              data-testid={`plate-inspect-passport-${entry.objectId}`}
+                              onClick={() =>
+                                setInspectedPassportId(
+                                  isPassportExpanded ? null : entry.objectId
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-full border border-black/15 bg-[#FAF8F5] hover:border-[#109E6C] font-mono text-[10px] text-zinc-800 flex items-center gap-1 cursor-pointer"
+                            >
+                              <Eye size={11} />
+                              <span>{isPassportExpanded ? 'Hide' : 'Passport'}</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRef(entry.objectId)}
+                            title="Unbind from plate (does not delete source asset)"
+                            aria-label={`Unbind @${entry.handle} from plate`}
+                            className="px-2 py-1 rounded-lg text-zinc-500 hover:text-rose-600 font-mono text-xs cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+
+                      {isPassportExpanded && passport && (
+                        <ReferencePassportPanel
+                          passport={passport}
+                          mediaUrl={sourceMedia}
+                          compact
+                          onClose={() => setInspectedPassportId(null)}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Independent Conditioning Isolation: Personal Tailor, Brand Likeness & Plate Treatment */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={tailorConditioningEnabled}
+              data-testid="plate-toggle-personal-tailor"
+              onClick={() => setTailorConditioningEnabled((v) => !v)}
+              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                tailorConditioningEnabled
+                  ? 'border-[#109E6C] bg-[#E6F7F0]/60 text-[#0D7A53]'
+                  : 'border-black/15 bg-white text-zinc-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider">
+                  Personal Tailor
+                </span>
+                <span className="font-mono text-[10px] font-bold">
+                  {tailorConditioningEnabled ? 'ON' : 'OFF'}
+                </span>
+              </div>
+              <span className="block font-sans text-[11px] opacity-80 mt-0.5">
+                {savedTailorGuide
+                  ? 'Independent plate toggle · Profile unchanged'
+                  : 'No Tailor guide saved (excluded)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={brandLikenessConditioningEnabled}
+              data-testid="plate-toggle-brand-likeness"
+              onClick={() => setBrandLikenessConditioningEnabled((v) => !v)}
+              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                brandLikenessConditioningEnabled
+                  ? 'border-[#109E6C] bg-[#E6F7F0]/60 text-[#0D7A53]'
+                  : 'border-black/15 bg-white text-zinc-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider">
+                  Brand Likeness
+                </span>
+                <span className="font-mono text-[10px] font-bold">
+                  {brandLikenessConditioningEnabled ? 'ON' : 'OFF'}
+                </span>
+              </div>
+              <span className="block font-sans text-[11px] opacity-80 mt-0.5">
+                {availableBrandOverlay?.brandName
+                  ? `${availableBrandOverlay.brandName} · Independent`
+                  : 'Axis 10 Brand Overlay · Independent'}
+              </span>
+            </button>
+
+            <div className="p-3 rounded-xl border border-black/15 bg-white space-y-1">
+              <label
+                htmlFor="plate-treatment-override-select"
+                className="block font-mono text-[9.5px] font-bold uppercase tracking-wider text-zinc-700"
+              >
+                Plate Treatment
+              </label>
+              <select
+                id="plate-treatment-override-select"
+                data-testid="plate-treatment-override-select"
+                value={treatmentOverride?.id || ''}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setTreatmentOverride(
+                    id ? availableTreatments.find((t) => t.id === id) || null : null
+                  );
+                }}
+                className="w-full px-2 py-1 rounded-lg bg-[#FAF8F5] border border-black/15 font-mono text-[11px] text-zinc-900"
+              >
+                <option value="">
+                  {zineTreatment ? `Inherit (${zineTreatment.name})` : 'None / Inherit'}
+                </option>
+                {availableTreatments.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} {t.version ? `(v${t.version})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Truthful Provider Capability & Conditioning Status Disclosure */}
+          <div
+            data-testid="plate-translation-disclosure"
+            className={`p-3.5 rounded-xl border space-y-2 text-xs ${
+              compiledTranslation.canExecute
+                ? 'border-[#109E6C]/35 bg-[#E6F7F0]/45 text-[#0D7A53]'
+                : 'border-amber-400/70 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
+                {compiledTranslation.canExecute ? (
+                  <ShieldCheck size={13} aria-hidden="true" />
+                ) : (
+                  <ShieldAlert size={13} aria-hidden="true" />
+                )}
+                <span>Status: {compiledTranslation.providerTranslationStatus}</span>
+              </span>
+              <span className="font-mono text-[10px]">
+                {compiledTranslation.appliedIntelligenceSources.join(' · ')}
+              </span>
+            </div>
+            <p className="font-sans text-xs leading-relaxed">
+              {compiledTranslation.disclosureMessage}
+            </p>
+
+            {compiledTranslation.conflicts.length > 0 && (
+              <div className="flex items-start gap-2 pt-1 text-amber-900 font-sans text-xs">
+                <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{compiledTranslation.conflicts.join(' ')}</span>
+              </div>
+            )}
+
+            {compiledTranslation.requiresFallbackApproval && (
+              <label className="flex items-start gap-2 pt-1.5 border-t border-amber-300/60 cursor-pointer font-sans text-xs text-amber-950">
+                <input
+                  type="checkbox"
+                  data-testid="approve-text-only-fallback"
+                  checked={allowFallbackToInterpretation}
+                  onChange={(e) => setAllowFallbackToInterpretation(e.target.checked)}
+                  className="mt-0.5 accent-[#141413]"
+                />
+                <span>
+                  I understand native visual image bytes cannot be sent for this reference;
+                  proceed with disclosed text-only semantic conditioning instead.
+                </span>
+              </label>
+            )}
+          </div>
+        </section>
 
         {/* Candidate Comparison Drawer (Appears when a Text or Image Candidate is generated) */}
         {textCandidate && (
@@ -1054,55 +1716,100 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
         )}
 
         {imageCandidate && (
-          <div className="p-5 rounded-2xl bg-white border-2 border-[#109E6C] space-y-4 shadow-lg animate-in fade-in duration-150">
+          <div
+            data-testid="plate-image-candidate-comparison"
+            className="p-5 rounded-2xl bg-white border-2 border-[#109E6C] space-y-4 shadow-lg animate-in fade-in duration-150"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/10 pb-3">
-              <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F0] text-[#0D7A53] font-mono text-[9px] font-bold uppercase tracking-widest">
-                CANDIDATE IMAGE RENDER ({imageCandidate.aspectRatio})
-              </span>
-              <div className="flex items-center gap-2">
+              <div className="space-y-0.5">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F0] text-[#0D7A53] font-mono text-[9px] font-bold uppercase tracking-widest">
+                  {imageCandidate.translationMode === 'reproduction'
+                    ? 'DIRECT ORIGINAL PLACEMENT (NO AI)'
+                    : `CANDIDATE VISUAL DERIVATIVE (${imageCandidate.aspectRatio})`}
+                </span>
+                <p className="font-mono text-[10px] text-zinc-600 pt-1">
+                  Provider: {imageCandidate.model || 'gemini-nano-banana-2.1'} · Status:{' '}
+                  {imageCandidate.providerTranslationStatus || 'generated'}
+                  {imageCandidate.transmittedVisualRefIds &&
+                  imageCandidate.transmittedVisualRefIds.length > 0
+                    ? ` · Native Visual Refs: ${imageCandidate.transmittedVisualRefIds.join(', ')}`
+                    : ''}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {imageCandidate.translationMode !== 'reproduction' && (
+                  <button
+                    type="button"
+                    data-testid="save-derivative-to-pocket"
+                    onClick={handleSaveDerivativeToPocket}
+                    disabled={isSavingDerivativeToPocket || derivativeSavedToPocket}
+                    className="px-3 py-1.5 rounded-lg border border-[#109E6C]/40 bg-[#E6F7F0] text-[#0D7A53] hover:bg-[#d5f2e6] font-mono text-[10px] font-semibold uppercase flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                  >
+                    {derivativeSavedToPocket ? <Check size={12} /> : <Bookmark size={12} />}
+                    <span>
+                      {derivativeSavedToPocket
+                        ? 'Saved to Pocket'
+                        : 'Save Derivative to Pocket'}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setImageCandidate(null)}
-                  className="px-3 py-1 rounded-lg border border-black/15 text-zinc-600 hover:text-black font-mono text-[10px] uppercase"
+                  className="px-3 py-1.5 rounded-lg border border-black/15 text-zinc-600 hover:text-black font-mono text-[10px] uppercase cursor-pointer"
                 >
-                  Discard Candidate
+                  Discard
                 </button>
                 <button
                   type="button"
                   onClick={handleApproveImageCandidate}
-                  className="px-4 py-1.5 rounded-lg bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5"
+                  className="px-4 py-1.5 rounded-lg bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
                 >
                   <Check size={12} />
-                  <span>Approve Image Candidate</span>
+                  <span>
+                    {imageCandidate.translationMode === 'reproduction'
+                      ? 'Confirm Direct Placement'
+                      : 'Approve Image Candidate'}
+                  </span>
                 </button>
               </div>
             </div>
 
+            {imageCandidate.fallbackNotice && (
+              <p className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 font-sans text-xs">
+                {imageCandidate.fallbackNotice}
+              </p>
+            )}
+
             <div className="grid sm:grid-cols-2 gap-4 items-center">
               <div className="space-y-1">
                 <span className="font-mono text-[9px] uppercase text-zinc-500 block">
-                  CURRENT APPROVED IMAGE
+                  {imageCandidate.sourceAssetUrl
+                    ? 'ORIGINAL CANONICAL SOURCE REFERENCE'
+                    : 'CURRENT APPROVED IMAGE'}
                 </span>
-                {originalMediaUrl ? (
+                {imageCandidate.sourceAssetUrl || originalMediaUrl ? (
                   <img
-                    src={originalMediaUrl}
-                    alt="Current Plate"
-                    className="w-full h-44 object-cover rounded-xl border border-black/10"
+                    src={imageCandidate.sourceAssetUrl || originalMediaUrl}
+                    alt="Original Reference or Current Plate"
+                    className="w-full h-48 object-cover rounded-xl border border-black/10"
                   />
                 ) : (
-                  <div className="w-full h-44 rounded-xl bg-zinc-100 border border-black/10 flex items-center justify-center font-mono text-xs text-zinc-400">
+                  <div className="w-full h-48 rounded-xl bg-zinc-100 border border-black/10 flex items-center justify-center font-mono text-xs text-zinc-400">
                     No prior image
                   </div>
                 )}
               </div>
               <div className="space-y-1">
                 <span className="font-mono text-[9px] uppercase text-[#0D7A53] font-bold block">
-                  NEW CANDIDATE IMAGE
+                  {imageCandidate.translationMode === 'reproduction'
+                    ? 'PLACED ORIGINAL ASSET'
+                    : 'NEW GENERATED DERIVATIVE'}
                 </span>
                 <img
                   src={imageCandidate.imageUrl}
                   alt="Candidate Plate"
-                  className="w-full h-44 object-cover rounded-xl border border-[#109E6C]"
+                  className="w-full h-48 object-cover rounded-xl border border-[#109E6C]"
                 />
               </div>
             </div>
@@ -1239,19 +1946,52 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
 
           <button
             type="button"
+            data-testid="plate-execute-visual-translation"
             onClick={handleRegenerateImageCandidate}
-            disabled={isGeneratingImage}
-            className="px-4 py-2.5 rounded-lg border border-black/25 bg-[#FAF8F5] hover:bg-white text-[#141413] font-sans text-xs font-semibold flex items-center gap-2 transition-all"
+            disabled={isGeneratingImage || !compiledTranslation.canExecute}
+            className="px-4 py-2.5 rounded-lg border border-[#109E6C]/50 bg-[#E6F7F0] hover:bg-[#d5f2e6] text-[#0D7A53] font-sans text-xs font-semibold flex items-center gap-2 transition-all disabled:opacity-45 cursor-pointer"
           >
             {isGeneratingImage ? (
               <Loader2 size={14} className="animate-spin" />
             ) : (
               <ImageIcon size={14} />
             )}
-            <span>Regenerate Image Candidate</span>
+            <span>
+              {translationMode === 'reproduction'
+                ? 'Place Original Asset (No AI)'
+                : translationMode === 'translation'
+                ? 'Translate Visual Candidate'
+                : 'Interpret Visual Candidate'}
+            </span>
           </button>
         </div>
       </div>
+
+      {/* Ascension Drawer Modal bound to this Zine Image Plate */}
+      <AscensionDrawerModal
+        isOpen={showAscensionDrawer}
+        onClose={() => setShowAscensionDrawer(false)}
+        uid={activeUid}
+        destination="zine_image_plate"
+        translationMode={translationMode}
+        editionId={zineId}
+        plateId={`plate_0${pageIndex + 1}`}
+        onBindToPlate={(plateRef, asset) => {
+          setReferences((prev) => {
+            const exists = prev.some((r) => r.specimenId === plateRef.specimenId);
+            if (exists) {
+              return prev.map((r) =>
+                r.specimenId === plateRef.specimenId ? { ...r, ...plateRef } : r
+              );
+            }
+            return [plateRef, ...prev];
+          });
+          setShowAscensionDrawer(false);
+          setStatusMessage(
+            `Bound canonical asset @${asset.handle} from ${SOURCE_COLLECTION_LABELS[asset.sourceCollection]} into Plate 0${pageIndex + 1} without duplicating source.`
+          );
+        }}
+      />
     </div>
   );
 };

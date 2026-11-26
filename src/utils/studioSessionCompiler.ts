@@ -141,6 +141,80 @@ export function detectTrailingHashQuery(text: string): string | null {
   return match ? match[1].toLowerCase() : null;
 }
 
+export type AestheticCalibrationMode =
+  | 'raw'
+  | 'neither'
+  | 'personal_only'
+  | 'brand_only'
+  | 'dual';
+
+export interface AestheticCalibrationSummary {
+  mode: AestheticCalibrationMode;
+  label: string;
+  shortLabel: string;
+  description: string;
+  promptDirective: string;
+}
+
+/**
+ * Resolves the active 4-state Aesthetic Calibration conditioning mode
+ * (Neither, Personal Tailor Only, Brand Likeness Only, or Dual) plus Raw Mode override.
+ */
+export function resolveAestheticCalibrationMode(params: {
+  personalTailorEnabled: boolean;
+  brandLikenessEnabled: boolean;
+  rawMode?: boolean;
+  brandHouseName?: string;
+}): AestheticCalibrationSummary {
+  const houseName = String(params.brandHouseName || '').trim() || 'House Identity';
+  if (params.rawMode) {
+    return {
+      mode: 'raw',
+      label: 'Raw Mode (All Calibration Bypassed)',
+      shortLabel: 'Raw',
+      description: 'Neither Personal Tailor nor Brand Likeness conditions this run.',
+      promptDirective:
+        'Aesthetic Calibration: RAW MODE — Personal Tailor and Brand Likeness are bypassed.',
+    };
+  }
+  if (params.personalTailorEnabled && params.brandLikenessEnabled) {
+    return {
+      mode: 'dual',
+      label: `Dual · Personal Tailor + ${houseName}`,
+      shortLabel: 'Dual',
+      description: `Brand Likeness (${houseName}) is interpreted through your Personal Tailor while honoring mandatory brand house constraints.`,
+      promptDirective: `Aesthetic Calibration: DUAL (Personal Tailor + Brand Likeness: ${houseName}) — Interpret ${houseName} through Personal Tailor sensibility while honoring mandatory brand constraints.`,
+    };
+  }
+  if (params.personalTailorEnabled) {
+    return {
+      mode: 'personal_only',
+      label: 'Personal Tailor Only',
+      shortLabel: 'Personal',
+      description: 'Your Personal Tailor JSON profile conditions voice, materiality, and visual grammar. Brand constraints are excluded.',
+      promptDirective:
+        'Aesthetic Calibration: PERSONAL TAILOR ONLY — Apply personal aesthetic calibration; exclude organizational Brand Likeness rules.',
+    };
+  }
+  if (params.brandLikenessEnabled) {
+    return {
+      mode: 'brand_only',
+      label: `Brand Likeness Only · ${houseName}`,
+      shortLabel: 'Brand',
+      description: `${houseName} identity rules condition this composition. Personal Tailor is excluded.`,
+      promptDirective: `Aesthetic Calibration: BRAND LIKENESS ONLY (${houseName}) — Apply house identity constraints; exclude Personal Tailor profile.`,
+    };
+  }
+  return {
+    mode: 'neither',
+    label: 'Neither Active (Neutral)',
+    shortLabel: 'Neutral',
+    description: 'Neutral composition with neither Personal Tailor nor Brand Likeness conditioning.',
+    promptDirective:
+      'Aesthetic Calibration: NEITHER ACTIVE (NEUTRAL) — No personal taste or brand overlay conditioning applied.',
+  };
+}
+
 export interface CompileStudioSessionInput {
   promptText: string;
   effortMode: StudioEffortMode;
@@ -180,7 +254,10 @@ export interface CompileStudioSessionInput {
   rawMode: boolean;
   publishApprovalRequired: boolean;
   explicitTopicTags?: string[];
+  inferredSemanticTags?: string[];
   explicitAddressTags?: string[];
+  sonicDirectionSummary?: string;
+  editorialLayoutSummary?: string;
 }
 
 export interface CompiledStudioSession {
@@ -199,21 +276,46 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
   const addressTags = Array.from(
     new Set([...(input.explicitAddressTags || []), ...parsedAtTags])
   );
-  const topicTags = Array.from(
-    new Set([...(input.explicitTopicTags || []), ...parsedHashTags])
+  const normalizeHashTag = (raw: string): string => {
+    const clean = raw.trim().toLowerCase();
+    if (!clean) return '';
+    return clean.startsWith('#') ? clean : `#${clean}`;
+  };
+  const explicitUserTags = Array.from(
+    new Set(
+      [...parsedHashTags, ...(input.explicitTopicTags || [])]
+        .map(normalizeHashTag)
+        .filter((t) => t.length > 1)
+    )
   );
+  const inferredSemanticTags = Array.from(
+    new Set(
+      (input.inferredSemanticTags || [])
+        .map(normalizeHashTag)
+        .filter((t) => t.length > 1 && !explicitUserTags.includes(t))
+    )
+  );
+  const topicTags = [...explicitUserTags];
 
-  // Raw mode explicitly bypasses personal DNA layers while keeping effort & grounding independent
+  // Clean 4-state Aesthetic Calibration isolation:
+  // Raw mode bypasses both Personal Tailor & Brand Likeness;
+  // When Personal Tailor is OFF, personal Tailor sub-layers do not leak into conditioning.
   const effectiveTailorDna = input.rawMode ? false : input.tailorDnaEnabled;
   const effectiveBrandLikeness = input.rawMode ? false : Boolean(input.brandLikenessEnabled);
   const effectiveBrandHouseName = effectiveBrandLikeness
     ? String(input.brandHouseName || '').trim() || 'House Identity'
     : undefined;
-  const effectiveLinguisticSig = input.rawMode ? false : input.linguisticSignatureEnabled;
-  const effectiveTasteGraph = input.rawMode ? false : input.tasteGraphEnabled;
-  const effectiveDossier = input.rawMode ? false : input.aestheticDossierEnabled;
-  const effectivePalette = input.rawMode ? false : input.paletteMaterialityEnabled;
-  const effectiveVisualGrammar = input.rawMode ? false : input.visualGrammarEnabled;
+  const calibrationSummary = resolveAestheticCalibrationMode({
+    personalTailorEnabled: effectiveTailorDna,
+    brandLikenessEnabled: effectiveBrandLikeness,
+    rawMode: input.rawMode,
+    brandHouseName: effectiveBrandHouseName,
+  });
+  const effectiveLinguisticSig = effectiveTailorDna ? input.linguisticSignatureEnabled : false;
+  const effectiveTasteGraph = effectiveTailorDna ? input.tasteGraphEnabled : false;
+  const effectiveDossier = effectiveTailorDna ? input.aestheticDossierEnabled : false;
+  const effectivePalette = effectiveTailorDna ? input.paletteMaterialityEnabled : false;
+  const effectiveVisualGrammar = effectiveTailorDna ? input.visualGrammarEnabled : false;
 
   // Build resolved anchors, continuum, and specimens
   const boundAnchors = input.anchors.filter((a) => input.activeAnchorIds.includes(a.id));
@@ -486,17 +588,8 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
   if (effectiveTailorDna) {
     activeChips.push({
       id: 'chip_dna',
-      label: 'Tailor DNA',
-      valueLabel: effectiveLinguisticSig ? 'DNA + Idiolect' : 'Active',
-      panelKey: 'dna',
-      kind: 'behavior',
-      removable: true,
-    });
-  } else if (effectiveLinguisticSig) {
-    activeChips.push({
-      id: 'chip_idiolect',
-      label: 'Idiolect',
-      valueLabel: 'Active',
+      label: 'Personal Tailor',
+      valueLabel: effectiveBrandLikeness ? 'Active (Dual)' : 'Active',
       panelKey: 'dna',
       kind: 'behavior',
       removable: true,
@@ -577,8 +670,18 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
     `[STUDIO SESSION CONFIGURATION]`,
     `Effort Tier: ${input.effortMode.toUpperCase()} · Output Target: ${outputMeta?.label || input.outputType}`,
     `Privacy Boundary: ${input.privacy.toUpperCase()} · Writeback Policy: ${input.memoryWriteback}`,
+    calibrationSummary.promptDirective,
+    effectiveBrandLikeness
+      ? `Brand Likeness Overlay: ACTIVE (${effectiveBrandHouseName || 'House Identity'})`
+      : `Brand Likeness Overlay: OFF`,
   ];
 
+  if (input.sonicDirectionSummary) {
+    promptAppendixLines.push(`Lyria / Sonic Direction: ${input.sonicDirectionSummary}`);
+  }
+  if (input.editorialLayoutSummary) {
+    promptAppendixLines.push(`Editorial Layout: ${input.editorialLayoutSummary}`);
+  }
   if (lensSummary) {
     promptAppendixLines.push(`Active Interpretive Lenses: ${lensSummary}`);
   }
@@ -594,16 +697,15 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
       })`
     );
   }
-  if (effectiveBrandLikeness) {
-    promptAppendixLines.push(
-      `Brand Likeness Overlay: ACTIVE (${effectiveBrandHouseName || 'House Identity'})`
-    );
-  } else if (!input.rawMode) {
-    promptAppendixLines.push(`Brand Likeness Overlay: OFF (Personal Taste Only)`);
+  if (addressTags.length > 0) {
+    promptAppendixLines.push(`Explicit Canonical References (@): ${addressTags.join(' ')}`);
   }
-  if (addressTags.length > 0 || topicTags.length > 0) {
+  if (explicitUserTags.length > 0) {
+    promptAppendixLines.push(`Explicit User Semantic Tags (#): ${explicitUserTags.join(' ')}`);
+  }
+  if (inferredSemanticTags.length > 0) {
     promptAppendixLines.push(
-      `Session Addressing & Motifs: ${[...addressTags, ...topicTags].join(' ')}`
+      `Inferred Semantic Associations (Secondary Context): ${inferredSemanticTags.join(' ')}`
     );
   }
 
@@ -623,9 +725,14 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
     tailorDnaApplied: effectiveTailorDna,
     brandLikenessApplied: effectiveBrandLikeness,
     brandHouseName: effectiveBrandHouseName || null,
+    calibrationMode: calibrationSummary.mode,
     linguisticSignatureApplied: effectiveLinguisticSig,
     addressTags,
     topicTags,
+    explicitUserTags,
+    inferredSemanticTags,
+    ...(input.sonicDirectionSummary ? { sonicDirectionSummary: input.sonicDirectionSummary } : {}),
+    ...(input.editorialLayoutSummary ? { editorialLayoutSummary: input.editorialLayoutSummary } : {}),
     protocolPresetName: input.protocolPresetName || null,
     warnings,
   };

@@ -1,4 +1,4 @@
-import { ChamberInterior } from './ChamberInterior';
+import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   RefreshCw,
@@ -47,6 +47,7 @@ import {
   synthesizeInformedCosmicReading,
 } from '../utils/celestialReadingEngine';
 import type { CelestialProfile } from '../types';
+import { describeObsidianMirrorMode } from '../utils/interiorContinuity';
 
 interface ObsidianMirrorProps {
   onExploreInScry?: (seed: string) => void;
@@ -327,6 +328,17 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
     }
   };
 
+  const mirrorModeDescriptor = useMemo(
+    () =>
+      describeObsidianMirrorMode({
+        mode: chamberMode,
+        cachedReadingCount: history.length,
+        hasPersonalCosmic,
+        hideCosmicOnShare: profile?.celestialProfile?.hideOnShareByDefault ?? true,
+      }),
+    [chamberMode, history.length, hasPersonalCosmic, profile?.celestialProfile?.hideOnShareByDefault]
+  );
+
   return (
     <ChamberInterior chamber="mirror"
       data-testid="obsidian-mirror-observatory"
@@ -339,35 +351,28 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
       <header className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-neutral-800 pb-7">
         <div className="space-y-2">
           <span className="block text-[10px] font-mono uppercase tracking-[0.26em] text-neutral-400">
-            CHAMBER 06 ·{' '}
-            {chamberMode === 'obsidian-reading'
-              ? 'CONTEMPLATIVE DAILY SYNTHESIS'
-              : chamberMode === 'cosmic-reading'
-              ? 'CELESTIAL & LUNAR READING'
-              : chamberMode === 'semantic-inventory'
-              ? 'PUBLIC SEMANTIC INVENTORY'
-              : 'THE SILVERED SCHEMA'}
+            CHAMBER 06 · INTERIOR · {mirrorModeDescriptor.headerSubtitle}
           </span>
           <h1 className="font-serif text-4xl sm:text-5xl md:text-6xl italic text-white tracking-tight">
             The Obsidian Mirror
           </h1>
         </div>
 
-        {/* Mode Switch: Obsidian Reading · Cosmic Reading · Site Graph · Semantic Inventory */}
-        <div className="flex flex-wrap items-center gap-2.5" role="tablist" aria-label="Obsidian Mirror mode">
+        {/* Mode Switch: Reflection · Celestial · Structural · Semantic */}
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Obsidian Mirror mode">
           <button
             type="button"
             role="tab"
             aria-selected={chamberMode === 'obsidian-reading'}
             data-testid="mirror-mode-reading"
             onClick={() => setChamberMode('obsidian-reading')}
-            className={`px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[44px] px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] transition-all whitespace-nowrap cursor-pointer ${
               chamberMode === 'obsidian-reading'
                 ? 'bg-neutral-900 text-emerald-400 border-emerald-500/40 shadow-xs'
                 : 'bg-black text-neutral-400 border-neutral-800 hover:text-neutral-200'
             }`}
           >
-            Obsidian Reading
+            Reflection
           </button>
 
           <button
@@ -379,13 +384,13 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
               setCosmicArchived(false);
               setChamberMode('cosmic-reading');
             }}
-            className={`px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[44px] px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] transition-all whitespace-nowrap cursor-pointer ${
               chamberMode === 'cosmic-reading'
                 ? 'bg-neutral-900 text-emerald-400 border-emerald-500/40 shadow-xs'
                 : 'bg-black text-neutral-400 border-neutral-800 hover:text-neutral-200'
             }`}
           >
-            Cosmic Reading
+            Celestial
           </button>
 
           <button
@@ -394,13 +399,13 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
             aria-selected={chamberMode === 'site-graph'}
             data-testid="mirror-mode-site-graph"
             onClick={() => setChamberMode('site-graph')}
-            className={`px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[44px] px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] transition-all whitespace-nowrap cursor-pointer ${
               chamberMode === 'site-graph'
                 ? 'bg-neutral-900 text-emerald-400 border-emerald-500/40 shadow-xs'
                 : 'bg-black text-neutral-400 border-neutral-800 hover:text-neutral-200'
             }`}
           >
-            Site Graph
+            Structural
           </button>
 
           <button
@@ -412,16 +417,35 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
               setSavedZines(getLocalZines(uid));
               setChamberMode('semantic-inventory');
             }}
-            className={`px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[44px] px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] transition-all whitespace-nowrap cursor-pointer ${
               chamberMode === 'semantic-inventory'
                 ? 'bg-neutral-900 text-emerald-400 border-emerald-500/40 shadow-xs'
                 : 'bg-black text-neutral-400 border-neutral-800 hover:text-neutral-200'
             }`}
           >
-            Semantic Inventory
+            Semantic
           </button>
         </div>
       </header>
+
+      {/* Epistemic & Privacy Boundary Ledger */}
+      <div
+        data-testid="mirror-epistemic-strip"
+        className="relative z-10 rounded-2xl border border-neutral-800/90 bg-neutral-950/90 px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3"
+      >
+        <div className="space-y-1 max-w-3xl">
+          <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-emerald-400 block">
+            {mirrorModeDescriptor.epistemicBadge}
+          </span>
+          <p className="font-sans text-xs text-neutral-300 leading-relaxed">
+            {mirrorModeDescriptor.epistemicBoundary}{' '}
+            <span className="text-neutral-400">{mirrorModeDescriptor.privacyBoundary}</span>
+          </p>
+        </div>
+        <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-neutral-400 shrink-0">
+          {mirrorModeDescriptor.historyLabel}
+        </span>
+      </div>
 
       {/* ===================================================================== */}
       {/* PRIMARY VIEW: SITE GRAPH (mimi-you.jsonld)                            */}
@@ -595,7 +619,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                   type="button"
                   data-testid="toggle-site-jsonld"
                   onClick={() => setShowDeclaredJsonLd((v) => !v)}
-                  className="px-5 py-2.5 rounded-full border border-neutral-700 bg-neutral-900 text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-neutral-800 transition-colors cursor-pointer"
+                  className="min-h-[44px] px-5 py-2.5 rounded-full border border-neutral-700 bg-neutral-900 text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-neutral-800 transition-colors cursor-pointer"
                 >
                   <Code2 size={13} className="text-emerald-400" />
                   <span>{showDeclaredJsonLd ? 'Hide Declared JSON-LD' : 'Inspect Declared JSON-LD'}</span>
@@ -604,7 +628,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCopyText(siteSchemaReport.declaration.rawJson, 'site')}
-                  className="px-5 py-2.5 rounded-full bg-white text-black hover:bg-neutral-200 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer"
+                  className="min-h-[44px] px-5 py-2.5 rounded-full bg-white text-black hover:bg-neutral-200 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   {copiedSiteJsonLd ? <Check size={13} /> : <Copy size={13} />}
                   <span>{copiedSiteJsonLd ? 'Copied JSON-LD' : 'Copy Site JSON-LD'}</span>
@@ -892,8 +916,9 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
+                aria-pressed={personalizationEnabled}
                 onClick={() => setPersonalizationEnabled(!personalizationEnabled)}
-                className={`px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-all cursor-pointer ${
+                className={`min-h-[44px] px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-all cursor-pointer ${
                   personalizationEnabled
                     ? 'bg-neutral-900 text-emerald-400 border-emerald-500/40 shadow-xs'
                     : 'bg-black text-neutral-400 border-neutral-800'
@@ -948,7 +973,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                 type="button"
                 onClick={invokeContemplativeReading}
                 disabled={loading}
-                className="px-6 py-3 rounded-full bg-white text-black hover:bg-neutral-200 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] px-6 py-3 rounded-full bg-white text-black hover:bg-neutral-200 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
               >
                 {loading ? (
                   <Loader2 size={13} className="animate-spin text-black" />
@@ -1054,7 +1079,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                       type="button"
                       onClick={invokeContemplativeReading}
                       disabled={loading}
-                      className="px-5 py-3 rounded-full border border-neutral-700 bg-neutral-900 text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-neutral-800 transition-colors cursor-pointer"
+                      className="min-h-[44px] px-5 py-3 rounded-full border border-neutral-700 bg-neutral-900 text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-neutral-800 transition-colors cursor-pointer"
                     >
                       {loading ? (
                         <Loader2 size={13} className="animate-spin text-emerald-400" />
@@ -1068,7 +1093,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                       type="button"
                       onClick={handleArchiveReading}
                       disabled={isArchived || isArchiving}
-                      className={`px-6 py-3 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-all cursor-pointer ${
+                      className={`min-h-[44px] px-6 py-3 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-all cursor-pointer ${
                         isArchived
                           ? 'bg-emerald-600 text-white'
                           : 'bg-white text-black hover:bg-neutral-200'
@@ -1081,14 +1106,14 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                       ) : (
                         <Bookmark size={13} />
                       )}
-                      <span>{isArchived ? 'Saved in Pocket' : 'Save to Pocket'}</span>
+                      <span>{isArchived ? 'Saved in Pocket (Private)' : 'Save to Pocket'}</span>
                     </button>
 
                     <button
                       type="button"
                       data-testid="toggle-reading-jsonld"
                       onClick={() => setShowReadingJsonLd((v) => !v)}
-                      className="px-5 py-3 rounded-full border border-neutral-700 bg-black text-neutral-200 hover:border-emerald-500/50 hover:text-emerald-300 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer"
+                      className="min-h-[44px] px-5 py-3 rounded-full border border-neutral-700 bg-black text-neutral-200 hover:border-emerald-500/50 hover:text-emerald-300 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Code2 size={13} />
                       <span>{showReadingJsonLd ? 'Hide Reading JSON-LD' : 'Return JSON-LD'}</span>
@@ -1111,7 +1136,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                         setIsProposedToLexicon(true);
                       }}
                       disabled={isProposedToLexicon}
-                      className={`px-5 py-3 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer ${
+                      className={`min-h-[44px] px-5 py-3 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-colors cursor-pointer ${
                         isProposedToLexicon
                           ? 'bg-emerald-900/60 border-emerald-500/60 text-emerald-200'
                           : 'border-neutral-700 bg-neutral-900 text-neutral-200 hover:border-emerald-500/60 hover:text-emerald-300'
@@ -1129,7 +1154,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                             `${reading.todaysMotif.title} — ${reading.associatedReference.title}`
                           )
                         }
-                        className="px-5 py-3 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-700/50 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-emerald-900 transition-all cursor-pointer"
+                        className="min-h-[44px] px-5 py-3 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-700/50 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-emerald-900 transition-all cursor-pointer"
                       >
                         <Compass size={13} />
                         <span>Explore in Scry</span>
@@ -1173,38 +1198,40 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
             </div>
           )}
 
-          {/* Previous Readings History Strip */}
-          {history.length > 1 && (
-            <section className="space-y-4 pt-4 border-t border-neutral-800">
-              <span className="block font-mono text-[10px] uppercase tracking-[0.24em] text-neutral-400">
-                RECENT CONTEMPLATIVE READINGS
-              </span>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {history.slice(0, 3).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setReading(item)}
-                    className={`p-5 rounded-2xl border text-left transition-all space-y-2 cursor-pointer ${
-                      reading?.id === item.id
-                        ? 'border-emerald-500 bg-emerald-950/40 text-white'
-                        : 'border-neutral-800 bg-neutral-950 text-neutral-300 hover:border-neutral-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-widest text-neutral-400">
-                      <span>{item.dateKey}</span>
-                      <span>{item.personalizationEnabled ? 'PERSONALIZED' : 'NEUTRAL'}</span>
-                    </div>
-                    <p className="font-serif italic text-xl text-white line-clamp-1">
-                      “{item.todaysMotif.title}”
-                    </p>
-                    <p className="font-sans text-xs text-neutral-400 line-clamp-2">
-                      {item.associatedReference.title}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </section>
+          {/* Cached Reading History Archive Instrument (Available Without AI) */}
+          {history.length > 0 && (
+            <div data-testid="mirror-history-archive-instrument" className="pt-4 border-t border-neutral-800">
+              <ChamberInstruments
+                label={`Archive · Cached Local Readings (${history.length}) — available without AI`}
+                className="rounded-2xl border border-neutral-800 bg-neutral-950/90 text-neutral-200 px-5 py-3"
+              >
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4">
+                  {history.slice(0, 6).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setReading(item)}
+                      className={`p-5 rounded-2xl border text-left transition-all space-y-2 cursor-pointer ${
+                        reading?.id === item.id
+                          ? 'border-emerald-500 bg-emerald-950/40 text-white'
+                          : 'border-neutral-800 bg-black text-neutral-300 hover:border-neutral-600'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-widest text-neutral-400">
+                        <span>{item.dateKey}</span>
+                        <span>{item.personalizationEnabled ? 'PERSONALIZED' : 'NEUTRAL'}</span>
+                      </div>
+                      <p className="font-serif italic text-xl text-white line-clamp-1">
+                        “{item.todaysMotif.title}”
+                      </p>
+                      <p className="font-sans text-xs text-neutral-400 line-clamp-2">
+                        {item.associatedReference.title}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </ChamberInstruments>
+            </div>
           )}
         </section>
       )}
@@ -1464,6 +1491,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
             <div className="inline-flex p-1 rounded-xl bg-neutral-950 border border-neutral-800 gap-1">
               <button
                 type="button"
+                aria-pressed={activeCosmicReading.mode === 'personal'}
                 onClick={() => {
                   if (hasPersonalCosmic) {
                     setCosmicLens('personal');
@@ -1471,7 +1499,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                     setShowCosmicEditor(true);
                   }
                 }}
-                className={`px-3.5 py-1.5 rounded-lg font-sans text-xs font-medium transition-colors cursor-pointer ${
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-lg font-sans text-xs font-medium transition-colors cursor-pointer ${
                   activeCosmicReading.mode === 'personal'
                     ? 'bg-neutral-900 text-emerald-400 border border-emerald-500/35'
                     : 'text-neutral-400 hover:text-neutral-200'
@@ -1481,8 +1509,9 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={activeCosmicReading.mode === 'sky'}
                 onClick={() => setCosmicLens('sky')}
-                className={`px-3.5 py-1.5 rounded-lg font-sans text-xs font-medium transition-colors cursor-pointer ${
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-lg font-sans text-xs font-medium transition-colors cursor-pointer ${
                   activeCosmicReading.mode === 'sky'
                     ? 'bg-neutral-900 text-emerald-400 border border-emerald-500/35'
                     : 'text-neutral-400 hover:text-neutral-200'
@@ -1501,7 +1530,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCosmicEditor((prev) => !prev)}
-                className="px-4 py-2 rounded-xl border border-neutral-700 bg-neutral-950 hover:border-emerald-500/60 font-sans text-xs font-medium text-neutral-200 transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-neutral-700 bg-neutral-950 hover:border-emerald-500/60 font-sans text-xs font-medium text-neutral-200 transition-colors cursor-pointer"
               >
                 {showCosmicEditor
                   ? 'Close Chart Setup'
@@ -1513,14 +1542,14 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                 type="button"
                 onClick={handleArchiveCosmicReading}
                 disabled={cosmicArchived}
-                className={`px-4 py-2 rounded-xl border font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`min-h-[44px] px-4 py-2 rounded-xl border font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                   cosmicArchived
                     ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
                     : 'border-neutral-800 bg-black text-neutral-300 hover:border-neutral-600'
                 }`}
               >
                 {cosmicArchived ? <Check size={13} /> : <Bookmark size={13} />}
-                <span>{cosmicArchived ? 'Archived to Pocket' : 'Archive Reading'}</span>
+                <span>{cosmicArchived ? 'Archived to Pocket (Private)' : 'Archive Reading'}</span>
               </button>
             </div>
           </div>

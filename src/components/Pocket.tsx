@@ -1,6 +1,12 @@
 import { matchesPocketSearch, isPocketScopeSelected } from '../utils/pocketSearch';
-import { fetchCompleteFolders, saveCompletePocketItem, saveCompleteFolder, deleteCompleteFolder, updateCompletePocket } from '../services/workspaceRecords';
-import React, { useEffect, useState, useMemo } from 'react';
+import {
+  fetchCompleteFolders,
+  saveCompletePocketItem,
+  saveCompleteFolder,
+  deleteCompleteFolder,
+  updateCompletePocket,
+} from '../services/workspaceRecords';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   ClinicalAuditReport,
   PocketItem,
@@ -18,6 +24,17 @@ import {
 import { generateClinicalAudit } from '../services/geminiService';
 import { useUser } from '../contexts/UserContext';
 import { CirculateModal } from './CirculateModal';
+import { ChamberInstruments, ChamberContinuityTray } from './ChamberInterior';
+import { describePocketArtifact } from '../utils/interiorContinuity';
+import { AscensionDrawerModal } from './AscensionDrawerModal';
+import { ReferencePassportPanel } from './ReferencePassportPanel';
+import {
+  AscensionReferenceSelection,
+  buildReferencePassport,
+  getAscensionDrawerSelections,
+  resolvePocketAsset,
+  upsertAscensionSelection,
+} from '../utils/assetTranslation';
 import {
   Loader2,
   Trash2,
@@ -28,28 +45,30 @@ import {
   Eye,
   ShieldAlert,
   Folder,
-  FolderPlus,
   Tag,
   Check,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
   CheckSquare,
   Square,
   Edit2,
   Compass,
-  ArrowRight,
   BookmarkCheck,
-  BookOpen,
-  User,
-  Anchor as AnchorIcon,
-  Box,
   Plus,
+  X,
+  ImageOff,
+  Lock,
+  PenTool,
+  Image as ImageIcon,
+  Network,
+  Sliders,
+  Info,
+  ArrowUpDown,
 } from 'lucide-react';
 import {
   calculatePocketCapacity,
-  createEditorialSvgDataUri,
   generateDynamicRefractionAudit,
-  analyzePocketCollectionDeterministically,
 } from '../utils/zineLogic';
 
 type PocketFilter = 'all' | 'image' | 'zine_card' | 'palette' | 'omen' | 'mirror_reading' | 'script';
@@ -57,9 +76,19 @@ type PocketFilter = 'all' | 'image' | 'zine_card' | 'palette' | 'omen' | 'mirror
 export const Pocket: React.FC<{
   onSelectZine: (zine: ZineMetadata) => void;
   onComposeInStudio?: () => void;
+  onDevelopInDarkroom?: () => void;
+  onInspectInTasteGraph?: () => void;
+  onCalibrateInTailor?: () => void;
   activeTab?: string;
   onChangeTab?: (tab: any) => void;
-}> = ({ onSelectZine, onComposeInStudio, activeTab = 'pocket', onChangeTab }) => {
+}> = ({
+  onSelectZine,
+  onComposeInStudio,
+  onDevelopInDarkroom,
+  onInspectInTasteGraph,
+  onCalibrateInTailor,
+  onChangeTab,
+}) => {
   const { user, profile } = useUser();
   const uid = user?.uid || 'ghost_user';
 
@@ -72,19 +101,32 @@ export const Pocket: React.FC<{
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
   const [editingFolderName, setEditingFolderName] = useState('');
 
-  // Item Multiselect State
+  // Inline confirmation states (no window.confirm / window.alert)
+  const [pendingDeleteFolderId, setPendingDeleteFolderId] = useState<string | null>(null);
+  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
+  const [pendingDeleteItemId, setPendingDeleteItemId] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  // Item Multiselect & Sort State
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest' | 'title'>('newest');
+
+  // Contextual Artifact Inspector State
+  const [inspectedItemId, setInspectedItemId] = useState<string | null>(null);
+  const inspectorTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const inspectorCloseBtnRef = useRef<HTMLButtonElement | null>(null);
 
   // Refraction Scope: 'all' | 'folder' | 'selected'
   const [refractionScopeType, setRefractionScopeType] = useState<'all' | 'folder' | 'selected'>('all');
-
-  // Report display: Collapsed by default; expandable after generation or when user toggles
   const [isAuditExpanded, setIsAuditExpanded] = useState<boolean>(false);
 
   const [anchors, setAnchors] = useState<Anchor[]>([]);
   const [loading, setLoading] = useState(true);
   const [saveError, setSaveError] = useState('');
-  const reportError = (error: unknown) => setSaveError(error instanceof Error ? error.message : 'Could not save. Keep this page open and retry.');
+  const reportError = (error: unknown) =>
+    setSaveError(
+      error instanceof Error ? error.message : 'Could not save. Keep this page open and retry.'
+    );
   const [isCalibrating, setIsCalibrating] = useState(false);
   const [audit, setAudit] = useState<ClinicalAuditReport | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -93,6 +135,10 @@ export const Pocket: React.FC<{
   // Incremental pagination: show 12 at a time with "Show More"
   const [visibleCount, setVisibleCount] = useState<number>(12);
   const [circulatePocketZine, setCirculatePocketZine] = useState<ZineMetadata | null>(null);
+  const [showAscensionDrawer, setShowAscensionDrawer] = useState(false);
+  const [ascensionFocusObjectId, setAscensionFocusObjectId] = useState<string | null>(null);
+  const [ascensionSelections, setAscensionSelections] = useState<AscensionReferenceSelection[]>([]);
+  const [showInspectorPassport, setShowInspectorPassport] = useState(false);
 
   useEffect(() => {
     const loadPocket = async () => {
@@ -103,8 +149,8 @@ export const Pocket: React.FC<{
         const savedFolders = await fetchCompleteFolders(uid);
         setFolders(savedFolders);
         setAnchors(getLocalAnchors(uid).filter((a) => a.approvalState === 'approved'));
+        setAscensionSelections(getAscensionDrawerSelections(uid));
 
-        // Load persisted refraction report or generate dynamic initial report
         const savedAudit = getSavedRefractionAudit(uid);
         if (savedAudit) {
           setAudit(savedAudit);
@@ -123,19 +169,68 @@ export const Pocket: React.FC<{
     loadPocket().catch(reportError);
   }, [uid]);
 
-  const handleSaveReportToPocket = (...args: Parameters<typeof handleSaveReportToPocketImpl>) => handleSaveReportToPocketImpl(...args).catch(reportError);
-  const handleBatchAssignFolder = (...args: Parameters<typeof handleBatchAssignFolderImpl>) => handleBatchAssignFolderImpl(...args).catch(reportError);
-  const handleCreateFolder = (...args: Parameters<typeof handleCreateFolderImpl>) => handleCreateFolderImpl(...args).catch(reportError);
-  const handleSaveRenameFolder = (...args: Parameters<typeof handleSaveRenameFolderImpl>) => handleSaveRenameFolderImpl(...args).catch(reportError);
-  const handleDeleteFolder = (...args: Parameters<typeof handleDeleteFolderImpl>) => handleDeleteFolderImpl(...args).catch(reportError);
-  const handleAssignFolder = (...args: Parameters<typeof handleAssignFolderImpl>) => handleAssignFolderImpl(...args).catch(reportError);
-  const handleToggleItemAnchor = (...args: Parameters<typeof handleToggleItemAnchorImpl>) => handleToggleItemAnchorImpl(...args).catch(reportError);
-  const handleDelete = (...args: Parameters<typeof handleDeleteImpl>) => handleDeleteImpl(...args).catch(reportError);
-  const handleBatchDeleteSelected = (...args: Parameters<typeof handleBatchDeleteSelectedImpl>) => handleBatchDeleteSelectedImpl(...args).catch(reportError);
+  const inspectedItem = useMemo(
+    () => (inspectedItemId ? items.find((i) => i.id === inspectedItemId) || null : null),
+    [items, inspectedItemId]
+  );
 
-  // Determine items in current active filter & folder
+  // Escape key & focus restoration for contextual inspector
+  useEffect(() => {
+    if (!inspectedItem) return;
+    inspectorCloseBtnRef.current?.focus();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setInspectedItemId(null);
+        setPendingDeleteItemId(null);
+        inspectorTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [inspectedItem]);
+
+  const closeInspector = () => {
+    setInspectedItemId(null);
+    setPendingDeleteItemId(null);
+    setShowInspectorPassport(false);
+    inspectorTriggerRef.current?.focus();
+  };
+
+  const handleReferenceInAscension = (item: PocketItem) => {
+    const canonicalRef = resolvePocketAsset(item);
+    const updated = upsertAscensionSelection(uid, canonicalRef, {
+      destination: 'zine_image_plate',
+      activeForGeneration: false,
+    });
+    setAscensionSelections(updated);
+    setAscensionFocusObjectId(item.id);
+    setShowAscensionDrawer(true);
+    setStatusNotice(
+      `Staged "${canonicalRef.title}" in Ascension Drawer (attached only — activate and assign role when ready). Source Pocket record untouched.`
+    );
+  };
+
+  const handleSaveReportToPocket = (...args: Parameters<typeof handleSaveReportToPocketImpl>) =>
+    handleSaveReportToPocketImpl(...args).catch(reportError);
+  const handleBatchAssignFolder = (...args: Parameters<typeof handleBatchAssignFolderImpl>) =>
+    handleBatchAssignFolderImpl(...args).catch(reportError);
+  const handleCreateFolder = (...args: Parameters<typeof handleCreateFolderImpl>) =>
+    handleCreateFolderImpl(...args).catch(reportError);
+  const handleSaveRenameFolder = (...args: Parameters<typeof handleSaveRenameFolderImpl>) =>
+    handleSaveRenameFolderImpl(...args).catch(reportError);
+  const handleDeleteFolder = (...args: Parameters<typeof handleDeleteFolderImpl>) =>
+    handleDeleteFolderImpl(...args).catch(reportError);
+  const handleAssignFolder = (...args: Parameters<typeof handleAssignFolderImpl>) =>
+    handleAssignFolderImpl(...args).catch(reportError);
+  const handleToggleItemAnchor = (...args: Parameters<typeof handleToggleItemAnchorImpl>) =>
+    handleToggleItemAnchorImpl(...args).catch(reportError);
+  const handleDelete = (...args: Parameters<typeof handleDeleteImpl>) =>
+    handleDeleteImpl(...args).catch(reportError);
+  const handleBatchDeleteSelected = (...args: Parameters<typeof handleBatchDeleteSelectedImpl>) =>
+    handleBatchDeleteSelectedImpl(...args).catch(reportError);
+
   const filteredItems = useMemo(() => {
-    return items.filter((item) => {
+    const matched = items.filter((item) => {
       const matchesType =
         filter === 'all' ||
         item.type === filter ||
@@ -143,29 +238,36 @@ export const Pocket: React.FC<{
       const matchesFolder = activeFolderId === 'all' || item.folderId === activeFolderId;
       return matchesType && matchesFolder && matchesPocketSearch(item, searchQuery);
     });
-  }, [items, filter, activeFolderId, searchQuery]);
+    return [...matched].sort((a, b) => {
+      if (sortOrder === 'oldest') return (a.savedAt || 0) - (b.savedAt || 0);
+      if (sortOrder === 'title') {
+        return describePocketArtifact(a).title.localeCompare(describePocketArtifact(b).title);
+      }
+      return (b.savedAt || 0) - (a.savedAt || 0);
+    });
+  }, [items, filter, activeFolderId, searchQuery, sortOrder]);
 
-  useEffect(() => setVisibleCount(12), [searchQuery, filter, activeFolderId]);
-  const allInScopeSelected = isPocketScopeSelected(filteredItems.map(item => item.id), selectedItemIds);
+  useEffect(() => setVisibleCount(12), [searchQuery, filter, activeFolderId, sortOrder]);
+  const allInScopeSelected = isPocketScopeSelected(
+    filteredItems.map((item) => item.id),
+    selectedItemIds
+  );
 
-  // Determine items within the active Refraction Scope
   const scopedItemsForRefraction = useMemo(() => {
     if (refractionScopeType === 'selected') {
       const selected = items.filter((i) => selectedItemIds.has(i.id));
       return selected.length > 0 ? selected : filteredItems;
     }
     if (refractionScopeType === 'folder') {
-      return activeFolderId === 'all'
-        ? items
-        : items.filter((i) => i.folderId === activeFolderId);
+      return activeFolderId === 'all' ? items : items.filter((i) => i.folderId === activeFolderId);
     }
     return items;
   }, [items, filteredItems, selectedItemIds, refractionScopeType, activeFolderId]);
 
-  // Handle dynamic multimodal refraction
   const handleRunRefraction = async (overrideItems?: PocketItem[]) => {
     const targetItems = overrideItems || scopedItemsForRefraction;
     setIsCalibrating(true);
+    setSaveError('');
     try {
       const activeFolder = folders.find((f) => f.id === activeFolderId);
       const scope: RefractionScope = {
@@ -178,7 +280,9 @@ export const Pocket: React.FC<{
       const result = await generateClinicalAudit(targetItems, scope);
       setAudit(result);
       saveRefractionAuditLocally(result, uid);
-      setIsAuditExpanded(true); // Automatically expand once new analysis is generated
+      setIsAuditExpanded(true);
+    } catch (err) {
+      reportError(err);
     } finally {
       setIsCalibrating(false);
     }
@@ -195,6 +299,7 @@ export const Pocket: React.FC<{
       folderId: activeFolderId !== 'all' ? activeFolderId : undefined,
       content: {
         zineTitle: audit.diagnosisTitle,
+        zineArchetype: 'ARCHIVE_AUDIT',
         metaphor: audit.summaryQuote,
         colors: audit.observedCharacteristics?.paletteAndLight || ['#109E6C', '#141413'],
         savedReport: audit,
@@ -202,11 +307,11 @@ export const Pocket: React.FC<{
     };
     await saveCompletePocketItem(uid, item);
     setItems((prev) => [item, ...prev]);
-    alert('Audit report successfully saved to Pocket.');
+    setStatusNotice('Refraction report saved on this device to your Pocket.');
   };
 
-  // Multiselect actions
   const handleToggleSelectItem = (id: string) => {
+    setConfirmBatchDelete(false);
     setSelectedItemIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
@@ -219,15 +324,19 @@ export const Pocket: React.FC<{
   };
 
   const handleSelectAllInScope = () => {
+    setConfirmBatchDelete(false);
     if (allInScopeSelected) {
-      setSelectedItemIds(prev => new Set([...prev].filter(id => !filteredItems.some(item => item.id === id))));
+      setSelectedItemIds(
+        (prev) => new Set([...prev].filter((id) => !filteredItems.some((item) => item.id === id)))
+      );
     } else {
-      setSelectedItemIds(prev => new Set([...prev, ...filteredItems.map(item => item.id)]));
+      setSelectedItemIds((prev) => new Set([...prev, ...filteredItems.map((item) => item.id)]));
     }
   };
 
   const handleClearSelection = () => {
     setSelectedItemIds(new Set());
+    setConfirmBatchDelete(false);
     if (refractionScopeType === 'selected') {
       setRefractionScopeType('all');
     }
@@ -242,22 +351,33 @@ export const Pocket: React.FC<{
 
   const handleBatchAssignFolderImpl = async (targetFolderId: string | undefined) => {
     let updated = items;
-    for (const id of selectedItemIds) updated = await updateCompletePocket(uid, id, { folderId: targetFolderId });
+    for (const id of selectedItemIds) {
+      updated = await updateCompletePocket(uid, id, { folderId: targetFolderId });
+    }
     setItems(updated);
+    const movedCount = selectedItemIds.size;
     setSelectedItemIds(new Set());
+    setConfirmBatchDelete(false);
+    const folderLabel = targetFolderId
+      ? folders.find((f) => f.id === targetFolderId)?.name || 'folder'
+      : 'Unfiled';
+    setStatusNotice(`Moved ${movedCount} artifact${movedCount === 1 ? '' : 's'} to ${folderLabel} on this device.`);
   };
 
   const handleBatchDeleteSelectedImpl = async () => {
-    if (!window.confirm(`Delete ${selectedItemIds.size} selected artifacts?`)) return;
     const idsToDelete = Array.from(selectedItemIds);
     for (const id of idsToDelete) {
       await deleteFromPocket(uid, id);
     }
     setItems((prev) => prev.filter((i) => !selectedItemIds.has(i.id)));
+    if (inspectedItemId && selectedItemIds.has(inspectedItemId)) {
+      setInspectedItemId(null);
+    }
     setSelectedItemIds(new Set());
+    setConfirmBatchDelete(false);
+    setStatusNotice(`Removed ${idsToDelete.length} selected artifact${idsToDelete.length === 1 ? '' : 's'} from Pocket.`);
   };
 
-  // Folder Actions
   const handleCreateFolderImpl = async () => {
     if (!newFolderName.trim()) return;
     const now = Date.now();
@@ -279,34 +399,39 @@ export const Pocket: React.FC<{
     setFolders(updated);
     setNewFolderName('');
     setShowNewFolderInput(false);
+    setStatusNotice(`Created folder "${folder.name}" on this device.`);
   };
 
   const handleStartRenameFolder = (f: PocketFolder) => {
     setEditingFolderId(f.id);
     setEditingFolderName(f.name);
+    setPendingDeleteFolderId(null);
   };
 
   const handleSaveRenameFolderImpl = async () => {
     if (!editingFolderId || !editingFolderName.trim()) return;
-    const current = folders.find(folder => folder.id === editingFolderId);
+    const current = folders.find((folder) => folder.id === editingFolderId);
     if (!current) return;
-    await saveCompleteFolder(uid, { ...current, name: editingFolderName.trim(), updatedAt: Date.now() });
+    await saveCompleteFolder(uid, {
+      ...current,
+      name: editingFolderName.trim(),
+      updatedAt: Date.now(),
+    });
     const updated = await fetchCompleteFolders(uid);
     setFolders(updated);
+    setStatusNotice(`Renamed folder to "${editingFolderName.trim()}".`);
     setEditingFolderId(null);
     setEditingFolderName('');
   };
 
   const handleDeleteFolderImpl = async (folderId: string) => {
-    const folderName = folders.find((f) => f.id === folderId)?.name || 'this folder';
-    if (!window.confirm(`Delete folder "${folderName}"? All contained artifacts will safely return to All Artifacts.`)) {
-      return;
-    }
-    // Safely delete folder without losing items
+    const folderName = folders.find((f) => f.id === folderId)?.name || 'folder';
     const { updatedFolders, updatedItems } = await deleteCompleteFolder(uid, folderId);
     setFolders(updatedFolders);
     setItems(updatedItems);
+    setPendingDeleteFolderId(null);
     if (activeFolderId === folderId) setActiveFolderId('all');
+    setStatusNotice(`Removed folder "${folderName}". Its artifacts remain safely in All Artifacts.`);
   };
 
   const handleAssignFolderImpl = async (itemId: string, folderId: string | undefined) => {
@@ -331,6 +456,11 @@ export const Pocket: React.FC<{
       next.delete(id);
       return next;
     });
+    if (inspectedItemId === id) {
+      setInspectedItemId(null);
+    }
+    setPendingDeleteItemId(null);
+    setStatusNotice('Removed artifact from Pocket.');
   };
 
   const handleOpenSavedZine = async (zineId?: string) => {
@@ -360,19 +490,16 @@ export const Pocket: React.FC<{
     setCirculatePocketZine(found as ZineMetadata);
   };
 
-  const collectionIntel = useMemo(
-    () => analyzePocketCollectionDeterministically(activeFolderId, filteredItems),
-    [activeFolderId, filteredItems]
-  );
-
   const { totalIndexed } = calculatePocketCapacity(items.length);
   const displayedItems = filteredItems.slice(0, visibleCount);
+  const hasActiveFilter = Boolean(searchQuery.trim() || filter !== 'all' || activeFolderId !== 'all');
 
   if (loading) {
     return (
-      <div className="flex justify-center py-24">
-      {saveError && <p role="alert">{saveError}</p>}
+      <div className="flex flex-col items-center justify-center py-20 gap-3" role="status">
+        {saveError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{saveError}</p>}
         <Loader2 className="animate-spin text-nous-subtle" size={24} />
+        <span className="font-mono text-xs text-nous-subtle">Loading Pocket archive…</span>
       </div>
     );
   }
@@ -382,943 +509,1672 @@ export const Pocket: React.FC<{
       ? 'All Artifacts'
       : folders.find((f) => f.id === activeFolderId)?.name || 'Active Folder';
 
-  return (
-    <div className="space-y-10">
-      {saveError && <p role="alert">{saveError}</p>}
-      {/* Header Bar */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 border-b border-nous-border pb-6">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2">
-            <h2 className="font-serif italic text-4xl text-nous-text">The Pocket.</h2>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F0] text-[#0D7A53] font-mono text-[9px] uppercase tracking-wider font-semibold">
-              Uncapped Archive
-            </span>
+  const renderInspectorBody = (item: PocketItem) => {
+    const desc = describePocketArtifact(item);
+    const canonicalRef = resolvePocketAsset(item);
+    const stagedSelection = ascensionSelections.find(
+      (s) => s.objectId === item.id && s.sourceCollection === 'pocket'
+    );
+    const itemPassport = buildReferencePassport({
+      asset: canonicalRef,
+      role: stagedSelection?.role || canonicalRef.suggestedRole,
+      roleAssignmentOrigin: stagedSelection?.roleAssignmentOrigin || 'suggested',
+      referenceCategory: stagedSelection?.referenceCategory || canonicalRef.suggestedCategory,
+      activeForGeneration: stagedSelection?.activeForGeneration ?? false,
+      translationMode: canonicalRef.hasRealVisualMedia ? 'translation' : 'interpretation',
+      preserveDirectives: stagedSelection?.preserveDirectives,
+      excludeDirectives: stagedSelection?.excludeDirectives,
+      destinationType: 'ZineImagePlate',
+    });
+    const folderName = item.folderId
+      ? folders.find((f) => f.id === item.folderId)?.name || 'Folder'
+      : 'Unfiled (All Artifacts)';
+    const isConfirmingDelete = pendingDeleteItemId === item.id;
+
+    const contextualActions = [
+      {
+        id: 'compose',
+        label: 'Compose in Studio',
+        subtitle: 'Use this reference in an edition',
+        icon: PenTool,
+        onClick: () => {
+          handleReferenceInAscension(item);
+          if (onComposeInStudio) {
+            onComposeInStudio();
+          }
+        },
+      },
+      {
+        id: 'darkroom',
+        label: 'Develop in Darkroom',
+        subtitle: 'Create a visual derivative',
+        icon: ImageIcon,
+        onClick: () => {
+          if (onDevelopInDarkroom) {
+            onDevelopInDarkroom();
+          } else {
+            setStatusNotice('Open The Darkroom from the navigation bar to develop visual derivatives.');
+          }
+        },
+      },
+      {
+        id: 'relationships',
+        label: 'Inspect relationships',
+        subtitle: 'Explore its aesthetic connections',
+        icon: Network,
+        onClick: () => {
+          if (onInspectInTasteGraph) {
+            onInspectInTasteGraph();
+          } else {
+            setStatusNotice('Open Taste Graph to inspect aesthetic connections for this reference.');
+          }
+        },
+      },
+      {
+        id: 'tailor',
+        label: 'Calibrate with Tailor',
+        subtitle: 'Evaluate the associated preferences',
+        icon: Sliders,
+        onClick: () => {
+          if (onCalibrateInTailor) {
+            onCalibrateInTailor();
+          } else {
+            setStatusNotice('Open The Tailor to calibrate preferences associated with this reference.');
+          }
+        },
+      },
+      {
+        id: 'provenance',
+        label: 'Inspect provenance',
+        subtitle: 'View source, permissions and lineage',
+        icon: Info,
+        onClick: () => setShowInspectorPassport((prev) => !prev),
+      },
+    ];
+
+    return (
+      <div className="space-y-5">
+        {/* Compact Contextual Object Header */}
+        <div className="flex items-start gap-3.5 border-b border-nous-border pb-4">
+          <div className="w-16 h-16 rounded-2xl overflow-hidden border border-nous-border bg-nous-panel shrink-0 flex items-center justify-center">
+            {item.type === 'image' && item.content.imageUrl ? (
+              <img
+                src={item.content.imageUrl}
+                alt={desc.title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Layers size={20} className="text-nous-subtle" aria-hidden="true" />
+            )}
           </div>
-          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.26em] text-nous-subtle">
-            LIVING ARCHIVE // MULTIMODAL REFRACTION & RECURRING SIGNAL EXTRACTION
+          <div className="min-w-0 flex-1 space-y-1">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400 block">
+              POCKET / {desc.artifactTypeLabel.toUpperCase()}
+            </span>
+            <h3 className="font-serif italic text-xl text-nous-text leading-snug break-words">
+              {desc.title}
+            </h3>
+            <p className="font-sans text-xs text-nous-subtle truncate">
+              {desc.originLabel} · {folderName}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <span className="px-2 py-0.5 rounded-full bg-nous-panel border border-nous-border font-mono text-[10px] text-nous-text">
+                Private
+              </span>
+              <span className="font-sans text-[11px] text-nous-subtle">
+                {desc.provenanceLabel}
+              </span>
+            </div>
+          </div>
+          <button
+            ref={inspectorCloseBtnRef}
+            type="button"
+            onClick={closeInspector}
+            aria-label="Close artifact inspector"
+            className="min-h-[40px] min-w-[40px] -mr-2 -mt-2 rounded-full flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-nous-panel transition-colors cursor-pointer shrink-0"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Structured Contextual Object Menu */}
+        <div
+          data-testid="pocket-contextual-object-menu"
+          className="divide-y divide-nous-border/70 border-b border-nous-border pb-2"
+        >
+          {contextualActions.map((action) => {
+            const Icon = action.icon;
+            return (
+              <button
+                key={action.id}
+                type="button"
+                data-testid={`pocket-object-action-${action.id}`}
+                onClick={action.onClick}
+                className="w-full py-2.5 px-2 -mx-2 rounded-xl flex items-center justify-between gap-3 text-left hover:bg-nous-panel/70 transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-8 h-8 rounded-xl bg-nous-panel border border-nous-border flex items-center justify-center text-nous-text shrink-0 group-hover:border-[#109E6C]/50">
+                    <Icon size={15} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-sans text-sm font-semibold text-nous-text leading-tight">
+                      {action.label}
+                    </div>
+                    <div className="font-sans text-xs text-nous-subtle leading-snug">
+                      {action.subtitle}
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight
+                  size={15}
+                  className="text-nous-subtle group-hover:text-nous-text shrink-0 transition-transform group-hover:translate-x-0.5"
+                  aria-hidden="true"
+                />
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Visual preview or honest missing-media note */}
+        {item.type === 'image' && (
+          <div className="rounded-2xl overflow-hidden border border-nous-border bg-nous-panel">
+            {item.content.imageUrl ? (
+              <img
+                src={item.content.imageUrl}
+                alt={desc.title}
+                referrerPolicy="no-referrer"
+                className="w-full max-h-56 object-cover"
+              />
+            ) : (
+              <div className="p-6 flex flex-col items-center justify-center text-center gap-2 text-nous-subtle">
+                <ImageOff size={22} aria-hidden="true" />
+                <p className="font-sans text-xs">
+                  Media file unavailable. No substitute artwork is shown.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Excerpt / Notes */}
+        {desc.excerpt && (
+          <div className="space-y-1">
+            <span className="font-mono text-[11px] uppercase tracking-wider text-nous-subtle block">
+              Recorded Note
+            </span>
+            <p className="font-serif italic text-base text-nous-text leading-relaxed">
+              “{desc.excerpt}”
+            </p>
+          </div>
+        )}
+
+        {/* Provenance, Origin, Storage & Permission Ledger */}
+        <dl className="divide-y divide-nous-border border-y border-nous-border text-xs">
+          <div className="py-2.5 flex items-baseline justify-between gap-3">
+            <dt className="font-mono text-[11px] text-nous-subtle shrink-0">Artifact ID</dt>
+            <dd className="font-mono text-[11px] text-nous-text truncate">{item.id}</dd>
+          </div>
+          <div className="py-2.5 flex items-baseline justify-between gap-3">
+            <dt className="font-mono text-[11px] text-nous-subtle shrink-0">Origin</dt>
+            <dd className="font-sans text-xs text-nous-text text-right">{desc.originLabel}</dd>
+          </div>
+          <div className="py-2.5 flex items-baseline justify-between gap-3">
+            <dt className="font-mono text-[11px] text-nous-subtle shrink-0">Provenance</dt>
+            <dd className="font-sans text-xs text-nous-text text-right">{desc.provenanceLabel}</dd>
+          </div>
+          <div className="py-2.5 flex items-baseline justify-between gap-3">
+            <dt className="font-mono text-[11px] text-nous-subtle shrink-0">Storage State</dt>
+            <dd className="font-sans text-xs text-nous-text text-right">{desc.storageStateLabel}</dd>
+          </div>
+          <div className="py-2.5 flex items-baseline justify-between gap-3">
+            <dt className="font-mono text-[11px] text-nous-subtle shrink-0">Media Custody</dt>
+            <dd className="font-sans text-xs text-nous-text text-right">{desc.mediaStatusLabel}</dd>
+          </div>
+          <div className="py-2.5 flex items-baseline justify-between gap-3">
+            <dt className="font-mono text-[11px] text-nous-subtle shrink-0">Saved</dt>
+            <dd className="font-mono text-[11px] text-nous-text text-right tabular-nums">
+              {new Date(item.savedAt).toLocaleString()}
+            </dd>
+          </div>
+        </dl>
+
+        {/* Reference & Permission Boundary */}
+        <div className="p-3.5 rounded-2xl bg-nous-panel border border-nous-border space-y-1.5">
+          <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-nous-text font-semibold">
+            <Lock size={12} className="text-[#0D7A53] dark:text-emerald-400" aria-hidden="true" />
+            <span>Reference &amp; Permission Boundary</span>
+          </div>
+          <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+            {desc.permissionNotice}
           </p>
         </div>
 
-        {/* Retrieval and composition remain independent of AI analysis. */}
-        <div className="flex flex-wrap items-center gap-4 sm:gap-6">
-          {onComposeInStudio && <button type="button" onClick={onComposeInStudio}
-            className="min-h-11 px-5 py-3 bg-nous-text text-nous-base rounded-full text-sm">
-            Compose with Pocket →
-          </button>}
-          <div className="space-y-1 text-left sm:text-right">
-            <div className="text-[9px] font-mono uppercase tracking-[0.2em] text-nous-subtle tabular-nums">
-              TOTAL INDEXED: <span className="text-nous-text font-semibold">{totalIndexed} ARTIFACTS</span>
+        {/* Folder Organization */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor={`inspector-folder-${item.id}`}
+            className="font-mono text-[11px] uppercase tracking-wider text-nous-subtle block"
+          >
+            Folder ({folderName})
+          </label>
+          <select
+            id={`inspector-folder-${item.id}`}
+            aria-label={`Assign folder for item ${item.id}`}
+            value={item.folderId || ''}
+            onChange={(e) =>
+              handleAssignFolder(item.id, e.target.value ? e.target.value : undefined)
+            }
+            className="w-full min-h-[44px] rounded-xl bg-nous-panel border border-nous-border px-3 py-2 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+          >
+            <option value="">Unfiled (All Artifacts)</option>
+            {folders.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Semantic Anchors */}
+        {anchors.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-nous-subtle">
+              <Tag size={12} aria-hidden="true" />
+              <span>Semantic Anchors</span>
             </div>
-            <div className="font-sans text-[10px] text-zinc-500">
-              Paginated incremental loading active
+            <div className="flex flex-wrap gap-1.5">
+              {anchors.map((a) => {
+                const attached = (item.anchorIds || []).includes(a.id);
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    aria-pressed={attached}
+                    onClick={() => handleToggleItemAnchor(item, a.id)}
+                    className={`min-h-[34px] px-3 py-1 rounded-full font-mono text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      attached
+                        ? 'bg-[#109E6C] text-white'
+                        : 'bg-nous-panel border border-nous-border text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    {attached && <Check size={11} aria-hidden="true" />}
+                    <span>{a.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
+        )}
 
+        {/* Downstream Actions */}
+        <div className="pt-3 border-t border-nous-border space-y-2.5">
+          {/* Canonical Visual Reference Translation Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="pocket-reference-in-ascension"
+              onClick={() => handleReferenceInAscension(item)}
+              className="flex-1 min-h-[44px] px-4 py-2 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Layers size={13} aria-hidden="true" />
+              <span>
+                {stagedSelection ? 'Open in Ascension Drawer' : 'Reference in Ascension'}
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="pocket-toggle-reference-passport"
+              onClick={() => setShowInspectorPassport((prev) => !prev)}
+              className="min-h-[44px] px-3.5 py-2 rounded-full border border-nous-border bg-nous-panel text-nous-text hover:border-[#109E6C] font-mono text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Eye size={13} aria-hidden="true" />
+              <span>{showInspectorPassport ? 'Hide Passport' : 'Passport'}</span>
+            </button>
+          </div>
+
+          {showInspectorPassport && (
+            <ReferencePassportPanel
+              passport={itemPassport}
+              mediaUrl={canonicalRef.mediaUrl}
+              compact
+              onClose={() => setShowInspectorPassport(false)}
+            />
+          )}
+
+          {desc.canReopenEdition && (
+            <button
+              type="button"
+              onClick={() => handleOpenSavedZine(item.content.zineId)}
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              Re-open Saved Edition
+            </button>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {onComposeInStudio && (
+              <button
+                type="button"
+                onClick={onComposeInStudio}
+                className="flex-1 min-h-[44px] px-4 py-2 rounded-full border border-nous-border bg-nous-panel text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer"
+              >
+                Compose with Pocket →
+              </button>
+            )}
+            {desc.canCirculateEdition && (
+              <button
+                type="button"
+                onClick={() => handleCirculatePocketZine(item)}
+                className="min-h-[44px] px-4 py-2 rounded-full bg-[#109E6C] text-white font-sans text-xs font-semibold hover:bg-[#0D7A53] transition-colors cursor-pointer"
+              >
+                Circulate ↗
+              </button>
+            )}
+          </div>
+
+          {!isConfirmingDelete ? (
+            <button
+              type="button"
+              onClick={() => setPendingDeleteItemId(item.id)}
+              className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-nous-border text-xs font-sans text-nous-subtle hover:text-rose-600 hover:border-rose-400/60 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 size={13} aria-hidden="true" />
+              <span>Remove from Pocket</span>
+            </button>
+          ) : (
+            <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 space-y-2">
+              <p className="text-xs font-sans text-rose-800 dark:text-rose-200">
+                Remove this artifact from your local Pocket archive?
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDelete(item.id)}
+                  className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-rose-600 text-white font-sans text-xs font-semibold hover:bg-rose-700 cursor-pointer"
+                >
+                  Confirm Remove
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingDeleteItemId(null)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-nous-border bg-nous-surface text-nous-text font-sans text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6 sm:space-y-8">
+      {/* Actionable Save Error or Status Notice */}
+      {saveError && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-200 text-xs font-sans flex items-center justify-between gap-3"
+        >
+          <span>{saveError}</span>
+          <button
+            type="button"
+            onClick={() => setSaveError('')}
+            aria-label="Dismiss error"
+            className="p-1 rounded-lg hover:bg-rose-500/15 cursor-pointer"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {statusNotice && (
+        <div
+          role="status"
+          className="px-4 py-3 rounded-2xl border border-[#109E6C]/40 bg-[#E6F7F0] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 text-xs font-sans flex items-center justify-between gap-3"
+        >
+          <span>{statusNotice}</span>
+          <button
+            type="button"
+            onClick={() => setStatusNotice(null)}
+            aria-label="Dismiss notice"
+            className="p-1 rounded-lg hover:bg-[#109E6C]/15 cursor-pointer"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Cabinet Orientation Header (POCKET / ALL REFERENCES) */}
+      <header className="flex flex-col md:flex-row justify-between items-start md:items-end gap-5 border-b border-nous-border pb-6">
+        <div className="space-y-2 max-w-2xl">
+          <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-emerald-400 font-semibold block">
+            POCKET / ALL REFERENCES
+          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-serif italic text-4xl sm:text-[42px] text-nous-text leading-none">
+              The Pocket
+            </h1>
+            <span className="font-mono text-xs text-nous-subtle tabular-nums">
+              {totalIndexed} {totalIndexed === 1 ? 'artifact' : 'artifacts'} · Saved on this device
+            </span>
+          </div>
+          <p className="font-sans text-sm text-nous-subtle leading-relaxed">
+            Organize, retrieve, and inspect saved creative references. Binding an artifact into Studio requires explicit selection in the Reference Picker.
+          </p>
+        </div>
+
+        {/* Primary Contextual Action + Ascension Drawer + Demoted Secondary Instrument Trigger */}
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <button
+            type="button"
+            data-testid="pocket-open-ascension-drawer"
+            onClick={() => {
+              setAscensionFocusObjectId(null);
+              setShowAscensionDrawer(true);
+            }}
+            className="min-h-[44px] px-4 py-2.5 rounded-full border border-[#109E6C]/45 bg-[#E6F7F0] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs font-semibold hover:border-[#109E6C] flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <Layers size={14} aria-hidden="true" />
+            <span>Ascension Drawer ({ascensionSelections.length})</span>
+          </button>
+          {onComposeInStudio && (
+            <button
+              type="button"
+              onClick={onComposeInStudio}
+              className="min-h-[44px] px-5 py-2.5 rounded-full bg-nous-text text-nous-base font-sans text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+            >
+              Compose with Pocket →
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleRunRefraction()}
             disabled={isCalibrating || items.length === 0}
-            className="px-6 py-3 rounded-full bg-[#141413] hover:bg-zinc-800 text-white font-sans text-[10px] font-semibold uppercase tracking-[0.24em] flex items-center gap-2.5 transition-all shadow-md cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-surface text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-45"
           >
             {isCalibrating ? (
               <>
-                <Loader2 size={13} className="animate-spin text-emerald-400" />
-                <span>REFRACTING SIGNALS...</span>
+                <Loader2 size={14} className="animate-spin text-[#109E6C]" />
+                <span>Refracting…</span>
               </>
             ) : (
               <>
-                <Sparkles size={13} className="text-emerald-400" />
-                <span>REFRACT COLLECTION</span>
+                <Sparkles size={14} className="text-[#109E6C]" />
+                <span>Refract Collection</span>
               </>
             )}
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Horizontal Scrollable Named Tag Section beneath Header */}
-      <div
-        role="navigation"
-        aria-label="Atelier Sub-Chamber Tags"
-        className="overflow-x-auto whitespace-nowrap flex items-center gap-2.5 pb-3 pt-1 border-b border-nous-border/60 no-scrollbar"
-      >
-        {(
-          [
-            { id: 'pocket', label: 'THE POCKET (FOLDERS & INTEL)', icon: Folder },
-            { id: 'issues', label: 'STANDS (ISSUE SHELF)', icon: BookOpen },
-            { id: 'dolls', label: 'DOLL CABINET (CHARACTERS)', icon: User },
-            { id: 'anchors', label: 'SEMANTIC MARKERS (*TAGS)', icon: AnchorIcon },
-            { id: 'specimens', label: 'SPECIMEN CABINET (*BOXES)', icon: Box },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
+      {/* Desktop 2-Column Spatial Architecture: Left Navigation Rail + Right Main Retrieval & 4-Col Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Desktop Persistent Left Sidebar Navigation Rail */}
+        <aside
+          aria-label="Pocket archive navigation"
+          data-testid="pocket-desktop-sidebar"
+          className="hidden lg:flex lg:flex-col lg:col-span-3 xl:col-span-2 lg:sticky lg:top-20 rounded-3xl border border-nous-border bg-nous-surface paper-card p-4 space-y-5 shadow-2xs"
+        >
+          {/* Primary Scope */}
+          <div className="space-y-1">
             <button
-              key={tab.id}
               type="button"
-              onClick={() => onChangeTab?.(tab.id)}
-              aria-current={active ? 'page' : undefined}
-              className={`px-4 py-2 rounded-full text-[10px] font-sans font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-all shrink-0 cursor-pointer ${
-                active
-                  ? 'bg-[#141413] text-white shadow-xs'
-                  : 'border border-nous-border/80 bg-white dark:bg-[#121110] text-nous-subtle hover:text-nous-text shadow-2xs'
+              onClick={() => {
+                setActiveFolderId('all');
+                setFilter('all');
+                if (refractionScopeType === 'folder') setRefractionScopeType('all');
+              }}
+              className={`w-full px-3 py-2 rounded-xl font-sans text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                activeFolderId === 'all' && filter === 'all'
+                  ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                  : 'text-nous-text hover:bg-nous-panel'
               }`}
             >
-              <Icon size={12} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Understated Collection Folders in a Collapsible Drawer (IMG_5600 reference) */}
-      <div className="rounded-3xl bg-white dark:bg-[#121110] paper-card border border-nous-border/80 overflow-hidden shadow-xs">
-        <div
-          className="px-5 py-3.5 flex items-center justify-between cursor-pointer select-none bg-[#FCFBF8]/60 dark:bg-zinc-900/40"
-        >
-          <button type="button" aria-expanded={isFoldersDrawerOpen} aria-controls="pocket-folders"
-            onClick={() => setIsFoldersDrawerOpen(value => !value)}
-            className="flex items-center gap-2.5 min-h-11 text-left">
-            <Folder size={14} className="text-[#109E6C]" />
-            <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] font-semibold text-nous-text">
-              Collection Folders ({folders.length})
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-[#E6F7F0] text-[#0D7A53] font-mono text-[9px] font-bold">
-              {activeFolderId === 'all' ? 'All Artifacts' : activeFolderName}
-            </span>
-            {isFoldersDrawerOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-          </button>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowNewFolderInput(!showNewFolderInput);
-                setIsFoldersDrawerOpen(true);
-              }}
-              title="Add new folder"
-              aria-label="Add new folder"
-              className="w-7 h-7 rounded-full bg-nous-panel border border-nous-border flex items-center justify-center text-nous-text hover:border-[#109E6C] transition-colors"
-            >
-              <Plus size={14} />
+              <span>All objects</span>
+              <span className="font-mono text-[10px] opacity-80 tabular-nums">{items.length}</span>
             </button>
           </div>
-        </div>
 
-        {isFoldersDrawerOpen && (
-          <div id="pocket-folders" className="p-5 space-y-4 border-t border-nous-border bg-white dark:bg-zinc-900">
-            <div className="flex flex-wrap items-center gap-2">
+          {/* Collections / Folders */}
+          <div className="space-y-2 border-t border-nous-border/70 pt-3">
+            <div className="flex items-center justify-between px-1">
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                Collections
+              </span>
               <button
                 type="button"
-                onClick={() => {
-                  setActiveFolderId('all');
-                  if (refractionScopeType === 'folder') setRefractionScopeType('all');
-                }}
-                className={`px-3.5 py-1.5 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center gap-1.5 transition-all ${
-                  activeFolderId === 'all'
-                    ? 'bg-[#109E6C] text-white shadow-xs'
-                    : 'bg-[#F4F0E8] text-nous-subtle hover:text-nous-text'
-                }`}
+                onClick={() => setShowNewFolderInput((prev) => !prev)}
+                aria-label="Add new collection folder"
+                title="Add new collection folder"
+                className="w-6 h-6 rounded-full border border-nous-border bg-nous-panel flex items-center justify-center text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
               >
-                <Folder size={12} />
-                <span>All Artifacts ({items.length})</span>
+                <Plus size={12} />
               </button>
-
-              {folders.map((f) => {
-                const active = activeFolderId === f.id;
-                const parent = f.parentFolderId
-                  ? folders.find((p) => p.id === f.parentFolderId)
-                  : null;
-                const count = items.filter((i) => i.folderId === f.id).length;
-                const isEditingThis = editingFolderId === f.id;
-
-                if (isEditingThis) {
-                  return (
-                    <div key={f.id} className="inline-flex items-center gap-1.5 bg-[#F4F0E8] rounded-full px-3 py-1">
-                      <input
-                        type="text"
-                        autoFocus
-                        value={editingFolderName}
-                        onChange={(e) => setEditingFolderName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') handleSaveRenameFolder();
-                          if (e.key === 'Escape') setEditingFolderId(null);
-                        }}
-                        className="bg-transparent font-sans text-[10px] font-semibold uppercase tracking-wider text-nous-text focus:outline-none w-28"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleSaveRenameFolder}
-                        className="text-[#0D7A53] hover:text-[#109E6C] font-mono text-[9px] font-bold"
-                      >
-                        SAVE
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingFolderId(null)}
-                        className="text-zinc-400 hover:text-black font-mono text-[9px]"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div key={f.id} className="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveFolderId(f.id);
-                      }}
-                      className={`px-3.5 py-1.5 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center gap-1.5 transition-all ${
-                        active
-                          ? 'bg-[#109E6C] text-white shadow-xs'
-                          : 'bg-[#F4F0E8] text-nous-subtle hover:text-nous-text'
-                      }`}
-                    >
-                      <Folder size={12} />
-                      <span>
-                        {parent ? `${parent.name} / ` : ''}
-                        {f.name} ({count})
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleStartRenameFolder(f)}
-                      aria-label={`Rename folder ${f.name}`}
-                      title="Rename folder"
-                      className="text-zinc-400 hover:text-zinc-800 p-1 transition-colors"
-                    >
-                      <Edit2 size={11} />
-                    </button>
-
-                    {folders.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteFolder(f.id)}
-                        aria-label={`Delete folder ${f.name} (preserves items)`}
-                        title="Delete folder (preserves all items in All Artifacts)"
-                        className="text-zinc-400 hover:text-red-600 p-1 transition-colors"
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
             </div>
 
             {showNewFolderInput && (
-              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-nous-border">
+              <div className="space-y-1.5 pt-1">
                 <input
                   type="text"
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
-                  placeholder={
-                    activeFolderId !== 'all'
-                      ? 'Nested sub-folder title...'
-                      : 'Top-level folder title...'
-                  }
-                  className="flex-1 min-w-[220px] rounded-xl bg-[#F4F0E8] border border-nous-border px-3.5 py-2 font-serif text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleCreateFolder();
+                  }}
+                  placeholder="New folder…"
+                  aria-label="New collection folder title"
+                  className="w-full rounded-xl bg-nous-panel border border-nous-border px-2.5 py-1.5 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
                 <button
                   type="button"
                   onClick={handleCreateFolder}
-                  className="px-5 py-2 rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] hover:bg-zinc-800 transition-colors"
+                  disabled={!newFolderName.trim()}
+                  className="w-full py-1.5 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-wider font-semibold hover:opacity-90 disabled:opacity-45 cursor-pointer"
                 >
-                  Create Folder
+                  Create
                 </button>
               </div>
             )}
-          </div>
-        )}
-      </div>
 
-      <label className="block space-y-2 font-sans text-sm text-nous-text">
-        <span>Retrieve from Pocket</span>
-        <input type="search" value={searchQuery} onChange={event => setSearchQuery(event.target.value)}
-          placeholder="Search titles, notes or artifact identifiers"
-          className="w-full min-h-11 px-4 py-3 border border-nous-border bg-nous-surface rounded-xl" />
-        <span role="status" className="block text-xs text-nous-subtle">{filteredItems.length} matching artifacts. Search runs locally, without AI.</span>
-      </label>
-
-      {/* Minimalist Select Items Bar */}
-      <div className="px-5 py-3 rounded-2xl bg-white dark:bg-[#121110] border border-nous-border/80 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={handleSelectAllInScope}
-            className="inline-flex items-center gap-2 font-sans text-[10px] font-semibold uppercase tracking-wider text-nous-text hover:text-[#0D7A53] transition-colors"
-          >
-            {allInScopeSelected ? (
-              <CheckSquare size={14} className="text-[#109E6C]" />
-            ) : (
-              <Square size={14} className="text-zinc-400" />
-            )}
-            <span>Select Items</span>
-          </button>
-          <span className="text-zinc-300">·</span>
-          <button
-            type="button"
-            onClick={handleSelectAllInScope}
-            className="font-mono text-[9.5px] uppercase tracking-wider text-zinc-600 hover:text-black"
-          >
-            {allInScopeSelected
-              ? 'Deselect All'
-              : 'Select All'}
-          </button>
-          {selectedItemIds.size > 0 && (
-            <span className="px-2 py-0.5 rounded bg-[#E6F7F0] text-[#0D7A53] font-mono text-[9px] font-bold">
-              {selectedItemIds.size} Selected
-            </span>
-          )}
-        </div>
-
-        {selectedItemIds.size > 0 ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleRefractSelectedItems}
-              disabled={isCalibrating}
-              className="px-3.5 py-1.5 rounded-full bg-[#141413] text-white font-sans text-[9px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
-            >
-              <Sparkles size={11} className="text-emerald-400" />
-              <span>Refract ({selectedItemIds.size})</span>
-            </button>
-            <select
-              aria-label="Move selected items to folder"
-              defaultValue=""
-              onChange={(e) => {
-                if (e.target.value !== '') {
-                  handleBatchAssignFolder(e.target.value === 'unfiled' ? undefined : e.target.value);
-                }
-              }}
-              className="rounded-full bg-white border border-nous-border px-3 py-1.5 font-mono text-[9px] text-nous-text focus:outline-none"
-            >
-              <option value="" disabled>Move to Folder...</option>
-              <option value="unfiled">Unfiled</option>
-              {folders.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={handleBatchDeleteSelected}
-              className="text-zinc-400 hover:text-red-600 p-1"
-              title="Delete Selected"
-            >
-              <Trash2 size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={handleClearSelection}
-              className="font-mono text-[9px] text-zinc-500 hover:text-black"
-            >
-              Clear
-            </button>
-          </div>
-        ) : (
-          <div className="text-[9.5px] font-mono uppercase tracking-widest text-nous-subtle">
-            Select items to analyze or organize
-          </div>
-        )}
-      </div>
-
-      {/* Filter Tabs Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-nous-border pb-3">
-        <div className="flex flex-wrap items-center gap-6">
-          {(
-            [
-              { id: 'all', label: 'EVERYTHING' },
-              { id: 'image', label: 'VISIONS' },
-              { id: 'zine_card', label: 'ISSUES' },
-              { id: 'omen', label: 'MIRROR' },
-              { id: 'script', label: 'SCRIPTS' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`pb-2 font-sans text-[10px] uppercase tracking-[0.24em] transition-colors ${
-                filter === tab.id
-                  ? 'text-[#0D7A53] border-b-2 border-[#109E6C] font-semibold'
-                  : 'text-nous-subtle hover:text-nous-text'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="font-mono text-[9px] text-zinc-400 uppercase tracking-widest">
-          SHOWING {Math.min(visibleCount, filteredItems.length)} OF {filteredItems.length} ARTIFACTS
-        </div>
-      </div>
-
-      {/* 3-Column Specimen Cards Grid with Individual Multiselect */}
-      {filteredItems.length === 0 ? (
-        <div className="py-20 text-center rounded-2xl border border-nous-border bg-white/40 dark:bg-white/[0.02]">
-          <p className="font-serif italic text-2xl text-nous-subtle">
-            No artifacts match this search, folder or category.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {displayedItems.map((item) => {
-            const isSelected = selectedItemIds.has(item.id);
-            return (
-              <div
-                key={item.id}
-                className={`mimi-card p-6 flex flex-col justify-between space-y-5 group relative transition-all ${
-                  isSelected
-                    ? 'ring-2 ring-[#109E6C] bg-[#FAFDFB]'
-                    : 'hover:border-zinc-400'
-                }`}
-              >
-                {/* Multiselect Checkbox Overlay in Card Header */}
-                <div className="flex items-center justify-between pb-1">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSelectItem(item.id)}
-                    aria-label={`Select item ${item.id}`}
-                    className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider text-zinc-500 hover:text-black transition-colors"
-                  >
-                    {isSelected ? (
-                      <CheckSquare size={14} className="text-[#109E6C]" />
-                    ) : (
-                      <Square size={14} className="text-zinc-300 group-hover:text-zinc-500" />
-                    )}
-                    <span>{isSelected ? 'Selected' : 'Select'}</span>
-                  </button>
-
-                  <span className="font-mono text-[8px] uppercase tracking-widest text-zinc-400">
-                    {item.id}
-                  </span>
-                </div>
-
-                {item.type === 'image' && (
-                  <div className="space-y-4">
-                    <div className="relative aspect-square bg-zinc-100 dark:bg-zinc-800 rounded-xl overflow-hidden">
-                      <img
-                        src={
-                          item.content.imageUrl ||
-                          createEditorialSvgDataUri(item.content.prompt || 'Saved Plate', 'Plate')
-                        }
-                        alt={item.content.prompt || 'Saved plate'}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
+            <div className="space-y-0.5 max-h-48 overflow-y-auto pr-0.5">
+              {folders.length === 0 ? (
+                <p className="px-2 py-1 font-sans text-[11px] text-nous-subtle">
+                  No folders yet
+                </p>
+              ) : (
+                folders.map((f) => {
+                  const active = activeFolderId === f.id;
+                  const count = items.filter((i) => i.folderId === f.id).length;
+                  return (
+                    <div key={f.id} className="group flex items-center gap-1">
                       <button
                         type="button"
-                        aria-label={`Remove Pocket item ${item.id}`}
-                        onClick={() => handleDelete(item.id)}
-                        className="absolute top-3 right-3 w-7 h-7 rounded-full bg-black/50 text-white/80 hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                        onClick={() => setActiveFolderId(f.id)}
+                        className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-xl font-sans text-xs flex items-center justify-between gap-1.5 text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#109E6C] text-white font-medium'
+                            : 'text-nous-subtle hover:text-nous-text hover:bg-nous-panel'
+                        }`}
                       >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                    <p className="font-serif italic text-sm text-zinc-600 dark:text-zinc-300 line-clamp-2 leading-relaxed">
-                      “{item.content.prompt}”
-                    </p>
-                  </div>
-                )}
-
-                {item.type === 'zine_card' && (
-                  <div className="space-y-6 pt-2">
-                    <div className="flex items-start justify-between">
-                      <div className="space-y-1">
-                        <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-zinc-400">
-                          ISSUE ARCHIVE
+                        <span className="truncate flex items-center gap-1.5">
+                          <Folder size={12} className="shrink-0" aria-hidden="true" />
+                          <span className="truncate">{f.name}</span>
                         </span>
-                        <h4 className="font-serif italic text-2xl text-zinc-900 dark:text-white">
-                          {item.content.zineTitle}
-                        </h4>
-                      </div>
-                      <FileText size={16} className="text-zinc-300" />
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenSavedZine(item.content.zineId)}
-                        className="flex-1 py-2.5 rounded-md border border-zinc-200 dark:border-zinc-700 hover:border-black dark:hover:border-white font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-zinc-900 dark:text-white transition-colors"
-                      >
-                        RE-OPEN
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCirculatePocketZine(item)}
-                        className="px-4 py-2.5 rounded-md bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[9px] font-bold uppercase tracking-[0.18em] transition-colors flex items-center gap-1 shadow-2xs"
-                      >
-                        <span>CIRCULATE ↗</span>
+                        <span className="font-mono text-[10px] opacity-80 tabular-nums shrink-0">
+                          {count}
+                        </span>
                       </button>
                     </div>
-                  </div>
-                )}
-
-                {(item.type === 'omen' || item.type === 'mirror_reading') && (
-                  <div className="py-4 space-y-3">
-                    <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-zinc-400">
-                      {item.type === 'mirror_reading' ? 'OBSIDIAN MIRROR READING' : 'OBSIDIAN OMEN'}
-                    </span>
-                    <p className="font-serif italic text-xl text-zinc-900 dark:text-white leading-snug">
-                      “{item.content.omenText || item.content.mirrorReading?.reflectiveInterpretation}”
-                    </p>
-                    {item.content.mirrorReading?.todaysMotif?.title && (
-                      <span className="inline-block mt-2 px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 font-mono text-[8px] uppercase tracking-wider text-emerald-400">
-                        {item.content.mirrorReading.todaysMotif.title}
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {item.type === 'script' && (
-                  <div className="py-4 space-y-3">
-                    <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-zinc-400">
-                      {item.content.scriptHeadline || 'SONIC DECOUPLING'}
-                    </span>
-                    <p className="font-serif italic text-base text-zinc-700 dark:text-zinc-300 line-clamp-4">
-                      {item.content.scriptBody}
-                    </p>
-                  </div>
-                )}
-
-                {/* Folder Assignment & Semantic Anchor Tagging */}
-                <div className="space-y-3 pt-3 border-t border-zinc-100 dark:border-zinc-800">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[8px] uppercase tracking-widest text-zinc-400">
-                      FOLDER:
-                    </span>
-                    <select
-                      aria-label={`Assign folder for item ${item.id}`}
-                      value={item.folderId || ''}
-                      onChange={(e) =>
-                        handleAssignFolder(item.id, e.target.value ? e.target.value : undefined)
-                      }
-                      className="rounded-lg bg-[#F4F0E8] border border-nous-border px-2.5 py-1 font-mono text-[9px] text-nous-text focus:outline-none"
-                    >
-                      <option value="">Unfiled (All)</option>
-                      {folders.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {anchors.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-1 font-mono text-[8px] uppercase tracking-widest text-zinc-400">
-                        <Tag size={10} />
-                        <span>SEMANTIC ANCHORS</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {anchors.slice(0, 4).map((a) => {
-                          const attached = (item.anchorIds || []).includes(a.id);
-                          return (
-                            <button
-                              key={a.id}
-                              type="button"
-                              onClick={() => handleToggleItemAnchor(item, a.id)}
-                              className={`px-2 py-0.5 rounded-full font-mono text-[8px] uppercase tracking-wider flex items-center gap-1 transition-all ${
-                                attached
-                                  ? 'bg-[#109E6C] text-white'
-                                  : 'bg-[#F4F0E8] text-nous-subtle hover:text-nous-text'
-                              }`}
-                            >
-                              {attached && <Check size={8} />}
-                              <span>{a.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="flex justify-between items-center text-[9px] font-mono uppercase tracking-[0.18em] text-zinc-400 tabular-nums pt-1">
-                    <span>{new Date(item.savedAt).toLocaleDateString()}</span>
-                    <div className="flex items-center gap-3">
-                      <span>{item.type.replace('_', ' ')}</span>
-                      {item.type !== 'image' && (
-                        <button
-                          type="button"
-                          aria-label={`Delete item ${item.id}`}
-                          onClick={() => handleDelete(item.id)}
-                          className="text-zinc-400 hover:text-red-500 transition-colors"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Pagination / Incremental Loading (Load More Button) */}
-      {filteredItems.length > visibleCount && (
-        <div className="pt-6 flex justify-center">
-          <button
-            type="button"
-            onClick={() => setVisibleCount((prev) => prev + 12)}
-            className="px-6 py-2.5 rounded-full border border-nous-border bg-white text-nous-text font-sans text-[10px] font-semibold uppercase tracking-[0.2em] hover:border-black transition-colors"
-          >
-            Show More Artifacts (+12)
-          </button>
-        </div>
-      )}
-
-      {/* Circulate Pocket Draft Modal */}
-      {/* POCKET REFRACTION: DYNAMIC MULTIMODAL AUDIT REPORT (Collapsible Drawer, Full-Screen when expanded, with Save to Pocket) */}
-      <section className={`rounded-3xl bg-white dark:bg-[#121110] paper-container paper-card border border-nous-border/80 overflow-hidden transition-all ${isAuditExpanded ? 'fixed inset-4 md:inset-10 z-50 overflow-y-auto max-w-7xl mx-auto shadow-2xl' : 'shadow-sm'}`}>
-        {/* Accordion / Trigger Header */}
-        <div className="p-6 sm:p-8 border-b border-nous-border/60 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-[10px] font-sans font-semibold uppercase tracking-[0.26em] text-[#0D7A53]">
-              <Sparkles size={13} className="text-[#109E6C]" />
-              <span>POCKET REFRACTION // DYNAMIC MULTIMODAL AUDIT</span>
-            </div>
-            <h3 className="font-serif italic text-2xl sm:text-3xl text-zinc-900 dark:text-white">
-              {audit ? audit.diagnosisTitle : 'Read the Collection’s Aesthetic Signals'}
-            </h3>
-            <p className="font-sans text-[11px] text-zinc-500">
-              Active Scope:{' '}
-              <span className="font-semibold text-zinc-800 uppercase font-mono">
-                {refractionScopeType === 'selected'
-                  ? `Selected Items (${scopedItemsForRefraction.length})`
-                  : refractionScopeType === 'folder'
-                  ? `Folder: ${activeFolderName} (${scopedItemsForRefraction.length})`
-                  : `Entire Pocket (${items.length} Artifacts)`}
-              </span>
-              {audit?.analyzedAt && (
-                <span className="ml-3 text-zinc-400 font-mono text-[9px]">
-                  Refracted: {new Date(audit.analyzedAt).toLocaleTimeString()}
-                </span>
+                  );
+                })
               )}
-            </p>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Scope Selector Filter */}
-            <div className="inline-flex rounded-full bg-[#F4F0E8] p-1 border border-nous-border">
-              <button
-                type="button"
-                onClick={() => setRefractionScopeType('all')}
-                className={`px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-wider transition-all ${
-                  refractionScopeType === 'all'
-                    ? 'bg-white text-zinc-900 shadow-2xs font-semibold'
-                    : 'text-zinc-500 hover:text-black'
-                }`}
-              >
-                All ({items.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setRefractionScopeType('folder')}
-                className={`px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-wider transition-all ${
-                  refractionScopeType === 'folder'
-                    ? 'bg-white text-zinc-900 shadow-2xs font-semibold'
-                    : 'text-zinc-500 hover:text-black'
-                }`}
-              >
-                Folder ({activeFolderName.slice(0, 10)})
-              </button>
-              {selectedItemIds.size > 0 && (
+          {/* Artifact Type Navigation */}
+          <div className="space-y-1 border-t border-nous-border/70 pt-3">
+            <span className="block px-1 pb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+              Reference Types
+            </span>
+            {(
+              [
+                { id: 'image', label: 'Images' },
+                { id: 'zine_card', label: 'Editions' },
+                { id: 'palette', label: 'Palettes' },
+                { id: 'script', label: 'Text / Scripts' },
+                { id: 'omen', label: 'Reflections' },
+              ] as const
+            ).map((cat) => {
+              const active = filter === cat.id;
+              return (
                 <button
+                  key={cat.id}
                   type="button"
-                  onClick={() => setRefractionScopeType('selected')}
-                  className={`px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-wider transition-all ${
-                    refractionScopeType === 'selected'
-                      ? 'bg-white text-zinc-900 shadow-2xs font-semibold'
-                      : 'text-zinc-500 hover:text-black'
+                  onClick={() => setFilter(active ? 'all' : cat.id)}
+                  className={`w-full px-3 py-1.5 rounded-xl font-sans text-xs text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text hover:bg-nous-panel'
                   }`}
                 >
-                  Selected ({selectedItemIds.size})
+                  {cat.label}
                 </button>
-              )}
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* Right Main Content: Unified Search · Filter · Sort Bar + Grid + Contextual Inspector */}
+        <div className="lg:col-span-9 xl:col-span-10 space-y-5 min-w-0">
+          {/* Retrieval Controls: Unified Search · Filter · Sort Bar + Mobile Folders Drawer */}
+          <section
+            aria-label="Search and organize Pocket"
+            data-testid="pocket-search-filter-sort-bar"
+            className="space-y-4"
+          >
+            <div className="p-3.5 rounded-2xl border border-nous-border bg-nous-surface paper-card shadow-2xs space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                {/* Local Search Input */}
+                <div className="md:col-span-8">
+                  <label className="sr-only" htmlFor="pocket-local-search">
+                    Retrieve from Pocket
+                  </label>
+                  <input
+                    id="pocket-local-search"
+                    type="search"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder="Search · Filter · Retrieve titles, notes, prompts, or IDs"
+                    className="w-full min-h-[42px] px-4 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-text text-sm placeholder:text-nous-subtle/70 focus:outline-none focus:border-[#109E6C] transition-colors"
+                  />
+                </div>
+
+                {/* Sort Selector */}
+                <div className="md:col-span-4 flex items-center gap-2">
+                  <ArrowUpDown size={14} className="text-nous-subtle shrink-0" aria-hidden="true" />
+                  <label className="sr-only" htmlFor="pocket-sort-select">
+                    Sort artifacts
+                  </label>
+                  <select
+                    id="pocket-sort-select"
+                    value={sortOrder}
+                    onChange={(e) => setSortOrder(e.target.value as 'newest' | 'oldest' | 'title')}
+                    className="flex-1 min-h-[42px] rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  >
+                    <option value="newest">Sort: Newest first</option>
+                    <option value="oldest">Sort: Oldest first</option>
+                    <option value="title">Sort: Title A–Z</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-nous-subtle">
+                <span role="status">
+                  {filteredItems.length} matching artifact{filteredItems.length === 1 ? '' : 's'}
+                  {activeFolderId !== 'all' ? ` in ${activeFolderName}` : ''}. Search runs locally, without AI.
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {filteredItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleSelectAllInScope}
+                      className="min-h-[34px] px-3 py-1 rounded-full border border-nous-border bg-nous-panel inline-flex items-center gap-1.5 font-sans text-xs font-medium text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
+                    >
+                      {allInScopeSelected ? (
+                        <CheckSquare size={13} className="text-[#109E6C]" aria-hidden="true" />
+                      ) : (
+                        <Square size={13} className="text-nous-subtle" aria-hidden="true" />
+                      )}
+                      <span>{allInScopeSelected ? 'Deselect visible' : 'Select visible'}</span>
+                    </button>
+                  )}
+                  <span className="font-mono text-[11px] tabular-nums">
+                    Showing {Math.min(visibleCount, filteredItems.length)} / {filteredItems.length}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => handleRunRefraction()}
-              disabled={isCalibrating || scopedItemsForRefraction.length === 0}
-              className="px-4 py-2 rounded-full bg-[#141413] text-white font-sans text-[9.5px] font-semibold uppercase tracking-[0.2em] flex items-center gap-1.5 hover:bg-zinc-800 transition-colors cursor-pointer"
-            >
-              <RefreshCw size={11} className={isCalibrating ? 'animate-spin' : ''} />
-              <span>{isCalibrating ? 'Analyzing...' : 'Re-Read'}</span>
-            </button>
-
-            {/* Save to Pocket Button on Reports */}
-            <button
-              type="button"
-              onClick={handleSaveReportToPocket}
-              disabled={!audit}
-              className="px-4 py-2 rounded-full bg-[#109E6C] text-white font-sans text-[9.5px] font-semibold uppercase tracking-[0.2em] flex items-center gap-1.5 hover:opacity-90 transition-opacity"
-            >
-              <BookmarkCheck size={11} />
-              <span>Save to Pocket</span>
-            </button>
-
-            {/* Expand / Collapse / Full-Screen Toggle */}
-            <button
-              type="button"
-              onClick={() => setIsAuditExpanded(!isAuditExpanded)}
-              className="px-4 py-2 rounded-full border border-nous-border font-mono text-[9.5px] uppercase tracking-wider text-zinc-700 hover:text-black flex items-center gap-1.5 transition-colors"
-            >
-              <span>{isAuditExpanded ? 'Close Full-Screen' : 'Expand Report'}</span>
-              {isAuditExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-            </button>
-          </div>
-        </div>
-
-        {/* Collapsible Audit Body */}
-        {isAuditExpanded && audit && (
-          <div className="p-8 md:p-12 grid lg:grid-cols-12 gap-10 items-start animate-in fade-in duration-200">
-            <div className="lg:col-span-8 space-y-8">
-              <div className="space-y-4">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E6F7F0] text-[#0D7A53] font-mono text-[9px] uppercase tracking-wider font-semibold">
-                  <BookmarkCheck size={11} />
-                  <span>SPECIALIZED EDITORIAL READING</span>
-                </div>
-
-                <h3 className="font-serif italic text-4xl md:text-5xl text-zinc-900 dark:text-white leading-[1.08] tracking-tight">
-                  {audit.diagnosisTitle}
-                </h3>
-
-                <p className="font-serif italic text-xl md:text-2xl text-zinc-600 dark:text-zinc-300 leading-relaxed pt-1">
-                  “{audit.summaryQuote}”
-                </p>
-              </div>
-
-              {/* Crucial Note 02 Requirement: Distinguish Observed Characteristics from Interpretive Hypotheses */}
-              <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800 grid sm:grid-cols-2 gap-6 bg-[#FCFBF8] p-5 rounded-2xl border border-black/5">
-                {/* 1. OBSERVED CHARACTERISTICS (Concrete, inspectable facts directly observable from artifacts) */}
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-[9.5px] font-sans font-semibold uppercase tracking-[0.22em] text-[#0D7A53]">
-                    <Layers size={13} />
-                    <span>01 // OBSERVED CHARACTERISTICS</span>
-                  </div>
-                  <div className="space-y-2 text-xs">
-                    <div>
-                      <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 block">
-                        Observed Materials & Media:
-                      </span>
-                      <p className="font-serif italic text-sm text-zinc-800">
-                        {audit.observedCharacteristics?.materialsAndTextures.join(' · ') ||
-                          'Silver halide 35mm grain, honed travertine, fluted glass'}
-                      </p>
-                    </div>
-
-                    <div>
-                      <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 block">
-                        Compositional Forms:
-                      </span>
-                      <p className="font-sans text-[11px] text-zinc-600">
-                        {audit.observedCharacteristics?.compositionalForms.join('; ') ||
-                          '1:1 square plates, asymmetric margins'}
-                      </p>
-                    </div>
-
-                    {audit.observedCharacteristics?.paletteAndLight && (
-                      <div className="flex items-center gap-1.5 pt-1">
-                        {audit.observedCharacteristics.paletteAndLight.map((hex: string, i: number) => (
-                          <div
-                            key={i}
-                            title={hex}
-                            className="w-5 h-5 rounded-full border border-black/10 shadow-2xs"
-                            style={{ backgroundColor: hex }}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* 2. INTERPRETIVE HYPOTHESES (Mimi's editorial reading, marked as interpretive) */}
-                <div className="space-y-3 sm:border-l sm:border-zinc-200 sm:pl-6">
-                  <div className="flex items-center gap-2 text-[9.5px] font-sans font-semibold uppercase tracking-[0.22em] text-zinc-700">
-                    <Compass size={13} />
-                    <span>02 // INTERPRETIVE HYPOTHESES</span>
-                  </div>
-                  <div className="space-y-2 text-xs">
-                    <div>
-                      <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 block">
-                        Curatorial Persona Archetype:
-                      </span>
-                      <p className="font-serif italic text-sm text-zinc-800">
-                        {audit.interpretiveHypotheses?.culturalArchetype || 'The Quiet Archivist'}
-                      </p>
-                    </div>
-
-                    <div>
-                      <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 block">
-                        Subconscious Drive:
-                      </span>
-                      <p className="font-serif italic text-xs text-zinc-600">
-                        {audit.interpretiveHypotheses?.subconsciousDrive ||
-                          'Archival permanence through physical withholding.'}
-                      </p>
-                    </div>
-
-                    <div>
-                      <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 block">
-                        Critical Tension:
-                      </span>
-                      <p className="font-sans text-[11px] text-zinc-600">
-                        {audit.interpretiveHypotheses?.criticalTension ||
-                          'Monastic Stillness vs. Public Spectacle'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Standard Editorial Audit Sections */}
-              <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800 grid sm:grid-cols-2 gap-8">
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2 text-[9px] font-sans font-semibold uppercase tracking-[0.22em] text-zinc-400">
-                    <Layers size={11} />
-                    <span>MATERIAL PROVENANCE</span>
-                  </div>
-                  <p className="font-serif italic text-base text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                    {audit.materialProvenance}
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2 text-[9px] font-sans font-semibold uppercase tracking-[0.22em] text-zinc-400">
-                    <FileText size={11} />
-                    <span>SEMIOTIC DENSITY</span>
-                  </div>
-                  <p className="font-serif italic text-base text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                    {audit.semioticDensity}
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2 text-[9px] font-sans font-semibold uppercase tracking-[0.22em] text-zinc-400">
-                    <Eye size={11} />
-                    <span>AESTHETIC TRAJECTORY</span>
-                  </div>
-                  <p className="font-serif italic text-base text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                    {audit.aestheticTrajectory}
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2 text-[9px] font-sans font-semibold uppercase tracking-[0.22em] text-zinc-400">
-                    <ShieldAlert size={11} />
-                    <span>STRUCTURAL RISK</span>
-                  </div>
-                  <p className="font-serif italic text-base text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                    {audit.structuralRisk}
-                  </p>
-                </div>
-              </div>
-
-              {/* Source-Item Traceability (Requirement from Note 02) */}
-              {audit.sourceItemIds && audit.sourceItemIds.length > 0 && (
-                <div className="pt-4 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
-                  <span className="block font-mono text-[9px] uppercase tracking-widest text-zinc-400">
-                    EVIDENCE TRACEABILITY // CITED SOURCE ARTIFACTS ({audit.sourceItemIds.length}):
+            {/* Collection Folders Disclosure (accessible across mobile & folder management) */}
+            <div className="lg:hidden rounded-2xl bg-nous-surface paper-card border border-nous-border overflow-hidden shadow-2xs">
+              <div className="px-4 py-2 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  aria-expanded={isFoldersDrawerOpen}
+                  aria-controls="pocket-folders"
+                  onClick={() => setIsFoldersDrawerOpen((value) => !value)}
+                  className="flex items-center gap-2.5 min-h-[44px] text-left flex-1 min-w-0 cursor-pointer"
+                >
+                  <Folder size={15} className="text-[#109E6C] shrink-0" aria-hidden="true" />
+                  <span className="font-sans text-xs font-semibold text-nous-text truncate">
+                    Folders ({folders.length})
                   </span>
-                  <div className="flex flex-wrap gap-2">
-                    {audit.sourceItemIds.map((id) => {
-                      const item = items.find((i) => i.id === id);
-                      const title =
-                        item?.content.zineTitle ||
-                        item?.content.prompt?.slice(0, 24) ||
-                        item?.content.omenText?.slice(0, 24) ||
-                        id;
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 font-mono text-[11px] truncate max-w-[140px]">
+                    {activeFolderName}
+                  </span>
+                  <span className="ml-auto text-nous-subtle">
+                    {isFoldersDrawerOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowNewFolderInput(!showNewFolderInput);
+                    setIsFoldersDrawerOpen(true);
+                  }}
+                  title="Add new folder"
+                  aria-label="Add new folder"
+                  className="min-h-[36px] min-w-[36px] rounded-full bg-nous-panel border border-nous-border flex items-center justify-center text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer shrink-0"
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+
+              {isFoldersDrawerOpen && (
+                <div
+                  id="pocket-folders"
+                  className="p-4 space-y-3 border-t border-nous-border bg-nous-base/40"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveFolderId('all');
+                        if (refractionScopeType === 'folder') setRefractionScopeType('all');
+                      }}
+                      className={`min-h-[36px] px-3.5 py-1.5 rounded-full font-sans text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        activeFolderId === 'all'
+                          ? 'bg-[#109E6C] text-white'
+                          : 'bg-nous-panel border border-nous-border text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      <Folder size={12} aria-hidden="true" />
+                      <span>All Artifacts ({items.length})</span>
+                    </button>
+
+                    {folders.map((f) => {
+                      const active = activeFolderId === f.id;
+                      const parent = f.parentFolderId
+                        ? folders.find((p) => p.id === f.parentFolderId)
+                        : null;
+                      const count = items.filter((i) => i.folderId === f.id).length;
+                      const isEditingThis = editingFolderId === f.id;
+                      const isConfirmingFolderDelete = pendingDeleteFolderId === f.id;
+
+                      if (isEditingThis) {
+                        return (
+                          <div
+                            key={f.id}
+                            className="inline-flex items-center gap-1.5 bg-nous-panel border border-nous-border rounded-full px-3 py-1"
+                          >
+                            <input
+                              type="text"
+                              autoFocus
+                              aria-label={`Rename folder ${f.name}`}
+                              value={editingFolderName}
+                              onChange={(e) => setEditingFolderName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveRenameFolder();
+                                if (e.key === 'Escape') setEditingFolderId(null);
+                              }}
+                              className="bg-transparent font-sans text-xs text-nous-text focus:outline-none w-28"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleSaveRenameFolder}
+                              className="text-[#0D7A53] dark:text-emerald-400 font-mono text-[11px] font-semibold cursor-pointer"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingFolderId(null)}
+                              aria-label="Cancel folder rename"
+                              className="text-nous-subtle hover:text-nous-text font-mono text-[11px] cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      if (isConfirmingFolderDelete) {
+                        return (
+                          <div
+                            key={f.id}
+                            className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-rose-500/40 bg-rose-500/10 text-xs"
+                          >
+                            <span className="font-sans text-rose-800 dark:text-rose-200">
+                              Delete “{f.name}”? (Items stay in All)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteFolder(f.id)}
+                              className="font-mono text-[11px] font-semibold text-rose-700 dark:text-rose-300 underline cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeleteFolderId(null)}
+                              className="font-mono text-[11px] text-nous-subtle hover:text-nous-text cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        );
+                      }
+
                       return (
-                        <span
-                          key={id}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F4F0E8] border border-nous-border font-mono text-[9px] text-zinc-800"
-                        >
-                          <span className="font-semibold text-[#0D7A53]">{id}</span>
-                          <span className="text-zinc-400">·</span>
-                          <span className="font-serif italic">{title}</span>
-                        </span>
+                        <div key={f.id} className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setActiveFolderId(f.id)}
+                            className={`min-h-[36px] px-3.5 py-1.5 rounded-full font-sans text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#109E6C] text-white'
+                                : 'bg-nous-panel border border-nous-border text-nous-subtle hover:text-nous-text'
+                            }`}
+                          >
+                            <Folder size={12} aria-hidden="true" />
+                            <span>
+                              {parent ? `${parent.name} / ` : ''}
+                              {f.name} ({count})
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleStartRenameFolder(f)}
+                            aria-label={`Rename folder ${f.name}`}
+                            title="Rename folder"
+                            className="min-h-[32px] min-w-[32px] rounded-full flex items-center justify-center text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                          >
+                            <Edit2 size={12} />
+                          </button>
+
+                          {folders.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeleteFolderId(f.id)}
+                              aria-label={`Delete folder ${f.name} (preserves items)`}
+                              title="Delete folder (preserves all items in All Artifacts)"
+                              className="min-h-[32px] min-w-[32px] rounded-full flex items-center justify-center text-nous-subtle hover:text-rose-600 transition-colors cursor-pointer"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
+
+                  {showNewFolderInput && (
+                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-nous-border">
+                      <input
+                        type="text"
+                        value={newFolderName}
+                        onChange={(e) => setNewFolderName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleCreateFolder();
+                        }}
+                        placeholder={
+                          activeFolderId !== 'all'
+                            ? 'Nested sub-folder title…'
+                            : 'New folder title…'
+                        }
+                        aria-label="New folder title"
+                        className="flex-1 min-w-[180px] min-h-[40px] rounded-xl bg-nous-panel border border-nous-border px-3.5 py-2 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCreateFolder}
+                        disabled={!newFolderName.trim()}
+                        className="min-h-[40px] px-4 py-2 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 disabled:opacity-45 transition-opacity cursor-pointer"
+                      >
+                        Create Folder
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* Right Diagnostic Gauge Panel */}
-            <div className="lg:col-span-4 lg:border-l border-zinc-100 dark:border-zinc-800 lg:pl-10 flex flex-col items-center text-center space-y-8">
-              <div className="relative w-36 h-36 flex items-center justify-center">
-                <svg className="w-full h-full -rotate-120" viewBox="0 0 120 120">
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="50"
-                    fill="none"
-                    stroke="#F4F4F5"
-                    strokeWidth="3"
-                  />
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="50"
-                    fill="none"
-                    stroke="#109E6C"
-                    strokeWidth="3"
-                    strokeDasharray="314"
-                    strokeDashoffset={314 - (314 * (audit.resonanceScore ?? 0)) / 100}
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="font-sans font-bold text-4xl text-zinc-900 dark:text-white tabular-nums">
-                    {audit.resonanceScore ?? 0}
-                  </span>
-                  <span className="font-mono text-[8px] uppercase tracking-[0.22em] text-zinc-400 mt-0.5">
-                    RESONANCE
-                  </span>
-                </div>
-              </div>
-
-              <div className="w-full space-y-2">
-                <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-[0.2em] text-zinc-400">
-                  <span>STABILITY</span>
-                  <span>{audit.stabilityPercent}%</span>
-                </div>
-                <div className="w-full h-1 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#109E6C]"
-                    style={{ width: `${audit.stabilityPercent}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2 pt-2">
-                <span className="block font-mono text-[9px] uppercase tracking-[0.22em] text-zinc-400">
-                  CHROMATIC MANDATE
-                </span>
-                <p className="font-serif italic text-base text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                  {audit.chromaticMandate}
-                </p>
-              </div>
-
-              <div className="pt-4 border-t border-zinc-100 dark:border-zinc-800 w-full">
-                <span className="font-mono text-[8px] uppercase tracking-[0.26em] text-zinc-400">
-                  EVIDENCE-CITED ARCHIVE AUDIT
-                </span>
+            {/* Category Filter Tabs (mobile horizontal scrollable chip strip) */}
+            <div className="flex lg:hidden items-center border-b border-nous-border pb-3 -mx-1 px-1">
+              <div
+                className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar w-full"
+                role="tablist"
+                aria-label="Filter Pocket by artifact type"
+              >
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'image', label: 'Images' },
+                    { id: 'zine_card', label: 'Editions' },
+                    { id: 'palette', label: 'Palettes' },
+                    { id: 'script', label: 'Scripts' },
+                    { id: 'omen', label: 'Reflections' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === tab.id}
+                    onClick={() => setFilter(tab.id)}
+                    className={`min-h-[38px] px-3.5 py-1.5 rounded-full font-sans text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      filter === tab.id
+                        ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/40 font-semibold'
+                        : 'text-nous-subtle hover:text-nous-text border border-transparent hover:border-nous-border'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
             </div>
+
+            {/* Selection-Dependent Batch Action Bar (appears ONLY when items are selected) */}
+            {selectedItemIds.size > 0 && (
+              <div
+                data-testid="pocket-batch-action-bar"
+                role="region"
+                aria-label="Selected artifact batch actions"
+                className="px-4 py-3 rounded-2xl bg-nous-surface paper-card border border-[#109E6C]/50 shadow-xs flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="px-2.5 py-1 rounded-full bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 font-mono text-xs font-semibold">
+                    {selectedItemIds.size} selected
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearSelection}
+                    className="font-sans text-xs text-nous-subtle hover:text-nous-text underline underline-offset-2 cursor-pointer"
+                  >
+                    Clear selection
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleRefractSelectedItems}
+                    disabled={isCalibrating}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-nous-text text-nous-base font-sans text-xs font-medium flex items-center gap-1.5 hover:opacity-90 cursor-pointer disabled:opacity-45"
+                  >
+                    <Sparkles size={13} className="text-emerald-400" aria-hidden="true" />
+                    <span>Refract ({selectedItemIds.size})</span>
+                  </button>
+
+                  <select
+                    aria-label="Move selected items to folder"
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value !== '') {
+                        handleBatchAssignFolder(e.target.value === 'unfiled' ? undefined : e.target.value);
+                        e.target.value = '';
+                      }
+                    }}
+                    className="min-h-[38px] rounded-full bg-nous-panel border border-nous-border px-3 py-1.5 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  >
+                    <option value="" disabled>
+                      Move to folder…
+                    </option>
+                    <option value="unfiled">Unfiled (All Artifacts)</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  {!confirmBatchDelete ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmBatchDelete(true)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-full border border-nous-border text-xs font-sans text-nous-subtle hover:text-rose-600 hover:border-rose-400/60 flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                      <span>Delete</span>
+                    </button>
+                  ) : (
+                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/40 text-xs">
+                      <span className="font-sans text-rose-800 dark:text-rose-200">
+                        Delete {selectedItemIds.size}?
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleBatchDeleteSelected}
+                        className="font-semibold text-rose-700 dark:text-rose-300 underline cursor-pointer"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmBatchDelete(false)}
+                        className="text-nous-subtle hover:text-nous-text cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Dominant Artifact Collection (4-Col Desktop Grid) + Contextual Desktop Inspector */}
+          <section aria-label="Pocket artifacts">
+            {items.length === 0 ? (
+              <div
+                data-testid="pocket-empty-state"
+                className="p-8 sm:p-12 rounded-3xl border border-nous-border bg-nous-surface paper-card text-center max-w-2xl mx-auto space-y-5"
+              >
+                <div className="space-y-2">
+                  <span className="font-mono text-xs uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 block">
+                    Empty Cabinet
+                  </span>
+                  <h2 className="font-serif italic text-3xl text-nous-text">
+                    No saved Pocket artifacts yet
+                  </h2>
+                  <p className="font-sans text-sm text-nous-subtle leading-relaxed">
+                    Save visual specimens, Studio editions, Curatorial Salon pins, or Obsidian Mirror readings to build your private reference archive on this device. Nothing is auto-seeded into your personal history.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                  {onComposeInStudio && (
+                    <button
+                      type="button"
+                      onClick={onComposeInStudio}
+                      className="min-h-[44px] px-5 py-2.5 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                    >
+                      Open Studio →
+                    </button>
+                  )}
+                  {onChangeTab && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onChangeTab('issues')}
+                        className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-panel text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer"
+                      >
+                        Open Stands
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onChangeTab('dolls')}
+                        className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-panel text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer"
+                      >
+                        Open Doll Cabinet
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : filteredItems.length === 0 ? (
+              <div className="p-8 sm:p-12 rounded-3xl border border-nous-border bg-nous-surface paper-card text-center space-y-4">
+                <p className="font-serif italic text-2xl text-nous-text">
+                  No artifacts match this search, folder, or category.
+                </p>
+                <p className="font-sans text-xs text-nous-subtle">
+                  Active scope: {activeFolderName}
+                  {searchQuery.trim() ? ` · Query “${searchQuery.trim()}”` : ''}
+                  {filter !== 'all' ? ` · Category: ${filter}` : ''}
+                </p>
+                {hasActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setFilter('all');
+                      setActiveFolderId('all');
+                    }}
+                    className="min-h-[44px] px-5 py-2 rounded-full border border-nous-border bg-nous-panel text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer"
+                  >
+                    Clear search &amp; filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Artifact Collection Grid (2 columns on phones, 4 columns on xl desktop when inspector closed) */}
+                <div
+                  data-testid="pocket-artifact-grid"
+                  className={`${
+                    inspectedItem ? 'lg:col-span-7 xl:col-span-8' : 'lg:col-span-12'
+                  } grid grid-cols-2 ${
+                    inspectedItem ? 'xl:grid-cols-2' : 'lg:grid-cols-3 xl:grid-cols-4'
+                  } gap-3 sm:gap-4`}
+                >
+                  {displayedItems.map((item) => {
+                    const isSelected = selectedItemIds.has(item.id);
+                    const isInspected = inspectedItemId === item.id;
+                    const desc = describePocketArtifact(item);
+                    const folderName = item.folderId
+                      ? folders.find((f) => f.id === item.folderId)?.name
+                      : null;
+
+                    return (
+                      <article
+                        key={item.id}
+                        className={`mimi-card p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3.5 transition-all ${
+                          isInspected
+                            ? 'ring-2 ring-[#109E6C] border-[#109E6C]'
+                            : isSelected
+                            ? 'ring-2 ring-[#109E6C]/70 bg-[#E6F7F0]/25 dark:bg-emerald-950/20'
+                            : 'hover:border-nous-text/40'
+                        }`}
+                      >
+                        {/* Card Top Control Row */}
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSelectItem(item.id)}
+                            aria-label={`Select artifact ${desc.title}`}
+                            aria-pressed={isSelected}
+                            className="min-h-[34px] inline-flex items-center gap-1.5 font-sans text-xs text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                          >
+                            {isSelected ? (
+                              <CheckSquare size={15} className="text-[#109E6C]" aria-hidden="true" />
+                            ) : (
+                              <Square size={15} className="text-nous-subtle" aria-hidden="true" />
+                            )}
+                            <span>{isSelected ? 'Selected' : 'Select'}</span>
+                          </button>
+
+                          <span className="font-mono text-[10px] text-nous-subtle truncate max-w-[55%]">
+                            {desc.originLabel}
+                          </span>
+                        </div>
+
+                        {/* Artifact Media / Editorial Lead */}
+                        <div className="space-y-2.5">
+                          {item.type === 'image' && (
+                            <div className="aspect-square rounded-2xl overflow-hidden border border-nous-border bg-nous-panel flex items-center justify-center">
+                              {item.content.imageUrl ? (
+                                <img
+                                  src={item.content.imageUrl}
+                                  alt={desc.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="p-4 text-center space-y-1.5 text-nous-subtle">
+                                  <ImageOff size={18} className="mx-auto" aria-hidden="true" />
+                                  <span className="block font-mono text-[10px]">
+                                    Media unavailable
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
+                                {desc.artifactTypeLabel}
+                              </span>
+                              <span className="font-mono text-[10px] text-nous-subtle truncate">
+                                {desc.provenanceLabel}
+                              </span>
+                            </div>
+
+                            <h3 className="font-serif italic text-lg text-nous-text leading-snug line-clamp-2">
+                              {desc.title}
+                            </h3>
+
+                            {desc.excerpt && desc.excerpt !== desc.title && (
+                              <p className="font-sans text-xs text-nous-subtle line-clamp-2 leading-relaxed">
+                                {desc.excerpt}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Metadata + Contextual Inspector Trigger */}
+                        <div className="pt-2.5 border-t border-nous-border/70 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
+                            <span>{new Date(item.savedAt).toLocaleDateString()}</span>
+                            <span className="truncate max-w-[110px]">{folderName || 'Unfiled'}</span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                inspectorTriggerRef.current = e.currentTarget;
+                                setPendingDeleteItemId(null);
+                                setInspectedItemId((prev) => (prev === item.id ? null : item.id));
+                              }}
+                              aria-expanded={isInspected}
+                              className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-full font-sans text-xs font-medium transition-colors cursor-pointer ${
+                                isInspected
+                                  ? 'bg-[#109E6C] text-white'
+                                  : 'border border-nous-border bg-nous-panel text-nous-text hover:border-[#109E6C]'
+                              }`}
+                            >
+                              {isInspected ? 'Inspecting' : 'Inspect'}
+                            </button>
+
+                            {desc.canReopenEdition && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenSavedZine(item.content.zineId)}
+                                className="min-h-[38px] px-3 py-1.5 rounded-full bg-nous-text text-nous-base font-sans text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                              >
+                                Re-open
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* Contextual Desktop Artifact Inspector (lg+) */}
+                {inspectedItem && (
+                  <aside
+                    aria-label="Artifact inspector"
+                    data-testid="pocket-artifact-inspector"
+                    className="hidden lg:block lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20 p-5 rounded-3xl bg-nous-surface paper-card border border-nous-border shadow-sm"
+                  >
+                    {renderInspectorBody(inspectedItem)}
+                  </aside>
+                )}
+              </div>
+            )}
+
+            {/* Mobile / Tablet Bottom-Sheet Artifact Inspector (<1024px) */}
+            {inspectedItem && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Inspect Pocket artifact"
+                data-testid="pocket-mobile-inspector-sheet"
+                className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end justify-center p-0 sm:p-6"
+                onClick={closeInspector}
+              >
+                <div
+                  className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-nous-surface paper-card border-t sm:border border-nous-border px-5 pt-3 pb-7 sm:p-6 shadow-2xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex justify-center pb-3 sm:hidden" aria-hidden="true">
+                    <span className="w-10 h-1 rounded-full bg-nous-border" />
+                  </div>
+                  {renderInspectorBody(inspectedItem)}
+                </div>
+              </div>
+            )}
+
+            {/* Pagination / Load More */}
+            {filteredItems.length > visibleCount && (
+              <div className="pt-6 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + 12)}
+                  className="min-h-[44px] px-6 py-2.5 rounded-full border border-nous-border bg-nous-surface text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer"
+                >
+                  Show More Artifacts (+12)
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {/* Full-Width Bottom Selection & Studio Handoff Continuity Tray */}
+      <ChamberContinuityTray
+        data-testid="pocket-bottom-selection-bar"
+        stickyMobile
+        label={
+          selectedItemIds.size > 0
+            ? `${selectedItemIds.size} ${selectedItemIds.size === 1 ? 'reference' : 'references'} selected`
+            : `${filteredItems.length} ${filteredItems.length === 1 ? 'reference' : 'references'} in view`
+        }
+        actions={
+          <>
+            {selectedItemIds.size > 0 && (
+              <button
+                type="button"
+                onClick={handleClearSelection}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-nous-border bg-nous-panel text-xs font-sans text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+            {onComposeInStudio && (
+              <button
+                type="button"
+                data-testid="pocket-send-to-studio-btn"
+                onClick={() => {
+                  if (selectedItemIds.size > 0) {
+                    const selected = items.filter((i) => selectedItemIds.has(i.id));
+                    selected.forEach((sel) => {
+                      upsertAscensionSelection(uid, resolvePocketAsset(sel), {
+                        destination: 'zine_image_plate',
+                        activeForGeneration: false,
+                      });
+                    });
+                    setAscensionSelections(getAscensionDrawerSelections(uid));
+                  }
+                  onComposeInStudio();
+                }}
+                className="min-h-[40px] px-5 py-2 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-2xs"
+              >
+                Send to Studio
+              </button>
+            )}
+          </>
+        }
+      >
+        <span className="font-sans text-xs text-nous-subtle">
+          {selectedItemIds.size > 0
+            ? 'Selected artifacts stage cleanly into Ascension Drawer without modifying originals.'
+            : 'Select reference cards to stage them into Studio or inspect provenance.'}
+        </span>
+      </ChamberContinuityTray>
+
+      {/* Contextual Analytical Instrument: Pocket Refraction (subordinate to collection browsing) */}
+      <ChamberInstruments label="Collection Refraction · Optional multimodal reading">
+        <section
+          className={`rounded-3xl bg-nous-surface paper-container paper-card border border-nous-border overflow-hidden transition-all ${
+            isAuditExpanded
+              ? 'fixed inset-4 md:inset-10 z-50 overflow-y-auto max-w-7xl mx-auto shadow-2xl'
+              : 'shadow-xs'
+          }`}
+        >
+          <div className="p-5 sm:p-7 border-b border-nous-border flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 font-mono text-xs text-[#0D7A53] dark:text-emerald-400">
+                <Sparkles size={14} aria-hidden="true" />
+                <span>Pocket Refraction · Generated Interpretation</span>
+              </div>
+              <h3 className="font-serif italic text-2xl sm:text-3xl text-nous-text">
+                {audit ? audit.diagnosisTitle : 'Read aesthetic signals across this collection'}
+              </h3>
+              <p className="font-sans text-xs text-nous-subtle">
+                Scope:{' '}
+                <span className="font-medium text-nous-text">
+                  {refractionScopeType === 'selected'
+                    ? `Selected items (${scopedItemsForRefraction.length})`
+                    : refractionScopeType === 'folder'
+                    ? `Folder: ${activeFolderName} (${scopedItemsForRefraction.length})`
+                    : `Entire Pocket (${items.length} artifacts)`}
+                </span>
+                {audit?.analyzedAt && (
+                  <span className="ml-2 font-mono text-[11px] text-nous-subtle">
+                    · Updated {new Date(audit.analyzedAt).toLocaleTimeString()}
+                  </span>
+                )}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Scope Selector */}
+              <div className="inline-flex rounded-full bg-nous-panel p-1 border border-nous-border">
+                <button
+                  type="button"
+                  onClick={() => setRefractionScopeType('all')}
+                  className={`min-h-[34px] px-3 py-1 rounded-full font-mono text-[11px] transition-colors cursor-pointer ${
+                    refractionScopeType === 'all'
+                      ? 'bg-nous-surface text-nous-text shadow-2xs font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  All ({items.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRefractionScopeType('folder')}
+                  className={`min-h-[34px] px-3 py-1 rounded-full font-mono text-[11px] transition-colors cursor-pointer ${
+                    refractionScopeType === 'folder'
+                      ? 'bg-nous-surface text-nous-text shadow-2xs font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  Folder ({activeFolderName.slice(0, 12)})
+                </button>
+                {selectedItemIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setRefractionScopeType('selected')}
+                    className={`min-h-[34px] px-3 py-1 rounded-full font-mono text-[11px] transition-colors cursor-pointer ${
+                      refractionScopeType === 'selected'
+                        ? 'bg-nous-surface text-nous-text shadow-2xs font-semibold'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    Selected ({selectedItemIds.size})
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleRunRefraction()}
+                disabled={isCalibrating || scopedItemsForRefraction.length === 0}
+                className="min-h-[40px] px-4 py-2 rounded-full bg-nous-text text-nous-base font-sans text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-45"
+              >
+                <RefreshCw size={12} className={isCalibrating ? 'animate-spin' : ''} />
+                <span>{isCalibrating ? 'Analyzing…' : 'Re-read'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSaveReportToPocket}
+                disabled={!audit}
+                className="min-h-[40px] px-4 py-2 rounded-full bg-[#109E6C] text-white font-sans text-xs font-medium flex items-center gap-1.5 hover:bg-[#0D7A53] transition-colors cursor-pointer disabled:opacity-45"
+              >
+                <BookmarkCheck size={13} />
+                <span>Save to Pocket</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsAuditExpanded(!isAuditExpanded)}
+                className="min-h-[40px] px-4 py-2 rounded-full border border-nous-border bg-nous-panel font-sans text-xs text-nous-text hover:border-[#109E6C] flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span>{isAuditExpanded ? 'Close Full View' : 'Read Full Report'}</span>
+                {isAuditExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              </button>
+            </div>
           </div>
-        )}
-      </section>
+
+          {isAuditExpanded && audit && (
+            <div className="p-6 sm:p-10 grid lg:grid-cols-12 gap-8 items-start">
+              <div className="lg:col-span-8 space-y-8">
+                <div className="space-y-3">
+                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 font-mono text-[11px] font-medium">
+                    <BookmarkCheck size={12} />
+                    <span>Generated Editorial Reading · Does not alter approved Tailor profile</span>
+                  </span>
+                  <h3 className="font-serif italic text-3xl sm:text-4xl text-nous-text leading-tight">
+                    {audit.diagnosisTitle}
+                  </h3>
+                  <p className="font-serif italic text-xl text-nous-subtle leading-relaxed">
+                    “{audit.summaryQuote}”
+                  </p>
+                </div>
+
+                {/* Observed Characteristics vs Interpretive Hypotheses */}
+                <div className="grid sm:grid-cols-2 gap-6 bg-nous-panel p-5 rounded-2xl border border-nous-border">
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 font-mono text-xs font-semibold text-[#0D7A53] dark:text-emerald-400">
+                      <Layers size={14} />
+                      <span>01 · Observed Characteristics</span>
+                    </div>
+                    <div className="space-y-2.5 text-xs">
+                      <div>
+                        <span className="font-mono text-[11px] text-nous-subtle block">
+                          Observed Materials &amp; Media
+                        </span>
+                        <p className="font-serif italic text-sm text-nous-text">
+                          {audit.observedCharacteristics?.materialsAndTextures.join(' · ') ||
+                            'No concrete material observations recorded.'}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="font-mono text-[11px] text-nous-subtle block">
+                          Compositional Forms
+                        </span>
+                        <p className="font-sans text-xs text-nous-subtle">
+                          {audit.observedCharacteristics?.compositionalForms.join('; ') ||
+                            'No compositional forms logged.'}
+                        </p>
+                      </div>
+                      {audit.observedCharacteristics?.paletteAndLight && (
+                        <div className="flex items-center gap-1.5 pt-1">
+                          {audit.observedCharacteristics.paletteAndLight.map((hex: string, i: number) => (
+                            <div
+                              key={i}
+                              title={hex}
+                              className="w-5 h-5 rounded-full border border-nous-border"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 sm:border-l sm:border-nous-border sm:pl-6">
+                    <div className="flex items-center gap-2 font-mono text-xs font-semibold text-nous-text">
+                      <Compass size={14} />
+                      <span>02 · Interpretive Hypotheses</span>
+                    </div>
+                    <div className="space-y-2.5 text-xs">
+                      <div>
+                        <span className="font-mono text-[11px] text-nous-subtle block">
+                          Proposed Archetype
+                        </span>
+                        <p className="font-serif italic text-sm text-nous-text">
+                          {audit.interpretiveHypotheses?.culturalArchetype || 'Unassigned'}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="font-mono text-[11px] text-nous-subtle block">
+                          Interpretive Tension
+                        </span>
+                        <p className="font-sans text-xs text-nous-subtle">
+                          {audit.interpretiveHypotheses?.criticalTension || 'None noted'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Editorial Sections */}
+                <div className="pt-4 border-t border-nous-border grid sm:grid-cols-2 gap-6">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 font-mono text-xs text-nous-subtle">
+                      <Layers size={12} />
+                      <span>Material Provenance</span>
+                    </div>
+                    <p className="font-serif italic text-base text-nous-text leading-relaxed">
+                      {audit.materialProvenance}
+                    </p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 font-mono text-xs text-nous-subtle">
+                      <FileText size={12} />
+                      <span>Semiotic Density</span>
+                    </div>
+                    <p className="font-serif italic text-base text-nous-text leading-relaxed">
+                      {audit.semioticDensity}
+                    </p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 font-mono text-xs text-nous-subtle">
+                      <Eye size={12} />
+                      <span>Aesthetic Trajectory</span>
+                    </div>
+                    <p className="font-serif italic text-base text-nous-text leading-relaxed">
+                      {audit.aestheticTrajectory}
+                    </p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 font-mono text-xs text-nous-subtle">
+                      <ShieldAlert size={12} />
+                      <span>Structural Risk</span>
+                    </div>
+                    <p className="font-serif italic text-base text-nous-text leading-relaxed">
+                      {audit.structuralRisk}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Source-Item Traceability */}
+                {audit.sourceItemIds && audit.sourceItemIds.length > 0 && (
+                  <div className="pt-4 border-t border-nous-border space-y-2">
+                    <span className="block font-mono text-xs text-nous-subtle">
+                      Cited Source Artifacts ({audit.sourceItemIds.length})
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {audit.sourceItemIds.map((id) => {
+                        const item = items.find((i) => i.id === id);
+                        const title = item ? describePocketArtifact(item).title : id;
+                        return (
+                          <span
+                            key={id}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-nous-panel border border-nous-border font-mono text-[11px] text-nous-text"
+                          >
+                            <span className="font-semibold text-[#0D7A53] dark:text-emerald-400">{id}</span>
+                            <span className="text-nous-subtle">·</span>
+                            <span className="font-serif italic">{title}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Right Diagnostic Column */}
+              <div className="lg:col-span-4 lg:border-l border-nous-border lg:pl-8 flex flex-col items-center text-center space-y-6">
+                <div className="relative w-32 h-32 flex items-center justify-center">
+                  <svg className="w-full h-full -rotate-120" viewBox="0 0 120 120" aria-hidden="true">
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r="50"
+                      fill="none"
+                      stroke="currentColor"
+                      className="text-nous-border"
+                      strokeWidth="3"
+                    />
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r="50"
+                      fill="none"
+                      stroke="#109E6C"
+                      strokeWidth="3"
+                      strokeDasharray="314"
+                      strokeDashoffset={314 - (314 * (audit.resonanceScore ?? 0)) / 100}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="font-sans font-bold text-3xl text-nous-text tabular-nums">
+                      {audit.resonanceScore ?? 0}
+                    </span>
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                      Resonance
+                    </span>
+                  </div>
+                </div>
+
+                <div className="w-full space-y-2">
+                  <div className="flex items-center justify-between text-xs font-mono text-nous-subtle">
+                    <span>Stability</span>
+                    <span>{audit.stabilityPercent}%</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-nous-panel rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#109E6C]"
+                      style={{ width: `${audit.stabilityPercent}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="block font-mono text-xs text-nous-subtle">
+                    Chromatic Mandate
+                  </span>
+                  <p className="font-serif italic text-base text-nous-text leading-relaxed">
+                    {audit.chromaticMandate}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      </ChamberInstruments>
 
       {circulatePocketZine && (
         <CirculateModal
@@ -1331,7 +2187,15 @@ export const Pocket: React.FC<{
           }}
         />
       )}
+
+      <AscensionDrawerModal
+        isOpen={showAscensionDrawer}
+        onClose={() => setShowAscensionDrawer(false)}
+        uid={uid}
+        destination="zine_image_plate"
+        initialFocusObjectId={ascensionFocusObjectId}
+        onSelectionsChange={(next) => setAscensionSelections(next)}
+      />
     </div>
   );
 };
-

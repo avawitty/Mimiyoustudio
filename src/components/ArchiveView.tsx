@@ -60,6 +60,9 @@ import {
 
 interface ArchiveViewProps {
   onComposeInStudio?: () => void;
+  onDevelopInDarkroom?: () => void;
+  onInspectInTasteGraph?: () => void;
+  onCalibrateInTailor?: () => void;
   onSelectZine: (zine: ZineMetadata) => void;
   onLaunchScry?: (seed: string) => void;
 }
@@ -79,6 +82,9 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   onSelectZine,
   onLaunchScry,
   onComposeInStudio,
+  onDevelopInDarkroom,
+  onInspectInTasteGraph,
+  onCalibrateInTailor,
 }) => {
   const { user, profile } = useUser();
   const { currentPalette } = useTheme();
@@ -527,54 +533,22 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   };
 
   const atelierSubTabs = [
-    { id: 'pocket', label: 'The Pocket (Folders & Intel)', icon: Folder },
-    { id: 'issues', label: 'Stands (Issue Shelf)', icon: BookOpen },
-    { id: 'dolls', label: 'Doll Cabinet (Characters)', icon: User },
-    { id: 'anchors', label: 'Semantic Markers (*Tags)', icon: AnchorIcon },
-    { id: 'specimens', label: 'Specimen Cabinet (*Boxes)', icon: Box },
+    { id: 'pocket', label: 'The Pocket', shortLabel: 'Pocket', icon: Folder },
+    { id: 'issues', label: 'Stands', shortLabel: 'Stands', icon: BookOpen },
+    { id: 'dolls', label: 'Doll Cabinet', shortLabel: 'Dolls', icon: User },
+    { id: 'anchors', label: 'Semantic Markers', shortLabel: 'Markers', icon: AnchorIcon },
+    { id: 'specimens', label: 'Specimen Cabinet', shortLabel: 'Specimens', icon: Box },
   ] as const;
 
-  const horizontalTagBar = (
-    <div
-      role="navigation"
-      aria-label="Atelier Sub-Chamber Tags"
-      className="overflow-x-auto whitespace-nowrap flex items-center gap-2.5 pb-3 pt-1 border-b border-nous-border/60 no-scrollbar"
-    >
-      {atelierSubTabs.map((tab) => {
-        const Icon = tab.icon;
-        const active = activeTab === tab.id;
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            aria-current={active ? 'page' : undefined}
-            className={`px-4 py-2 rounded-full text-[10px] font-sans font-semibold uppercase tracking-[0.2em] flex items-center gap-2 transition-all shrink-0 cursor-pointer ${
-              active
-                ? 'text-white shadow-xs'
-                : 'border border-nous-border/80 bg-white dark:bg-[#121110] text-nous-subtle hover:text-nous-text shadow-2xs'
-            }`}
-            style={active ? { backgroundColor: currentPalette.accent } : {}}
-          >
-            <Icon size={12} />
-            <span>{tab.label}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-
   return (
-    <ChamberInterior chamber="archive" className="max-w-6xl mx-auto px-4 sm:px-6 md:px-12 py-6 sm:py-8 space-y-8 sm:space-y-10">
-      {activeTab !== 'pocket' && (<>
-      {/* Top 5-Chamber Icon-Only Bar */}
-      <div className="flex items-center justify-between gap-4 border-b border-nous-border pb-4">
-        <div
-          role="toolbar"
-          aria-label="Atelier Sub-Chambers"
-          data-testid="atelier-top-icon-bar"
-          className="flex items-center gap-2.5"
-        >
+    <ChamberInterior chamber="archive" className="max-w-6xl mx-auto px-4 sm:px-6 md:px-10 py-5 sm:py-8 space-y-6 sm:space-y-8">
+      {/* Unified Cabinet Sub-Chamber Navigation */}
+      <nav
+        aria-label="Stands and Pocket collections"
+        data-testid="atelier-top-icon-bar"
+        className="flex items-center justify-between gap-3 border-b border-nous-border pb-3.5"
+      >
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 min-w-0">
           {atelierSubTabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -583,44 +557,42 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
+                aria-current={active ? 'page' : undefined}
                 aria-label={tab.label}
-                aria-pressed={active}
-                title={tab.label}
-                className={`w-11 h-11 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                className={`min-h-[44px] px-4 py-2 rounded-full text-xs font-sans font-medium flex items-center gap-2 transition-all shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
                   active
                     ? 'text-white shadow-xs'
-                    : 'border border-nous-border/80 bg-white dark:bg-[#121110] text-nous-subtle hover:text-nous-text hover:border-nous-text shadow-2xs'
+                    : 'border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text hover:border-nous-text/40 shadow-2xs'
                 }`}
                 style={active ? { backgroundColor: currentPalette.accent } : {}}
               >
-                <Icon size={16} />
+                <Icon size={14} aria-hidden="true" />
+                <span>{tab.label}</span>
               </button>
             );
           })}
         </div>
 
-        <span className="hidden md:inline font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle">
-          *TAG IDENTIFIER · ASSET UPLOAD · CRYPTOGRAPHIC LEDGER
+        <span className="hidden lg:inline font-mono text-[11px] text-nous-subtle shrink-0">
+          Cabinet · Local archive
         </span>
-      </div>
-
-      </>)}
+      </nav>
 
       {copiedStarTag && (
         <div
           role="status"
-          className="px-4 py-2.5 rounded-2xl bg-[#E6F7F0] border border-[#109E6C] text-[#0D7A53] font-mono text-xs flex items-center justify-between"
+          className="px-4 py-3 rounded-2xl bg-[#E6F7F0] dark:bg-emerald-950/40 border border-[#109E6C] text-[#0D7A53] dark:text-emerald-300 font-sans text-xs flex flex-wrap items-center justify-between gap-3"
         >
           <span>
-            Copied identifier <strong>{copiedStarTag}</strong> — type or paste{' '}
-            <strong>{copiedStarTag}</strong> in any Scene Input Studio or Darkroom prompt to bind its asset & cryptographic ledger.
+            Copied identifier <strong className="font-mono">{copiedStarTag}</strong> — paste{' '}
+            <strong className="font-mono">{copiedStarTag}</strong> in Studio or Darkroom to bind its asset and ledger.
           </span>
           <button
             type="button"
             onClick={() => handleSendStarTagToStudio(copiedStarTag)}
-            className="px-3 py-1 rounded-full bg-[#109E6C] text-white font-sans text-[10px] font-semibold uppercase tracking-wider"
+            className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#109E6C] text-white font-sans text-xs font-semibold hover:bg-[#0D7A53] transition-colors cursor-pointer"
           >
-            Open in Scene Studio →
+            Open in Studio →
           </button>
         </div>
       )}
@@ -629,6 +601,9 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
       {activeTab === 'pocket' && (
         <Pocket
           onComposeInStudio={onComposeInStudio}
+          onDevelopInDarkroom={onDevelopInDarkroom}
+          onInspectInTasteGraph={onInspectInTasteGraph}
+          onCalibrateInTailor={onCalibrateInTailor}
           onSelectZine={onSelectZine}
           activeTab={activeTab}
           onChangeTab={setActiveTab}
@@ -640,7 +615,6 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
         <Shelf
           variant="personal"
           onSelectZine={onSelectZine}
-          subNavSlot={horizontalTagBar}
         />
       )}
 
@@ -691,8 +665,6 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
               </button>
             </div>
           )}
-
-          {horizontalTagBar}
 
           <div className="grid lg:grid-cols-12 gap-8 items-start">
             {/* Left Column: Doll List & Creation Form */}
@@ -1196,8 +1168,6 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
             </p>
           </header>
 
-          {horizontalTagBar}
-
           {/* Create Manual Semantic Anchor Box with *name-tag, Image/Asset Upload & Cryptographic Ledger */}
           <div className="mimi-card p-6 sm:p-8 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1616,8 +1586,6 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
               Catalogue specimen boxes, typography schemas, chromatic protocols, and uploaded reference assets. Every specimen is stamped with a <code className="font-mono text-sm text-[#0D7A53]">*name-tag</code> identifier and cryptographic ledger so you can invoke it via <code className="font-mono text-sm text-[#0D7A53]">*</code> in Scene Input Studios.
             </p>
           </header>
-
-          {horizontalTagBar}
 
           <div className="grid lg:grid-cols-12 gap-8 items-start">
             {/* Left Column: Specimen Boxes List & New Structured Specimen Schema */}

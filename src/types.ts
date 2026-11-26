@@ -447,6 +447,20 @@ export interface ZinePage {
   imageTreatmentOverride?: TreatmentRecipe | null;
   treatmentNegative?: TreatmentNegativeStamp | null;
   lastProvenanceId?: string;
+  translationMode?: TranslationMode;
+  sourceAssetRef?: {
+    objectId: string;
+    assetId?: string;
+    sourceCollection: string;
+    sourceRevision?: string | number;
+    handle?: string;
+    title?: string;
+    mediaUrl?: string;
+    role?: VisualReferenceRole;
+  } | null;
+  derivativeLineage?: Record<string, any> | null;
+  tailorConditioningEnabled?: boolean;
+  brandLikenessConditioningEnabled?: boolean;
   customLayout?: {
     elements: EditorElement[];
     backgroundColor?: string;
@@ -1485,6 +1499,7 @@ export interface ScribeTranscriptProvenance {
   retainAudioAsset: boolean;
   consentToScribe: boolean;
   capturedAt: string;
+  translatedToLanguage?: string;
 }
 
 export interface StudioMediaItem {
@@ -1494,6 +1509,8 @@ export interface StudioMediaItem {
   accessionCode?: string; // e.g. ACC.001
   name: string;
   type: 'image' | 'video' | 'audio';
+  apertureCategory?: 'image' | 'svg' | 'pdf' | 'document' | 'audio' | 'video';
+  apertureSource?: 'native_picker' | 'camera' | 'voice_recorder' | 'aperture_modal' | 'url';
   role: MediaRole;
   editorialRoles?: EditorialUsageRole[]; // Allows multi-role e.g. ['facade', 'reference']
   commentaryType?: AccessionCommentaryType; // Separate from mediaType & editorialRoles
@@ -2858,6 +2875,25 @@ export interface ImagePerformanceMetrics {
 
 export type PlateReferenceUsage = 'text' | 'image' | 'style';
 export type PlateReferenceStrength = 'subtle' | 'balanced' | 'strong';
+export type TranslationMode = 'reproduction' | 'translation' | 'interpretation';
+export type VisualReferenceRole =
+  | 'character'
+  | 'image'
+  | 'object'
+  | 'garment'
+  | 'material'
+  | 'brand'
+  | 'composition'
+  | 'style'
+  | 'palette'
+  | 'editorial';
+export type AscensionReferenceCategory =
+  | 'visual'
+  | 'material'
+  | 'conceptual'
+  | 'chromatic'
+  | 'compositional'
+  | 'identity';
 
 export interface PlateReference {
   specimenId: string;
@@ -2865,9 +2901,21 @@ export interface PlateReference {
   displayName?: string;
   kind?: SpecimenKind;
   sourceChamber?: SpecimenSourceChamber;
+  sourceCollection?: string;
+  sourceRevision?: string | number;
+  assetId?: string;
   thumbnailUrl?: string;
   usage: PlateReferenceUsage[];
   strength: PlateReferenceStrength;
+  translationRole?: VisualReferenceRole;
+  roleAssignmentOrigin?: 'explicit' | 'suggested';
+  referenceCategory?: AscensionReferenceCategory;
+  activeForGeneration?: boolean;
+  preserveDirectives?: string[];
+  excludeDirectives?: string[];
+  allowGeneration?: boolean;
+  allowPublication?: boolean;
+  visibility?: 'private' | 'unlisted' | 'public';
   intention?: VisualIntentionContract;
 }
 
@@ -2877,12 +2925,19 @@ export interface ResolvedReference {
   displayName: string;
   kind: SpecimenKind;
   sourceChamber: SpecimenSourceChamber;
+  sourceCollection?: string;
   usage: PlateReferenceUsage[];
   strength: PlateReferenceStrength;
+  translationRole?: VisualReferenceRole;
+  referenceCategory?: AscensionReferenceCategory;
   compiledTextDirective: string;
   compiledImageDirective: string;
   compiledStyleDirective: string;
   primaryImageUrl?: string;
+  hasRealVisualMedia?: boolean;
+  allowGeneration?: boolean;
+  allowPublication?: boolean;
+  visibility?: 'private' | 'unlisted' | 'public';
   intention?: VisualIntentionContract;
 }
 
@@ -2921,6 +2976,14 @@ export interface PlateImageCandidate {
   aspectRatio: string;
   status: 'candidate' | 'approved' | 'discarded';
   createdAt: string;
+  translationMode?: TranslationMode;
+  providerTranslationStatus?: string;
+  model?: string;
+  transmittedVisualRefIds?: string[];
+  fallbackDisclosed?: boolean;
+  fallbackNotice?: string;
+  sourceAssetUrl?: string;
+  lineage?: Record<string, any>;
   intention?: VisualIntentionContract;
   metrics?: ImagePerformanceMetrics;
 }
@@ -3896,9 +3959,14 @@ export interface StudioSessionProvenance {
   tailorDnaApplied: boolean;
   brandLikenessApplied?: boolean;
   brandHouseName?: string | null;
+  calibrationMode?: 'raw' | 'neither' | 'personal_only' | 'brand_only' | 'dual';
   linguisticSignatureApplied: boolean;
   addressTags: string[];
   topicTags: string[];
+  explicitUserTags?: string[];
+  inferredSemanticTags?: string[];
+  sonicDirectionSummary?: string;
+  editorialLayoutSummary?: string;
   protocolPresetName: string | null;
   warnings: string[];
 }

@@ -1,0 +1,1657 @@
+MIMI::YOU
+
+The Legibility of the Interior
+
+UI/UX Architecture & Implementation Directive
+
+Canonical repository: avawitty/Mimiyoustudio
+Implementation baseline: Latest canonical main
+Architectural foundation: PR #5 — Interior Architecture
+Security foundation: PR #6 — Publication and Record Integrity
+Authorization: Frontend refinement only
+First implementation: Pocket → Studio → Edit
+
+⸻
+
+00 / Orientation & Living Design Thesis
+
+Mimi::you is an aesthetic intelligence environment that transforms collected material, personal observations, cultural references and creative intentions into structured direction, editorial artifacts and intentionally preserved creative work.
+
+It is not a collection of generic dashboards. It is an interconnected institution composed of fourteen distinct creative interiors, each with its own operational purpose, spatial hierarchy and relationship to the user’s material.
+
+The objective of this implementation is to make those interiors legible, coherent, visually differentiated and functionally continuous without compromising the underlying integrity of the application.
+
+The interface should make it possible to understand:
+
+* What material is being worked with.
+* Where that material originated.
+* What operation is being performed.
+* What is authored, observed, inferred or approved.
+* What has actually been preserved.
+* What may inform another creative operation.
+* What is eligible to leave the private interior.
+
+Creation is not preservation. Preservation is not approval. Approval is not publication. Publication is not irrevocable consent.
+
+These distinctions are permanent architectural and interaction principles.
+
+⸻
+
+PART I — IMPLEMENTATION AUTHORIZATION
+
+01 / Repository Baseline & Starting Instructions
+
+Work exclusively from the latest canonical main branch of:
+
+avawitty/Mimiyoustudio
+
+PR #6 has been reported merged. Before editing, verify that the workspace contains the merged Interior Architecture and Publication and Record Integrity changes.
+
+Historical PR #6 head:
+
+023d88e71864877229a654ae26ac71dbd940971a
+
+Treat this identifier as historical provenance, not an instruction to check out an older commit.
+
+Record the exact starting SHA and confirm that the relevant security and persistence implementations remain present.
+
+If the supplied workspace is an older AI Studio export, lacks the merged changes or cannot establish the correct baseline, stop and request the current source snapshot.
+
+Do not overwrite newer repository work with generated replacement files.
+
+Required reading
+
+Before making changes, inspect:
+
+* README.md
+* Root and applicable nested repository agent instructions.
+* docs/reviews/interior-architecture.md
+* docs/reviews/phase-ii-integrity.md
+* This UI/UX implementation directive.
+* The chamber architecture registry.
+* Existing theme tokens and typography.
+* Relevant chamber components and their child components.
+* Existing persistence, reference and publication adapters.
+* Relevant regression and integration tests.
+
+Create a new, narrowly scoped frontend branch.
+
+Do not merge or deploy automatically.
+
+02 / Authorized Implementation Scope
+
+The immediate implementation is restricted to:
+
+Vertical Slice I — Pocket → Studio → Edit
+
+The remaining eleven chambers are included in this document as architectural direction and future implementation specifications. They are not authorized for simultaneous redesign.
+
+The first slice may include:
+
+* Scoped layout and typography refinements.
+* Existing component composition.
+* Responsive presentation.
+* Contextual instrument organization.
+* Accessible interaction improvements.
+* Frontend state orchestration using existing contracts.
+* Presentation adapters for existing structured data.
+* Consolidation of redundant controls.
+* Accurate persistence and permission-state presentation.
+* Preservation of supported cross-chamber transitions.
+
+The first slice does not authorize:
+
+* New backend capabilities.
+* Database or record migrations.
+* Replacement persistence services.
+* New AI pipelines.
+* Changes to generation schemas or prompts.
+* New publication mechanisms.
+* New dependencies.
+* Changes to Firebase rules, billing, credentials or production configuration.
+* Broad restructuring of unrelated chambers.
+
+If an essential improvement requires a backend change, document it as a separate engineering dependency rather than circumventing the existing contract.
+
+03 / Pre-Implementation Inventory
+
+Before modifying any chamber, inventory its current implementation.
+
+For every affected control or instrument, establish:
+
+Inventory field	Required information
+Component	Current file and component ownership
+Control	Existing label and purpose
+Handler	Actual function or callback
+Input	Required data and configuration
+Authority	Canonical record or service
+Persistence	Local, remote, transient or mixed
+Permission	Relevant owner, grant or approval requirements
+Destination	Downstream chamber or operation
+Availability	Implemented, partial, proposed or obsolete
+Failure behavior	Current error and recovery handling
+Proposed treatment	Retain, relocate, consolidate or defer
+
+Do not create working-looking controls for operations that have no implementation.
+
+Preserve every supported action. Redundant presentation may be consolidated, but obsolete or unsupported functionality must be documented before removal.
+
+⸻
+
+PART II — NON-NEGOTIABLE ARCHITECTURAL CONTRACTS
+
+04 / Functional Integrity
+
+Reuse existing architecture wherever possible, including:
+
+* ChamberInterior
+* ChamberInstruments
+* CHAMBER_ARCHITECTURE
+* Existing theme tokens.
+* Existing iconography and typography.
+* Existing record repositories and hooks.
+* Existing reference selectors.
+* Existing specialized instrument components.
+
+Preserve all fourteen chamber names, chapter codes and route identifiers.
+
+Proscenium retains its existing clique route compatibility. Pocket remains within the established ArchiveView architecture.
+
+Do not create additional top-level chambers.
+
+Preserve canonical object identifiers, revisions, owner envelopes, provenance, approval states, history and specialized reference contracts.
+
+Do not introduce a second account store, competing artifact repository, independent autosave implementation, generic replacement schema or parallel AI-memory pipeline.
+
+Frontend improvements must not silently change the meaning of existing data.
+
+05 / Permanent Record & Persistence
+
+Respect the distinction between:
+
+* Transient session state.
+* Unsaved working material.
+* Device-local preservation.
+* Queued synchronization.
+* Account-confirmed records.
+* Historical revisions.
+* Approved intelligence.
+* Publicly circulated projections.
+
+A successful local write is not proof of cloud synchronization.
+
+A media URL is not proof that its underlying bytes have been durably archived.
+
+Use actual persistence events and existing acknowledgement contracts to communicate status.
+
+Preserve complete local work during interrupted synchronization, failed generation, navigation and recoverable revision conflicts.
+
+Do not silently overwrite newer work when restoring an earlier revision.
+
+Do not turn the existing shared save-activity disclosure into an unsupported universal account-sync indicator.
+
+Where a downstream operation requires a canonical saved revision, enforce the existing requirement. Private local composition may remain available where its current contract permits it, provided its local status is communicated accurately.
+
+06 / Public Aperture & Publication Security
+
+Retain all merged publication-and-record-integrity protections.
+
+Do not bypass or weaken:
+
+* Authenticated publication.
+* Verified ownership.
+* Explicit publication approval.
+* Canonical source selection.
+* Exact-revision remote acknowledgement.
+* Source-grant validation.
+* Server-issued publication routes.
+* Transactional publication controls.
+* Read-time source and grant withdrawal.
+* Revocation.
+* Account isolation.
+
+Do not restore predictable share tokens, process-local publication success, raw local or V1 public-reader fallbacks, or offline caching of hosted publications.
+
+Supported unlisted issue publications must use server-issued /s/<capability> routes rather than public /z/<slug> routes.
+
+Do not expose raw capability tokens through analytics, logging, global profile data, unrelated screens or generated test fixtures.
+
+The following remain unavailable until separately authorized backend implementations exist:
+
+* Direct Edit hosted publication and account-generated embeds.
+* Clique and Maison hosted audience sharing.
+* Unsupported public Concordance projections.
+* Unsupported chunked or large-source publication.
+* Universal account-level consent withdrawal across all artifact types.
+
+Explain these limitations clearly. Do not simulate successful operations.
+
+A failed or interrupted publication request must not generate a fabricated share link. An unknown server outcome must not be presented as confirmed success or confirmed failure.
+
+07 / AI Independence & Intelligence Integrity
+
+Preserve supported manual operations during AI-provider outages.
+
+Collection management, local editing, reference selection, existing artifact inspection, supported deterministic composition and export preparation should remain available wherever the current implementation permits.
+
+Never fabricate provider responses, substitute generic successful artifacts for failed generation or present demonstration content as approved personal intelligence.
+
+Distinguish:
+
+* Authored information.
+* Direct observation.
+* Retrieved external evidence.
+* Deterministic classification.
+* Generated interpretation.
+* Proposed inference.
+* Approved preference.
+* Excluded signal.
+
+Displaying an inference does not automatically authorize its incorporation into a user’s aesthetic identity.
+
+⸻
+
+PART III — THE SPATIAL GRAMMAR OF MIMI
+
+08 / Six Architectural Typologies
+
+The six typologies are operational and spatial grammars, not six new component libraries.
+
+They should determine the hierarchy of activity within a chamber without flattening specialized instruments into rigid templates.
+
+Atelier — The Working Surface
+
+Chambers: Studio, Darkroom.
+
+Primary operations: composition, manipulation, calibration, development and comparison.
+
+The work itself dominates. Instruments surround the creative surface and become prominent when needed.
+
+Avoid permanently competing tool panels.
+
+Cabinet — The Collection Surface
+
+Chambers: Stands & Pocket, Wardrobe.
+
+Primary operations: accession, retrieval, classification, selection and inspection.
+
+Collections and objects take precedence over abstract analytics. Inspection is contextual, and object identity remains stable across views.
+
+Observatory — The Inquiry Surface
+
+Chambers: Scry Engine, Taste Graph.
+
+Primary operations: inquiry, discovery, evidence inspection and relationship analysis.
+
+The interface makes the origin, relevance and status of information inspectable.
+
+Visualizations must remain accessible through meaningful alternative representations.
+
+Folio — The Editorial Surface
+
+Chambers: Aesthetic Dossier, Tailor, The Edit.
+
+Primary operations: reading, interpretation, direction, calibration and revision.
+
+Editorial sequence, document hierarchy and evidence relationships organize the experience.
+
+Do not replace substantive reading surfaces with metric dashboards.
+
+Interior — The Personal Surface
+
+Chambers: Obsidian Mirror, Curatorial Salon, Identity Vault.
+
+Primary operations: reflection, dialogue, personal configuration and account administration.
+
+Prioritize calm hierarchy, explicit boundaries, understandable controls and privacy.
+
+Institution — The Exhibition Surface
+
+Chambers: The Proscenium, The Colophon.
+
+Primary operations: exhibition, circulation, orientation and institutional presentation.
+
+Use deliberate editorial hierarchy, curated material and clearly differentiated public or private contexts.
+
+⸻
+
+09 / Mesopic Visual Grammar
+
+Reuse the established Mesopic visual language.
+
+Surfaces
+
+Light mode:
+
+* Existing paper and canvas surfaces.
+* Restrained warmth.
+* Subtle rules and borders.
+* Clear editorial contrast.
+
+Dark mode:
+
+* Existing graphite, lead and plum environment.
+* Legible material hierarchy.
+* Controlled luminance.
+* Existing lead-grain character where supported.
+
+Preserve Obsidian Mirror’s deliberate dark identity even when the surrounding application uses light mode.
+
+Do not globally replace palettes or introduce a competing theme system.
+
+Typography
+
+Use the existing expressive serif for chamber titles, editorial headings and appropriate reading content.
+
+Use the functional sans for controls, body instructions and operational information.
+
+Use mono selectively for accession identifiers, technical metadata and provenance.
+
+Suggested interface sizes:
+
+* Body: 14–16px.
+* Control labels: 13–14px.
+* Supporting metadata: at least 12px wherever practical.
+* Reading content: appropriate existing editorial scale.
+
+Avoid essential instructions in faint, extremely small uppercase typography.
+
+Use existing responsive heading scales and font stacks.
+
+Composition
+
+Establish one dominant working surface per chamber.
+
+A dominant surface may legitimately contain a collection grid, comparison table, relationship map or multi-column composition.
+
+Do not flatten meaningful comparisons into long, undifferentiated prose.
+
+Prefer whitespace, rules, editorial headings and material hierarchy over nested rounded containers.
+
+Use shadows primarily for actual elevation and overlays.
+
+Visual restraint
+
+Avoid:
+
+* Generic SaaS welcome banners.
+* Gratuitous gradients.
+* Oversized decorative icons.
+* Indiscriminate pill badges.
+* Nested card grids.
+* Meaningless numerical indicators.
+* Repeated descriptions of the same operation.
+* Stock imagery used to disguise missing content.
+* Excessive institutional terminology in functional controls.
+
+Mimi’s visual identity should emerge from typography, proportion, material presentation, editorial intelligence and the character of its instruments.
+
+Preserve proprietary chamber names and expressive vocabulary while making operational controls intelligible.
+
+Use expressive language for interpretation and orientation. Use precise language for actions, permissions, storage states and consequences.
+
+10 / Responsive Geometry
+
+These dimensions are implementation targets, not claims about existing layouts.
+
+Validate at:
+
+* Mobile: 390 × 844.
+* Tablet: 768 × 1024.
+* Desktop: 1280 × 800.
+* 200% zoom and reflow.
+
+Below 640px
+
+* One dominant working surface.
+* Approximately 16px side gutters.
+* Approximately 24px section rhythm.
+* Contextual instruments become explicitly opened disclosures, sheets or dialogs.
+* Do not stack every desktop sidebar above the primary task.
+
+640–1023px
+
+* Approximately 24px side gutters.
+* Collection grids may use two columns.
+* Contextual inspectors should not excessively compress the primary surface.
+
+At least 1024px
+
+* Approximately 32px side gutters, subject to the existing shell.
+* 24–32px content gaps.
+* Preserve existing typology-specific maximum measures unless a documented content requirement justifies adjustment.
+
+General geometry
+
+Map spacing to existing tokens wherever possible.
+
+Use approximately:
+
+* 8px between related labels and controls.
+* 16px within sections.
+* 32px between sections.
+* 48px between major editorial chapters.
+
+Aim for 44 × 44px primary touch targets.
+
+Keep reading columns approximately 60–75 characters wide.
+
+Wide evidence tables should remain meaningful tables with labeled scrolling wrappers.
+
+Allow intentional horizontal scrolling for tab strips, tables and canvases where appropriate. Provide accessible alternatives.
+
+Prevent accidental whole-page horizontal overflow.
+
+Floating controls must not obscure fields, validation messages, device keyboards or final content rows.
+
+Honor safe-area insets.
+
+⸻
+
+PART IV — SHARED INTERACTION CONTRACT
+
+11 / Chamber Orientation
+
+Each chamber should communicate:
+
+* Its identity.
+* Its primary purpose.
+* The current operation.
+* The relevant next action.
+
+Use the current chamber title once.
+
+Provide a concise operational description where useful.
+
+Expose one contextual primary action when valid, with secondary actions organized through existing disclosures, drawers or overflow controls.
+
+Keep chapter identifiers subordinate.
+
+Do not duplicate the global Ribbon or create a competing application header inside each room.
+
+12 / Contextual Instruments
+
+Use ChamberInstruments for non-modal evidence, history and configuration when focus can remain within document flow.
+
+Use existing drawers for multi-step selection and detailed inspection.
+
+An instrument should become prominent because the current task requires it, not because it exists.
+
+Closing an instrument must not silently abandon processing or unsaved work.
+
+Maintain visible active-operation indicators when recording, generation or other supported processing continues inside a collapsed instrument.
+
+Recording must remain visibly indicated and stoppable.
+
+Do not invent cancellation controls for operations that cannot actually be cancelled.
+
+13 / Status Language
+
+Use consistent underlying semantics without requiring identical wording in every chamber.
+
+Persistence
+
+* Unsaved changes.
+* Saving on this device.
+* Saved on this device.
+* Account sync not confirmed.
+* Synced to account — only for verified scope.
+* Revision conflict requires review.
+* Save failed — work retained.
+
+Processing
+
+* Preparing.
+* Processing.
+* Complete.
+* Failed.
+* Cancelled — only where supported.
+
+Media
+
+* Temporary preview.
+* External reference.
+* Archived media.
+* Expired link.
+* Preservation failed.
+
+Intelligence
+
+* Authored information.
+* Retrieved evidence.
+* Proposed inference.
+* Approved preference.
+* Excluded signal.
+
+Circulation
+
+* Private working artifact.
+* Preparing projection.
+* Publication pending.
+* Server-confirmed publication.
+* Publication outcome unknown.
+* Revoked hosted access.
+* Publication unavailable.
+
+Derive these states from existing service responses and events, not decorative timers or optimistic assumptions.
+
+Avoid exposing private record names in global error messages.
+
+Pair actionable failures with existing retry, inspection or recovery affordances.
+
+14 / Complete Interface States
+
+Do not validate chambers exclusively through ideal populated screenshots.
+
+Demonstrate the relevant supported states:
+
+State	Expected presentation
+Empty	Explain purpose and offer a valid starting action
+Populated	Prioritize actual material
+Selected	Reveal contextual operations
+Processing	Retain work and identify the active operation
+Failed	Explain failure and preserve recoverable inputs
+Offline	Expose supported local functionality
+Restricted	Explain permission or capability boundaries
+Historical	Distinguish previous revisions from active work
+Partial	Present available evidence without inventing missing information
+
+Empty states should be intentional editorial compositions, not generic promotional screens.
+
+Demonstration material must be explicitly separated from personal material and must never be automatically incorporated into approved history.
+
+15 / Accessibility
+
+Use meaningful landmarks and hierarchical headings.
+
+Label every field and icon-only action.
+
+Expose expanded, selected, disabled and processing states programmatically.
+
+Modal drawers require:
+
+* Appropriate initial focus.
+* Escape handling.
+* Focus containment.
+* Focus restoration.
+
+Do not apply modal semantics to native inline disclosures.
+
+Announce meaningful status changes without announcing every keystroke.
+
+Preserve text selection and keyboard editing.
+
+Respect reduced-motion preferences.
+
+Provide meaningful text alternatives for graph, image and relationship operations.
+
+Test existing palette contrast rather than assuming compliance.
+
+Report accessibility combinations that could not be exercised.
+
+⸻
+
+PART V — CONTINUITY & INTELLIGENCE LEGIBILITY
+
+16 / Cross-Chamber Continuity
+
+Mimi is a connected creative environment.
+
+Its chambers must preserve continuity of intention, object identity and working context across supported transitions.
+
+Every existing cross-chamber handoff should make the following inspectable where applicable:
+
+* Originating chamber.
+* Canonical object identity.
+* Selected revision.
+* Relevant provenance.
+* Intended destination.
+* Intended operation.
+* Required approval or persistence state.
+
+Distinguish whether material is being:
+
+* Referenced.
+* Copied.
+* Interpreted.
+* Transformed.
+* Compiled.
+* Prepared for circulation.
+
+Do not silently convert references into copies, private material into shared context or selected objects into provider inputs.
+
+Preserve originating collection position, filters, selections and draft context when returning from inspection or reference selection, where supported by existing frontend state boundaries.
+
+Do not introduce a new global navigation-state store merely to implement this requirement.
+
+The same object should remain recognizable across chambers without duplicating its authoritative record.
+
+Where a desired handoff does not exist, document the missing adapter instead of creating a superficial navigation shortcut.
+
+The first vertical slice should demonstrate continuity through existing Pocket reference selection, Studio composition and supported Edit operations. It must not imply that every conceptual connection already has an implemented adapter.
+
+17 / Aesthetic Intelligence Presentation
+
+Mimi’s intelligence should be readable as structured creative understanding, not merely as generated prose or machine-readable output.
+
+Where existing data supports it, distinguish:
+
+1. Source material.
+2. Observations.
+3. Interpretations.
+4. Proposed aesthetic direction.
+5. Approved preferences.
+6. Applicable creative operations.
+
+Do not manufacture missing analytical layers or force every artifact into the same structure.
+
+Use appropriate editorial forms:
+
+* Material registers.
+* Annotated visual plates.
+* Evidence annotations.
+* Relationship tables.
+* Comparative readings.
+* Editorial prose.
+* Contextual provenance.
+* Actionable creative directions.
+
+JSON and JSON-LD remain available through existing inspection, interoperability and export instruments.
+
+Raw structured data should not be the default human-facing reading experience.
+
+Where an inference can inform another chamber, expose the existing supported operation and explain its intended effect.
+
+Do not imply that an interpretation is verified evidence or that displaying an inference automatically changes the user’s approved aesthetic profile.
+
+⸻
+
+PART VI — CHAMBER IMPLEMENTATION SPECIFICATIONS
+
+The following specifications define the intended interiors. Only chapters 01, 05 and 10 are authorized for implementation in the first vertical slice.
+
+All other chapters remain subsequent design references.
+
+00 / Aesthetic Dossier — Folio
+
+Entry: src/components/AestheticDossier.tsx and existing child views.
+
+Primary purpose: Make accumulated aesthetic intelligence readable, inspectable and revisable.
+
+Spatial organization
+
+Desktop:
+
+* Compact chapter rail or section index.
+* Dominant editorial document column.
+* Contextual evidence and technical instruments.
+
+Mobile:
+
+* Compact section selector.
+* Document-first reading.
+* No tall card-menu stack before content.
+
+Proposed reading hierarchy
+
+1. Signature.
+2. Aesthetic Grammar.
+3. Linguistic Signature.
+4. Idiomatic & Dialectical Synthesis.
+5. Cultural Lineage.
+6. Emergent Inferences.
+7. Provenance & Versions.
+
+Map existing tabs and implemented capabilities into these roles before changing navigation.
+
+Do not introduce unimplemented analytical modules to satisfy the proposed hierarchy.
+
+Retain meaningful charts, comparisons and structured evidence views.
+
+Place raw JSON-LD in existing inspection and export instruments.
+
+Use explicit section-level editing rather than making the entire document appear permanently editable.
+
+Keep evidence adjacent to the claims it supports.
+
+Acceptance
+
+* Supported actions remain reachable.
+* Snapshot recovery and revision history remain intact.
+* Proposed and excluded signals remain distinct.
+* Existing import/export behavior is preserved.
+* Metadata never impersonates authored narrative.
+* The document remains readable without opening technical instruments.
+
+01 / The Studio — Atelier
+
+Entry: InputStudio.tsx, existing checkpoint components and AnalysisDisplay.tsx.
+
+Primary purpose: Transform creative intention and selected material into an editorial composition.
+
+Spatial organization
+
+Preserve the existing desktop 7/12 composer and 5/12 cover/material-desk relationship, focus mode and specialized drawers.
+
+Mobile sequence:
+
+1. Composer.
+2. Compact reference summary.
+3. Contextual composition controls.
+4. Valid creation action.
+
+The cover/material desk opens contextually rather than competing with the composer.
+
+Operational sequence
+
+Worktable → Editorial Checkpoint → Edition Proof
+
+These labels clarify existing transitions. They do not authorize new renderers or pipelines.
+
+Worktable
+
+Prioritize:
+
+* Authored intention.
+* Selected references.
+* Composition tasks.
+* Relevant treatments.
+* Configuration and direction.
+
+Group supporting instruments around Reference, Direction and Composition using existing controls.
+
+Keep optional daily transmission collapsed by default.
+
+Editorial Checkpoint
+
+Clarify:
+
+* Proposed direction.
+* Selected inputs.
+* Generation scope.
+* Relevant reference permissions.
+* Existing review and confirmation operations.
+
+Use “Review editorial checkpoint” where an action opens review rather than initiating generation.
+
+“Compose edition” may be used where it accurately describes the operation. Retain Mimi’s Lift vocabulary as supporting language where appropriate.
+
+Edition Proof
+
+Preserve the established generated-edition infrastructure.
+
+InputStudio owns preparation. AnalysisDisplay and its existing children own the generated proof.
+
+Do not create a second edition renderer.
+
+Edition Proof boundary
+
+The first Studio slice concerns composition preparation, checkpoint legibility and continuity into the existing edition renderer.
+
+Do not restructure:
+
+* Zine response schemas.
+* Generation prompts.
+* Cultural Atlas generation.
+* Screenwriter or narrative instruments.
+* Acts and editorial sections.
+* Semiotic action logic.
+* Celestial Calibration.
+* Continuum.
+* Visual plate generation.
+* Export rendering.
+
+Inventory these instruments and document opportunities for a subsequent dedicated Edition Proof refinement.
+
+Preserve the distinction between working edition, editorial proof, archival export and authorized public projection.
+
+Acceptance
+
+* Text, tasks, references and configuration survive supported stage transitions.
+* Failed generation retains recoverable work.
+* Restoring a draft does not silently submit it.
+* Existing focus mode remains functional.
+* Mobile instruments do not bury composition.
+* Reference selection does not create implicit permissions.
+* No duplicate edition renderer or generation pipeline is introduced.
+
+02 / The Tailor — Folio
+
+Entry: TailorChamber.tsx and existing persistence and proof contracts.
+
+Primary purpose: Calibrate and explicitly approve aesthetic direction.
+
+Retain horizontal axis navigation.
+
+One active axis should dominate, with contextual evidence, history and technical configuration.
+
+Display working, modified, approved and historical states beside the relevant version.
+
+Show intended downstream scope only where the existing contract substantiates it.
+
+Do not invent project-specific storage.
+
+A deterministic styling demonstration may be labeled “Illustrative preview.” It must not be represented as a prediction of an actual AI response.
+
+Acceptance
+
+* Editing approved calibration invalidates approval according to the existing contract.
+* Restoring history does not silently reapprove it.
+* Bound images, fonts and source relationships remain intact.
+* Local previews cannot silently change global settings.
+* Mobile approval summaries do not obscure editing.
+
+03 / Scry Engine — Observatory
+
+Entry: ScryChamber.tsx.
+
+Primary purpose: Discover and inspect relevant relationships, cultural material and archive intelligence.
+
+Desktop sequence:
+
+Inquiry → Results → Contextual evidence inspector.
+
+Mobile sequence:
+
+Inquiry → Results → Explicitly opened inspector.
+
+Each supported result should expose:
+
+* Title.
+* Concise relationship explanation.
+* Actual source or retrieval method.
+* Evidence status.
+* Relevant existing actions.
+
+Possible supported actions include Preserve, Explore further and Dismiss.
+
+Distinguish external retrieval, local archive matches, deterministic classification and generated interpretation through text, not color alone.
+
+Do not manufacture explanations of why a result appeared. Show the actual matching signal or state that the relationship is not documented.
+
+Acceptance
+
+* Provenance remains inspectable.
+* Embedding similarity is not presented as verified research.
+* Saved identifiers and approval operations remain intact.
+* Existing archive retrieval remains available during provider failure.
+
+04 / Taste Graph — Observatory
+
+Entry: TasteGraphChamber.tsx.
+
+Primary purpose: Inspect and organize relationships between aesthetic signals.
+
+Retain adaptive list and 2D defaults with optional 3D.
+
+Desktop:
+
+* Dominant relationship field.
+* One contextual selected-node inspector.
+
+Mobile:
+
+* Ledger-first presentation.
+* Explicit visual-view switch.
+
+Inspector hierarchy:
+
+Identity/type → Approval state → Relationships → Evidence → Supported actions.
+
+Keep proposed, approved and excluded nodes distinct.
+
+Relationship creation must expose accessible source, relation and target controls.
+
+Cluster-to-collection and Studio-context handoffs are separate extensions unless current adapters support canonical identifiers and explicit permissions.
+
+Acceptance
+
+* Relevant relationship information remains accessible without WebGL.
+* No duplicate graph store is introduced.
+* No inference is silently approved.
+* Relationship editing retains existing ownership and persistence boundaries.
+
+05 / Stands & Pocket — Cabinet
+
+Entry: ArchiveView.tsx, Pocket.tsx, existing Shelf and reference picker.
+
+Primary purpose: Accession, organize, retrieve and intentionally reference creative material.
+
+Spatial organization
+
+Desktop:
+
+* Compact collection navigation.
+* Search and retrieval controls.
+* Dominant artifact collection.
+* Contextual inspector.
+
+Mobile:
+
+* Collection selector.
+* Search and filters.
+* Artifact results.
+* Explicitly opened inspection.
+
+Maintain one coherent sub-chamber navigation system.
+
+Collection behavior
+
+Prioritize collection browsing, search, filtering and artifacts over analytical instruments.
+
+Batch actions appear only when relevant items are selected.
+
+Preserve existing folder and collection semantics.
+
+Returning from inspection or reference selection should retain supported filter and collection context.
+
+Artifact presentation
+
+Expose existing information where available:
+
+* Title.
+* Artifact type.
+* Origin.
+* Relevant storage state.
+* Reference status.
+* Rights or permission status.
+* Provenance.
+* Existing downstream operations.
+
+Clearly distinguish personal artifacts, external references, demonstration material and generated interpretations.
+
+Do not substitute generic artwork for missing media.
+
+Studio continuity
+
+“Compose with Pocket” or equivalent existing terminology must open the established permission-aware reference picker.
+
+Do not automatically approve selected objects or send every selected object to an AI provider.
+
+Missing references must be reported as missing, not silently substituted.
+
+Empty state
+
+Explain how to accession a reference.
+
+Offer only supported starting actions.
+
+Any demonstration area must be explicitly identified and separated from approved personal history.
+
+Acceptance
+
+* Search, retrieval and supported folder operations work without AI.
+* Selection-dependent batch actions operate correctly.
+* Inspection remains contextual.
+* Save, move, delete and reload preserve existing relationships.
+* Existing Studio reference selection retains canonical identifiers and permissions.
+* Returning from the picker does not silently discard a Studio draft.
+* Missing media and missing references remain distinguishable.
+
+06 / Obsidian Mirror — Interior
+
+Entry: ObsidianMirror.tsx.
+
+Primary purpose: Provide a private space for optional symbolic and reflective interpretation.
+
+Preserve its deliberate dark interior.
+
+Use one calm reading column with contextual mode navigation.
+
+Proposed organizational labels:
+
+* Reflection.
+* Celestial.
+* Structural.
+* Semantic.
+
+Map these labels to existing implemented functions rather than creating new synthesis modes.
+
+Present existing reading history through an Archive instrument.
+
+Clearly distinguish personal or symbolic interpretation from deterministic system information.
+
+Keep new synthesis opt-in.
+
+Avoid psychological certainty, diagnostic claims or presenting symbolic interpretations as objective personal facts.
+
+Acceptance
+
+* Existing cached history remains available without AI.
+* Archive actions remain explicit.
+* Private readings do not become public through navigation or taste approval.
+* Celestial settings retain their existing privacy boundaries.
+
+07 / The Darkroom — Atelier
+
+Entry: DarkroomView.tsx, treatment extractor, cabinet, batch tools and existing specialized panels.
+
+Primary purpose: Develop, compare, preserve and transpose aesthetic treatments.
+
+Preserve the eight existing specialized instruments.
+
+Organize entry points around:
+
+Extract → Calibrate → Develop → Compare → Preserve → Transpose.
+
+These lifecycle labels may refer to the same existing instrument. Do not duplicate panels or introduce six new pipelines.
+
+Desktop:
+
+* Dominant plate or comparison surface.
+* Contextual recipe and treatment controls.
+
+Mobile:
+
+* Plate-first presentation.
+* Explicit instruments drawer.
+
+Keep sonic, image-reading and format-fluid operations distinct.
+
+Show recipe identity, source and revision alongside the relevant plate.
+
+Label illustrative initial imagery.
+
+Distinguish temporary derivatives, reference-only media and actually preserved outputs.
+
+Acceptance
+
+* Original and derivative comparison is non-destructive.
+* Recipe revisions retain identity.
+* Studio handoffs preserve existing source contracts.
+* Visible media is not presented as proof of durable archival.
+* Provider failure does not disable supported local treatment inspection.
+
+08 / Curatorial Salon — Interior
+
+Entry: CuratorialSalon.tsx.
+
+Primary purpose: Facilitate dialogue and explicitly preserved creative discoveries.
+
+Preserve the dominant conversation surface and existing 8/12 desktop relationship.
+
+Keep optional voice, video and music instruments contextual.
+
+Mobile:
+
+* Conversation.
+* Composer.
+* Explicitly opened instruments.
+
+Recording remains visibly indicated and stoppable even when instruments are collapsed.
+
+Retain explicit Pocket pinning.
+
+Explain that unpinned dialogue is session-only under the current contract.
+
+Do not add persistent-session navigation, simulated conversation history or automatic global taste-memory capture.
+
+Acceptance
+
+* Provider failure retains authored input.
+* Pins use the current owner and existing proposed-state contract.
+* Remote media is labeled according to its actual storage status.
+* No hidden recording.
+* No unsupported claim of durable conversation history.
+
+09 / The Proscenium — Institution
+
+Entry: ProsceniumView.tsx and existing reader and circulation components.
+
+Primary purpose: Present exhibitions and appropriately authorized creative circulation.
+
+Proposed editorial hierarchy:
+
+Exhibition lead → Curatorial narrative → Selected works → Contextual provenance.
+
+Distinguish curated seasonal material, fresh external research and generated interpretation.
+
+Stage, Clique and personal views may organize existing presentation only where their access contracts support them.
+
+Do not fabricate personalized feeds or enable blocked audience-sharing operations.
+
+Acceptance
+
+* Private material does not appear in public projections.
+* Hosted readers use server-validated publication controls.
+* Outages are not falsely labeled as missing or private records.
+* Local caches cannot bypass revocation.
+* Seasonal intelligence communicates its actual evidence status.
+
+10 / The Edit — Folio
+
+Entry: TheEditChamber.tsx, existing source registry, object components and evidence drawers.
+
+Primary purpose: Convert selected objects and observations into coherent editorial and commercial direction.
+
+Preserve the existing sequence:
+
+Accession → Direction → Circulation
+
+These are distinct operational stages, not decorative tabs.
+
+Accession
+
+Make the selected-source collection dominant.
+
+Prioritize:
+
+* Source selection.
+* Canonical object identity.
+* Origin and ownership information.
+* Existing commercial or acquisition status.
+* Inspectable provenance.
+* Relevant source permissions.
+
+Keep detailed evidence contextual.
+
+Do not collapse ownership, origin and editorial interpretation into a single status.
+
+Direction
+
+Make the editorial thesis dominant.
+
+Present:
+
+* Compilation title.
+* Authored or generated thesis, clearly distinguished.
+* Canonical object memberships.
+* Relevant relationships.
+* Meaningful comparisons.
+* Contextual supporting evidence.
+
+Preserve the distinction between an object, its interpretation and its membership in a compilation.
+
+Do not duplicate canonical objects merely to simplify presentation.
+
+Circulation
+
+Present truthful preparation of the working report or compilation.
+
+Expose:
+
+* Existing projection preview.
+* Eligibility.
+* Relevant source-permission information.
+* Supported export actions.
+* Actual preservation state.
+* Explicit capability limitations.
+
+Direct Edit hosted publication remains unavailable.
+
+Do not create a locally simulated publish operation or account-generated embed link.
+
+Private export and local composition may remain available where their existing contracts permit.
+
+Acceptance
+
+* Accession prioritizes actual source selection.
+* Direction prioritizes thesis and canonical relationships.
+* Circulation communicates actual eligibility and supported exports.
+* Object identity, ownership, commercial status, interpretation and compilation membership remain distinct.
+* Failed saves block operations requiring a confirmed revision.
+* Private working reports remain private.
+* No fabricated publication success or share links.
+
+11 / The Wardrobe — Cabinet
+
+Entry: WardrobeChamber.tsx and existing object dossier.
+
+Primary purpose: Accession, observe, classify and intentionally reference material objects.
+
+Desktop:
+
+* Collection surface.
+* Contextual selected-object folio.
+
+Mobile:
+
+* Collection.
+* Full-width object details.
+* Return to preserved collection context.
+
+Object folio hierarchy:
+
+Identity/media → Ownership and origin → Material observations → Wear/evidence → Capsule membership → Supported downstream actions.
+
+Map acquired, prospective, referential, conceptual and demonstrative labels to existing fields.
+
+Ownership and origin remain separate dimensions.
+
+An acquired object may also function as a reference or design concept.
+
+Do not introduce mutually exclusive replacement fields that destroy this distinction.
+
+Acceptance
+
+* Wear counts and ownership transitions remain factual.
+* Demonstration records remain labeled.
+* Existing capsule relationships remain intact.
+* Edit and Studio handoffs retain canonical versions rather than unnecessary copies.
+
+12 / Identity Vault — Interior
+
+Entry: UserProfileView.tsx and existing account, consent and archive panels.
+
+Primary purpose: Make identity, account state, privacy and personal data custody understandable.
+
+Proposed hierarchy:
+
+1. Identity and account status.
+2. Data and storage.
+3. Privacy and consent.
+4. Membership.
+5. Advanced instruments.
+
+Reuse existing tabs and panels rather than constructing a second settings application.
+
+Explain the difference between device-local preservation and account-confirmed records.
+
+Communicate the scope of each synchronization indicator.
+
+Separate public identity fields from private profile and interpretive information.
+
+Keep existing archive export, import and recovery operations discoverable.
+
+Retain API-key interfaces without exposing credential values in screenshots, fixtures, logs or generated artifacts.
+
+Acceptance
+
+* Account switching never exposes previous-owner content.
+* Delayed operations do not update the wrong account’s interface.
+* Edits survive documented save and reload behavior.
+* Billing claims derive from verified service state.
+* Public and private identity boundaries remain intact.
+
+13 / The Colophon — Institution
+
+Entry: ColophonChamber.tsx, colophonData.ts and the chamber architecture registry.
+
+Primary purpose: Orient the user within Mimi’s institutional architecture and creative practice.
+
+Retain:
+
+* Institutional essay.
+* Practice cycle.
+* Searchable chamber guide.
+* Practical next-action links.
+
+Use a compact contents index and editorial sections rather than another metrics dashboard.
+
+Capability labels may include:
+
+* Available locally.
+* Provider-dependent.
+* Network-dependent.
+* Unavailable pending implementation.
+
+These labels must derive from audited capability information, not optimistic assumptions or superficial connectivity checks.
+
+A static description is not proof of backend readiness.
+
+Acceptance
+
+* Chamber names and operations match actual implementation.
+* Practical orientation remains discoverable.
+* Unsupported publication and session features are not advertised as functional.
+* The Colophon communicates Mimi’s architectural distinctions accurately.
+
+⸻
+
+PART VII — IMPLEMENTATION ROADMAP
+
+18 / Coordinated Development Tracks
+
+Maintain three distinct but coordinated tracks.
+
+Track A — Integrity of the Interior
+
+Persistence, ownership, record acknowledgement, consent, media custody, authorization and publication security.
+
+Track B — Legibility of the Interior
+
+Chamber typologies, interaction hierarchy, responsive behavior, accessibility, aesthetic presentation and cross-chamber continuity.
+
+Track C — Intelligence of the Interior
+
+Aesthetic synthesis, linguistic signature, motif intelligence, cultural research, generation quality and actionable creative direction.
+
+This implementation belongs primarily to Track B.
+
+It inherits Track A’s safeguards but does not authorize backend changes.
+
+It may improve the presentation of Track C intelligence without changing its generation contracts.
+
+Improving the presentation of persistence does not establish reliable persistence.
+
+Improving the presentation of intelligence does not establish improved analytical quality.
+
+19 / Sequential UI Implementation
+
+Slice I — Collection, Composition & Direction
+
+Pocket → Studio → Edit.
+
+Shared interaction refinements, collection-first retrieval, focused composition, checkpoint legibility and editorial-commerce sequencing.
+
+Slice II — Editorial Intelligence
+
+Aesthetic Dossier → Tailor.
+
+Document hierarchy, evidence legibility, calibration, versions and approval.
+
+Slice III — Inquiry & Relationships
+
+Scry → Taste Graph.
+
+Evidence presentation, relationship inspection, provenance and accessible visualization.
+
+Slice IV — Creative Instruments & Reflection
+
+Obsidian Mirror → Darkroom → Curatorial Salon.
+
+Contextual instruments, working surfaces, reflection and explicit preservation.
+
+Slice V — Material Custody & Institutional Presentation
+
+Wardrobe → Identity Vault → Proscenium → Colophon.
+
+Object dossiers, account legibility, exhibition presentation and institutional orientation.
+
+Separate artifact refinement — The Anatomy of an Edition
+
+A dedicated future UI/UX specification for the generated zine experience.
+
+Potential scope:
+
+* Editorial reading sequence.
+* Cover and monograph presentation.
+* Cultural Atlas.
+* Screenwriter and narrative acts.
+* Semiotic action engine.
+* Celestial Calibration.
+* Continuum.
+* Visual plates and carousel.
+* Revision instruments.
+* Contextual references.
+* Export composition and plate inclusion.
+
+This work requires its own inventory, implementation authorization and acceptance criteria.
+
+Do not absorb it into the first Studio slice.
+
+20 / Separate Backend Dependencies
+
+Track the following as independent engineering initiatives:
+
+* Permanent Record reconciliation.
+* Durable Salon sessions.
+* Account-level consent dependency propagation.
+* Durable media custody and trusted-media retrieval.
+* Owner-bound chunked-source reading.
+* Direct Edit publication authorization and revocation.
+* Public Concordance rights adapters.
+* Clique and Maison audience enforcement.
+* Owner-approved legacy publication migration.
+
+UI progress does not authorize implementation of these backend capabilities.
+
+⸻
+
+PART VIII — VALIDATION & DELIVERY
+
+21 / First-Slice Acceptance Matrix
+
+Pocket
+
+* Collection navigation and search.
+* Contextual artifact inspection.
+* Selection-dependent batch actions.
+* Origin and permission presentation.
+* Existing Studio reference picker.
+
+Studio
+
+* Composer/material-desk hierarchy.
+* Worktable and checkpoint distinction.
+* Mobile contextual instruments.
+* Draft preservation during failure.
+* Existing Edition Proof transition.
+
+Edit
+
+* Accession source hierarchy.
+* Direction thesis and relationships.
+* Circulation eligibility presentation.
+* Private report preservation.
+* Supported export actions.
+
+Shared validation
+
+* Canonical main baseline recorded.
+* Control-to-handler inventory.
+* Light and dark presentation.
+* Three responsive viewports.
+* Keyboard and zoom validation.
+* Existing security regressions.
+* Exact-head CI status.
+* Explicit remaining gaps.
+
+Do not mark an acceptance item complete solely because its intended visual state appears in a screenshot.
+
+22 / Critical First-Slice User Journeys
+
+Exercise actual controls and existing handlers.
+
+Journey A — Collection to Composition
+
+Pocket retrieval and supported folder operations → Existing Studio reference picker → Return to working composition.
+
+Verify:
+
+* Canonical reference identity.
+* Preserved draft context.
+* No implicit grants.
+* No unintended provider submission.
+* Accurate missing-reference behavior.
+
+Journey B — Composition to Proof
+
+Worktable → Editorial Checkpoint → Generation failure or supported retry → Existing Edition Proof.
+
+Verify:
+
+* Recoverable authored input.
+* Retained references and configuration.
+* No silent draft replacement.
+* No fabricated provider output.
+* No duplicate renderer.
+
+Journey C — Editorial Direction
+
+Edit Accession → Direction → Circulation.
+
+Verify:
+
+* Canonical source relationships.
+* Distinct object and compilation identities.
+* Accurate save states.
+* Existing export behavior.
+* Blocked hosted publication remains blocked.
+
+Journey D — Failure & Recovery
+
+Exercise relevant local-save, provider, network and permission failures.
+
+Verify:
+
+* Work remains recoverable.
+* Errors are visible and actionable.
+* Unsupported operations do not appear successful.
+* No false cloud acknowledgement.
+* No fabricated publication routes.
+
+Journey E — Account Boundaries
+
+Where an appropriate authenticated test environment exists, exercise sign-out and account switching.
+
+Verify:
+
+* No previous-owner content.
+* No delayed success state applied to the wrong account.
+* No unauthorized reference disclosure.
+* No silent ownership reassignment.
+
+23 / Regression Protection
+
+Retain existing regression coverage across all chambers.
+
+Do not remove tests, downgrade checks, suppress errors or weaken assertions to make frontend changes pass.
+
+Preserve existing tests covering:
+
+* Publication authorization.
+* Exact source revisions.
+* Source-grant withdrawal.
+* Public-reader revocation.
+* Local and remote acknowledgement.
+* Account isolation.
+* Reference identity.
+* Historical revision preservation.
+* Provider failure.
+* Service-worker publication boundaries.
+
+Later chamber-specific journey tests belong to their respective implementation slices, but existing regression suites must continue to run.
+
+24 / Build & CI Validation
+
+Use Node.js 24.
+
+Run the repository-prescribed commands:
+
+npm ci
+npm run lint
+npm run build
+npm test
+
+Do not modify dependencies or lockfiles as part of this UI task unless separately authorized.
+
+Record:
+
+* Exact commands.
+* Pass/fail results.
+* Relevant test counts.
+* Environmental blockers.
+* Existing versus newly introduced warnings.
+* Exact-head CI status.
+
+Do not describe environmental failures as resolved until an appropriate environment verifies them.
+
+A successful build is not proof of authenticated persistence, accessibility compliance or publication security.
+
+25 / Responsive & Accessibility Evidence
+
+Provide before/after screenshots for each changed chamber at:
+
+* 390 × 844.
+* 768 × 1024.
+* 1280 × 800.
+
+Include representative light and dark states.
+
+Use equivalent fixtures and account conditions where possible so comparisons remain meaningful.
+
+Exercise relevant empty, populated, selected, processing, failed and restricted states.
+
+Check:
+
+* Keyboard-only navigation.
+* Visible focus.
+* Drawer focus restoration.
+* Accessible control names.
+* 200% zoom and reflow.
+* Reduced motion.
+* Contrast and readability.
+* Touch-target geometry.
+* Safe-area behavior.
+* Horizontal overflow.
+
+Use non-sensitive test fixtures.
+
+Do not expose personal account information, credentials or publication capability tokens in screenshots.
+
+Report any untested browser, device or assistive-technology combinations.
+
+26 / Authenticated Validation
+
+Use repository-documented preview accounts and appropriately seeded test records.
+
+Do not assume credentials exist.
+
+Do not request secrets in chat or create production bypasses.
+
+If an authenticated test environment is unavailable, stop the affected test and document the required setup.
+
+Distinguish:
+
+* Source inspection.
+* Automated regression coverage.
+* Emulator verification.
+* Preview-environment verification.
+* Actual authenticated account testing.
+* Actual cross-device verification.
+
+Do not conflate these evidence levels.
+
+27 / Required PR Deliverables
+
+Return one small, reviewable frontend PR containing:
+
+1. Exact starting and final commit identifiers.
+2. Control-to-handler inventory.
+3. Typology and layout mapping.
+4. Implemented frontend changes.
+5. Supported versus proposed feature register.
+6. Before/after viewport evidence.
+7. Actual user journeys exercised.
+8. Failure and recovery states exercised.
+9. Accessibility and responsive validation.
+10. Persistence and permission-boundary observations.
+11. Node 24 installation, lint, build and test results.
+12. Exact-head CI status.
+13. Remaining functional and validation gaps.
+14. Recommended subsequent implementation dependencies.
+
+Document any changes to existing labels, navigation, control placement or presentation semantics.
+
+Do not claim production readiness on the strength of build success alone.
+
+28 / Stop Condition
+
+Stop after completing the first Pocket–Studio–Edit vertical slice.
+
+Do not proceed into the remaining chambers without review and separate authorization.
+
+Do not merge automatically.
+
+Do not deploy automatically.
+
+Do not modify production configuration.
+
+Do not resolve unrelated backend gaps by creating superficial frontend substitutes.
+
+⸻
+
+FINAL HOUSE DIRECTIVE
+
+Mimi’s interiors should make creative intention legible without compromising the integrity of the material from which it is formed.
+
+Each chamber should possess a distinct operational character while participating in a coherent creative environment.
+
+Every interface should communicate what is being observed, interpreted, composed, preserved or circulated — and under whose authority.
+
+The objective is not maximal functionality on every screen.
+
+The objective is a considered relationship between material, intelligence, intention and action.
+
+Make the work legible. Preserve the record. Respect the aperture.

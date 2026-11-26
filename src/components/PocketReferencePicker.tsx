@@ -1,5 +1,5 @@
 import { sha256 } from '../utils/editorialBaton';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   DollRecord,
   PocketItem,
@@ -21,9 +21,7 @@ import {
   Check,
   Search,
   ChevronRight,
-  Shield,
-  Tag,
-  SlidersHorizontal,
+  Lock,
 } from 'lucide-react';
 
 interface PocketReferencePickerProps {
@@ -39,7 +37,7 @@ export const PocketReferencePicker: React.FC<PocketReferencePickerProps> = ({
   onBindReference,
   userId = 'ghost_user',
 }) => {
-  const [activeCabinet, setActiveCabinet] = useState<'dolls' | 'specimens' | 'treatments'>('dolls');
+  const [activeCabinet, setActiveCabinet] = useState<'dolls' | 'specimens' | 'treatments'>('specimens');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Selected item stage
@@ -54,6 +52,25 @@ export const PocketReferencePicker: React.FC<PocketReferencePickerProps> = ({
   const [userInstruction, setUserInstruction] = useState('');
   const [bindingError, setBindingError] = useState<string | null>(null);
   const [isBinding, setIsBinding] = useState(false);
+
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      previouslyFocusedRef.current?.focus?.();
+    };
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -70,7 +87,8 @@ export const PocketReferencePicker: React.FC<PocketReferencePickerProps> = ({
   const filteredItems = pocketItems.filter(
     (item) =>
       (item.content.zineTitle || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (item.content.prompt || '').toLowerCase().includes(searchQuery.toLowerCase())
+      (item.content.prompt || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      item.id.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const filteredTreatments = treatments.filter(
@@ -113,7 +131,7 @@ export const PocketReferencePicker: React.FC<PocketReferencePickerProps> = ({
           ...(selectedPocketItem.content.imageUrl && scope === 'zine' && selectedRoles.some(role => ['identity', 'generate', 'aesthetic'].includes(role))
             ? { pocketSource: { ownerId: userId, savedAt: selectedPocketItem.savedAt, contentDigest: await sha256(selectedPocketItem.content.imageUrl) } } : {}),
           sourceType: 'specimen',
-          objectName: selectedPocketItem.content.zineTitle || 'Pocket Specimen',
+          objectName: selectedPocketItem.content.zineTitle || selectedPocketItem.content.prompt?.slice(0, 48) || 'Pocket Specimen',
           previewUrl: selectedPocketItem.content.imageUrl,
           roles: selectedRoles,
           scope,
@@ -180,7 +198,7 @@ export const PocketReferencePicker: React.FC<PocketReferencePickerProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Pocket Reference Picker"
+      aria-labelledby="pocket-reference-picker-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-md animate-in fade-in duration-200"
     >
       <div className="absolute inset-0" onClick={onClose} />
@@ -191,22 +209,23 @@ export const PocketReferencePicker: React.FC<PocketReferencePickerProps> = ({
       >
         {/* Header */}
         <div className="px-5 sm:px-7 py-4 border-b border-nous-border flex items-center justify-between gap-3 bg-nous-surface">
-          <div>
-            <span className="block font-mono text-[9.5px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
-              POCKET → STUDIO // REFERENCE PICKER
+          <div className="space-y-0.5">
+            <span className="block font-mono text-[11px] text-[#0D7A53] dark:text-emerald-400">
+              Pocket → Studio · Permission-aware reference picker
             </span>
-            <h3 className="font-serif italic text-2xl text-nous-text">
+            <h3 id="pocket-reference-picker-title" className="font-serif italic text-2xl text-nous-text">
               Select Creative Reference
             </h3>
           </div>
 
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Close Reference Picker"
-            className="w-8 h-8 rounded-full border border-nous-border bg-nous-panel text-nous-text flex items-center justify-center hover:border-nous-text transition-colors shadow-2xs"
+            className="min-h-[44px] min-w-[44px] rounded-full border border-nous-border bg-nous-panel text-nous-text flex items-center justify-center hover:border-nous-text transition-colors shadow-2xs cursor-pointer"
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
 
@@ -476,19 +495,30 @@ export const PocketReferencePicker: React.FC<PocketReferencePickerProps> = ({
                 />
               </div>
 
-              {bindingError && <p role="alert">{bindingError}</p>}
-              {selectedPocketItem && selectedPocketItem.content.imageUrl && scope === 'zine' && selectedRoles.some(role => ['identity', 'generate', 'aesthetic'].includes(role)) && (
-                <p className="text-xs">Binding grants this image as a visual reference for your next composition. It does not grant public disclosure.</p>
+              {bindingError && (
+                <p role="alert" className="text-xs font-sans text-rose-600 dark:text-rose-400">
+                  {bindingError}
+                </p>
               )}
+
+              <div className="p-3.5 rounded-2xl border border-nous-border bg-nous-panel flex items-start gap-2.5 text-xs text-nous-subtle">
+                <Lock size={14} className="text-[#0D7A53] dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="leading-relaxed">
+                  {selectedPocketItem && selectedPocketItem.content.imageUrl && scope === 'zine' && selectedRoles.some(role => ['identity', 'generate', 'aesthetic'].includes(role))
+                    ? 'Binding grants this Pocket image as a visual reference for your next Studio composition. It does not copy the record or grant public disclosure.'
+                    : 'Binding references this canonical item for your current Studio draft only. It does not duplicate the source record or grant publication rights.'}
+                </p>
+              </div>
+
               {/* Confirm CTA */}
               <button
                 type="button"
                 onClick={handleConfirmBinding}
                 disabled={isBinding || selectedRoles.length === 0}
-                className="w-full py-3.5 px-4 rounded-full bg-nous-text text-nous-base font-sans text-xs font-bold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-40 transition-opacity shadow-2xs"
+                className="w-full min-h-[44px] py-3.5 px-4 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-40 transition-opacity shadow-2xs cursor-pointer"
               >
                 <Check size={15} />
-                <span>BIND REFERENCE TO STUDIO CONTEXT</span>
+                <span>Bind Reference to Studio Worktable</span>
               </button>
             </div>
           )}

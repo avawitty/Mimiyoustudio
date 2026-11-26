@@ -52,6 +52,7 @@ import {
   buildDefaultWardrobeCapsules,
 } from '../utils/wardrobeIntelligence';
 import { formatStarTag, computeCryptographicLedger } from '../utils/starTagLedger';
+import { describeWardrobeObjectDimensions } from '../utils/interiorContinuity';
 import {
   OMNI_WARDROBE_DEFAULTS,
   getCategoryPlaceholder,
@@ -658,25 +659,24 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-4 pb-2 border-b border-nous-border/70">
         <div>
           <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#109E6C] mb-1">
-            <span>Mimi::you / Wardrobe</span>
+            <span>CHAMBER 11 · CABINET · THE WARDROBE</span>
             <span aria-hidden="true">·</span>
-            <span>Chamber Audit &amp; Visual Defaults</span>
-            <span aria-hidden="true">·</span>
-            <span>v1.2</span>
+            <span>MATERIAL ACCESSION &amp; OBSERVATION</span>
           </div>
           <h1 className="font-serif text-3xl sm:text-4xl text-nous-text font-normal tracking-tight">
             Wardrobe.
           </h1>
           <p className="font-serif italic text-sm sm:text-base text-nous-subtle mt-0.5">
-            A living archive of garments, materials, and looks.
+            A living cabinet of garments, materials, provenance, and capsules.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
           <button
             type="button"
+            aria-pressed={showLookComposer}
             onClick={() => setShowLookComposer(!showLookComposer)}
-            className={`px-4 py-2 rounded-full border font-mono text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors ${
+            className={`min-h-[44px] px-4 py-2 rounded-full border font-mono text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors ${
               showLookComposer
                 ? 'bg-[#6E1E24] text-white border-[#6E1E24]'
                 : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
@@ -689,7 +689,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
           <button
             type="button"
             onClick={() => setShowDefaultsDrawer(true)}
-            className="px-4 py-2 rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+            className="min-h-[44px] px-4 py-2 rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
             title="View the 9 Omni Loop Visual Defaults library"
           >
             <Sparkles size={13} className="text-[#109E6C]" />
@@ -699,7 +699,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
           <button
             type="button"
             onClick={() => setIsAddModalOpen(true)}
-            className="px-5 py-2 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-medium text-xs flex items-center gap-2 cursor-pointer shadow-xs transition-opacity"
+            className="min-h-[44px] px-5 py-2 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-medium text-xs flex items-center gap-2 cursor-pointer shadow-xs transition-opacity"
           >
             <Plus size={15} />
             <span>Add Garment</span>
@@ -749,8 +749,9 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
             { prompt: 'Catalog a corporate artifact, uniform, or historical relic of significance.', tag: 'Corporate Relic' },
             { prompt: 'Unearth a forgotten retail tag, receipt, or apparel piece with an untold story.', tag: 'Retail Archaeology' },
           ].map((item, idx) => (
-            <div
+            <button
               key={idx}
+              type="button"
               onClick={() => {
                 setIsAddModalOpen(true);
                 setTimeout(() => {
@@ -768,7 +769,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
               <p className="font-serif italic text-xs text-nous-text group-hover:text-[#0D7A53] transition-colors line-clamp-2">
                 &ldquo;{item.prompt}&rdquo;
               </p>
-            </div>
+            </button>
           ))}
         </div>
       </div>
@@ -1034,7 +1035,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div id="wardrobe-collection-surface" className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {filteredItems.slice(0, 8).map((item) => {
             const isSelected = activeDossierItem?.id === item.id;
             const normStatus = normalizeOwnershipStatus(item.status);
@@ -1122,10 +1123,10 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
       {activeDossierItem && (
         <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-5 sm:p-7 space-y-5 shadow-xs">
           {/* Section Header */}
-          <div className="flex items-center justify-between border-b border-nous-border/60 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/60 pb-3">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-serif italic text-base sm:text-lg text-nous-text">
-                Garment Detail (expanded)
+                Selected Object Folio
               </span>
               <span className="font-mono text-[10px] text-nous-subtle uppercase">
                 {activeDossierItem.specimenCode || 'WARDROBE / SPECIMEN'}
@@ -1137,11 +1138,23 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
               )}
             </div>
 
-            <div className="relative">
+            <div className="flex items-center gap-2 relative">
               <button
                 type="button"
+                onClick={() => {
+                  const grid = document.getElementById('wardrobe-collection-surface');
+                  if (grid) grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+              >
+                Back to Collection
+              </button>
+              <button
+                type="button"
+                aria-label="Garment actions menu"
+                aria-expanded={showDossierMenu}
                 onClick={() => setShowDossierMenu(!showDossierMenu)}
-                className="p-1.5 rounded-xl hover:bg-nous-base text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-nous-base text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
                 title="Garment options"
               >
                 <MoreHorizontal size={18} />
@@ -1320,10 +1333,45 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                     </span>
                   )}
                 </div>
+                {/* Distinct Ownership vs Origin & Custody Summary (Section 11) */}
+                {(() => {
+                  const dims = describeWardrobeObjectDimensions(activeDossierItem);
+                  return (
+                    <div
+                      data-testid="wardrobe-object-dimensions"
+                      className="mt-3 rounded-2xl border border-nous-border/80 bg-nous-base/60 p-3.5 space-y-2 text-xs"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[10px] uppercase tracking-wider">
+                        <div>
+                          <span className="text-nous-subtle block text-[9px]">Ownership</span>
+                          <span className="text-nous-text font-semibold">{dims.ownershipLabel}</span>
+                        </div>
+                        <div>
+                          <span className="text-nous-subtle block text-[9px]">Origin / Role</span>
+                          <span className="text-nous-text font-semibold">{dims.originLabel}</span>
+                        </div>
+                        <div>
+                          <span className="text-nous-subtle block text-[9px]">Wear &amp; Revision</span>
+                          <span className="text-nous-text tabular-nums">
+                            {dims.wearSummaryLabel} · {dims.canonicalVersionLabel}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                        {dims.permissionLabel}
+                        {dims.demonstrationNotice ? ` · ${dims.demonstrationNotice}` : ''}
+                      </p>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Dossier Tabs: Garment Intel | Wear & Value | Looks | Notes | Sources */}
-              <div className="flex items-center gap-3 border-b border-nous-border/70 pt-1 text-xs overflow-x-auto scrollbar-none">
+              <div
+                role="tablist"
+                aria-label="Selected object folio sections"
+                className="flex items-center gap-3 border-b border-nous-border/70 pt-1 text-xs overflow-x-auto scrollbar-none"
+              >
                 {(
                   [
                     { id: 'details', label: 'Garment Intel' },
@@ -1340,8 +1388,10 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                   <button
                     key={tab.id}
                     type="button"
+                    role="tab"
+                    aria-selected={activeDossierTab === tab.id}
                     onClick={() => setActiveDossierTab(tab.id)}
-                    className={`pb-2 px-1 font-sans transition-colors cursor-pointer border-b-2 -mb-px shrink-0 ${
+                    className={`min-h-[40px] pb-2 px-1 font-sans transition-colors cursor-pointer border-b-2 -mb-px shrink-0 ${
                       activeDossierTab === tab.id
                         ? 'border-nous-text text-nous-text font-semibold'
                         : 'border-transparent text-nous-subtle hover:text-nous-text'

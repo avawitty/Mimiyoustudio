@@ -32,6 +32,13 @@ export type EditorialCheckpointInput =
       outputType?: string;
       activeProofCode?: string | null;
       activeProofLabel?: string | null;
+      aestheticCalibrationSummary?: string;
+      sonicDirectionSummary?: string;
+      editorialLayoutSummary?: string;
+      attachedAssetsSummary?: string;
+      canonicalReferencesSummary?: string;
+      userTagsSummary?: string;
+      inferredAssociationsSummary?: string;
       useSearchGrounding: boolean;
       boundReferencesCount: number;
       fundingModeLabel: string;
@@ -106,47 +113,101 @@ export function buildEditorialCheckpoint(
         : input.activeProofCode
       : 'None (neutral composition)';
 
+    const calibrationValue = input.aestheticCalibrationSummary
+      ? input.activeProofCode
+        ? `${input.aestheticCalibrationSummary} (${proofText})`
+        : input.aestheticCalibrationSummary
+      : proofText;
+
+    const facts: CheckpointFactRow[] = [
+      {
+        label: 'Prompt & Premise',
+        value: trimmedPremise
+          ? trimmedPremise.slice(0, 140) + (trimmedPremise.length > 140 ? '…' : '')
+          : 'Staged visual references',
+      },
+      {
+        label: 'Aesthetic Calibration',
+        value: calibrationValue,
+        emphasis:
+          input.activeProofCode ||
+          (input.aestheticCalibrationSummary &&
+            !input.aestheticCalibrationSummary.toLowerCase().includes('neither') &&
+            !input.aestheticCalibrationSummary.toLowerCase().includes('raw'))
+            ? 'positive'
+            : 'neutral',
+      },
+    ];
+
+    if (input.sonicDirectionSummary) {
+      facts.push({
+        label: 'Lyria / Sonic Direction',
+        value: input.sonicDirectionSummary,
+      });
+    }
+
+    if (input.editorialLayoutSummary) {
+      facts.push({
+        label: 'Editorial Layout',
+        value: input.editorialLayoutSummary,
+      });
+    }
+
+    facts.push({
+      label: 'Generation Scope',
+      value: `${input.effortMode} · ${input.outputType || 'Zine'} · ${
+        input.useSearchGrounding ? 'Web grounding on' : 'No web search'
+      }`,
+    });
+
+    if (input.attachedAssetsSummary) {
+      facts.push({
+        label: 'Attached Material Assets',
+        value: input.attachedAssetsSummary,
+      });
+    }
+
+    facts.push({
+      label: 'Bound References & Permissions',
+      value: input.canonicalReferencesSummary
+        ? `${input.canonicalReferencesSummary} · Private composition only (not a publication grant)`
+        : `${input.boundReferencesCount} staged reference${
+            input.boundReferencesCount === 1 ? '' : 's'
+          } · Private composition only (not a publication grant)`,
+    });
+
+    if (input.userTagsSummary) {
+      facts.push({
+        label: 'User Semantic Tags (#)',
+        value: input.userTagsSummary,
+      });
+    }
+
+    if (input.inferredAssociationsSummary) {
+      facts.push({
+        label: 'Inferred Associations',
+        value: input.inferredAssociationsSummary,
+      });
+    }
+
+    facts.push({
+      label: 'Allowance & Funding',
+      value: `${input.fundingModeLabel} · ${input.estimatedAllowanceLabel}`,
+      emphasis: 'caution',
+    });
+
     return {
       actionType: 'generate',
-      kicker: 'Editorial Checkpoint · Generation Release',
-      title: 'Confirm Studio Lift',
+      kicker: 'Stage 02 · Editorial Checkpoint · Lift',
+      title: 'Lift — Editorial Review Checkpoint',
       summary:
-        'Review the bound creative inputs, approved Tailor proof, and usage allowance before starting inference.',
-      confirmLabel: 'Confirm & Lift Issue',
-      cancelLabel: 'Return to Draft',
+        'Review your assembled composition context, active Aesthetic Calibration, sonic & layout direction, and bound references before generating.',
+      confirmLabel: 'Compose & Lift Edition',
+      cancelLabel: 'Return to Worktable',
       scopeToken,
       consequenceNotice:
-        'Consumes generation allowance according to actual model usage recorded upon completion.',
-      facts: [
-        {
-          label: 'Premise',
-          value: trimmedPremise
-            ? trimmedPremise.slice(0, 120) + (trimmedPremise.length > 120 ? '…' : '')
-            : 'Staged visual references',
-        },
-        {
-          label: 'Active Tailor Proof',
-          value: proofText,
-          emphasis: input.activeProofCode ? 'positive' : 'neutral',
-        },
-        {
-          label: 'Effort & Grounding',
-          value: `${input.effortMode} · ${input.outputType || 'Zine'} · ${
-            input.useSearchGrounding ? 'Web grounding on' : 'No web search'
-          }`,
-        },
-        {
-          label: 'Bound Context',
-          value: `${input.boundReferencesCount} staged reference${
-            input.boundReferencesCount === 1 ? '' : 's'
-          }`,
-        },
-        {
-          label: 'Allowance & Funding',
-          value: `${input.fundingModeLabel} · ${input.estimatedAllowanceLabel}`,
-          emphasis: 'caution',
-        },
-      ],
+        'Lift initiates private Studio generation only and does not publish or circulate externally. Bound references remain scoped to this single private draft.',
+      facts,
       blockers,
       warnings,
       canProceed: blockers.length === 0,

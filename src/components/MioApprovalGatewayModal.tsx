@@ -60,6 +60,15 @@ export const MioApprovalGatewayModal: React.FC<MioApprovalGatewayModalProps> = (
     }
   }, [isOpen, uid]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleApprove = async (id: string, scope: MemoryScope = 'taste') => {
@@ -140,6 +149,9 @@ export const MioApprovalGatewayModal: React.FC<MioApprovalGatewayModalProps> = (
       role="dialog"
       aria-modal="true"
       aria-label="Mimi Intelligence Objects & Approval Gateway"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200"
     >
       <div className="w-full max-w-3xl max-h-[85vh] bg-white dark:bg-[#121110] paper-card rounded-3xl border border-nous-border shadow-2xl flex flex-col overflow-hidden">
@@ -168,18 +180,24 @@ export const MioApprovalGatewayModal: React.FC<MioApprovalGatewayModalProps> = (
             type="button"
             onClick={onClose}
             aria-label="Close gateway modal"
-            className="w-8 h-8 rounded-full border border-nous-border bg-white dark:bg-stone-800 flex items-center justify-center text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[44px] rounded-full border border-nous-border bg-white dark:bg-stone-800 flex items-center justify-center text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
           >
             <X size={15} />
           </button>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="px-4 py-2 bg-[#FAF8F5]/60 dark:bg-stone-900/40 border-b border-nous-border/60 flex items-center gap-2 font-mono text-xs shrink-0">
+        <div
+          role="tablist"
+          aria-label="MIO Gateway Views"
+          className="px-4 py-2 bg-[#FAF8F5]/60 dark:bg-stone-900/40 border-b border-nous-border/60 flex items-center gap-2 font-mono text-xs shrink-0 overflow-x-auto no-scrollbar"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'pending'}
             onClick={() => setActiveTab('pending')}
-            className={`px-3 py-1.5 rounded-full font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 ${
+            className={`min-h-[38px] px-3 py-1.5 rounded-full font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
               activeTab === 'pending'
                 ? 'bg-[#141413] text-white dark:bg-white dark:text-stone-900 shadow-2xs'
                 : 'text-nous-subtle hover:text-nous-text'
@@ -194,8 +212,10 @@ export const MioApprovalGatewayModal: React.FC<MioApprovalGatewayModalProps> = (
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'all'}
             onClick={() => setActiveTab('all')}
-            className={`px-3 py-1.5 rounded-full font-bold uppercase tracking-wider transition-all cursor-pointer ${
+            className={`min-h-[38px] px-3 py-1.5 rounded-full font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'all'
                 ? 'bg-[#141413] text-white dark:bg-white dark:text-stone-900 shadow-2xs'
                 : 'text-nous-subtle hover:text-nous-text'
@@ -205,8 +225,10 @@ export const MioApprovalGatewayModal: React.FC<MioApprovalGatewayModalProps> = (
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'audit'}
             onClick={() => setActiveTab('audit')}
-            className={`px-3 py-1.5 rounded-full font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 ${
+            className={`min-h-[38px] px-3 py-1.5 rounded-full font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap ${
               activeTab === 'audit'
                 ? 'bg-[#141413] text-white dark:bg-white dark:text-stone-900 shadow-2xs'
                 : 'text-nous-subtle hover:text-nous-text'
