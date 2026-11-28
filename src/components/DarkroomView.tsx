@@ -15,6 +15,7 @@ import {
   PocketItem,
 } from '../types';
 import { FormatFluidPlate } from './FormatFluidPlate';
+import { DestinationControls, DestinationGlyph } from './DestinationControls';
 import {
   getLocalTreatmentRecipes,
   saveLocalTreatmentRecipe,
@@ -1140,7 +1141,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                       </span>
                     )}
                     <div
-                      className={`rounded-2xl overflow-hidden border border-[#0D7A53]/40 bg-nous-base ${
+                      className={`group rounded-2xl overflow-hidden border border-[#0D7A53]/40 bg-nous-base ${
                         compareOriginal ? 'aspect-square' : 'aspect-4/3'
                       } flex items-center justify-center relative shadow-md`}
                     >
@@ -1159,6 +1160,26 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                           backgroundImage:
                             'radial-gradient(circle at 50% 50%, rgba(56,189,248,0.2) 0%, transparent 80%)',
                         }}
+                      />
+                      <DestinationControls
+                        canonicalObjectId={activeRecipe.id}
+                        sourceType="darkroom_treatment"
+                        sourceChamber="darkroom"
+                        title={activeRecipe.name}
+                        subtitle={`Darkroom Treatment · v${activeRecipe.version || 1}`}
+                        summary={activeRecipe.description || activeRecipe.modelTransformPrompt || ''}
+                        imageUrl={
+                          synthFile?.url ||
+                          '/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg'
+                        }
+                        tags={[activeRecipe.mode || 'treatment', 'darkroom']}
+                        sourceVersion={activeRecipe.version || 1}
+                        visibility="private"
+                        publicationAuthorized={false}
+                        variant="overlay"
+                        position="top-right"
+                        size="sm"
+                        uid={uid}
                       />
                     </div>
                   </div>
@@ -1432,20 +1453,45 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
           label="DARKROOM CONTINUITY"
           stickyMobile
           actions={
-            <button
-              type="button"
-              data-testid="darkroom-save-to-pocket-btn"
-              onClick={handleSaveActiveToPocket}
-              disabled={isSavingToPocket}
-              className="min-h-[40px] px-4 py-2 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
-            >
-              {isSavingToPocket ? (
-                <Loader2 size={13} className="animate-spin" />
-              ) : (
-                <BookmarkPlus size={13} />
+            <div className="flex items-center gap-2">
+              {activeRecipe && (
+                <DestinationControls
+                  canonicalObjectId={activeRecipe.id}
+                  sourceType="darkroom_treatment"
+                  sourceChamber="darkroom"
+                  title={activeRecipe.name}
+                  subtitle={`Darkroom Treatment · v${activeRecipe.version || 1}`}
+                  summary={activeRecipe.description || activeRecipe.modelTransformPrompt || ''}
+                  imageUrl={
+                    synthFile?.url ||
+                    '/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg'
+                  }
+                  tags={[activeRecipe.mode || 'treatment', 'darkroom']}
+                  sourceVersion={activeRecipe.version || 1}
+                  visibility="private"
+                  publicationAuthorized={false}
+                  variant="inline"
+                  only="open_desk"
+                  showLabels
+                  size="md"
+                  uid={uid}
+                />
               )}
-              <span>Save to Pocket</span>
-            </button>
+              <button
+                type="button"
+                data-testid="darkroom-save-to-pocket-btn"
+                onClick={handleSaveActiveToPocket}
+                disabled={isSavingToPocket}
+                className="min-h-[40px] px-4 py-2 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {isSavingToPocket ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <DestinationGlyph kind="pocket" active={false} className="text-sm" />
+                )}
+                <span>Save to Pocket</span>
+              </button>
+            </div>
           }
         >
           <div className="flex flex-wrap items-center gap-2 text-xs font-sans">

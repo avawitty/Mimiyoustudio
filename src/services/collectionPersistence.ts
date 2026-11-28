@@ -109,14 +109,18 @@ export async function bridgeWardrobeToEdit(uid: string, items: WardrobeItem[]): 
   for (const item of items) {
     const id = `dossier_w_${item.id}`; objectIds.push(id);
     if (known.has(id)) continue;
+    const isConsidering = item.status === 'considering' || item.status === 'wishlist';
+    const claimText = isConsidering
+      ? 'Sourcing reference in Thimble — not yet owned; 0 personal wears.'
+      : `${item.wearCount} wears recorded in the owner's Wardrobe ledger.`;
     const object: EditObject = {
       id, kind: 'product', title: item.title, sourceIds: [item.id], collectionIds: ['col_live_wardrobe'],
-      mediaIds: [`media_w_${item.id}`], mediaUrl: item.assetDataUrl || item.imageUrl,
+      mediaIds: [`media_w_${item.id}`], mediaUrl: item.assetDataUrl || item.imageUrl || '',
       category: item.category, brandOrMaker: item.brandOrMaker, materials: item.materials || item.fiber,
       color: item.color, starTag: item.starTag, attributes: { wearCount: item.wearCount, purchasePrice: item.purchasePrice, condition: item.condition },
-      semioticTags: item.starTag ? [item.starTag] : [], ownershipStatus: item.status === 'considering' ? 'desired' : 'owned',
-      evidenceIds: [`ev_w_${item.id}`], evidenceRecords: [{ id: `ev_w_${item.id}`, kind: 'source_citation', claim: `${item.wearCount} wears recorded in the owner's Wardrobe ledger.`, sourceCitation: 'Mimi Wardrobe' }],
-      commerceOfferIds: [], commerceOffers: [], verificationStatus: 'partially_verified',
+      semioticTags: item.starTag ? [item.starTag] : [], ownershipStatus: isConsidering ? 'desired' : 'owned',
+      evidenceIds: [`ev_w_${item.id}`], evidenceRecords: [{ id: `ev_w_${item.id}`, kind: 'source_citation', claim: claimText, sourceCitation: 'Mimi Wardrobe' }],
+      commerceOfferIds: [], commerceOffers: [], verificationStatus: item.sourcingHistory?.receiptVerified ? 'verified' : 'unverified',
       provenance: { uploader: uid, collection: 'Wardrobe', captureDate: item.createdAt, sourcePermissions: 'Owner-selected reference', whySaved: item.makerProvenanceNotes, sourceEcosystemKind: 'wardrobe' },
       notes: item.stylingNotes,
     };

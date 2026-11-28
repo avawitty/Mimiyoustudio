@@ -1354,6 +1354,10 @@ const MainApp: React.FC = () => {
               <WardrobeChamber
                 key={uid}
                 onSendToTheEdit={() => setViewMode('the_edit')}
+                onOpenProscenium={(tab) => {
+                  setProsceniumTab(tab || 'circulation');
+                  setViewMode('clique');
+                }}
                 onSendToStudio={(items) => {
                   const refs = (items || []).map((w) => ({
                     referenceId: `mref_w_${w.id}_${Date.now().toString(36)}`,

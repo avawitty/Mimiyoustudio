@@ -592,12 +592,20 @@ export const COLOPHON_GRAMMAR_AND_VOCABULARY: readonly ColophonLexiconEntry[] = 
     distinction: 'Replaces “Lift.” Produces a private edition draft until you explicitly release it.',
   },
   {
-    term: 'Pocket',
-    partOfSpeech: 'noun',
+    term: 'Pocket (♡)',
+    partOfSpeech: 'noun / verb',
     chamber: 'Stands & Pocket',
     definition:
-      'Your private device-local cabinet of visual specimens, clippings, notes, and Darkroom derivatives, with object-aware handoffs into Studio, Darkroom, Taste Graph, and Tailor.',
-    distinction: 'Private reference storage; staging an item never grants external publication rights.',
+      'Mimi’s persistent personal collection (♡ unsaved · ♥ saved) for references, images, plates, objects, findings, passages, and motifs worth keeping without requiring immediate creative use.',
+    distinction: 'Pocket is memory. Saving creates a non-duplicative canonical relationship; removing never deletes the source.',
+  },
+  {
+    term: 'Open Desk (♧)',
+    partOfSpeech: 'noun / verb',
+    chamber: 'The Studio & Cross-App',
+    definition:
+      'Mimi’s curated working collection (♧ inactive · ♣ active) for references, materials, and plates promoted into active creative work and eligible for Studio’s Reference Compiler and Context Receipt.',
+    distinction: 'Open Desk is intention; Studio is execution. Independent of Pocket—an item may live in Pocket, Open Desk, both, or neither.',
   },
   {
     term: 'Darkroom',

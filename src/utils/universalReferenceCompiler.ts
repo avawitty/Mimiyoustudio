@@ -28,6 +28,8 @@ import {
   normalizeAliasHandle,
 } from './materialReferenceResolver';
 
+import type { DestinationRelationRecord } from './destinationRegistry';
+
 export interface ConcordanceLibrarySnapshot {
   wardrobeItems?: WardrobeItem[];
   edits?: EditReport[];
@@ -39,6 +41,7 @@ export interface ConcordanceLibrarySnapshot {
   aestheticSignature?: CompiledAestheticSignature | null;
   previousZines?: ZineMetadata[];
   motifs?: ConcordanceMotif[];
+  destinationRecords?: DestinationRelationRecord[];
 }
 
 export const CONCORDANCE_CHAMBER_LABELS: Record<ConcordanceSourceType, string> = {
@@ -647,6 +650,42 @@ export function compileUniversalReferences(params: {
           snapshotSummary = `${motif.motifCode} · ${motif.title} (${action})`;
         }
         break;
+      }
+    }
+
+    if (!found && Array.isArray(library.destinationRecords) && library.destinationRecords.length > 0) {
+      const dest = library.destinationRecords.find(
+        (d) =>
+          d.canonicalObjectId === ref.sourceId ||
+          `pocket_canon_${d.canonicalObjectId}` === ref.sourceId
+      );
+      if (dest) {
+        found = true;
+        title = dest.title;
+        aliasToken = buildEntityAlias(ref.sourceType, dest.title, ref.aliasToken);
+        sourceVersion = dest.sourceVersion || 1;
+        if (hasField('metadata')) {
+          authorizedFacts.push(
+            `Origin Chamber: ${dest.sourceChamber} · Canonical ID: ${dest.canonicalObjectId}`
+          );
+          if (dest.editionTitle) {
+            authorizedFacts.push(
+              `Edition Association: "${dest.editionTitle}"${
+                dest.plateNumber !== undefined ? ` · Plate ${dest.plateNumber}` : ''
+              }`
+            );
+          }
+          if (dest.subtitle) authorizedFacts.push(`Descriptor: ${dest.subtitle}`);
+          if (dest.tags.length > 0) authorizedFacts.push(`Tags: ${dest.tags.join(', ')}`);
+        }
+        if (hasField('images') && dest.imageUrl) {
+          authorizedFacts.push(`Visual Reference Linked (non-duplicated canonical asset)`);
+        }
+        if (hasField('commentary') && dest.excerpt) {
+          privateCommentary = dest.excerpt;
+        }
+        directives.push(intentMeta.directive);
+        snapshotSummary = `${dest.inOpenDesk ? 'Open Desk' : 'Pocket'} canonical reference "${dest.title}" (${dest.sourceChamber} v${sourceVersion})`;
       }
     }
 

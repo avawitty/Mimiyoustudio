@@ -65,6 +65,14 @@
   --paper-grain-blend: soft-light;
 }
 
+/* Strict text-presentation rendering for Unicode Pocket (♡/♥) & Open Desk (♧/♣) glyphs */
+.unicode-glyph {
+  font-variant-emoji: text;
+  font-family: "Apple Symbols", "Segoe UI Symbol", "Noto Sans Symbols 2", "Cormorant Garamond", Georgia, serif;
+  font-style: normal;
+  line-height: 1;
+}
+
 /* Tactile Component-State Paper Grain Container System */
 .paper-container,
 .paper-card {

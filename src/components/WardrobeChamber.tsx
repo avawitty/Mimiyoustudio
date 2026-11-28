@@ -3,6 +3,7 @@ import { bridgeWardrobeToEdit } from '../services/collectionPersistence';
 import { useUser } from '../contexts/UserContext';
 import { useRecordCollection } from '../hooks/useRecordCollection';
 import { useRecordDraft } from '../hooks/useRecordDraft';
+import { DestinationControls } from './DestinationControls';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Plus,
@@ -25,6 +26,9 @@ import {
   Search,
   Image as ImageIcon,
   Tag,
+  Trash2,
+  Globe,
+  RotateCcw,
 } from 'lucide-react';
 import {
   WardrobeItem,
@@ -51,6 +55,11 @@ import {
   buildDefaultWardrobeItems,
   buildDefaultWardrobeCapsules,
 } from '../utils/wardrobeIntelligence';
+import {
+  MIMI_CURATORIAL_SEED_IDS,
+  runWardrobeCuratorialSeedMigration,
+} from '../utils/wardrobeCuratorialSeed';
+import { stageWardrobeItemsToProscenium } from '../utils/wardrobeProsceniumBridge';
 import { formatStarTag, computeCryptographicLedger } from '../utils/starTagLedger';
 import { describeWardrobeObjectDimensions } from '../utils/interiorContinuity';
 import {
@@ -92,15 +101,27 @@ type DossierTab = 'details' | 'wear_log' | 'looks' | 'notes' | 'sources' | 'line
 interface WardrobeChamberProps {
   onSendToTheEdit?: (items: WardrobeItem[]) => void;
   onSendToStudio?: (items: WardrobeItem[]) => void;
+  onOpenProscenium?: (tab?: 'field-guide' | 'stage' | 'circulation') => void;
 }
 
 export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
   onSendToTheEdit,
   onSendToStudio,
+  onOpenProscenium,
 }) => {
   const { user, profile } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
-  const itemPersistence = useRecordCollection<WardrobeItem>(uid, 'wardrobe', buildDefaultWardrobeItems);
+  const itemPersistence = useRecordCollection<WardrobeItem>(uid, 'wardrobe', buildDefaultWardrobeItems, {
+    migrate: async (accountUid, initial, observed) => {
+      const { items: migratedItems, plan } = await runWardrobeCuratorialSeedMigration(
+        accountUid,
+        initial,
+        buildDefaultWardrobeItems(),
+        observed
+      );
+      return { items: migratedItems, changed: plan.migrated };
+    },
+  });
   const capsulePersistence = useRecordCollection<WardrobeCapsule>(uid, 'capsules', buildDefaultWardrobeCapsules);
   const { items, setItems } = itemPersistence;
   const { items: capsules, setItems: setCapsules } = capsulePersistence;
@@ -140,6 +161,22 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
   const [obsNote, setObsNote] = useState<string>('');
   const [obsOccasion, setObsOccasion] = useState<string>('');
   const [copiedObsId, setCopiedObsId] = useState<string | null>(null);
+
+  // Inline Delete Confirmation & Proscenium Staging State
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState<boolean>(false);
+  const [prosceniumModalItems, setProsceniumModalItems] = useState<WardrobeItem[] | null>(null);
+  const [prosceniumTitle, setProsceniumTitle] = useState<string>('');
+  const [prosceniumNote, setProsceniumNote] = useState<string>('');
+  const [isStagingProscenium, setIsStagingProscenium] = useState<boolean>(false);
+  const [prosceniumToast, setProsceniumToast] = useState<{ message: string; staged: boolean } | null>(null);
+
+  const omniDefaultCatalog = useMemo(() => buildDefaultWardrobeItems(), []);
+  const omniDefaultIdSet = useMemo(() => new Set<string>(MIMI_CURATORIAL_SEED_IDS), []);
+  const activeOmniDefaultCount = useMemo(
+    () => items.filter((item) => omniDefaultIdSet.has(item.id)).length,
+    [items, omniDefaultIdSet]
+  );
 
   // Add Piece Modal State
   const [newTitle, setNewTitle] = useState('');
@@ -213,13 +250,8 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     }
   });
 
-  // Remove items whose images cannot be displayed
-  const displayableItems = items.filter((item) => {
-    const primarySrc = (item.assetDataUrl || item.imageUrl || '').trim();
-    if (!primarySrc) return false;
-    if (brokenImageIds.has(item.id)) return false;
-    return true;
-  });
+  // Keep all valid garments visible even when a product photograph is pending or fails to load
+  const displayableItems = items;
 
   const activeDossierItem =
     displayableItems.find((i) => i.id === activeDossierId) || displayableItems[0] || null;
@@ -592,6 +624,157 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
 
   const selectedItems = displayableItems.filter((item) => selectedItemIds.includes(item.id));
 
+  const partitionCounts = useMemo(() => {
+    let edit = 0;
+    let thimble = 0;
+    let looks = 0;
+    let materials = 0;
+    let archive = 0;
+    for (const item of displayableItems) {
+      const norm = normalizeOwnershipStatus(item.status);
+      if (norm === 'owned' || norm === 'borrowed' || norm === 'loaned' || norm === 'gifted') edit += 1;
+      if (norm === 'considering') thimble += 1;
+      if (norm === 'archived') archive += 1;
+      if (
+        item.category === 'Tailoring' ||
+        (item.silhouette && item.silhouette.toLowerCase().includes('look')) ||
+        Boolean(item.lookIds?.length)
+      ) {
+        looks += 1;
+      }
+      if (Boolean(item.fiber || item.materials)) materials += 1;
+    }
+    return {
+      all: displayableItems.length,
+      edit,
+      thimble,
+      looks,
+      materials,
+      archive,
+    };
+  }, [displayableItems]);
+
+  const handleDeleteGarments = (idsToDelete: string[]) => {
+    if (idsToDelete.length === 0) return;
+    const deleteSet = new Set(idsToDelete);
+    const remaining = items.filter((item) => !deleteSet.has(item.id));
+    setItems(remaining);
+    setSelectedItemIds((prev) => prev.filter((id) => !deleteSet.has(id)));
+    setLookItemIds((prev) => prev.filter((id) => !deleteSet.has(id)));
+    if (activeDossierId && deleteSet.has(activeDossierId)) {
+      setActiveDossierId(remaining[0]?.id || null);
+      setActiveDossierImageIndex(0);
+    }
+    setConfirmDeleteId(null);
+    setConfirmBulkDelete(false);
+    setShowDossierMenu(false);
+  };
+
+  const handleToggleOmniDefault = (seedItem: WardrobeItem) => {
+    const exists = items.some((item) => item.id === seedItem.id);
+    if (exists) {
+      handleDeleteGarments([seedItem.id]);
+    } else {
+      setItems((prev) => {
+        if (prev.some((item) => item.id === seedItem.id)) return prev;
+        return [...prev, seedItem];
+      });
+      if (!activeDossierId) {
+        setActiveDossierId(seedItem.id);
+        setActiveDossierImageIndex(0);
+      }
+    }
+  };
+
+  const handleRemoveAllOmniDefaults = () => {
+    handleDeleteGarments([...MIMI_CURATORIAL_SEED_IDS]);
+  };
+
+  const handleRestoreAllOmniDefaults = () => {
+    setItems((prev) => {
+      const existingIds = new Set(prev.map((item) => item.id));
+      const missing = omniDefaultCatalog.filter((seed) => !existingIds.has(seed.id));
+      if (missing.length === 0) return prev;
+      return [...prev, ...missing];
+    });
+    if (!activeDossierId && omniDefaultCatalog[0]) {
+      setActiveDossierId(omniDefaultCatalog[0].id);
+      setActiveDossierImageIndex(0);
+    }
+  };
+
+  const openProsceniumModal = (targetItems: WardrobeItem[], suggestedTitle?: string) => {
+    if (targetItems.length === 0) return;
+    const single = targetItems.length === 1 ? targetItems[0] : null;
+    const defaultTitle =
+      suggestedTitle?.trim() ||
+      (single
+        ? `${single.brandOrMaker} — ${single.title}`
+        : `Wardrobe Study (${targetItems.length} Specimens)`);
+    const allThimble = targetItems.every(
+      (item) => normalizeOwnershipStatus(item.status) === 'considering'
+    );
+    const defaultNote = allThimble
+      ? 'Curatorial sourcing study from Thimble — unacquired references staged for dialogue on The Proscenium.'
+      : 'Selected Wardrobe specimens co-aligned with The Edit and staged for The Proscenium.';
+    setProsceniumModalItems(targetItems);
+    setProsceniumTitle(defaultTitle);
+    setProsceniumNote(defaultNote);
+  };
+
+  const handleConfirmStageToProscenium = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!prosceniumModalItems || prosceniumModalItems.length === 0 || isStagingProscenium) return;
+    setIsStagingProscenium(true);
+    try {
+      const stagedIds = new Set(prosceniumModalItems.map((item) => item.id));
+      const authorHandle =
+        profile?.handle ||
+        profile?.displayName ||
+        'subject_01';
+
+      const result = await stageWardrobeItemsToProscenium({
+        items: prosceniumModalItems,
+        uid,
+        authorHandle,
+        exhibitionTitle: prosceniumTitle.trim(),
+        curatorialNote: prosceniumNote.trim(),
+        allowAnnotations: true,
+      });
+
+      const nowIso = new Date().toISOString();
+      setItems((prev) =>
+        prev.map((item) =>
+          stagedIds.has(item.id)
+            ? {
+                ...item,
+                visibility: 'public',
+                publicationAuthorized: true,
+                version: (item.version || 1) + 1,
+                updatedAt: nowIso,
+              }
+            : item
+        )
+      );
+
+      setProsceniumModalItems(null);
+      setSelectedItemIds((prev) => prev.filter((id) => !stagedIds.has(id)));
+      setProsceniumToast({
+        message:
+          result.mode === 'published_proscenium'
+            ? `Staged “${result.zine.title}” to The Proscenium.`
+            : `Staged “${result.zine.title}” to Proscenium Circulation.`,
+        staged: true,
+      });
+    } catch (error) {
+      setBridgeError(
+        error instanceof Error ? error.message : 'Could not stage selection to The Proscenium.'
+      );
+    } finally {
+      setIsStagingProscenium(false);
+    }
+  };
+
   const handleSendPiecesToStudio = (targetItems: WardrobeItem[]) => {
     const firstTag =
       targetItems[0]?.starTag || formatStarTag(targetItems[0]?.title || 'wardrobe');
@@ -616,26 +799,34 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     if (onSendToTheEdit) onSendToTheEdit(targetItems);
   };
 
-  // Active dossier images list
-  const activeImages: GarmentImageDossierItem[] = activeDossierItem?.images && activeDossierItem.images.length > 0
-    ? activeDossierItem.images
-    : activeDossierItem
-    ? [
-        {
-          id: `${activeDossierItem.id}_front`,
-          role: 'front',
-          url: activeDossierItem.assetDataUrl || activeDossierItem.imageUrl,
-          label: 'Front Specimen',
-          isPrimary: true,
-        },
-      ]
-    : [];
+  // Active dossier images list (only non-empty real/uploaded URLs; never invent photos for pending specimens)
+  const activeImages: GarmentImageDossierItem[] = useMemo(() => {
+    if (!activeDossierItem) return [];
+    const validDossierImages = (activeDossierItem.images || []).filter(
+      (img) => Boolean(img?.url && img.url.trim().length > 0)
+    );
+    if (validDossierImages.length > 0) return validDossierImages;
+    const primaryFallback = (activeDossierItem.assetDataUrl || activeDossierItem.imageUrl || '').trim();
+    if (!primaryFallback) return [];
+    return [
+      {
+        id: `${activeDossierItem.id}_front`,
+        role: 'front',
+        url: primaryFallback,
+        label: 'Front Specimen',
+        isPrimary: true,
+      },
+    ];
+  }, [activeDossierItem]);
 
-  const currentDisplayImage =
-    activeImages[activeDossierImageIndex]?.url ||
-    activeDossierItem?.assetDataUrl ||
-    activeDossierItem?.imageUrl ||
-    OMNI_WARDROBE_DEFAULTS.garment_placeholder.svgDataUri;
+  const activeSlotImage = activeImages[activeDossierImageIndex] || activeImages[0] || null;
+  const currentDisplayImage = activeSlotImage?.url || '';
+  const hasDossierImage = Boolean(
+    currentDisplayImage &&
+      activeDossierItem &&
+      !brokenImageIds.has(`${activeDossierItem.id}:${currentDisplayImage}`) &&
+      !brokenImageIds.has(activeDossierItem.id)
+  );
 
   const activeCpw = activeDossierItem
     ? computeEconomicCostPerWear(
@@ -647,36 +838,77 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
 
   return (
     <ChamberInterior chamber="wardrobe" className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-      <div aria-label="Wardrobe saving">
-        {itemPersistence.canImport && <button type="button" onClick={itemPersistence.importExisting}>Import this browser’s existing garments into this account</button>}
-        {capsulePersistence.canImport && <button type="button" onClick={capsulePersistence.importExisting}>Import this browser’s saved looks into this account</button>}
-        {(storageFailureNotice || lookPersistence.error) && <p role="alert">{storageFailureNotice || lookPersistence.error}</p>}
-        {storageFailureNotice && <button type="button" onClick={() => Promise.all([itemPersistence.flush(), capsulePersistence.flush()]).catch(() => {})}>Retry saving</button>}
-        {(!itemPersistence.ready || !capsulePersistence.ready || !lookPersistence.ready) && <p role="status">Restoring your Wardrobe…</p>}
-      </div>
+      {(itemPersistence.canImport ||
+        capsulePersistence.canImport ||
+        storageFailureNotice ||
+        lookPersistence.error ||
+        !itemPersistence.ready ||
+        !capsulePersistence.ready ||
+        !lookPersistence.ready) && (
+        <div
+          aria-label="Wardrobe saving"
+          className="flex flex-wrap items-center gap-3 text-xs font-mono text-nous-subtle"
+        >
+          {itemPersistence.canImport && (
+            <button
+              type="button"
+              onClick={itemPersistence.importExisting}
+              className="underline hover:text-nous-text cursor-pointer"
+            >
+              Import this browser’s existing garments into this account
+            </button>
+          )}
+          {capsulePersistence.canImport && (
+            <button
+              type="button"
+              onClick={capsulePersistence.importExisting}
+              className="underline hover:text-nous-text cursor-pointer"
+            >
+              Import this browser’s saved looks into this account
+            </button>
+          )}
+          {(storageFailureNotice || lookPersistence.error) && (
+            <p role="alert" className="text-amber-700 dark:text-amber-300">
+              {storageFailureNotice || lookPersistence.error}
+            </p>
+          )}
+          {storageFailureNotice && (
+            <button
+              type="button"
+              onClick={() =>
+                Promise.all([itemPersistence.flush(), capsulePersistence.flush()]).catch(() => {})
+              }
+              className="underline text-nous-text cursor-pointer"
+            >
+              Retry saving
+            </button>
+          )}
+          {(!itemPersistence.ready || !capsulePersistence.ready || !lookPersistence.ready) && (
+            <p role="status">Restoring your Wardrobe…</p>
+          )}
+        </div>
+      )}
       <fieldset className="contents" disabled={!itemPersistence.ready || !capsulePersistence.ready || !lookPersistence.ready}>
-      {/* Top Header Section */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-4 pb-2 border-b border-nous-border/70">
+      {/* Top Header Section — Co-aligned with The Edit */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-nous-border/70">
         <div>
           <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#109E6C] mb-1">
-            <span>CHAMBER 11 · CABINET · THE WARDROBE</span>
-            <span aria-hidden="true">·</span>
-            <span>MATERIAL ACCESSION &amp; OBSERVATION</span>
+            <span>NO. 011 · CABINET · WARDROBE &amp; THIMBLE</span>
           </div>
           <h1 className="font-serif text-3xl sm:text-4xl text-nous-text font-normal tracking-tight">
-            Wardrobe.
+            Wardrobe
           </h1>
           <p className="font-serif italic text-sm sm:text-base text-nous-subtle mt-0.5">
-            A living cabinet of garments, materials, provenance, and capsules.
+            Garments, materials, and capsules — co-aligned with The Edit and stageable to The Proscenium.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
             aria-pressed={showLookComposer}
             onClick={() => setShowLookComposer(!showLookComposer)}
-            className={`min-h-[44px] px-4 py-2 rounded-full border font-mono text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors ${
+            className={`min-h-[44px] px-4 py-2 rounded-full border font-mono text-[11px] flex items-center gap-1.5 cursor-pointer transition-colors ${
               showLookComposer
                 ? 'bg-[#6E1E24] text-white border-[#6E1E24]'
                 : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
@@ -689,88 +921,21 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
           <button
             type="button"
             onClick={() => setShowDefaultsDrawer(true)}
-            className="min-h-[44px] px-4 py-2 rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
-            title="View the 9 Omni Loop Visual Defaults library"
+            className="min-h-[44px] px-4 py-2 rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-[11px] flex items-center gap-1.5 cursor-pointer transition-colors"
+            title="Manage the 5 Curatorial Omni Default garments (individually removable or restorable)"
           >
             <Sparkles size={13} className="text-[#109E6C]" />
-            <span>Omni Defaults (9)</span>
+            <span>Omni Defaults ({activeOmniDefaultCount}/5)</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsAddModalOpen(true)}
-            className="min-h-[44px] px-5 py-2 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-medium text-xs flex items-center gap-2 cursor-pointer shadow-xs transition-opacity"
+            className="min-h-[44px] px-5 py-2 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-opacity"
           >
             <Plus size={15} />
             <span>Add Garment</span>
           </button>
-        </div>
-      </div>
-
-      {/* "Found a Mall in Your Closet" — Significant Artifacts & Corporate Archive Prompt Banner */}
-      <div className="rounded-3xl border-2 border-dashed border-[#109E6C]/40 bg-gradient-to-r from-[#E6F7F0]/60 via-nous-surface to-[#FAF8F5] p-6 sm:p-7 relative overflow-hidden shadow-xs space-y-4">
-        <div className="absolute top-0 right-0 transform translate-x-4 -translate-y-4 w-32 h-32 bg-[#109E6C]/10 rounded-full blur-2xl pointer-events-none" />
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
-          <div className="space-y-1">
-            <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold">
-              ✦ CLOSET ARCHIVE // FOUND A MALL IN YOUR CLOSET
-            </div>
-            <h2 className="font-serif italic text-2xl text-nous-text font-bold">
-              Artifacts of Personal Significance &amp; Corporate Relics
-            </h2>
-            <p className="font-sans text-xs text-nous-subtle max-w-2xl leading-relaxed">
-              Unearth forgotten retail artifacts, vintage receipts, uniforms, and items carrying the emotional weight of an entire department store. Share items of deep personal significance or curate your corporate archive.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setIsAddModalOpen(true);
-                setTimeout(() => {
-                  const titleInput = document.getElementById('new-garment-title-input') as HTMLInputElement;
-                  if (titleInput) {
-                    titleInput.value = 'Found a Mall in My Closet: Significant Relic';
-                  }
-                }, 100);
-              }}
-              className="px-5 py-3 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase tracking-[0.2em] flex items-center gap-2 cursor-pointer shadow-sm transition-colors"
-            >
-              <Sparkles size={13} />
-              <span>Catalog Significant Artifact</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="grid sm:grid-cols-3 gap-3 pt-2">
-          {[
-            { prompt: 'What object from your past holds the weight of an entire department store or memory?', tag: 'Personal Memory' },
-            { prompt: 'Catalog a corporate artifact, uniform, or historical relic of significance.', tag: 'Corporate Relic' },
-            { prompt: 'Unearth a forgotten retail tag, receipt, or apparel piece with an untold story.', tag: 'Retail Archaeology' },
-          ].map((item, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => {
-                setIsAddModalOpen(true);
-                setTimeout(() => {
-                  const titleInput = document.getElementById('new-garment-title-input') as HTMLInputElement;
-                  const descInput = document.getElementById('new-garment-desc-textarea') as HTMLTextAreaElement;
-                  if (titleInput) titleInput.value = item.prompt;
-                  if (descInput) descInput.value = `Cataloged via Closet Mall Archive — Theme: ${item.tag}`;
-                }, 100);
-              }}
-              className="p-3.5 rounded-2xl bg-white/70 dark:bg-zinc-900/70 border border-nous-border hover:border-[#109E6C] text-left cursor-pointer transition-all shadow-2xs group"
-            >
-              <span className="font-mono text-[9px] uppercase text-[#0D7A53] font-bold block mb-1">
-                {item.tag}
-              </span>
-              <p className="font-serif italic text-xs text-nous-text group-hover:text-[#0D7A53] transition-colors line-clamp-2">
-                &ldquo;{item.prompt}&rdquo;
-              </p>
-            </button>
-          ))}
         </div>
       </div>
 
@@ -780,10 +945,10 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-nous-border pb-3">
             <div>
               <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#109E6C]">
-                LOOK COMPOSER // OUTFIT ARCHITECTURE
+                LOOK COMPOSER · OUTFIT ARCHITECTURE
               </div>
               <h2 className="font-serif italic text-xl sm:text-2xl text-nous-text">
-                Build Outfits, Save Looks &amp; Dispatch Structured Specimens
+                Compose Looks for The Edit, Studio &amp; The Proscenium
               </h2>
             </div>
             {showLookComposer && (
@@ -851,21 +1016,10 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                   disabled={!lookTitle.trim() || lookItemIds.length === 0}
                   className="px-4 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-wider font-semibold disabled:opacity-40 cursor-pointer"
                 >
-                  Save Look to Archive
+                  Save Look
                 </button>
                 {lookItemIds.length > 0 && (
                   <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleSendPiecesToStudio(
-                          displayableItems.filter((i) => lookItemIds.includes(i.id))
-                        )
-                      }
-                      className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-text font-mono text-[10px] uppercase tracking-wider hover:border-nous-text cursor-pointer"
-                    >
-                      Send to Zine Studio →
-                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -875,7 +1029,30 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                       }
                       className="px-3.5 py-2 rounded-xl border border-[#109E6C]/40 bg-[#109E6C]/10 text-[#109E6C] font-mono text-[10px] uppercase tracking-wider cursor-pointer"
                     >
-                      Send to Tailor →
+                      Send to The Edit →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openProsceniumModal(
+                          displayableItems.filter((i) => lookItemIds.includes(i.id)),
+                          lookTitle.trim() || undefined
+                        )
+                      }
+                      className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-text font-mono text-[10px] uppercase tracking-wider hover:border-nous-text cursor-pointer"
+                    >
+                      Push to Proscenium →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSendPiecesToStudio(
+                          displayableItems.filter((i) => lookItemIds.includes(i.id))
+                        )
+                      }
+                      className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                    >
+                      Send to Studio →
                     </button>
                   </>
                 )}
@@ -912,20 +1089,27 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-nous-border/60">
-                        <button
-                          type="button"
-                          onClick={() => handleSendPiecesToStudio(lookGarments)}
-                          className="text-[10px] font-mono uppercase tracking-wider text-nous-text hover:underline cursor-pointer"
-                        >
-                          → Zine Studio
-                        </button>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-nous-border/60">
                         <button
                           type="button"
                           onClick={() => handleSendPiecesToTheEdit(lookGarments)}
                           className="text-[10px] font-mono uppercase tracking-wider text-[#109E6C] hover:underline cursor-pointer"
                         >
-                          → Tailor
+                          → The Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openProsceniumModal(lookGarments, cap.title)}
+                          className="text-[10px] font-mono uppercase tracking-wider text-nous-text hover:underline cursor-pointer"
+                        >
+                          → Proscenium
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSendPiecesToStudio(lookGarments)}
+                          className="text-[10px] font-mono uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:underline cursor-pointer"
+                        >
+                          → Studio
                         </button>
                       </div>
                     </div>
@@ -937,24 +1121,24 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
         </div>
       )}
 
-      {/* Primary Filter Row */}
+      {/* Primary Filter Row — Co-aligned with The Edit */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 overflow-x-auto py-1 scrollbar-none text-xs">
           {(
             [
-              { id: 'all', label: 'All' },
-              { id: 'edit', label: 'Owned (Edit)' },
-              { id: 'thimble', label: 'To Acquire (Thimble)' },
-              { id: 'looks', label: 'Looks' },
-              { id: 'materials', label: 'Materials' },
-              { id: 'archive', label: 'Archive' },
+              { id: 'all', label: `All (${partitionCounts.all})` },
+              { id: 'edit', label: `Owned · The Edit (${partitionCounts.edit})` },
+              { id: 'thimble', label: `Thimble (${partitionCounts.thimble})` },
+              { id: 'looks', label: `Looks (${partitionCounts.looks})` },
+              { id: 'materials', label: `Materials (${partitionCounts.materials})` },
+              { id: 'archive', label: `Archive (${partitionCounts.archive})` },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setPrimaryFilter(tab.id)}
-              className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+              className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 primaryFilter === tab.id
                   ? 'bg-nous-text text-nous-base shadow-xs'
                   : 'bg-nous-surface text-nous-subtle hover:text-nous-text border border-nous-border/80'
@@ -970,7 +1154,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value as any)}
-            className="px-3 py-1.5 rounded-xl bg-nous-surface border border-nous-border text-nous-text text-xs focus:outline-none"
+            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-nous-surface border border-nous-border text-nous-text text-xs focus:outline-none"
             aria-label="Filter by category"
           >
             {CATEGORIES.map((cat) => (
@@ -986,12 +1170,110 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search archive..."
-              className="pl-8 pr-3 py-1.5 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text placeholder-nous-subtle w-36 sm:w-48 focus:outline-none focus:ring-1 focus:ring-nous-text"
+              placeholder="Search garments..."
+              className="min-h-[36px] pl-8 pr-3 py-1.5 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text placeholder-nous-subtle w-36 sm:w-48 focus:outline-none focus:ring-1 focus:ring-nous-text"
             />
           </div>
         </div>
       </div>
+
+      {/* Collection Status & Batch Selection Action Bar */}
+      {filteredItems.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl border border-nous-border/80 bg-nous-surface/70 text-xs">
+          <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+            <span className="tabular-nums">
+              Showing all {filteredItems.length} of {displayableItems.length} specimen{displayableItems.length === 1 ? '' : 's'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const allVisibleIds = filteredItems.map((i) => i.id);
+                const allSelected =
+                  allVisibleIds.length > 0 &&
+                  allVisibleIds.every((id) => selectedItemIds.includes(id));
+                setSelectedItemIds(allSelected ? [] : allVisibleIds);
+                setConfirmBulkDelete(false);
+              }}
+              className="text-nous-text hover:text-[#109E6C] underline underline-offset-2 cursor-pointer"
+            >
+              {filteredItems.every((i) => selectedItemIds.includes(i.id)) && filteredItems.length > 0
+                ? 'Clear selection'
+                : 'Select all'}
+            </button>
+          </div>
+
+          {selectedItems.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-text font-semibold mr-1 tabular-nums">
+                {selectedItems.length} selected
+              </span>
+              <button
+                type="button"
+                onClick={() => handleSendPiecesToTheEdit(selectedItems)}
+                className="min-h-[34px] px-3 py-1 rounded-xl border border-[#109E6C]/40 bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] uppercase tracking-wider hover:bg-[#109E6C]/20 cursor-pointer"
+              >
+                Send to The Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => openProsceniumModal(selectedItems)}
+                className="min-h-[34px] px-3 py-1 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-wider hover:opacity-90 flex items-center gap-1 cursor-pointer"
+              >
+                <Globe size={11} />
+                <span>Push to Proscenium</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSendPiecesToStudio(selectedItems)}
+                className="min-h-[34px] px-3 py-1 rounded-xl border border-nous-border bg-nous-base text-nous-text font-mono text-[10px] uppercase tracking-wider hover:border-nous-text cursor-pointer"
+              >
+                Send to Studio
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLookItemIds(selectedItems.map((i) => i.id));
+                  setShowLookComposer(true);
+                }}
+                className="min-h-[34px] px-3 py-1 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+              >
+                Compose Look
+              </button>
+              {confirmBulkDelete ? (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteGarments(selectedItems.map((i) => i.id))}
+                    className="min-h-[34px] px-3 py-1 rounded-xl bg-red-700 text-white font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                  >
+                    Confirm Delete ({selectedItems.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBulkDelete(false)}
+                    className="min-h-[34px] px-2.5 py-1 rounded-xl border border-nous-border text-nous-subtle font-mono text-[10px] uppercase cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmBulkDelete(true)}
+                  className="min-h-[34px] px-3 py-1 rounded-xl border border-red-400/40 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 size={11} />
+                  <span>Delete</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <span className="font-mono text-[10px] text-nous-subtle">
+              Select garments to batch-send to The Edit, push to Proscenium, or remove
+            </span>
+          )}
+        </div>
+      )}
 
       {storageFailureNotice && (
         <div
@@ -1010,50 +1292,62 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
         </div>
       )}
 
-      {/* Garment Cards Row / Grid */}
+      {/* Garment Cards Grid — Shows ALL matching garments without truncation */}
       {filteredItems.length === 0 ? (
         <div className="p-10 rounded-3xl border border-dashed border-nous-border bg-nous-surface text-center flex flex-col items-center justify-center space-y-4">
-          <img
-            src={OMNI_WARDROBE_DEFAULTS.mimi_signature.svgDataUri}
-            alt="Mimi Archival Governess"
-            className="w-24 h-32 object-contain opacity-90 rounded-xl"
-          />
-          <div className="max-w-md space-y-1">
-            <h3 className="font-serif italic text-lg text-nous-text">
-              No garments found in this partition
+          <div className="max-w-md space-y-1.5">
+            <h3 className="font-serif italic text-xl text-nous-text">
+              No garments in this partition
             </h3>
-            <p className="text-xs text-nous-subtle">
-              Mimi the Archival Governess notes that this partition has no catalogued specimens yet. Add a new piece or toggle the filter.
+            <p className="text-xs text-nous-subtle leading-relaxed">
+              Add your own garment, switch filters, or restore the 5 Curatorial Omni Default specimens anytime.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsAddModalOpen(true)}
-            className="px-5 py-2 rounded-full bg-nous-text text-nous-base hover:opacity-90 text-xs font-medium cursor-pointer"
-          >
-            + Add First Garment
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(true)}
+              className="min-h-[44px] px-5 py-2 rounded-full bg-nous-text text-nous-base hover:opacity-90 text-xs font-medium cursor-pointer"
+            >
+              + Add Garment
+            </button>
+            {activeOmniDefaultCount < 5 && (
+              <button
+                type="button"
+                onClick={handleRestoreAllOmniDefaults}
+                className="min-h-[44px] px-4 py-2 rounded-full border border-nous-border bg-nous-base text-nous-text hover:border-nous-text text-xs font-mono cursor-pointer flex items-center gap-1.5"
+              >
+                <RotateCcw size={12} />
+                <span>Restore Omni Defaults (5)</span>
+              </button>
+            )}
+          </div>
         </div>
       ) : (
-        <div id="wardrobe-collection-surface" className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {filteredItems.slice(0, 8).map((item) => {
+        <div id="wardrobe-collection-surface" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+          {filteredItems.map((item) => {
             const isSelected = activeDossierItem?.id === item.id;
+            const isMultiSelected = selectedItemIds.includes(item.id);
+            const isOmniDefault = omniDefaultIdSet.has(item.id);
             const normStatus = normalizeOwnershipStatus(item.status);
-            const isBookmarked = bookmarkedIds.has(item.id);
+            const isPendingDelete = confirmDeleteId === item.id;
 
-            let badgeText = 'EDIT';
-            let badgeBg = 'bg-nous-base text-nous-text border border-nous-border';
-            if (normStatus === 'considering') {
-              badgeText = 'THIMBLE';
-              badgeBg = 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200';
-            } else if (normStatus === 'archived') {
-              badgeText = 'ARCHIVE';
-              badgeBg = 'bg-stone-200 text-stone-800 dark:bg-stone-800 dark:text-stone-300';
-            } else if (item.category === 'Tailoring' || (item.silhouette && item.silhouette.toLowerCase().includes('look'))) {
-              badgeText = item.wearCount ? `EDIT · ${item.wearCount} WEARS` : 'LOOK';
-            } else if (canReportLongTermWear(item.status)) {
-              badgeText = `EDIT · ${item.wearCount || 0} WEARS`;
-            }
+            const statusDescriptor =
+              normStatus === 'considering'
+                ? 'Thimble'
+                : normStatus === 'archived'
+                ? 'Archive'
+                : canReportLongTermWear(item.status)
+                ? `Owned · ${item.wearCount || 0} wears`
+                : 'The Edit';
+
+            const primarySrc = (
+              item.assetDataUrl ||
+              item.images?.find((img) => img.isPrimary)?.url ||
+              item.imageUrl ||
+              ''
+            ).trim();
+            const hasRenderablePhoto = Boolean(primarySrc) && !brokenImageIds.has(item.id);
 
             return (
               <div
@@ -1062,54 +1356,138 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                 className={`group relative rounded-2xl border transition-all cursor-pointer overflow-hidden flex flex-col justify-between ${
                   isSelected
                     ? 'border-nous-text shadow-sm ring-1 ring-nous-text/30 bg-nous-surface paper-card'
+                    : isMultiSelected
+                    ? 'border-[#109E6C] bg-nous-surface paper-card shadow-xs'
                     : 'border-nous-border/80 bg-nous-surface paper-card shadow-2xs hover:border-nous-subtle'
                 }`}
               >
-                {/* Image Container */}
-                <div className="aspect-4/3 relative bg-nous-base overflow-hidden">
-                  <img
-                    src={item.assetDataUrl || item.imageUrl}
-                    alt={item.title}
-                    onError={() => handleMarkImageBroken(item.id)}
-                    className="w-full h-full object-cover group-hover:scale-103 transition-transform duration-300"
-                    loading="lazy"
-                  />
-
-                  {/* Bookmark Icon in Upper Right Corner */}
-                  <button
-                    type="button"
-                    onClick={(e) => handleToggleBookmark(item.id, e)}
-                    title={isBookmarked ? 'Bookmarked' : 'Bookmark piece'}
-                    className={`absolute top-2.5 right-2.5 w-7 h-7 rounded-xl flex items-center justify-center backdrop-blur-xs transition-colors cursor-pointer ${
-                      isBookmarked
-                        ? 'bg-black text-white'
-                        : 'bg-black/35 text-white/80 hover:bg-black/60 hover:text-white'
-                    }`}
-                  >
-                    <Bookmark size={13} className={isBookmarked ? 'fill-white' : ''} />
-                  </button>
-
-                  {/* Demo Record Badge */}
-                  {item.isDemoRecord && (
-                    <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-stone-900/85 backdrop-blur-xs text-[9px] font-mono text-amber-200 uppercase tracking-wider font-semibold border border-amber-300/30">
-                      DEMO SPECIMEN
+                {/* Vertical 3:4 Garment Image Container */}
+                <div className="aspect-[3/4] relative bg-nous-base overflow-hidden">
+                  {hasRenderablePhoto ? (
+                    <img
+                      src={primarySrc}
+                      alt={`${item.brandOrMaker} ${item.title}`}
+                      onError={() => handleMarkImageBroken(item.id)}
+                      className="w-full h-full object-cover object-top group-hover:scale-103 transition-transform duration-300"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div
+                      data-testid="wardrobe-pending-photo-placeholder"
+                      className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-b from-stone-100 to-stone-200/70 dark:from-zinc-900 dark:to-zinc-950 border-b border-nous-border/50"
+                    >
+                      <ImageIcon size={20} className="text-nous-subtle/60 mb-2" />
+                      <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-nous-text font-semibold">
+                        {item.brandOrMaker}
+                      </span>
+                      <span className="font-mono text-[8.5px] uppercase tracking-[0.16em] text-nous-subtle mt-1">
+                        PHOTOGRAPH PENDING
+                      </span>
+                      <span className="font-mono text-[8px] uppercase tracking-wider text-nous-subtle/75 mt-2">
+                        Archival Specimen
+                      </span>
                     </div>
                   )}
+
+                  {/* Top-Left Subtle Multi-Select Toggle */}
+                  <button
+                    type="button"
+                    aria-label={isMultiSelected ? `Deselect ${item.title}` : `Select ${item.title}`}
+                    aria-pressed={isMultiSelected}
+                    onClick={(e) => handleToggleSelect(item.id, e)}
+                    className={`absolute top-2 left-2 z-20 w-7 h-7 rounded-full flex items-center justify-center border transition-all cursor-pointer ${
+                      isMultiSelected
+                        ? 'bg-nous-text text-nous-base border-nous-text opacity-100'
+                        : 'bg-white/85 dark:bg-zinc-900/85 text-nous-text border-nous-border/80 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100'
+                    }`}
+                  >
+                    {isMultiSelected ? <Check size={13} /> : <span className="w-2.5 h-2.5 rounded-xs border border-current" />}
+                  </button>
+
+                  {/* Universal Pocket (♡/♥) & Open Desk (♧/♣) Corner Overlay */}
+                  <DestinationControls
+                    canonicalObjectId={item.id}
+                    sourceType="wardrobe_item"
+                    sourceChamber="wardrobe"
+                    title={item.title}
+                    subtitle={[item.brandOrMaker, item.category, item.silhouette].filter(Boolean).join(' · ')}
+                    summary={item.materials || item.stylingNotes || item.userCommentary || ''}
+                    imageUrl={primarySrc}
+                    tags={[
+                      item.category,
+                      item.color,
+                      ...(Array.isArray(item.season) ? item.season : item.season ? [item.season] : []),
+                      normStatus,
+                    ].filter(Boolean) as string[]}
+                    sourceVersion={item.version || 1}
+                    visibility={item.visibility || 'private'}
+                    publicationAuthorized={Boolean(item.publicationAuthorized)}
+                    variant="overlay"
+                    position="top-right"
+                    size="sm"
+                    uid={uid}
+                  />
                 </div>
 
-                {/* Card Title & Badges */}
+                {/* Unboxed Editorial Card Caption & Quiet Delete Control */}
                 <div className="p-3 space-y-1.5">
-                  <h3 className="font-serif italic text-sm font-medium text-nous-text truncate">
-                    {item.title}
-                  </h3>
-                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                    <span className={`px-2 py-0.5 rounded-md font-mono text-[9px] uppercase tracking-wider font-bold ${badgeBg}`}>
-                      {badgeText}
+                  <div>
+                    <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle truncate">
+                      {item.brandOrMaker}
+                    </p>
+                    <h3 className="font-serif italic text-sm font-medium text-nous-text truncate">
+                      {item.title}
+                    </h3>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                    <span className="font-mono text-[9.5px] text-nous-subtle truncate">
+                      {[
+                        statusDescriptor,
+                        item.category,
+                        isOmniDefault ? 'Omni Default' : null,
+                        item.purchasePrice && item.wearCount > 0 && canReportLongTermWear(item.status)
+                          ? `$${Math.round(item.purchasePrice / Math.max(item.wearCount, 1))}/wear`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
-                    {item.purchasePrice && item.wearCount > 0 && (
-                      <span className="font-mono text-[9px] text-[#109E6C]">
-                        ${Math.round(item.purchasePrice / Math.max(item.wearCount, 1))}/wear
-                      </span>
+
+                    {isPendingDelete ? (
+                      <div
+                        className="flex items-center gap-1 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteGarments([item.id])}
+                          className="font-mono text-[9px] uppercase text-red-700 dark:text-red-400 font-semibold hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="font-mono text-[9px] text-nous-subtle hover:text-nous-text cursor-pointer"
+                          aria-label="Cancel delete"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Delete ${item.title}`}
+                        title="Remove garment from Wardrobe"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDeleteId(item.id);
+                        }}
+                        className="p-1 text-nous-subtle/60 hover:text-red-700 dark:hover:text-red-400 transition-colors cursor-pointer shrink-0 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <Trash2 size={12} />
+                      </button>
                     )}
                   </div>
                 </div>
@@ -1119,49 +1497,118 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
         </div>
       )}
 
-      {/* Expanded Garment Detail Section */}
+      {/* Expanded Garment Detail Section — Selected Object Folio */}
       {activeDossierItem && (
         <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-5 sm:p-7 space-y-5 shadow-xs">
-          {/* Section Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/60 pb-3">
-            <div className="flex items-center gap-2 flex-wrap">
+          {/* Folio Header with Direct Cross-Chamber Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-nous-border/60 pb-3.5">
+            <div className="flex items-baseline gap-2.5 flex-wrap">
               <span className="font-serif italic text-base sm:text-lg text-nous-text">
                 Selected Object Folio
               </span>
-              <span className="font-mono text-[10px] text-nous-subtle uppercase">
-                {activeDossierItem.specimenCode || 'WARDROBE / SPECIMEN'}
+              <span className="font-mono text-[10px] text-nous-subtle uppercase tracking-wider">
+                {[
+                  activeDossierItem.specimenCode || 'WARDROBE / SPECIMEN',
+                  omniDefaultIdSet.has(activeDossierItem.id)
+                    ? 'Omni Default'
+                    : activeDossierItem.isDemoRecord
+                    ? 'Demo Record'
+                    : null,
+                  activeDossierItem.visibility === 'public' ? 'Staged on Proscenium' : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </span>
-              {activeDossierItem.isDemoRecord && (
-                <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-400/50 font-mono text-[9px] text-amber-800 dark:text-amber-200">
-                  DEMO RECORD · NON-EVIDENCE
-                </span>
-              )}
             </div>
 
-            <div className="flex items-center gap-2 relative">
+            <div className="flex flex-wrap items-center gap-2 relative">
+              <DestinationControls
+                canonicalObjectId={activeDossierItem.id}
+                sourceType="wardrobe_item"
+                sourceChamber="wardrobe"
+                title={activeDossierItem.title}
+                subtitle={[activeDossierItem.brandOrMaker, activeDossierItem.category].filter(Boolean).join(' · ')}
+                summary={activeDossierItem.materials || activeDossierItem.stylingNotes || activeDossierItem.userCommentary || ''}
+                imageUrl={activeDossierItem.assetDataUrl || activeDossierItem.imageUrl}
+                tags={[activeDossierItem.category, activeDossierItem.color].filter(Boolean) as string[]}
+                sourceVersion={activeDossierItem.version || 1}
+                visibility={activeDossierItem.visibility || 'private'}
+                publicationAuthorized={Boolean(activeDossierItem.publicationAuthorized)}
+                variant="inline"
+                showLabels
+                size="sm"
+                uid={uid}
+              />
+
               <button
                 type="button"
-                onClick={() => {
-                  const grid = document.getElementById('wardrobe-collection-surface');
-                  if (grid) grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                onClick={() => handleSendPiecesToTheEdit([activeDossierItem])}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#109E6C]/40 bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C]/20 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                Back to Collection
+                <ExternalLink size={12} />
+                <span>Send to The Edit</span>
               </button>
+
               <button
                 type="button"
-                aria-label="Garment actions menu"
+                onClick={() => openProsceniumModal([activeDossierItem])}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-opacity"
+              >
+                <Globe size={12} />
+                <span>Push to Proscenium</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSendPiecesToStudio([activeDossierItem])}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base text-nous-text hover:border-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <ArrowRight size={12} />
+                <span>Studio</span>
+              </button>
+
+              {confirmDeleteId === activeDossierItem.id ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteGarments([activeDossierItem.id])}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-red-700 text-white font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                  >
+                    Confirm Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(null)}
+                    className="min-h-[38px] px-2.5 py-1.5 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(activeDossierItem.id)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl border border-nous-border text-nous-subtle hover:text-red-700 dark:hover:text-red-400 hover:border-red-400/50 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors"
+                  title="Delete this garment from Wardrobe"
+                >
+                  <Trash2 size={12} />
+                  <span>Delete</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                aria-label="More garment options"
                 aria-expanded={showDossierMenu}
                 onClick={() => setShowDossierMenu(!showDossierMenu)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-nous-base text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
-                title="Garment options"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl hover:bg-nous-base text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                title="More options"
               >
                 <MoreHorizontal size={18} />
               </button>
 
               {showDossierMenu && (
-                <div className="absolute right-0 top-8 z-30 w-52 rounded-2xl bg-nous-surface border border-nous-border p-2 shadow-xl space-y-1 text-xs">
+                <div className="absolute right-0 top-10 z-30 w-52 rounded-2xl bg-nous-surface border border-nous-border p-2 shadow-xl space-y-1 text-xs">
                   <button
                     type="button"
                     onClick={() => {
@@ -1176,24 +1623,14 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      handleSendPiecesToStudio([activeDossierItem]);
+                      const grid = document.getElementById('wardrobe-collection-surface');
+                      if (grid) grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
                       setShowDossierMenu(false);
                     }}
                     className="w-full text-left px-3 py-2 rounded-xl hover:bg-nous-base flex items-center gap-2 text-nous-text cursor-pointer"
                   >
-                    <ArrowRight size={13} />
-                    <span>Send to Studio (*tag)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleSendPiecesToTheEdit([activeDossierItem]);
-                      setShowDossierMenu(false);
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-nous-base flex items-center gap-2 text-nous-text cursor-pointer"
-                  >
-                    <ExternalLink size={13} />
-                    <span>Send to Tailor / The Edit</span>
+                    <Layers size={13} />
+                    <span>Back to Collection</span>
                   </button>
                 </div>
               )}
@@ -1204,16 +1641,44 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
             {/* Left Photo & Richer Uploads (6 Provenance Slots) */}
             <div className="md:col-span-5 space-y-3">
-              <div className="aspect-4/3 sm:aspect-square relative rounded-2xl overflow-hidden bg-nous-base border border-nous-border/80">
-                <img
-                  src={currentDisplayImage}
-                  alt={activeDossierItem.title}
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src =
-                      OMNI_WARDROBE_DEFAULTS.garment_placeholder.svgDataUri;
-                  }}
-                  className="w-full h-full object-cover"
-                />
+              <div className="aspect-[3/4] relative rounded-2xl overflow-hidden bg-nous-base border border-nous-border/80">
+                {hasDossierImage ? (
+                  <img
+                    src={currentDisplayImage}
+                    alt={`${activeDossierItem.brandOrMaker} ${activeDossierItem.title}`}
+                    onError={() =>
+                      handleMarkImageBroken(`${activeDossierItem.id}:${currentDisplayImage}`)
+                    }
+                    className="w-full h-full object-cover object-top"
+                  />
+                ) : (
+                  <div
+                    data-testid="wardrobe-dossier-pending-photo"
+                    className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-b from-stone-100 to-stone-200/70 dark:from-zinc-900 dark:to-zinc-950"
+                  >
+                    <ImageIcon size={28} className="text-nous-subtle/60 mb-3" />
+                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text font-semibold">
+                      {activeDossierItem.brandOrMaker}
+                    </span>
+                    <p className="font-serif italic text-base text-nous-text mt-1">
+                      {activeDossierItem.title}
+                    </p>
+                    <p className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle mt-2">
+                      PHOTOGRAPH PENDING · ARCHIVAL SPECIMEN
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingUploadRole('front');
+                        dossierFileInputRef.current?.click();
+                      }}
+                      className="mt-4 px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[10px] uppercase tracking-wider text-nous-text flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Upload size={12} />
+                      <span>Upload Front Photo</span>
+                    </button>
+                  </div>
+                )}
 
                 {/* StarTag Overlay */}
                 <div className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-md bg-black/75 backdrop-blur-xs font-mono text-[10px] text-white font-medium">
@@ -1222,9 +1687,23 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
 
                 {/* Active Slot Role Badge */}
                 <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-md bg-black/65 backdrop-blur-xs font-mono text-[9px] uppercase tracking-wider text-[#109E6C] font-semibold">
-                  SLOT // {(activeImages[activeDossierImageIndex]?.role || 'front').toUpperCase()}
+                  SLOT // {(activeSlotImage?.role || 'front').toUpperCase()}
                 </div>
               </div>
+
+              {activeSlotImage && (activeSlotImage.credit || activeSlotImage.rightsStatus || activeSlotImage.caption) && (
+                <div className="px-3 py-2 rounded-xl bg-nous-base/60 border border-nous-border/70 text-[10px] font-mono text-nous-subtle space-y-0.5">
+                  {activeSlotImage.caption && (
+                    <p className="text-nous-text/90 font-sans text-[11px]">{activeSlotImage.caption}</p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 uppercase tracking-wider text-[9px]">
+                    {activeSlotImage.credit && <span>Source: {activeSlotImage.credit}</span>}
+                    {activeSlotImage.rightsStatus && (
+                      <span>Rights: {activeSlotImage.rightsStatus.replace(/_/g, ' ')}</span>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Richer Uploads: 6 Dedicated Provenance Slots (Front / Back / Detail / Material / Label / On-Body) */}
               <div className="space-y-2 p-3 rounded-2xl bg-nous-base/50 border border-nous-border">
@@ -1303,36 +1782,22 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                   {activeDossierItem.title}
                 </h2>
 
-                <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-nous-base border border-nous-border text-nous-text font-mono text-[10px] font-bold uppercase tracking-wider">
-                    {activeDossierItem.status === 'considering' ? 'THIMBLE' : 'EDIT'}
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full border border-nous-border bg-nous-surface text-nous-subtle font-mono text-[10px]">
-                    {activeDossierItem.category}
-                  </span>
-                  {activeDossierItem.fiber && (
-                    <span className="px-2.5 py-0.5 rounded-full border border-nous-border bg-nous-surface text-nous-subtle font-mono text-[10px]">
-                      {activeDossierItem.fiber.split(' ')[0]}
-                    </span>
-                  )}
-                  {activeDossierItem.weight && (
-                    <span className="px-2.5 py-0.5 rounded-full border border-nous-border bg-nous-surface text-nous-subtle font-mono text-[10px]">
-                      {activeDossierItem.weight}
-                    </span>
-                  )}
-                  {activeDossierItem.season && (
-                    <span className="px-2.5 py-0.5 rounded-full border border-nous-border bg-nous-surface text-nous-subtle font-mono text-[10px]">
-                      {Array.isArray(activeDossierItem.season)
+                <p className="mt-1.5 font-mono text-[10.5px] uppercase tracking-wider text-nous-subtle">
+                  {[
+                    activeDossierItem.brandOrMaker,
+                    activeDossierItem.status === 'considering' ? 'Thimble' : 'The Edit',
+                    activeDossierItem.category,
+                    activeDossierItem.color,
+                    activeDossierItem.weight,
+                    activeDossierItem.season
+                      ? Array.isArray(activeDossierItem.season)
                         ? activeDossierItem.season.join(' / ')
-                        : activeDossierItem.season}
-                    </span>
-                  )}
-                  {activeDossierItem.brandOrMaker && (
-                    <span className="px-2.5 py-0.5 rounded-full border border-nous-border bg-nous-surface text-nous-subtle font-mono text-[10px]">
-                      {activeDossierItem.brandOrMaker}
-                    </span>
-                  )}
-                </div>
+                        : activeDossierItem.season
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
                 {/* Distinct Ownership vs Origin & Custody Summary (Section 11) */}
                 {(() => {
                   const dims = describeWardrobeObjectDimensions(activeDossierItem);
@@ -2079,49 +2544,255 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
         </div>
       </div>
 
-      {/* Omni Loop 9 Defaults Library Modal / Drawer */}
+      {/* Curatorial Omni Defaults (5) Manager Modal */}
       {showDefaultsDrawer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="w-full max-w-4xl max-h-[90vh] bg-nous-surface border border-nous-border rounded-3xl p-6 overflow-y-auto space-y-5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-nous-border pb-3">
+          <div
+            data-testid="wardrobe-omni-defaults-modal"
+            className="w-full max-w-4xl max-h-[90vh] bg-nous-surface border border-nous-border rounded-3xl p-6 overflow-y-auto space-y-5 shadow-2xl"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-nous-border pb-4">
               <div>
-                <span className="font-mono text-[10px] uppercase tracking-widest text-[#109E6C] font-semibold">
-                  OMNI LOOP PRESET SYSTEM
+                <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#109E6C] font-semibold">
+                  OMNI DEFAULTS · CURATORIAL COLLECTION ({activeOmniDefaultCount}/5 ACTIVE)
                 </span>
-                <h3 className="font-serif italic text-2xl text-nous-text">
-                  Default Image Library (Omni Loop)
+                <h3 className="font-serif italic text-2xl text-nous-text mt-0.5">
+                  Mimi Curatorial Omni Defaults
                 </h3>
-                <p className="text-xs text-nous-subtle mt-0.5">
-                  A cohesive set of 9 placeholders and empty states for Wardrobe, aligned with Mimi's editorial aesthetic.
+                <p className="text-xs text-nous-subtle mt-1 max-w-xl">
+                  These five Thimble sourcing specimens seed a fresh Wardrobe. Every default is individually deletable and stays removed unless you choose to restore it.
                 </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {activeOmniDefaultCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveAllOmniDefaults}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-red-400/50 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 size={12} />
+                    <span>Remove All Defaults</span>
+                  </button>
+                )}
+                {activeOmniDefaultCount < 5 && (
+                  <button
+                    type="button"
+                    onClick={handleRestoreAllOmniDefaults}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw size={12} />
+                    <span>Restore All 5</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowDefaultsDrawer(false)}
+                  aria-label="Close Omni Defaults"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center text-nous-subtle hover:text-nous-text rounded-xl cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {omniDefaultCatalog.map((seed) => {
+                const isInWardrobe = items.some((i) => i.id === seed.id);
+                const seedPhoto = (seed.imageUrl || seed.images?.[0]?.url || '').trim();
+                return (
+                  <div
+                    key={seed.id}
+                    className="rounded-2xl border border-nous-border bg-nous-base/40 overflow-hidden flex flex-col justify-between"
+                  >
+                    <div className="aspect-[3/4] bg-nous-base relative overflow-hidden">
+                      {seedPhoto ? (
+                        <img
+                          src={seedPhoto}
+                          alt={`${seed.brandOrMaker} ${seed.title}`}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-b from-stone-100 to-stone-200/70 dark:from-zinc-900 dark:to-zinc-950">
+                          <ImageIcon size={20} className="text-nous-subtle/60 mb-2" />
+                          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-nous-text font-semibold">
+                            {seed.brandOrMaker}
+                          </span>
+                          <span className="font-mono text-[8.5px] uppercase tracking-[0.16em] text-nous-subtle mt-1">
+                            PHOTOGRAPH PENDING
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="p-3.5 space-y-2.5">
+                      <div>
+                        <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                          {seed.brandOrMaker} · {seed.category} · Thimble
+                        </p>
+                        <h4 className="font-serif italic text-base text-nous-text mt-0.5">
+                          {seed.title}
+                        </h4>
+                        <p className="font-mono text-[10px] text-nous-subtle mt-0.5">
+                          {seed.starTag} · {seed.color}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleOmniDefault(seed)}
+                        className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                          isInWardrobe
+                            ? 'border border-red-400/50 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40'
+                            : 'bg-nous-text text-nous-base hover:opacity-90'
+                        }`}
+                      >
+                        {isInWardrobe ? (
+                          <>
+                            <Trash2 size={12} />
+                            <span>Remove from Wardrobe</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus size={12} />
+                            <span>Add to Wardrobe</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Stage to Proscenium Confirmation Modal */}
+      {prosceniumModalItems && prosceniumModalItems.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div
+            data-testid="wardrobe-proscenium-modal"
+            className="w-full max-w-lg bg-nous-surface border border-nous-border rounded-3xl p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-nous-border pb-3">
+              <div>
+                <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#109E6C] font-semibold">
+                  WARDROBE TO PROSCENIUM · PUBLIC CIRCULATION
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text mt-0.5">
+                  Stage Selection to The Proscenium
+                </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setShowDefaultsDrawer(false)}
-                className="p-1.5 text-nous-subtle hover:text-nous-text rounded-md cursor-pointer"
+                onClick={() => setProsceniumModalItems(null)}
+                aria-label="Close Proscenium staging modal"
+                className="p-1.5 text-nous-subtle hover:text-nous-text cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {Object.values(OMNI_WARDROBE_DEFAULTS).map((def) => (
-                <div key={def.key} className="p-3 rounded-2xl border border-nous-border bg-nous-base/40 space-y-2">
-                  <div className="aspect-4/3 rounded-xl overflow-hidden bg-black/10 border border-nous-border/60">
-                    <img src={def.svgDataUri} alt={def.title} className="w-full h-full object-cover" />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between text-[10px] font-mono text-[#109E6C] font-semibold">
-                      <span>{def.code}</span>
-                      <span className="text-nous-subtle">({def.categoryTag})</span>
-                    </div>
-                    <h4 className="font-serif italic text-sm text-nous-text">{def.title}</h4>
-                    <p className="text-[10.5px] text-nous-subtle line-clamp-2 mt-0.5">{def.description}</p>
-                  </div>
+            <form onSubmit={handleConfirmStageToProscenium} className="space-y-4 text-xs">
+              <div className="space-y-2">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle block">
+                  {prosceniumModalItems.length} SPECIMEN{prosceniumModalItems.length === 1 ? '' : 'S'} TO STAGE
+                </span>
+                <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto p-2.5 rounded-2xl bg-nous-base border border-nous-border">
+                  {prosceniumModalItems.map((item) => {
+                    const norm = normalizeOwnershipStatus(item.status);
+                    return (
+                      <div
+                        key={item.id}
+                        className="px-2.5 py-1.5 rounded-xl bg-nous-surface border border-nous-border/80 font-mono text-[10px] text-nous-text"
+                      >
+                        <span className="font-semibold">{item.brandOrMaker}</span> — {item.title}{' '}
+                        <span className="text-nous-subtle">
+                          ({norm === 'considering' ? 'Thimble' : 'Owned'})
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
-            </div>
+              </div>
+
+              <div>
+                <label className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle block mb-1">
+                  Exhibition Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={prosceniumTitle}
+                  onChange={(e) => setProsceniumTitle(e.target.value)}
+                  className="w-full p-2.5 rounded-xl bg-nous-base border border-nous-border text-xs text-nous-text focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle block mb-1">
+                  Curatorial Note &amp; Ownership Disclosure
+                </label>
+                <textarea
+                  rows={3}
+                  value={prosceniumNote}
+                  onChange={(e) => setProsceniumNote(e.target.value)}
+                  className="w-full p-2.5 rounded-xl bg-nous-base border border-nous-border text-xs text-nous-text focus:outline-none"
+                />
+              </div>
+
+              <p className="font-mono text-[10px] text-nous-subtle leading-relaxed">
+                Staging authorizes these specimens for Proscenium circulation and preserves honest Thimble vs. Owned status disclosures on each plate.
+              </p>
+
+              <div className="pt-1 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setProsceniumModalItems(null)}
+                  className="min-h-[40px] px-4 py-1.5 rounded-full border border-nous-border text-nous-subtle hover:text-nous-text cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isStagingProscenium || !prosceniumTitle.trim()}
+                  className="min-h-[40px] px-5 py-1.5 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-medium flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  <Globe size={13} />
+                  <span>{isStagingProscenium ? 'Staging…' : 'Stage to Proscenium'}</span>
+                </button>
+              </div>
+            </form>
           </div>
+        </div>
+      )}
+
+      {/* Quiet Proscenium Staged Toast */}
+      {prosceniumToast && (
+        <div
+          role="status"
+          className="fixed bottom-6 right-6 z-50 max-w-sm rounded-2xl border border-nous-border bg-nous-surface shadow-xl px-4 py-3 flex items-center gap-3 text-xs"
+        >
+          <span className="text-nous-text flex-1">{prosceniumToast.message}</span>
+          {onOpenProscenium && (
+            <button
+              type="button"
+              onClick={() => {
+                setProsceniumToast(null);
+                onOpenProscenium('circulation');
+              }}
+              className="font-mono text-[10px] uppercase tracking-wider text-[#109E6C] hover:underline whitespace-nowrap cursor-pointer"
+            >
+              View on Proscenium →
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setProsceniumToast(null)}
+            aria-label="Dismiss notification"
+            className="text-nous-subtle hover:text-nous-text cursor-pointer"
+          >
+            <X size={14} />
+          </button>
         </div>
       )}
 

@@ -858,6 +858,13 @@ export interface PocketItem {
     scriptBody?: string;
     scriptHeadline?: string;
     anchorIds?: string[];
+    canonicalObjectId?: string;
+    canonicalSourceType?: ConcordanceSourceType;
+    sourceChamber?: string;
+    editionId?: string;
+    editionTitle?: string;
+    sourceVersion?: number;
+    tags?: string[];
   };
 }
 
@@ -2697,6 +2704,11 @@ export interface GarmentImageDossierItem {
   isPrimary?: boolean;
   provenanceType?: string | string[];
   fallbackSource?: 'custom' | 'omni_default' | 'user_evidence';
+  sourceUrl?: string;
+  credit?: string;
+  rightsStatus?: string;
+  assetRef?: string;
+  captureDate?: string;
 }
 
 export interface WardrobeItem {
@@ -2733,7 +2745,7 @@ export interface WardrobeItem {
   makerProvenanceNotes?: string;
   provenanceType?: string | string[];
   isDemoRecord?: boolean;
-  placeholderStatus?: 'custom' | 'omni_default' | 'user_evidence';
+  placeholderStatus?: 'custom' | 'omni_default' | 'user_evidence' | 'pending_photo';
   lookIds?: string[];
   observations?: GarmentObservation[];
   wearEvents?: GarmentWearEvent[];

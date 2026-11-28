@@ -6,6 +6,7 @@ import {
   normalizeEditorialSentenceCase,
   toEditorialTitleCase,
 } from '../utils/zineLogic';
+import { DestinationControls } from './DestinationControls';
 
 interface ZineCardProps {
   zine: ZineMetadata;
@@ -14,7 +15,7 @@ interface ZineCardProps {
   isSocialFloor?: boolean;
 }
 
-export const ZineCard: React.FC<ZineCardProps> = ({ zine, onClick, isSocialFloor }) => {
+export const ZineCard: React.FC<ZineCardProps> = ({ zine, onClick, currentUserId, isSocialFloor }) => {
   const decayFactor = useMemo(() => computeDecayFactor(zine.timestamp), [zine.timestamp]);
 
   const coverSrc = useMemo(() => {
@@ -56,12 +57,30 @@ export const ZineCard: React.FC<ZineCardProps> = ({ zine, onClick, isSocialFloor
           isSocialFloor ? 'md:grid-cols-2 items-center' : 'grid-cols-1'
         }`}
       >
-        <div className="aspect-[4/3] w-full overflow-hidden bg-nous-base border border-nous-border">
+        <div className="relative aspect-[4/3] w-full overflow-hidden bg-nous-base border border-nous-border">
           <img
             src={coverSrc}
             alt={zine.title}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+          />
+          <DestinationControls
+            canonicalObjectId={zine.id}
+            sourceType="previous_zine"
+            sourceChamber="proscenium"
+            title={toEditorialTitleCase(zine.title)}
+            subtitle={`${zine.tone} · @${zine.userHandle}`}
+            summary={zine.content.oracular_mirror}
+            imageUrl={coverSrc}
+            tags={[zine.tone, zine.content.archetype_identity || ''].filter(Boolean)}
+            editionId={zine.id}
+            editionTitle={zine.title}
+            visibility={isSocialFloor ? 'public' : 'private'}
+            publicationAuthorized={Boolean(isSocialFloor)}
+            variant="overlay"
+            position="top-right"
+            size="sm"
+            uid={currentUserId}
           />
         </div>
 

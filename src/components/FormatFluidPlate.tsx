@@ -17,6 +17,8 @@ import {
 import { PlateActionIntent, createExecutionReceipt, ExecutionReceipt } from '../utils/mediaCapabilityContract';
 import { buildDefaultCanonPack, compileCanonPackDirective } from '../utils/canonPack';
 import { MotionBriefDrawer, MotionBrief } from './MotionBriefDrawer';
+import { DestinationControls } from './DestinationControls';
+import { useUser } from '../contexts/UserContext';
 
 interface FormatFluidPlateProps {
   plateId?: string;
@@ -31,6 +33,8 @@ export const FormatFluidPlate: React.FC<FormatFluidPlateProps> = ({
   seedText = 'Travertine column, raw unhemmed virgin wool, Venetian water channel',
   initialImageUrl = '/assets/aistudio/IMG_5608_3ce53e21.jpeg',
 }) => {
+  const { user } = useUser();
+  const uid = user?.uid || 'ghost_user';
   const [activeIntent, setActiveIntent] = useState<PlateActionIntent>('create');
   const [activeImageUrl, setActiveImageUrl] = useState<string>(initialImageUrl);
   const [isMotionDrawerOpen, setIsMotionDrawerOpen] = useState(false);
@@ -135,6 +139,22 @@ export const FormatFluidPlate: React.FC<FormatFluidPlateProps> = ({
         <div className="md:col-span-7 space-y-3">
           <div className="aspect-square rounded-2xl bg-black border border-nous-border overflow-hidden relative group">
             <img src={activeImageUrl} alt={title} className="w-full h-full object-cover" />
+            <DestinationControls
+              canonicalObjectId={plateId}
+              sourceType="pocket_item"
+              sourceChamber="darkroom"
+              title={title}
+              subtitle="Format-Fluid Editorial Plate"
+              summary={seedText}
+              imageUrl={activeImageUrl}
+              tags={['format-fluid', 'plate', selectedRegion]}
+              visibility="private"
+              publicationAuthorized={false}
+              variant="overlay"
+              position="top-right"
+              size="sm"
+              uid={uid}
+            />
 
             {/* Region Selection Mask Overlay */}
             {activeIntent === 'revise_selection' && (

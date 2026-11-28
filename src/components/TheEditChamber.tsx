@@ -55,6 +55,7 @@ import { EvidenceDrawer, EvidenceItem } from './EvidenceDrawer';
 import { EmbedPreviewModal } from './EmbedPreviewModal';
 import { ObjectDossierDrawer } from './ObjectDossierDrawer';
 import { SourceRegistryModal } from './SourceRegistryModal';
+import { DestinationControls } from './DestinationControls';
 import {
   EditObject,
   EditCompilation,
@@ -2115,14 +2116,14 @@ ${activeObjects
                         >
                           <div>
                             {obj.mediaUrl && (
-                              <div className="relative mb-3.5 overflow-hidden rounded-xl border border-nous-border bg-nous-base aspect-4/3">
+                              <div className="group relative mb-3.5 overflow-hidden rounded-xl border border-nous-border bg-nous-base aspect-4/3">
                                 <img
                                   src={obj.mediaUrl}
                                   alt={obj.title}
                                   className="w-full h-full object-cover"
                                 />
                                 <span
-                                  className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded text-[9.5px] font-mono uppercase font-bold tracking-wider backdrop-blur-md shadow-xs ${
+                                  className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[9.5px] font-mono uppercase font-bold tracking-wider backdrop-blur-md shadow-xs ${
                                     obj.verificationStatus === 'verified'
                                       ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40'
                                       : 'bg-zinc-950/80 text-zinc-300 border border-zinc-500/40'
@@ -2130,13 +2131,47 @@ ${activeObjects
                                 >
                                   {obj.verificationStatus.replace('_', ' ')}
                                 </span>
+                                <DestinationControls
+                                  canonicalObjectId={obj.id}
+                                  sourceType="edit"
+                                  sourceChamber="the_edit"
+                                  title={obj.title}
+                                  subtitle={[obj.brandOrMaker, obj.category].filter(Boolean).join(' · ')}
+                                  summary={obj.materials || obj.notes || ''}
+                                  imageUrl={obj.mediaUrl}
+                                  tags={[obj.category, obj.brandOrMaker, obj.verificationStatus].filter(Boolean) as string[]}
+                                  visibility="private"
+                                  publicationAuthorized={false}
+                                  variant="overlay"
+                                  position="top-right"
+                                  size="sm"
+                                  uid={uid}
+                                />
                               </div>
                             )}
 
                             <div className="space-y-1">
                               <div className="flex items-center justify-between gap-2 text-xs font-mono text-nous-subtle">
                                 <span>{obj.brandOrMaker}</span>
-                                <span>{obj.category}</span>
+                                <div className="flex items-center gap-2">
+                                  <span>{obj.category}</span>
+                                  {!obj.mediaUrl && (
+                                    <DestinationControls
+                                      canonicalObjectId={obj.id}
+                                      sourceType="edit"
+                                      sourceChamber="the_edit"
+                                      title={obj.title}
+                                      subtitle={[obj.brandOrMaker, obj.category].filter(Boolean).join(' · ')}
+                                      summary={obj.materials || obj.notes || ''}
+                                      tags={[obj.category, obj.brandOrMaker].filter(Boolean) as string[]}
+                                      visibility="private"
+                                      publicationAuthorized={false}
+                                      variant="inline"
+                                      size="sm"
+                                      uid={uid}
+                                    />
+                                  )}
+                                </div>
                               </div>
                               <h3 className="font-serif italic text-xl text-nous-text font-medium">
                                 {obj.title}

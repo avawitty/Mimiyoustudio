@@ -52,6 +52,7 @@ import {
   exportImageSourceAsPngBlob,
   sanitizePngFilename,
 } from '../utils/pngExportEngine';
+import { DestinationControls } from './DestinationControls';
 
 interface VisualizerProps {
   prompt: string;
@@ -482,6 +483,17 @@ export const Visualizer: React.FC<VisualizerProps> = ({
     }
   };
 
+  const canonicalPlateId = useMemo(() => {
+    if (zineId) {
+      return `${zineId}::plate_${plateNumber !== undefined ? plateNumber : 'cover'}`;
+    }
+    const slug = (plateHeadline || prompt || 'plate')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .slice(0, 36);
+    return `studio_visual_${slug || 'plate'}`;
+  }, [zineId, plateNumber, plateHeadline, prompt]);
+
   const [isExportingPng, setIsExportingPng] = useState(false);
   const plateImgRef = useRef<HTMLImageElement | null>(null);
 
@@ -601,6 +613,39 @@ export const Visualizer: React.FC<VisualizerProps> = ({
               />
             )}
 
+            {/* Restrained Universal Pocket (♡/♥) & Open Desk (♧/♣) Plate Overlay */}
+            {(imageSrc || videoUrl) && (
+              <DestinationControls
+                canonicalObjectId={canonicalPlateId}
+                sourceType={zineId ? 'previous_zine' : 'pocket_item'}
+                sourceChamber={zineId ? 'proscenium' : 'studio'}
+                title={
+                  plateHeadline ||
+                  (plateNumber !== undefined
+                    ? `${zineTitle || 'Edition'} · Plate ${String(plateNumber).padStart(2, '0')}`
+                    : zineTitle || 'Generated Visual Plate')
+                }
+                subtitle={zineTitle ? `${zineTitle}${zineTone ? ` · ${zineTone}` : ''}` : prompt.slice(0, 96)}
+                summary={prompt}
+                imageUrl={imageSrc || undefined}
+                tags={[
+                  zineTone || '',
+                  plateLayout || '',
+                  effectiveResolution.treatment?.name || '',
+                ].filter(Boolean)}
+                editionId={zineId}
+                editionTitle={zineTitle}
+                plateNumber={plateNumber}
+                visibility="private"
+                publicationAuthorized={false}
+                variant="overlay"
+                position="top-right"
+                size="sm"
+                uid={uid}
+                onStateChange={(state) => setIsSaved(state.inPocket)}
+              />
+            )}
+
             {(isLoading || isVideoLoading) && (
               <div className="absolute inset-0 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center gap-3 text-white z-20">
                 <Loader2 size={24} className="animate-spin" />
@@ -615,17 +660,6 @@ export const Visualizer: React.FC<VisualizerProps> = ({
               <span className="px-2 py-0.5 rounded-full bg-white text-black font-mono text-[9px] font-bold">
                 {size}
               </span>
-
-              <button
-                type="button"
-                onClick={handleSaveToPocket}
-                disabled={isSaving || isSaved}
-                title="Bookmark Plate to The Pocket"
-                aria-label="Bookmark Plate to The Pocket"
-                className="hover:text-amber-300 transition-colors cursor-pointer"
-              >
-                {isSaved ? <Check size={14} className="text-emerald-400" /> : <Bookmark size={14} />}
-              </button>
 
               <button
                 type="button"

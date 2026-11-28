@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { ZineMetadata } from '../types';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
-import { Bookmark, Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building } from 'lucide-react';
-import { addToPocket } from '../services/firebase';
+import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building } from 'lucide-react';
 import { buildCanonicalZineUrl } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
+import { DestinationControls } from './DestinationControls';
 
 interface PublicationCardProps {
   zine: ZineMetadata;
@@ -21,7 +21,6 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
 }) => {
   const { user } = useUser();
   const uid = user?.uid || 'ghost_user';
-  const [isSaved, setIsSaved] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [likesCount, setLikesCount] = useState(zine.likes || 12);
   const [hasLiked, setHasLiked] = useState(false);
@@ -31,20 +30,20 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
     zine.content?.pages?.[0]?.originalMediaUrl ||
     createEditorialSvgDataUri(zine.title || 'Untitled Publication', zine.tone || 'Editorial');
 
-  const handleSaveToPocket = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (isSaved) return;
-    try {
-      await addToPocket(uid, 'zine_card', {
-        zineId: zine.id,
-        zineTitle: zine.title,
-        imageUrl: coverUrl,
-        zineTone: zine.tone,
-      });
-      setIsSaved(true);
-    } catch {
-      setIsSaved(true);
-    }
+  const destinationMetadata = {
+    canonicalObjectId: zine.id,
+    sourceType: 'previous_zine' as const,
+    sourceChamber: 'proscenium' as const,
+    title: zine.title || 'Untitled Publication',
+    subtitle: zine.tone ? `${zine.tone} · @${zine.userHandle || 'curator'}` : `@${zine.userHandle || 'curator'}`,
+    summary: zine.content?.oracular_mirror || zine.content?.tombstone?.accession_note || '',
+    imageUrl: coverUrl,
+    tags: [zine.tone || '', zine.visualAnchor || '', audience].filter(Boolean),
+    editionId: zine.id,
+    editionTitle: zine.title,
+    visibility: audience === 'proscenium' ? ('public' as const) : ('private' as const),
+    publicationAuthorized: audience === 'proscenium',
+    uid,
   };
 
   const handleShareLink = (e: React.MouseEvent) => {
@@ -97,6 +96,12 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                 FEATURED MONOGRAPH
               </span>
             </div>
+            <DestinationControls
+              {...destinationMetadata}
+              variant="overlay"
+              position="top-right"
+              size="md"
+            />
           </div>
 
           {/* Editorial Monograph Details */}
@@ -154,18 +159,12 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                   <span className="tabular-nums">{likesCount}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleSaveToPocket}
-                  className={`p-2 rounded-full border transition-colors ${
-                    isSaved
-                      ? 'border-emerald-500 bg-emerald-500/20 text-emerald-400'
-                      : 'border-white/15 bg-white/5 text-zinc-300 hover:border-white/30 hover:text-white'
-                  }`}
-                  title={isSaved ? 'Saved to Pocket' : 'Save to Pocket'}
-                >
-                  {isSaved ? <Check size={14} /> : <Bookmark size={14} />}
-                </button>
+                <DestinationControls
+                  {...destinationMetadata}
+                  variant="inline"
+                  surfaceTone="dark"
+                  size="sm"
+                />
 
                 <button
                   type="button"
@@ -213,6 +212,12 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               {audienceBadge.label}
             </span>
           </div>
+          <DestinationControls
+            {...destinationMetadata}
+            variant="overlay"
+            position="top-right"
+            size="sm"
+          />
           <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-[10px] font-mono text-zinc-100">
             <span>@{zine.userHandle || 'curator'}</span>
             <span className="tabular-nums">{zine.content?.pages?.length || 4}p</span>
@@ -243,15 +248,12 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleSaveToPocket}
-            aria-label={isSaved ? 'Saved to Pocket' : 'Save to Pocket'}
-            className="p-1.5 rounded-full text-zinc-300 hover:text-white transition-colors cursor-pointer"
-            title={isSaved ? 'Saved to Pocket' : 'Save to Pocket'}
-          >
-            {isSaved ? <Check size={14} className="text-emerald-400" /> : <Bookmark size={14} />}
-          </button>
+          <DestinationControls
+            {...destinationMetadata}
+            variant="inline"
+            surfaceTone="dark"
+            size="sm"
+          />
           <button
             type="button"
             onClick={onOpen}

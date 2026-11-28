@@ -28,6 +28,7 @@ import { ChamberInstruments, ChamberContinuityTray } from './ChamberInterior';
 import { describePocketArtifact } from '../utils/interiorContinuity';
 import { AscensionDrawerModal } from './AscensionDrawerModal';
 import { ReferencePassportPanel } from './ReferencePassportPanel';
+import { DestinationControls } from './DestinationControls';
 import {
   AscensionReferenceSelection,
   buildReferencePassport,
@@ -1674,7 +1675,7 @@ export const Pocket: React.FC<{
                         {/* Artifact Media / Editorial Lead */}
                         <div className="space-y-2.5">
                           {item.type === 'image' && (
-                            <div className="aspect-square rounded-2xl overflow-hidden border border-nous-border bg-nous-panel flex items-center justify-center">
+                            <div className="group relative aspect-square rounded-2xl overflow-hidden border border-nous-border bg-nous-panel flex items-center justify-center">
                               {item.content.imageUrl ? (
                                 <img
                                   src={item.content.imageUrl}
@@ -1690,6 +1691,26 @@ export const Pocket: React.FC<{
                                   </span>
                                 </div>
                               )}
+                              <DestinationControls
+                                canonicalObjectId={item.content?.canonicalObjectId || item.id}
+                                sourceType={item.content?.canonicalSourceType || 'pocket_item'}
+                                sourceChamber={(item.content?.sourceChamber as any) || 'pocket'}
+                                title={desc.title}
+                                subtitle={desc.originLabel}
+                                summary={desc.excerpt}
+                                imageUrl={item.content.imageUrl}
+                                tags={item.content?.tags || [item.type]}
+                                editionId={item.content?.editionId || item.content?.zineId}
+                                editionTitle={item.content?.editionTitle || item.content?.zineTitle}
+                                plateNumber={item.content?.plateNumber}
+                                visibility="private"
+                                publicationAuthorized={false}
+                                variant="overlay"
+                                only="open_desk"
+                                position="top-right"
+                                size="sm"
+                                uid={uid}
+                              />
                             </div>
                           )}
 
@@ -1739,6 +1760,26 @@ export const Pocket: React.FC<{
                             >
                               {isInspected ? 'Inspecting' : 'Inspect'}
                             </button>
+
+                            <DestinationControls
+                              canonicalObjectId={item.content?.canonicalObjectId || item.id}
+                              sourceType={item.content?.canonicalSourceType || 'pocket_item'}
+                              sourceChamber={(item.content?.sourceChamber as any) || 'pocket'}
+                              title={desc.title}
+                              subtitle={desc.originLabel}
+                              summary={desc.excerpt}
+                              imageUrl={item.content?.imageUrl}
+                              tags={item.content?.tags || [item.type]}
+                              editionId={item.content?.editionId || item.content?.zineId}
+                              editionTitle={item.content?.editionTitle || item.content?.zineTitle}
+                              plateNumber={item.content?.plateNumber}
+                              visibility="private"
+                              publicationAuthorized={false}
+                              variant="inline"
+                              only="open_desk"
+                              size="sm"
+                              uid={uid}
+                            />
 
                             {desc.canReopenEdition && (
                               <button

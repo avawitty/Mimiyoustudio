@@ -62,6 +62,7 @@ import {
   queueScryLineageForTailor,
 } from '../utils/scryLineageBridge';
 import { describeScryFindingEvidence } from '../utils/interiorContinuity';
+import { DestinationControls } from './DestinationControls';
 import {
   ArrowUpRight,
   BarChart3,
@@ -2090,19 +2091,28 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                             <span>Dismiss / Reject</span>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleSaveFindingToPocket(finding)}
-                            disabled={savedPocketIds[finding.id]}
-                            className="min-h-[40px] py-1.5 px-3 rounded-lg border border-nous-border bg-nous-base hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                          >
-                            {savedPocketIds[finding.id] ? (
-                              <Check size={11} className="text-[#109E6C] shrink-0" />
-                            ) : (
-                              <Bookmark size={11} className="shrink-0" />
-                            )}
-                            <span>{savedPocketIds[finding.id] ? 'In Pocket' : 'Preserve in Pocket'}</span>
-                          </button>
+                          <DestinationControls
+                            canonicalObjectId={finding.id}
+                            sourceType="scry_finding"
+                            sourceChamber="scry"
+                            title={finding.title}
+                            subtitle={[finding.category, finding.creatorOrEra].filter(Boolean).join(' · ')}
+                            summary={finding.relevanceSummary || finding.retrievedEvidence || finding.modelInterpretation}
+                            imageUrl={finding.visualPreviewUrl}
+                            tags={[
+                              finding.category,
+                              ...(finding.matchedZineKeywords?.slice(0, 3) || []),
+                            ].filter(Boolean) as string[]}
+                            visibility="private"
+                            publicationAuthorized={false}
+                            variant="inline"
+                            showLabels
+                            size="md"
+                            uid={uid}
+                            onStateChange={(st) =>
+                              setSavedPocketIds((prev) => ({ ...prev, [finding.id]: st.inPocket }))
+                            }
+                          />
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">

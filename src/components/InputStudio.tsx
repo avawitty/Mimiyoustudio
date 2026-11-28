@@ -114,7 +114,6 @@ import {
   AscensionReferenceSelection,
   getAscensionDrawerSelections,
 } from '../utils/assetTranslation';
-import { buildDefaultWardrobeItems } from '../utils/wardrobeIntelligence';
 import {
   buildDefaultAccessions,
   buildDefaultSemioticTouchpoints,
@@ -216,7 +215,8 @@ import { AnchorsDrawer } from './AnchorsDrawer';
 import { ContextReceiptModal } from './ContextReceiptModal';
 import { StudioReferenceTray } from './StudioReferenceTray';
 import { StudioMaterialReferenceDrawer } from './StudioMaterialReferenceDrawer';
-import { PocketReferencePicker } from './PocketReferencePicker';
+import { PocketReferencePicker, ReferencePickerInitialTab } from './PocketReferencePicker';
+import { DestinationControls, DestinationGlyph, useDestinationRegistry } from './DestinationControls';
 import {
   buildEditAlias,
   buildWardrobeAlias,
@@ -704,6 +704,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
   const [isPreFlightBriefCollapsed, setIsPreFlightBriefCollapsed] = useState(false);
   const [isPocketPickerOpen, setIsPocketPickerOpen] = useState(false);
+  const [referencePickerInitialTab, setReferencePickerInitialTab] =
+    useState<ReferencePickerInitialTab>('open_desk');
+  const { pocketRecords: canonicalPocketRecords, openDeskRecords: canonicalOpenDeskRecords } =
+    useDestinationRegistry(uid);
   const [isReferenceTrayOpen, setIsReferenceTrayOpen] = useState(false);
   const [isPreFlightBriefOpen, setIsPreFlightBriefOpen] = useState(false);
   const [isAnchorsTrayOpen, setIsAnchorsTrayOpen] = useState(false);
@@ -985,15 +989,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     const allSpecimens = getLocalSpecimens(uid);
     const allRecipes = getLocalTreatmentRecipes(uid);
     const allDolls = getLocalDolls(uid);
-    let wardrobeItems = buildDefaultWardrobeItems();
-    try {
-      const savedWardrobe = localStorage.getItem('mimi_wardrobe_items');
-      if (savedWardrobe) {
-        wardrobeItems = JSON.parse(savedWardrobe);
-      } else {
-        localStorage.setItem('mimi_wardrobe_items', JSON.stringify(wardrobeItems));
-      }
-    } catch {}
+    const wardrobeItems = getLocalWardrobeItems(uid);
     setStarTagCatalog(
       buildStarTagCatalog({
         specimens: allSpecimens,
@@ -1607,8 +1603,17 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       aestheticSignature,
       previousZines,
       motifs,
+      destinationRecords: [...canonicalOpenDeskRecords, ...canonicalPocketRecords],
     };
-  }, [uid, wardrobeLibrary, savedEditLibrary, allSpecimens, concordanceRefreshTick]);
+  }, [
+    uid,
+    wardrobeLibrary,
+    savedEditLibrary,
+    allSpecimens,
+    concordanceRefreshTick,
+    canonicalOpenDeskRecords,
+    canonicalPocketRecords,
+  ]);
 
   // Unified Concordance Reference Compilation (Wardrobe + Edit + Darkroom + Scry + Scribe + Signature + Zines + Motifs)
   const compiledConcordance = useMemo(() => {
@@ -4206,15 +4211,54 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 <button
                   type="button"
                   data-testid="quick-access-pocket"
-                  onClick={() => setIsPocketPickerOpen(true)}
+                  onClick={() => {
+                    setReferencePickerInitialTab('pocket');
+                    setIsPocketPickerOpen(true);
+                  }}
+                  title="Pocket (♡) — Retrieve saved personal references"
                   className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
-                    activeReferenceBindings.length > 0
+                    activeReferenceBindings.length > 0 || canonicalPocketRecords.length > 0
                       ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
                       : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
                   }`}
                 >
+                  <DestinationGlyph
+                    kind="pocket"
+                    active={activeReferenceBindings.length > 0 || canonicalPocketRecords.length > 0}
+                    className="text-xs"
+                  />
                   <span>
-                    Pocket{activeReferenceBindings.length > 0 ? ` (${activeReferenceBindings.length})` : ''}
+                    Pocket
+                    {activeReferenceBindings.length > 0
+                      ? ` (${activeReferenceBindings.length})`
+                      : canonicalPocketRecords.length > 0
+                      ? ` (${canonicalPocketRecords.length})`
+                      : ''}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="quick-access-open-desk"
+                  onClick={() => {
+                    setReferencePickerInitialTab('open_desk');
+                    setIsPocketPickerOpen(true);
+                  }}
+                  title="Open Desk (♧) — Activate curated working references for Studio"
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
+                    canonicalOpenDeskRecords.length > 0
+                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
+                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <DestinationGlyph
+                    kind="open_desk"
+                    active={canonicalOpenDeskRecords.length > 0}
+                    className="text-xs"
+                  />
+                  <span>
+                    Open Desk
+                    {canonicalOpenDeskRecords.length > 0 ? ` (${canonicalOpenDeskRecords.length})` : ''}
                   </span>
                 </button>
 
@@ -4542,19 +4586,59 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsPocketPickerOpen(true)}
-                  className="min-h-[42px] px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-panel font-sans text-xs font-medium text-nous-text hover:border-[#109E6C] cursor-pointer whitespace-nowrap flex items-center justify-center"
+                  data-testid="studio-desk-pocket-icon-btn"
+                  onClick={() => {
+                    setReferencePickerInitialTab('pocket');
+                    setIsPocketPickerOpen(true);
+                  }}
+                  title="Pocket (♡) — Browse collected references"
+                  aria-label="Pocket — Browse collected references"
+                  aria-pressed={canonicalPocketRecords.length > 0}
+                  className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border font-sans text-xs font-medium cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 transition-colors ${
+                    canonicalPocketRecords.length > 0 || activeReferenceBindings.length > 0
+                      ? 'border-nous-text/50 bg-nous-panel text-nous-text'
+                      : 'border-nous-border bg-nous-panel text-nous-text hover:border-[#109E6C]'
+                  }`}
                 >
-                  Pocket
+                  <DestinationGlyph
+                    kind="pocket"
+                    active={canonicalPocketRecords.length > 0 || activeReferenceBindings.length > 0}
+                    className="text-base leading-none"
+                  />
+                  {(canonicalPocketRecords.length > 0 || activeReferenceBindings.length > 0) && (
+                    <span className="font-mono text-[10px] tabular-nums opacity-80">
+                      {canonicalPocketRecords.length || activeReferenceBindings.length}
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
+                  data-testid="studio-desk-open-desk-icon-btn"
                   aria-expanded={isMobileDeskOpen}
                   aria-controls="studio-material-desk-panel"
+                  aria-label={
+                    isMobileDeskOpen
+                      ? 'Hide Material Desk'
+                      : 'Open Desk — Active references and material desk'
+                  }
+                  title={isMobileDeskOpen ? 'Hide Desk (♣)' : 'Open Desk (♧)'}
                   onClick={() => setIsMobileDeskOpen((prev) => !prev)}
-                  className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-medium cursor-pointer whitespace-nowrap flex items-center justify-center"
+                  className={`min-h-[42px] px-2.5 py-1.5 rounded-xl font-sans text-xs font-medium cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 transition-colors ${
+                    isMobileDeskOpen || canonicalOpenDeskRecords.length > 0
+                      ? 'bg-nous-text text-nous-base'
+                      : 'bg-nous-text text-nous-base hover:opacity-90'
+                  }`}
                 >
-                  {isMobileDeskOpen ? 'Hide Desk' : 'Open Desk'}
+                  <DestinationGlyph
+                    kind="open_desk"
+                    active={isMobileDeskOpen || canonicalOpenDeskRecords.length > 0}
+                    className="text-base leading-none"
+                  />
+                  {canonicalOpenDeskRecords.length > 0 && (
+                    <span className="font-mono text-[10px] tabular-nums opacity-85">
+                      {canonicalOpenDeskRecords.length}
+                    </span>
+                  )}
                 </button>
               </div>
             </div>
@@ -4868,27 +4952,64 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-4 gap-2">
                     <button
                       type="button"
                       onClick={() => mediaInputRef.current?.click()}
-                      className="py-2 px-2.5 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
+                      className="py-2 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
                     >
                       Upload
                     </button>
                     <button
                       type="button"
                       onClick={handleOpenLinkModal}
-                      className="py-2 px-2.5 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
+                      className="py-2 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
                     >
                       Link
                     </button>
                     <button
                       type="button"
-                      onClick={() => setIsPocketPickerOpen(true)}
-                      className="py-2 px-2.5 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
+                      data-testid="studio-desktop-pocket-icon-btn"
+                      onClick={() => {
+                        setReferencePickerInitialTab('pocket');
+                        setIsPocketPickerOpen(true);
+                      }}
+                      title="Pocket (♡) — Retrieve collected references"
+                      aria-label="Pocket — Retrieve collected references"
+                      className="py-2 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1"
                     >
-                      Pocket
+                      <DestinationGlyph
+                        kind="pocket"
+                        active={canonicalPocketRecords.length > 0}
+                        className="text-sm leading-none"
+                      />
+                      {canonicalPocketRecords.length > 0 && (
+                        <span className="font-mono text-[9.5px] tabular-nums text-nous-subtle">
+                          {canonicalPocketRecords.length}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="studio-desktop-open-desk-icon-btn"
+                      onClick={() => {
+                        setReferencePickerInitialTab('open_desk');
+                        setIsPocketPickerOpen(true);
+                      }}
+                      title="Open Desk (♧) — Active working references for Studio"
+                      aria-label="Open Desk — Active working references for Studio"
+                      className="py-2 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <DestinationGlyph
+                        kind="open_desk"
+                        active={canonicalOpenDeskRecords.length > 0}
+                        className="text-sm leading-none"
+                      />
+                      {canonicalOpenDeskRecords.length > 0 && (
+                        <span className="font-mono text-[9.5px] tabular-nums text-nous-subtle">
+                          {canonicalOpenDeskRecords.length}
+                        </span>
+                      )}
                     </button>
                   </div>
 
@@ -4933,6 +5054,20 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                                 </p>
                               </div>
                             </button>
+                            <DestinationControls
+                              canonicalObjectId={item.id}
+                              sourceType="pocket_item"
+                              sourceChamber="studio"
+                              title={item.name || 'Studio Reference'}
+                              subtitle={item.subjectContext || item.role}
+                              imageUrl={hasPreviewImage ? item.url : undefined}
+                              tags={[item.role, item.type].filter(Boolean) as string[]}
+                              visibility="private"
+                              publicationAuthorized={false}
+                              variant="inline"
+                              size="sm"
+                              uid={uid}
+                            />
                             <button
                               type="button"
                               onClick={() => removeReferenceItem(item.id)}
@@ -5197,13 +5332,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           saveLocalSpecimen(uid, newSpec);
           refreshStarTagCatalog();
         }}
-        wardrobeItems={(() => {
-          try {
-            const saved = localStorage.getItem('mimi_wardrobe_items');
-            if (saved) return JSON.parse(saved) as WardrobeItem[];
-          } catch {}
-          return buildDefaultWardrobeItems();
-        })()}
+        wardrobeItems={getLocalWardrobeItems(uid)}
         cabinetSpecimens={getLocalSpecimens(uid)}
       />
 
@@ -5515,15 +5644,36 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         onCaptureImageFile={(file) => handleFileUpload(file, false)}
       />
 
-      {/* Pocket Reference Picker Modal */}
+      {/* Unified Pocket (♡) & Open Desk (♧) Reference Drawer */}
       <PocketReferencePicker
         isOpen={isPocketPickerOpen}
         onClose={() => setIsPocketPickerOpen(false)}
+        initialTab={referencePickerInitialTab}
+        activeBoundSourceIds={[
+          ...activeReferenceBindings.map((b) => b.sourceObjectId),
+          ...activeConcordanceReferences.map((r) => r.sourceId),
+        ]}
         onBindReference={(binding) => {
           setActiveReferenceBindings((prev) => [
             ...prev.filter((b) => b.sourceObjectId !== binding.sourceObjectId),
             binding,
           ]);
+        }}
+        onBindUniversalReference={(ref) => {
+          setActiveConcordanceReferences((prev) =>
+            prev.some((r) => r.sourceId === ref.sourceId && r.sourceType === ref.sourceType)
+              ? prev
+              : [...prev, ref]
+          );
+          setConcordanceRefreshTick((t) => t + 1);
+        }}
+        onRemoveActiveBinding={(sourceObjectId) => {
+          setActiveReferenceBindings((prev) =>
+            prev.filter((b) => b.sourceObjectId !== sourceObjectId)
+          );
+          setActiveConcordanceReferences((prev) =>
+            prev.filter((r) => r.sourceId !== sourceObjectId)
+          );
         }}
         userId={uid}
       />

@@ -310,11 +310,18 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
   // Load friends, requests, blocked UIDs, digests, and publications
   useEffect(() => {
-    setFriends(getFriendsList(uid));
-    setFriendRequests(getFriendRequests(uid));
-    setBlockedUids(getBlockedUsers(uid));
-    setFriendDigests(getFriendDigests(uid));
-    setMyPublications(getCirculatedPublications());
+    const refreshPublications = () => {
+      setFriends(getFriendsList(uid));
+      setFriendRequests(getFriendRequests(uid));
+      setBlockedUids(getBlockedUsers(uid));
+      setFriendDigests(getFriendDigests(uid));
+      setMyPublications(getCirculatedPublications());
+    };
+    refreshPublications();
+    window.addEventListener('mimi:proscenium-updated', refreshPublications);
+    return () => {
+      window.removeEventListener('mimi:proscenium-updated', refreshPublications);
+    };
   }, [uid]);
 
   const dispatchFriendRequestToHandle = (rawTargetHandle: string) => {

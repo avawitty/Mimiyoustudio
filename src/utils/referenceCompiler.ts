@@ -17,9 +17,9 @@ import {
   getLocalScryFindings,
   getLocalDossier,
   getLocalProfile,
+  getLocalWardrobeItems,
 } from '../services/localArchive';
 import { createEditorialSvgDataUri } from './zineLogic';
-import { OMNI_WARDROBE_DEFAULTS } from './wardrobeDefaults';
 import { compileEditorialFrequency } from './editorialFrequency';
 
 export function toSpecimenHandle(rawTitle: string): string {
@@ -35,92 +35,8 @@ export function toSpecimenHandle(rawTitle: string): string {
     .join('');
 }
 
-const DEFAULT_WARDROBE_FOR_INDEX: WardrobeItem[] = [
-  {
-    id: 'wardrobe_01',
-    title: 'Raw Edge Boiled Wool Duster',
-    category: 'Outerwear',
-    brandOrMaker: 'Atelier Scarpa',
-    status: 'owned',
-    isDemoRecord: true,
-    placeholderStatus: 'omni_default',
-    imageUrl: OMNI_WARDROBE_DEFAULTS.garment_placeholder.svgDataUri,
-    materials: '100% boiled Italian virgin wool',
-    silhouette: 'Oversized, columnar, unpadded shoulder, raw selvage hem',
-    color: 'Charcoal Basalt',
-    wearCount: 16,
-    stylingNotes: 'Best worn over sheer silk shirts or bare collarbone.',
-    provenance: 'Purchased Milan archive study 2025',
-    createdAt: '2026-01-10T00:00:00.000Z',
-    updatedAt: '2026-01-10T00:00:00.000Z',
-  },
-  {
-    id: 'wardrobe_02',
-    title: 'Square-Toe Glove Mule',
-    category: 'Footwear',
-    brandOrMaker: 'The Row Archive',
-    status: 'owned',
-    isDemoRecord: true,
-    placeholderStatus: 'omni_default',
-    imageUrl: OMNI_WARDROBE_DEFAULTS.material_detail.svgDataUri,
-    materials: 'Unlined buttery calfskin leather',
-    silhouette: 'Minimalist glove fit, 15mm stacked wood heel',
-    color: 'Chalk Alabaster',
-    wearCount: 24,
-    stylingNotes: 'Anchor neutral tone to heavy textured dark trousers.',
-    provenance: 'Venice acquisition',
-    createdAt: '2026-01-12T00:00:00.000Z',
-    updatedAt: '2026-01-12T00:00:00.000Z',
-  },
-  {
-    id: 'wardrobe_03',
-    title: 'Shuttle Loom 14oz Denim Kimono Jacket',
-    category: 'Tailoring',
-    brandOrMaker: 'Kapital Archive',
-    status: 'owned',
-    isDemoRecord: true,
-    placeholderStatus: 'omni_default',
-    imageUrl: OMNI_WARDROBE_DEFAULTS.look_composition.svgDataUri,
-    materials: '14oz natural indigo plant-vat selvage denim',
-    silhouette: 'Drop-shoulder wrap closure, sashiko hand stitch reinforcement',
-    color: 'Prussian Indigo',
-    wearCount: 9,
-    stylingNotes: 'Architectural volume; softens with prolonged studio wear.',
-    provenance: 'Okayama denim guild',
-    createdAt: '2026-01-15T00:00:00.000Z',
-    updatedAt: '2026-01-15T00:00:00.000Z',
-  },
-  {
-    id: 'wardrobe_04',
-    title: 'Travertine & Oxidized Brass Signet',
-    category: 'Objects & Accessories',
-    brandOrMaker: 'Sophie Buhai Specimen',
-    status: 'owned',
-    isDemoRecord: true,
-    placeholderStatus: 'omni_default',
-    imageUrl: OMNI_WARDROBE_DEFAULTS.provenance_seal.svgDataUri,
-    materials: 'Raw porous Roman travertine stone, brushed brass shank',
-    silhouette: 'Monolithic rectangular seal',
-    color: 'Warm Ivory / Antique Brass',
-    wearCount: 52,
-    stylingNotes: 'Tactile daily anchor; echoes gallery architecture.',
-    provenance: 'Los Angeles gallery edition',
-    createdAt: '2026-01-18T00:00:00.000Z',
-    updatedAt: '2026-01-18T00:00:00.000Z',
-  },
-];
-
-export function getIndexedWardrobeItems(): WardrobeItem[] {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      const saved = window.localStorage.getItem('mimi_wardrobe_items');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
-  }
-  return DEFAULT_WARDROBE_FOR_INDEX;
+export function getIndexedWardrobeItems(uid?: string): WardrobeItem[] {
+  return getLocalWardrobeItems(uid);
 }
 
 /**
@@ -245,13 +161,54 @@ export function buildUnifiedSpecimenIndex(uid: string = 'ghost_user'): Specimen[
   }
 
   // 4. Wardrobe Items (`wardrobe`)
-  const wardrobeItems = getIndexedWardrobeItems();
+  const wardrobeItems = getIndexedWardrobeItems(uid);
   for (const item of wardrobeItems) {
     if (seenIds.has(item.id)) continue;
     seenIds.add(item.id);
-    const handle = toSpecimenHandle(item.title);
+    const preferredAlias = item.aliases?.[0]?.trim().replace(/^@+/, '');
+    const handle = preferredAlias || toSpecimenHandle(item.title);
     const kind: SpecimenKind =
       item.category === 'Objects & Accessories' ? 'object' : 'garment';
+    const materialDescriptor = (item.materials || item.fiber || '').trim();
+    const ownershipDescriptor =
+      item.status === 'considering' || item.status === 'wishlist'
+        ? 'Ownership: Considering (Thimble).'
+        : `Ownership: ${item.status}.`;
+    const primaryImageUrl = (
+      item.assetDataUrl ||
+      item.images?.find((img) => img.isPrimary)?.url ||
+      item.imageUrl ||
+      ''
+    ).trim();
+    const referenceImages =
+      item.images && item.images.length > 0
+        ? item.images
+            .filter((img) => Boolean(img.url && img.url.trim()))
+            .map((img, idx) => ({
+              id: img.id || `${item.id}_img_${idx}`,
+              url: img.url,
+              caption: img.caption || img.label || item.provenance,
+              isPrimary: Boolean(img.isPrimary ?? idx === 0),
+            }))
+        : primaryImageUrl
+        ? [
+            {
+              id: `${item.id}_img`,
+              url: primaryImageUrl,
+              caption: item.provenance,
+              isPrimary: true,
+            },
+          ]
+        : [];
+    const summaryParts = [
+      item.isDemoRecord ? '[DEMO ARCHIVE RECORD - NON-EVIDENCE]' : '',
+      `${item.brandOrMaker} ${item.title}.`,
+      ownershipDescriptor,
+      materialDescriptor ? `Material: ${materialDescriptor}.` : 'Material: Undocumented (verify).',
+      item.silhouette ? `Silhouette: ${item.silhouette}.` : '',
+      item.stylingNotes || '',
+    ].filter(Boolean);
+
     results.push({
       id: item.id,
       userId: uid,
@@ -259,26 +216,27 @@ export function buildUnifiedSpecimenIndex(uid: string = 'ghost_user'): Specimen[
       displayName: `${item.title} (${item.brandOrMaker})`,
       kind,
       sourceChamber: 'wardrobe',
-      summary: `${item.isDemoRecord ? '[DEMO ARCHIVE RECORD - NON-EVIDENCE] ' : ''}${item.brandOrMaker} ${item.title}. Material: ${item.materials}. Silhouette: ${item.silhouette}. ${item.stylingNotes || ''}`.trim(),
+      summary: summaryParts.join(' ').trim(),
       visualDescriptors: [
         item.title,
-        item.materials,
+        materialDescriptor,
         item.silhouette,
         item.color,
         item.brandOrMaker,
+        ...(item.aestheticTags || []),
       ].filter(Boolean),
-      styleTags: [item.category.toLowerCase(), item.color.toLowerCase(), 'wardrobe'],
+      styleTags: Array.from(
+        new Set([
+          item.category.toLowerCase(),
+          item.color.toLowerCase(),
+          'wardrobe',
+          ...(item.aestheticTags || []).map((t) => t.toLowerCase()),
+        ].filter(Boolean))
+      ),
       palette: ['#1C1917', '#F4F0EA', '#78716C'],
-      referenceImages: [
-        {
-          id: `${item.id}_img`,
-          url: item.imageUrl,
-          caption: item.provenance,
-          isPrimary: true,
-        },
-      ],
-      visibility: 'private',
-      allowInGeneration: true,
+      referenceImages,
+      visibility: item.visibility || 'private',
+      allowInGeneration: item.generationAuthorized ?? true,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
     });

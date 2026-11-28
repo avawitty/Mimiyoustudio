@@ -63,6 +63,7 @@ import {
 import { DossierBentoDashboard } from './DossierBentoDashboard';
 import { DossierJsonLdModal } from './DossierJsonLdModal';
 import { DialecticEvolutionChart } from './DialecticEvolutionChart';
+import { DestinationControls } from './DestinationControls';
 import { UnratifiedLexiconPanel } from './UnratifiedLexiconPanel';
 import {
   Sliders,
@@ -1371,7 +1372,24 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                     )}
                   </div>
 
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <DestinationControls
+                        canonicalObjectId={`signature_dim_${dim.key}`}
+                        sourceType="signature_dimension"
+                        sourceChamber="signature"
+                        title={dim.title}
+                        subtitle={`${dim.aliasToken} · ${dim.approvedCount} approved signals`}
+                        summary={dim.directiveSummary}
+                        tags={[dim.key, dim.aliasToken, 'signature']}
+                        visibility="private"
+                        publicationAuthorized={false}
+                        variant="inline"
+                        showLabels
+                        size="sm"
+                        uid={uid}
+                      />
+                    </div>
                     <button
                       type="button"
                       onClick={() => handleStageSignatureDimension(dim.key)}

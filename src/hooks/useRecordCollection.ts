@@ -2,12 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { fetchAuthoredCollection, importLegacyCollection, legacyAvailable, saveCollectionChanges, type CollectionFamily } from '../services/collectionPersistence';
 import { workspaceRecords } from '../services/workspaceRecords';
 
-export function useRecordCollection<T extends { id: string }>(uid: string, family: CollectionFamily, defaults: () => T[] = () => []) {
+export interface UseRecordCollectionOptions<T extends { id: string }> {
+  migrate?: (
+    uid: string,
+    initial: T[],
+    observed: Map<string, string | null>
+  ) => Promise<{ items: T[]; changed: boolean }>;
+}
+
+export function useRecordCollection<T extends { id: string }>(
+  uid: string,
+  family: CollectionFamily,
+  defaults: () => T[] = () => [],
+  options?: UseRecordCollectionOptions<T>
+) {
   const [items, setItems] = useState<T[]>([]);
   const [readyKey, setReadyKey] = useState('');
   const [error, setError] = useState('');
   const [canImport, setCanImport] = useState(false);
   const latest = useRef(items); latest.current = items;
+  const migrateRef = useRef(options?.migrate);
+  migrateRef.current = options?.migrate;
   const contexts = useRef(new Map<string, { previous: T[]; queue: Promise<unknown>; observed: Map<string, string | null> }>());
   const key = `${uid}:${family}`;
   const ready = readyKey === key;
@@ -27,8 +42,14 @@ export function useRecordCollection<T extends { id: string }>(uid: string, famil
     (async () => {
       const values = await fetchAuthoredCollection<T>(uid, family);
       const records = await workspaceRecords.records(uid, family);
-      const initial = records.length ? records.filter(record => !record.deleted).map(record => record.data as T) : values.length ? values : defaults();
+      let initial = records.length ? records.filter(record => !record.deleted).map(record => record.data as T) : values.length ? values : defaults();
       records.forEach(record => context.observed.set(record.id, record.changeId));
+      if (migrateRef.current) {
+        const result = await migrateRef.current(uid, initial, context.observed);
+        if (result.changed) {
+          initial = result.items;
+        }
+      }
       if (!active) return;
       context.previous = initial; setItems(initial); setCanImport(legacyAvailable(uid, family)); setReadyKey(key);
     })().catch(error => { if (active) setError(error.message); });

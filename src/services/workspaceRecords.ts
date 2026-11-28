@@ -71,7 +71,12 @@ async function applyPocketPatch(uid: string, id: string, patch: Partial<PocketIt
   return items.map(item => item.id === id ? { ...current, ...patch, id, userId: uid } : item);
 }
 export async function fetchCompleteDrafts(uid: string): Promise<WorktableDraft[]> {
-  return workspaceRecords.list<WorktableDraft>(uid, 'worktable', getLocalWorktableDrafts(uid));
+  const records = await workspaceRecords.list<WorktableDraft>(uid, 'worktable', getLocalWorktableDrafts(uid));
+  return records.filter(
+    (item) =>
+      item?.id !== 'mimi_destination_registry_v1' &&
+      item?.id !== 'mimi_migration_wardrobe_curatorial_seed_v1'
+  );
 }
 export async function saveCompleteDraft(uid: string, draft: WorktableDraft): Promise<WorktableDraft[]> {
   await saveWorkspaceRecord(uid, 'worktable', draft);
