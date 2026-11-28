@@ -100,6 +100,175 @@ const getAiClient = (customKey?: string, allowPlatformFallback: boolean = true) 
   return configureServerGeminiClient(customKey, { allowPlatformFallback });
 };
 
+const isCloudflareWorkersAiConfigured = (): boolean =>
+  Boolean(process.env.CLOUDFLARE_ACCOUNT_ID?.trim() && process.env.CLOUDFLARE_API_TOKEN?.trim());
+
+const mapAspectRatioToFluxDimensions = (aspectRatio: string): { width: number; height: number } => {
+  const ratio = String(aspectRatio || "3:4").trim();
+  if (ratio === "1:1") return { width: 768, height: 768 };
+  if (ratio === "4:3") return { width: 1024, height: 768 };
+  if (ratio === "16:9") return { width: 1024, height: 576 };
+  if (ratio === "9:16") return { width: 576, height: 1024 };
+  return { width: 768, height: 1024 }; // default 3:4 portrait plate
+};
+
+const runCloudflareFreeImageGeneration = async (params: {
+  prompt: string;
+  aspectRatio?: string;
+}): Promise<{ imageUrl: string; model: string }> => {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
+  if (!accountId || !apiToken) {
+    throw new Error("Cloudflare Workers AI credentials are not configured.");
+  }
+  const { width, height } = mapAspectRatioToFluxDimensions(params.aspectRatio || "3:4");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const resp = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          prompt: String(params.prompt || "").slice(0, 2000),
+          steps: 4,
+          width,
+          height,
+        }),
+        signal: controller.signal,
+      }
+    );
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => "");
+      throw new Error(`Cloudflare Workers AI HTTP ${resp.status}: ${errText.slice(0, 200)}`);
+    }
+    const contentType = resp.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      const json: any = await resp.json();
+      const base64Img = json?.result?.image;
+      if (!base64Img || typeof base64Img !== "string") {
+        throw new Error("Cloudflare Workers AI returned no image payload.");
+      }
+      return {
+        imageUrl: `data:image/jpeg;base64,${base64Img}`,
+        model: "cloudflare/flux-1-schnell",
+      };
+    }
+    const buf = Buffer.from(await resp.arrayBuffer());
+    const mime = contentType.startsWith("image/") ? contentType.split(";")[0] : "image/jpeg";
+    return {
+      imageUrl: `data:${mime};base64,${buf.toString("base64")}`,
+      model: "cloudflare/flux-1-schnell",
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
+const fetchFreeWikipediaGrounding = async (
+  rawQuery: string,
+  limit: number = 4
+): Promise<{ summary: string; sources: { title: string; uri: string }[] }> => {
+  const cleanQuery = String(rawQuery || "")
+    .replace(/::/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+  if (!cleanQuery) return { summary: "", sources: [] };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
+  try {
+    const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+      cleanQuery
+    )}&srlimit=${Math.max(1, Math.min(6, limit))}&utf8=1&format=json&origin=*`;
+    const resp = await fetch(url, {
+      headers: {
+        "User-Agent": "MimiStudio/1.0 (https://mimi.you)",
+        Accept: "application/json",
+      },
+      signal: controller.signal,
+    });
+    if (!resp.ok) return { summary: "", sources: [] };
+    const data: any = await resp.json();
+    const hits = Array.isArray(data?.query?.search) ? data.query.search : [];
+    const sources: { title: string; uri: string }[] = [];
+    const snippets: string[] = [];
+    for (const hit of hits) {
+      const title = String(hit?.title || "").trim();
+      if (!title) continue;
+      const uri = `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/\s+/g, "_"))}`;
+      const cleanSnippet = String(hit?.snippet || "")
+        .replace(/<[^>]+>/g, "")
+        .replace(/&quot;/g, '"')
+        .replace(/&#039;/g, "'")
+        .replace(/&amp;/g, "&")
+        .replace(/\s+/g, " ")
+        .trim();
+      sources.push({ title: `${title} — Wikipedia`, uri });
+      if (cleanSnippet) {
+        snippets.push(`- ${title}: ${cleanSnippet}`);
+      }
+    }
+    return {
+      summary: snippets.join("\n"),
+      sources,
+    };
+  } catch {
+    return { summary: "", sources: [] };
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
+const isPaidTierContext = (aiCtx?: { authRes?: AiAccessAuthorizationResult }): boolean => {
+  const tier = aiCtx?.authRes?.reservation?.tier;
+  return Boolean(tier && tier !== "free_reader");
+};
+
+const runTieredDeepTextCall = async (params: {
+  ai: GoogleGenAI;
+  aiCtx?: {
+    fundingMode?: AiFundingMode;
+    authRes?: AiAccessAuthorizationResult;
+  };
+  contents: any;
+  config: Record<string, any>;
+}): Promise<{ response: any; modelUsed: string }> => {
+  const isPaid = isPaidTierContext(params.aiCtx);
+  const candidateModels =
+    params.aiCtx?.fundingMode === "byok"
+      ? [isPaid ? "gemini-4-argon" : "gemini-4-hydrogen"]
+      : isPaid
+      ? ["gemini-4-argon", "gemini-4-hydrogen"]
+      : ["gemini-4-hydrogen"];
+
+  let lastErr: any = null;
+  for (const model of candidateModels) {
+    try {
+      const response = await params.ai.models.generateContent({
+        model,
+        contents: params.contents,
+        config: params.config,
+      });
+      return { response, modelUsed: model };
+    } catch (err: any) {
+      lastErr = err;
+      if (params.aiCtx?.fundingMode === "byok") {
+        throw err;
+      }
+      console.warn(
+        `Flagship text model ${model} failed, trying baseline fallback:`,
+        redactSecrets(String(err?.message || err))
+      );
+    }
+  }
+  throw lastErr || new Error("Text generation failed across tiered models.");
+};
+
 const BASE_MIMI_PERSONA = MIMI_MATURE_EDITORIAL_CONSTITUTION;
 
 const stage1ResearchIntelligenceSchema = {
@@ -864,16 +1033,40 @@ export async function createMimiServer({
           req.body?.mode === "deep" ? "deep" : req.body?.mode === "fast" ? "lite" : "standard";
       }
 
+      const callerIsPaidTier = callerContext.entitlement.activeTier !== "free_reader";
       let requestedModel: string | undefined;
       if (endpointKey === "/api/gemini/music") {
         requestedModel =
           req.body?.durationType === "full" ? "lyria-3-pro-preview" : "lyria-3-clip-preview";
-      } else if (endpointKey === "/api/gemini/generate-image") {
+      } else if (
+        endpointKey === "/api/gemini/generate-image" ||
+        endpointKey === "/api/zines/regenerate-image"
+      ) {
         const size = req.body?.size;
-        requestedModel =
-          req.body?.studioQuality || size === "2K" || size === "4K"
-            ? "gemini-3-pro-image"
-            : "gemini-nano-banana-2.1";
+        const hasRefs = Array.isArray(req.body?.referenceImages) && req.body.referenceImages.length > 0;
+        const isHighRes = Boolean(req.body?.studioQuality || size === "2K" || size === "4K");
+        if (callerIsPaidTier) {
+          requestedModel = isHighRes ? "gemini-3-pro-image" : "gemini-nano-banana-2.1";
+        } else {
+          requestedModel =
+            !hasRefs && !isHighRes && fundingMode !== "byok" && isCloudflareWorkersAiConfigured()
+              ? "cloudflare/flux-1-schnell"
+              : "gemini-3.1-flash-lite-image";
+        }
+      } else if (
+        endpointKey === "/api/gemini/edit-image" ||
+        endpointKey === "/api/character/generate-base-doll" ||
+        endpointKey === "/api/character/generate-code-doll"
+      ) {
+        requestedModel = callerIsPaidTier ? "gemini-nano-banana-2.1" : "gemini-3.1-flash-lite-image";
+      } else if (
+        endpointKey === "/api/gemini/darkroom-read" ||
+        endpointKey === "/api/gemini/clinical-audit" ||
+        endpointKey === "/api/gemini/taste-manifesto" ||
+        endpointKey === "/api/gemini/sonic-decouple" ||
+        endpointKey === "/api/edit/generate"
+      ) {
+        requestedModel = callerIsPaidTier ? "gemini-4-argon" : "gemini-4-hydrogen";
       }
 
       const requestedSearchGrounding = Boolean(
@@ -1263,12 +1456,15 @@ export async function createMimiServer({
         Array.isArray(mediaFiles) ? mediaFiles : []
       );
       const useLite = compositionMode === "lite";
-      const useArgon = Boolean(
+      const useDeepThinking = Boolean(
         compositionMode === "deep" || options.deepThinking
       );
+      const isPaidTier = isPaidTierContext(aiCtx);
+      // Paid tiers (corps/atelier/patron) unlock flagship gemini-4-argon for Deep mode with automatic fallback to gemini-4-hydrogen -> gemini-3.1-flash-lite.
+      // Baseline tier (free_reader) runs on free-tier gemini-4-hydrogen & gemini-3.1-flash-lite.
       const primaryModel = useLite
         ? "gemini-3.1-flash-lite"
-        : useArgon
+        : useDeepThinking && isPaidTier
         ? "gemini-4-argon"
         : "gemini-4-hydrogen";
 
@@ -1547,6 +1743,21 @@ Summarize documented facts, dates, named actors/institutions, and points of scho
             console.log("Search grounding lookup skipped due to depleted prepayment credits (402). Falling back locally.");
           }
         }
+        if (groundingSources.length === 0) {
+          const wiki = await fetchFreeWikipediaGrounding(preAgenda.cleanInquiry, 4);
+          if (wiki.sources.length > 0) {
+            groundingSources.push(
+              ...wiki.sources.map((s) => ({
+                title: s.title,
+                uri: s.uri,
+                method: "search_grounding" as const,
+              }))
+            );
+            if (!groundedSummaryText && wiki.summary) {
+              groundedSummaryText = wiki.summary;
+            }
+          }
+        }
       }
 
       const stage1Input = {
@@ -1665,13 +1876,13 @@ ${biosemioticsBlock}
           };
           if (!candidateModel.startsWith("gemini-4-")) {
             callConfig.temperature = 0.78;
-          } else if (candidateModel === "gemini-4-hydrogen") {
-            callConfig.thinkingConfig = {
-              thinkingLevel: ThinkingLevel.LOW,
-            };
           } else if (candidateModel === "gemini-4-argon") {
             callConfig.thinkingConfig = {
               thinkingLevel: ThinkingLevel.HIGH,
+            };
+          } else if (candidateModel === "gemini-4-hydrogen") {
+            callConfig.thinkingConfig = {
+              thinkingLevel: useDeepThinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
             };
           }
           response = await ai.models.generateContent({
@@ -2248,7 +2459,7 @@ Analyze all provided visual specimens and curatorial justifications, and return 
       }
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
         contents: [{ parts }],
         config: {
           systemInstruction: BASE_MIMI_PERSONA,
@@ -2473,7 +2684,7 @@ Return a JSON object conforming to:
 - manifestText: A short 8-line formatted monospace ASCII brand manifest summary.`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
         contents: prompt,
         config: {
           systemInstruction: BASE_MIMI_PERSONA,
@@ -2502,7 +2713,7 @@ Return a JSON object conforming to:
         },
       });
 
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.8-flash" });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-hydrogen" });
       const parsed = JSON.parse(response.text || "{}");
       res.json({
         compiledAt: Date.now(),
@@ -3140,8 +3351,9 @@ Return JSON with:
 2. "tacticalManual": A numbered 4-point Tactical Aesthetic Manual analyzing its pacing, lighting/sonic frequencies, structural motif, and production directive.`,
       });
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-argon",
+      const { response, modelUsed } = await runTieredDeepTextCall({
+        ai,
+        aiCtx,
         contents: { parts },
         config: {
           systemInstruction: BASE_MIMI_PERSONA,
@@ -3159,7 +3371,7 @@ Return JSON with:
           },
         },
       });
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-argon" });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: modelUsed });
       res.json(JSON.parse(response.text || "{}"));
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
@@ -3209,7 +3421,7 @@ CORPUS:
 ${corpusContext}`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
         contents: prompt,
         config: {
           responseMimeType: "application/json",
@@ -3300,7 +3512,7 @@ ${corpusContext}`;
         },
       });
 
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.8-flash" });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-hydrogen" });
       const parsed = JSON.parse(response.text?.trim() || "{}");
       res.json(parsed);
     } catch (error: any) {
@@ -3383,13 +3595,55 @@ ${corpusContext}`;
       return { ok: false as const, prepared };
     }
 
-    const preferredModel =
-      studioQuality || size === "2K" || size === "4K"
+    const isPaidTier = isPaidTierContext(params.aiCtx);
+    const isHighResUpgrade = Boolean(studioQuality || size === "2K" || size === "4K");
+    const canUseCloudflarePrimary =
+      !isPaidTier &&
+      !hasRefs &&
+      !isHighResUpgrade &&
+      params.aiCtx?.fundingMode !== "byok" &&
+      isCloudflareWorkersAiConfigured();
+
+    let cfAttempted = false;
+    if (canUseCloudflarePrimary) {
+      cfAttempted = true;
+      try {
+        const cfResult = await runCloudflareFreeImageGeneration({
+          prompt: params.prompt,
+          aspectRatio,
+        });
+        params.aiCtx?.finalize("completed", {
+          model: cfResult.model,
+        });
+        return {
+          ok: true as const,
+          imageUrl: cfResult.imageUrl,
+          model: cfResult.model,
+          prepared,
+        };
+      } catch (cfErr: any) {
+        console.warn(
+          "Cloudflare Workers AI free image route failed, falling back to Gemini:",
+          redactSecrets(String(cfErr?.message || cfErr))
+        );
+      }
+    }
+
+    // Paid tiers (corps/atelier/patron): flagship Gemini Pro Image (Studio/2K/4K) or Nano Banana 2.1 primary, with automatic baseline fallback to gemini-3.1-flash-lite-image -> Cloudflare.
+    // Baseline tier (free_reader): lowest-cost gemini-3.1-flash-lite-image primary (with Studio/2K/4K upgrade honored on BYOK).
+    const preferredModel = isPaidTier
+      ? isHighResUpgrade
         ? "gemini-3-pro-image"
-        : "gemini-nano-banana-2.1";
+        : "gemini-nano-banana-2.1"
+      : isHighResUpgrade && params.aiCtx?.fundingMode === "byok"
+      ? "gemini-3-pro-image"
+      : "gemini-3.1-flash-lite-image";
+
     const imageModels =
       params.aiCtx?.fundingMode === "byok"
         ? [preferredModel]
+        : isPaidTier
+        ? Array.from(new Set([preferredModel, "gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"]))
         : Array.from(new Set([preferredModel, "gemini-3.1-flash-lite-image"]));
 
     let lastErr: any = null;
@@ -3438,6 +3692,27 @@ ${corpusContext}`;
         );
       }
     }
+
+    if (!cfAttempted && !hasRefs && params.aiCtx?.fundingMode !== "byok" && isCloudflareWorkersAiConfigured()) {
+      try {
+        const cfResult = await runCloudflareFreeImageGeneration({
+          prompt: params.prompt,
+          aspectRatio,
+        });
+        params.aiCtx?.finalize("completed", {
+          model: cfResult.model,
+        });
+        return {
+          ok: true as const,
+          imageUrl: cfResult.imageUrl,
+          model: cfResult.model,
+          prepared,
+        };
+      } catch (cfFallbackErr: any) {
+        lastErr = cfFallbackErr;
+      }
+    }
+
     throw lastErr || new Error("No image returned from model.");
   };
 
@@ -3510,7 +3785,7 @@ ${corpusContext}`;
     return trimmed;
   };
 
-  // Adapter: Nano Banana image editing with primary gemini-nano-banana-2.1 + safe fallback
+  // Adapter: Tiered Nano Banana image editing (Paid tiers: gemini-nano-banana-2.1 -> gemini-3.1-flash-lite-image; Baseline: gemini-3.1-flash-lite-image)
   const editImageWithNanoBananaAdapter = async (params: {
     base64Image: string;
     prompt: string;
@@ -3518,19 +3793,22 @@ ${corpusContext}`;
     preferredModel?: "gemini-nano-banana-2.1" | "gemini-3.1-flash-lite-image";
     customApiKey?: string;
     fundingMode?: AiFundingMode;
+    isPaidTier?: boolean;
   }): Promise<{ imageUrl: string; model: string; latencyMs: number; usageMetadata?: UsageMetadataLike }> => {
     const startedAt = Date.now();
     const fundingMode = params.fundingMode || (params.customApiKey ? "byok" : "managed");
     const ai = resolveAiClient(params.customApiKey, fundingMode);
     const { data: cleanData, mimeType } = resolveImageInputToInlineData(params.base64Image);
+    const defaultPrimary = params.isPaidTier ? "gemini-nano-banana-2.1" : "gemini-3.1-flash-lite-image";
+    const defaultFallback = params.isPaidTier ? "gemini-3.1-flash-lite-image" : "gemini-nano-banana-2.1";
 
     const candidateModels =
       fundingMode === "byok"
-        ? [params.preferredModel || "gemini-nano-banana-2.1"]
+        ? [params.preferredModel || defaultPrimary]
         : Array.from(
             new Set([
-              params.preferredModel || "gemini-nano-banana-2.1",
-              "gemini-3.1-flash-lite-image",
+              params.preferredModel || defaultPrimary,
+              defaultFallback,
             ])
           );
 
@@ -3581,8 +3859,12 @@ ${corpusContext}`;
         lastErr = err;
         const msg = String(err?.message || "");
         const status = err?.status || err?.code;
-        // Stop immediately on billing/quota or auth errors so we don't mask real errors
-        if (status === 402 || status === 401 || status === 403 || /402|RESOURCE_EXHAUSTED|prepayment credits|API_KEY_INVALID/i.test(msg)) {
+        // Stop immediately on auth errors or BYOK rejections; allow managed paid calls to fall back to baseline model
+        if (
+          fundingMode === "byok" ||
+          status === 401 ||
+          /API_KEY_INVALID/i.test(msg)
+        ) {
           throw err;
         }
       }
@@ -3590,7 +3872,7 @@ ${corpusContext}`;
     throw lastErr || new Error("Image editing failed across Nano Banana models.");
   };
 
-  // 6. Edit Image (Nano Banana Adapter: gemini-nano-banana-2.1 -> gemini-3.1-flash-lite-image)
+  // 6. Edit Image (Tiered Nano Banana Adapter)
   app.post("/api/gemini/edit-image", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
     try {
@@ -3609,6 +3891,7 @@ ${corpusContext}`;
         preferredModel,
         customApiKey: aiCtx?.customKey,
         fundingMode: aiCtx?.fundingMode || "managed",
+        isPaidTier: isPaidTierContext(aiCtx),
       });
       aiCtx?.finalize("completed", { usageMetadata: result.usageMetadata, model: result.model });
       const { usageMetadata: _ignoredUsage, ...publicResult } = result;
@@ -3676,7 +3959,10 @@ ${corpusContext}`;
       parts.push({ text: promptText });
 
       let lastGenError: any = null;
-      for (const candidateModel of ["gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"] as const) {
+      const dollModels = isPaidTierContext(aiCtx)
+        ? (["gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"] as const)
+        : (["gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1"] as const);
+      for (const candidateModel of dollModels) {
         try {
           const response = await ai.models.generateContent({
             model: candidateModel,
@@ -3795,7 +4081,10 @@ ${corpusContext}`;
       parts.push({ text: promptText });
 
       let lastGenError: any = null;
-      for (const candidateModel of ["gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"] as const) {
+      const codeDollModels = isPaidTierContext(aiCtx)
+        ? (["gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"] as const)
+        : (["gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1"] as const);
+      for (const candidateModel of codeDollModels) {
         try {
           const response = await ai.models.generateContent({
             model: candidateModel,
@@ -4127,47 +4416,72 @@ ${corpusContext}`;
     }
   });
 
-  // 10. Multi-Turn Curatorial Chatbot (gemini-4-argon, gemini-3.8-flash, gemini-3.1-flash-lite)
+  // 10. Multi-Turn Curatorial Chatbot (Tiered: Paid Deep -> gemini-4-argon -> gemini-4-hydrogen; Baseline -> gemini-4-hydrogen / gemini-3.1-flash-lite)
   app.post("/api/gemini/chat", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
     try {
       const { messages = [], mode = "general", useSearch = false, useMaps = false } = req.body;
       const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const isPaidTier = isPaidTierContext(aiCtx);
 
-      const model =
-        mode === "deep"
-          ? "gemini-4-argon"
-          : mode === "fast"
-          ? "gemini-3.1-flash-lite"
-          : "gemini-3.8-flash";
-
-      const config: any = {
-        systemInstruction: `${BASE_MIMI_PERSONA}\nYou are conversing with the user inside the Mimi Curatorial Salon. Offer sharp, poetic, architecturally grounded editorial insight, layout direction, and cultural critique.`,
-      };
-
-      if (mode === "deep") {
-        config.thinkingConfig = {
-          thinkingLevel: ThinkingLevel.HIGH,
-        };
-      }
+      const candidateModels =
+        mode === "fast"
+          ? ["gemini-3.1-flash-lite"]
+          : mode === "deep"
+          ? aiCtx?.fundingMode === "byok"
+            ? [isPaidTier ? "gemini-4-argon" : "gemini-4-hydrogen"]
+            : isPaidTier
+            ? ["gemini-4-argon", "gemini-4-hydrogen"]
+            : ["gemini-4-hydrogen"]
+          : aiCtx?.fundingMode === "byok"
+          ? ["gemini-4-hydrogen"]
+          : ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
 
       const searchDisabled = Boolean(aiCtx?.authRes?.downgrades?.searchGroundingDisabled);
-      if (useMaps && !searchDisabled && model === "gemini-3.8-flash") {
-        config.tools = [{ googleMaps: {} }];
-      } else if (useSearch && !searchDisabled && model === "gemini-3.8-flash") {
-        config.tools = [{ googleSearch: {} }];
-      }
-
       const formattedContents = messages.map((m: any) => ({
         role: m.role === "model" ? "model" : "user",
         parts: [{ text: m.text }],
       }));
 
-      const response = await ai.models.generateContent({
-        model,
-        contents: formattedContents,
-        config,
-      });
+      let response: any = null;
+      let modelUsed = candidateModels[0];
+      let lastChatErr: any = null;
+      for (const candidateModel of candidateModels) {
+        try {
+          const config: any = {
+            systemInstruction: `${BASE_MIMI_PERSONA}\nYou are conversing with the user inside the Mimi Curatorial Salon. Offer sharp, poetic, architecturally grounded editorial insight, layout direction, and cultural critique.`,
+          };
+          if (mode === "deep" && candidateModel.startsWith("gemini-4-")) {
+            config.thinkingConfig = {
+              thinkingLevel: ThinkingLevel.HIGH,
+            };
+          }
+          if (useMaps && !searchDisabled && candidateModel.startsWith("gemini-4-")) {
+            config.tools = [{ googleMaps: {} }];
+          } else if (useSearch && !searchDisabled && candidateModel.startsWith("gemini-4-")) {
+            config.tools = [{ googleSearch: {} }];
+          }
+          response = await ai.models.generateContent({
+            model: candidateModel,
+            contents: formattedContents,
+            config,
+          });
+          modelUsed = candidateModel;
+          break;
+        } catch (chatErr: any) {
+          lastChatErr = chatErr;
+          if (aiCtx?.fundingMode === "byok") {
+            throw chatErr;
+          }
+          console.warn(
+            `Chat model ${candidateModel} failed, trying fallback:`,
+            redactSecrets(String(chatErr?.message || chatErr))
+          );
+        }
+      }
+      if (!response) {
+        throw lastChatErr || new Error("Salon dialogue interrupted.");
+      }
 
       const groundingSources: { title: string; uri: string }[] = [];
       const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
@@ -4189,12 +4503,12 @@ ${corpusContext}`;
         usageMetadata: (response as any).usageMetadata
           ? { ...(response as any).usageMetadata, groundingSearchCount: groundingSources.length }
           : undefined,
-        model,
+        model: modelUsed,
       });
 
       res.json({
         reply: response.text || "",
-        model,
+        model: modelUsed,
         groundingSources,
       });
     } catch (error: any) {
@@ -4722,7 +5036,7 @@ Summarize concrete factual evidence from verified sources only. Include publishe
     }
   });
 
-  // 12. Obsidian Mirror Omen (gemini-3.8-flash + gemini-nano-banana-2.1)
+  // 12. Obsidian Mirror Omen (Free-tier gemini-4-hydrogen + optional Cloudflare / gemini-3.1-flash-lite-image)
   app.post("/api/gemini/omen", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
     try {
@@ -4730,7 +5044,7 @@ Summarize concrete factual evidence from verified sources only. Include publishe
       const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
 
       const textResp = await ai.models.generateContent({
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
         contents: `Clique Context: [${titles.join(", ")}]. User Taste: ${inspirations}.
 Generate:
 1. A single, incisive, culturally and historically literate Omen (12 words max) that reframes contemporary nostalgia versus structural restraint.
@@ -4752,27 +5066,52 @@ Generate:
       const data = JSON.parse(textResp.text || '{"omen":"Silence is the final architecture.","dissonance":42}');
 
       let manifestationUrl: string | null = null;
+      const omenImagePrompt = `A circular obsidian mirror reflection of this omen: "${data.omen}". High-fashion abstract macro photography, minimalist, subtle studio rim lighting, film grain, muted palette: ${palette.join(", ") || "stone and ink"}. Texture of black silk and volcanic glass.`;
+      const isPaidOmenTier = isPaidTierContext(aiCtx);
       try {
-        const imgResp = await ai.models.generateContent({
-          model: "gemini-nano-banana-2.1",
-          contents: {
-            parts: [
-              {
-                text: `A circular obsidian mirror reflection of this omen: "${data.omen}". High-fashion abstract macro photography, minimalist, subtle studio rim lighting, film grain, muted palette: ${palette.join(", ") || "stone and ink"}. Texture of black silk and volcanic glass.`,
-              },
-            ],
-          },
-          config: {
-            imageConfig: {
+        if (!isPaidOmenTier && aiCtx?.fundingMode !== "byok" && isCloudflareWorkersAiConfigured()) {
+          const cf = await runCloudflareFreeImageGeneration({
+            prompt: omenImagePrompt,
+            aspectRatio: "1:1",
+          });
+          manifestationUrl = cf.imageUrl;
+        } else {
+          const omenImgModels = isPaidOmenTier
+            ? (["gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"] as const)
+            : (["gemini-3.1-flash-lite-image"] as const);
+          for (const omenImgModel of omenImgModels) {
+            try {
+              const imgResp = await ai.models.generateContent({
+                model: omenImgModel,
+                contents: {
+                  parts: [{ text: omenImagePrompt }],
+                },
+                config: {
+                  imageConfig:
+                    omenImgModel === "gemini-3.1-flash-lite-image"
+                      ? { aspectRatio: "1:1" }
+                      : { aspectRatio: "1:1", imageSize: "1K" },
+                },
+              });
+              for (const part of imgResp.candidates?.[0]?.content?.parts || []) {
+                if (part.inlineData?.data) {
+                  manifestationUrl = `data:${part.inlineData.mimeType || "image/png"};base64,${part.inlineData.data}`;
+                  break;
+                }
+              }
+              if (manifestationUrl) break;
+            } catch (omenModelErr: any) {
+              if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(omenModelErr)) {
+                throw omenModelErr;
+              }
+            }
+          }
+          if (!manifestationUrl && aiCtx?.fundingMode !== "byok" && isCloudflareWorkersAiConfigured()) {
+            const cf = await runCloudflareFreeImageGeneration({
+              prompt: omenImagePrompt,
               aspectRatio: "1:1",
-              imageSize: "1K",
-            },
-          },
-        });
-        for (const part of imgResp.candidates?.[0]?.content?.parts || []) {
-          if (part.inlineData?.data) {
-            manifestationUrl = `data:${part.inlineData.mimeType || "image/png"};base64,${part.inlineData.data}`;
-            break;
+            });
+            manifestationUrl = cf.imageUrl;
           }
         }
       } catch (imgErr: any) {
@@ -4782,7 +5121,7 @@ Generate:
         console.warn("Obsidian image generation fallback:", redactSecrets(String(imgErr?.message || "")));
       }
 
-      aiCtx?.finalize("completed", { usageMetadata: (textResp as any).usageMetadata, model: "gemini-3.8-flash" });
+      aiCtx?.finalize("completed", { usageMetadata: (textResp as any).usageMetadata, model: "gemini-4-hydrogen" });
       res.json({
         omen: data.omen || "Silence is the final architecture.",
         dissonance: typeof data.dissonance === "number" ? data.dissonance : 42,
@@ -4810,8 +5149,9 @@ Generate:
       const summary = items
         .map((i: any) => `[${i.type}] ${i.content?.zineTitle || i.content?.prompt || i.content?.omenText || ""}`)
         .join("; ");
-      const response = await ai.models.generateContent({
-        model: "gemini-4-argon",
+      const { response, modelUsed } = await runTieredDeepTextCall({
+        ai,
+        aiCtx,
         contents: `Synthesize a 3-sentence curatorial Taste Manifesto and detect the subject's primary archetype based on their saved Pocket artifacts: ${summary || "Monochrome fragments, brutalist concrete, quiet omens"}.`,
         config: {
           systemInstruction: BASE_MIMI_PERSONA,
@@ -4820,7 +5160,7 @@ Generate:
           },
         },
       });
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-argon" });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: modelUsed });
       res.json({ manifesto: response.text || "" });
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
@@ -4859,8 +5199,9 @@ Generate:
         ? `\nCurator Focus Directive: "${String(curatorFocusPrompt).trim()}"`
         : "";
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-argon",
+      const { response, modelUsed } = await runTieredDeepTextCall({
+        ai,
+        aiCtx,
         contents: `Perform a multimodal Clinical Aesthetic Audit on the subject's Pocket collection:
 Scope: ${scopeDesc}
 Analytical Lens: ${activeLensDirective}${focusLine}
@@ -4923,7 +5264,7 @@ MANDATE:
           },
         },
       });
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-argon" });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: modelUsed });
       res.json(JSON.parse(response.text || "{}"));
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
@@ -4990,7 +5331,16 @@ MANDATE:
           if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(gErr)) {
             throw gErr;
           }
-          // Grounding search quiet fallback — proceed with structured model synthesis
+          // Grounding search quiet fallback — try zero-cost Wikipedia search next
+        }
+      }
+      if (webSources.length === 0) {
+        const wiki = await fetchFreeWikipediaGrounding(String(query || ""), 4);
+        if (wiki.sources.length > 0) {
+          webSources = wiki.sources;
+          if (!groundedContext && wiki.summary) {
+            groundedContext = wiki.summary;
+          }
         }
       }
 
@@ -5303,8 +5653,9 @@ CRITICAL TRANSFERABLE TREATMENT RULE:
    - "editableRecipe": photographicOperations (type, value, label), generativeDirective, negativeDirective, preservationRules, suggestedName (e.g. "Vapor Monolith"), suggestedMode ("photographic"|"generative"|"hybrid").`,
       });
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-argon",
+      const { response, modelUsed } = await runTieredDeepTextCall({
+        ai,
+        aiCtx,
         contents: { parts },
         config: {
           systemInstruction: BASE_MIMI_PERSONA,
@@ -5438,7 +5789,7 @@ CRITICAL TRANSFERABLE TREATMENT RULE:
         },
       });
 
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-argon" });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: modelUsed });
       res.json(JSON.parse(response.text || "{}"));
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
@@ -5633,7 +5984,7 @@ Evaluate visual coherence across lighting, contrast, color temperature, saturati
         : `Personalization is DISABLED. Generate a contemplative studio-wide editorial reading grounded in museum architecture and print craft without referencing personal history.`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
         contents: `${contextText}
 Generate a 5-part structured Obsidian Mirror reading:
 1. todaysMotif (title, summary, attributedTo)
@@ -5692,7 +6043,7 @@ Generate a 5-part structured Obsidian Mirror reading:
         },
       });
 
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.8-flash" });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-hydrogen" });
       res.json(JSON.parse(response.text || "{}"));
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
@@ -5830,8 +6181,9 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
    - affiliateDisclosure: clear disclosure if applicable (e.g., "Independent review. No commercial endorsement.")
    - sourceUrl: external link if provided or valid placeholder`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-argon",
+      const { response, modelUsed } = await runTieredDeepTextCall({
+        ai,
+        aiCtx,
         contents: prompt,
         config: {
           systemInstruction: `${BASE_MIMI_PERSONA}\nYou are writing for The Edit: Mimi's publishable editorial intelligence desk. Be incisive, culturally literate, and strictly distinguish observed material facts from subjective aesthetic opinions.`,
@@ -5904,7 +6256,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         },
       });
 
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-argon" });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: modelUsed });
       const parsed = JSON.parse(response.text || "{}");
       res.json(parsed);
     } catch (error: any) {
@@ -6001,7 +6353,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         try {
           const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
           const resp = await ai.models.generateContent({
-            model: "gemini-3.8-flash",
+            model: "gemini-4-hydrogen",
             contents: `${BASE_MIMI_PERSONA}\n\n${compiled.textPromptBlock}\n\nReturn JSON with generatedTitle, generatedSubhead, generatedBody (2-3 cohesive editorial sentences), and semioticNotes (array of 2 concise semiotic observations).`,
             config: {
               responseMimeType: "application/json",
@@ -6017,7 +6369,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
               },
             },
           });
-          aiCtx?.recordUsage((resp as any).usageMetadata, "gemini-3.8-flash");
+          aiCtx?.recordUsage((resp as any).usageMetadata, "gemini-4-hydrogen");
           const parsed = JSON.parse(resp.text || "{}");
           if (parsed.generatedBody) {
             generatedTitle = parsed.generatedTitle || generatedTitle;
@@ -6112,7 +6464,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         createdAt: new Date().toISOString(),
       };
 
-      aiCtx?.finalize("completed", { model: "gemini-3.8-flash" });
+      aiCtx?.finalize("completed", { model: "gemini-4-hydrogen" });
       res.json(revision);
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {

@@ -271,6 +271,16 @@ export const MODEL_PRICING_MICROS: Record<
     outputPer1M: 1_500_000,
     perImageMicros: 20_000,
   },
+  'cloudflare/flux-1-schnell': {
+    inputPer1M: 0,
+    outputPer1M: 0,
+    perImageMicros: 0,
+  },
+  'gemini-3.5-transcribe': {
+    inputPer1M: 250_000,
+    outputPer1M: 1_500_000,
+    audioInputPer1M: 500_000,
+  },
   'gemini-3-pro-image': {
     inputPer1M: 1_250_000,
     outputPer1M: 10_000_000,
@@ -329,7 +339,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/transcribe': {
     endpointKey: '/api/gemini/transcribe',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-3.8-flash',
+    defaultModel: 'gemini-3.5-transcribe',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -345,7 +355,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/tailor-commencer': {
     endpointKey: '/api/gemini/tailor-commencer',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-3.8-flash',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -354,7 +364,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/brand-dossier': {
     endpointKey: '/api/gemini/brand-dossier',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-4-argon',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'atelier',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -378,7 +388,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/sonic-decouple': {
     endpointKey: '/api/gemini/sonic-decouple',
     requiredScope: 'darkroom:read',
-    defaultModel: 'gemini-4-argon',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'atelier',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -386,7 +396,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/idiolect-synthesize': {
     endpointKey: '/api/gemini/idiolect-synthesize',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-3.8-flash',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -394,7 +404,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/generate-image': {
     endpointKey: '/api/gemini/generate-image',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-nano-banana-2.1',
+    defaultModel: 'gemini-3.1-flash-lite-image',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -402,7 +412,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/edit-image': {
     endpointKey: '/api/gemini/edit-image',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-nano-banana-2.1',
+    defaultModel: 'gemini-3.1-flash-lite-image',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -410,7 +420,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/character/generate-base-doll': {
     endpointKey: '/api/character/generate-base-doll',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-nano-banana-2.1',
+    defaultModel: 'gemini-3.1-flash-lite-image',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -418,7 +428,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/character/generate-code-doll': {
     endpointKey: '/api/character/generate-code-doll',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-nano-banana-2.1',
+    defaultModel: 'gemini-3.1-flash-lite-image',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -450,7 +460,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/chat': {
     endpointKey: '/api/gemini/chat',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-3.8-flash',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -458,7 +468,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/season-report': {
     endpointKey: '/api/gemini/season-report',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-3.8-flash',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -466,7 +476,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/omen': {
     endpointKey: '/api/gemini/omen',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-3.8-flash',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -474,7 +484,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/taste-manifesto': {
     endpointKey: '/api/gemini/taste-manifesto',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-4-argon',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'atelier',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -482,7 +492,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/clinical-audit': {
     endpointKey: '/api/gemini/clinical-audit',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-4-argon',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'atelier',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -490,7 +500,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/scry-discover': {
     endpointKey: '/api/gemini/scry-discover',
     requiredScope: 'scry:discover',
-    defaultModel: 'gemini-3.8-flash',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -507,7 +517,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/darkroom-read': {
     endpointKey: '/api/gemini/darkroom-read',
     requiredScope: 'darkroom:read',
-    defaultModel: 'gemini-4-argon',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'atelier',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -524,7 +534,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/mirror-reading': {
     endpointKey: '/api/gemini/mirror-reading',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-3.8-flash',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -532,7 +542,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/edit/generate': {
     endpointKey: '/api/edit/generate',
     requiredScope: 'edit:embed',
-    defaultModel: 'gemini-4-argon',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'patron',
     // Commercial Editorial Critique / Embed synthesis is a Patron platform privilege — BYOK cannot bypass tier!
     minPlatformTier: 'patron',
@@ -542,7 +552,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/zines/regenerate-text': {
     endpointKey: '/api/zines/regenerate-text',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-3.8-flash',
+    defaultModel: 'gemini-4-hydrogen',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -550,7 +560,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/zines/regenerate-image': {
     endpointKey: '/api/zines/regenerate-image',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-nano-banana-2.1',
+    defaultModel: 'gemini-3.1-flash-lite-image',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
@@ -615,7 +625,7 @@ export function resolveTierBudgetPolicy(
         dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_CORPS_DAILY_BUDGET_MICROS, 250_000), // $0.25/day
         monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_CORPS_MONTHLY_BUDGET_MICROS, 1_800_000), // $1.80/mo
         allowSearchGrounding: true,
-        allowArgonDeepThink: false,
+        allowArgonDeepThink: true,
       };
     case 'free_reader':
     default:
@@ -1431,12 +1441,15 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
           );
         }
 
+        const isPaidTier = effectiveTier !== 'free_reader';
         const resolvedModel =
           input.model ||
           (input.compositionMode === 'lite'
             ? 'gemini-3.1-flash-lite'
             : input.compositionMode === 'deep'
-            ? 'gemini-4-argon'
+            ? isPaidTier
+              ? 'gemini-4-argon'
+              : 'gemini-4-hydrogen'
             : policyDef.defaultModel);
 
         if (

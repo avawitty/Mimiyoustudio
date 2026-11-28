@@ -294,9 +294,9 @@ export function saveLocalSovereignUsageLogs(
 
 function inferModelFromEndpoint(endpoint: string): string {
   if (endpoint.includes('embedding')) return 'gemini-embedding-2';
-  if (endpoint.includes('scry')) return 'gemini-3.8-flash';
-  if (endpoint.includes('darkroom') || endpoint.includes('zine')) return 'gemini-4-argon';
-  return 'gemini-3.8-flash';
+  if (endpoint.includes('image') || endpoint.includes('doll')) return 'gemini-3.1-flash-lite-image';
+  if (endpoint.includes('fast-spark') || endpoint.includes('task-intelligence')) return 'gemini-3.1-flash-lite';
+  return 'gemini-4-hydrogen';
 }
 
 export function recordSovereignApiInvocation(params: {

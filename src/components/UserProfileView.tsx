@@ -368,7 +368,7 @@ export const UserProfileView: React.FC = () => {
       const updated = recordSovereignApiInvocation({
         userId: uid,
         endpoint: '/api/gemini/scry-discover (Local Verification Ping)',
-        modelId: 'gemini-3.8-flash',
+        modelId: 'gemini-4-hydrogen',
         latencyMs,
         status: 'ok',
         keyId,

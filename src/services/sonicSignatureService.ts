@@ -64,7 +64,7 @@ export function getDefaultSonicSignature(userId: string): SonicSignatureConfig {
     perZineSpecs: {},
     generationParameters: {
       durationMode: 'clip',
-      model: 'gemini-2.5-flash',
+      model: 'lyria-3-clip-preview',
       temperature: 0.7,
       bpm: defaultPreset.bpm,
       keySignature: defaultPreset.keySignature,

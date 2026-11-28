@@ -214,7 +214,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
         params.usedTreatment.machineEditSpec?.compiledPrompt ||
         params.usedTreatment.modelTransformPrompt ||
         params.usedTreatment.description,
-      model: params.model || 'gemini-nano-banana-2.1',
+      model: params.model || 'gemini-3.1-flash-lite-image',
       executionMode: effectiveResolution.executionMode,
       status: params.status,
       approvalState: params.status === 'completed' ? 'approved' : 'pending',
