@@ -76,9 +76,9 @@ type PocketFilter = 'all' | 'image' | 'zine_card' | 'palette' | 'omen' | 'mirror
 export const Pocket: React.FC<{
   onSelectZine: (zine: ZineMetadata) => void;
   onComposeInStudio?: () => void;
-  onDevelopInDarkroom?: () => void;
-  onInspectInTasteGraph?: () => void;
-  onCalibrateInTailor?: () => void;
+  onDevelopInDarkroom?: (item?: PocketItem) => void;
+  onInspectInTasteGraph?: (item?: PocketItem) => void;
+  onCalibrateInTailor?: (item?: PocketItem) => void;
   activeTab?: string;
   onChangeTab?: (tab: any) => void;
 }> = ({
@@ -551,7 +551,7 @@ export const Pocket: React.FC<{
         icon: ImageIcon,
         onClick: () => {
           if (onDevelopInDarkroom) {
-            onDevelopInDarkroom();
+            onDevelopInDarkroom(item);
           } else {
             setStatusNotice('Open The Darkroom from the navigation bar to develop visual derivatives.');
           }
@@ -564,7 +564,7 @@ export const Pocket: React.FC<{
         icon: Network,
         onClick: () => {
           if (onInspectInTasteGraph) {
-            onInspectInTasteGraph();
+            onInspectInTasteGraph(item);
           } else {
             setStatusNotice('Open Taste Graph to inspect aesthetic connections for this reference.');
           }
@@ -577,7 +577,7 @@ export const Pocket: React.FC<{
         icon: Sliders,
         onClick: () => {
           if (onCalibrateInTailor) {
-            onCalibrateInTailor();
+            onCalibrateInTailor(item);
           } else {
             setStatusNotice('Open The Tailor to calibrate preferences associated with this reference.');
           }

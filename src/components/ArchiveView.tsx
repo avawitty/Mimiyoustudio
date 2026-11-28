@@ -9,6 +9,7 @@ import {
   ApprovalState,
   SpecimenRecord,
   DollRecord,
+  PocketItem,
 } from '../types';
 import { BioFragmentMergeModal } from './BioFragmentMergeModal';
 import {
@@ -60,9 +61,9 @@ import {
 
 interface ArchiveViewProps {
   onComposeInStudio?: () => void;
-  onDevelopInDarkroom?: () => void;
-  onInspectInTasteGraph?: () => void;
-  onCalibrateInTailor?: () => void;
+  onDevelopInDarkroom?: (item?: PocketItem) => void;
+  onInspectInTasteGraph?: (item?: PocketItem) => void;
+  onCalibrateInTailor?: (item?: PocketItem) => void;
   onSelectZine: (zine: ZineMetadata) => void;
   onLaunchScry?: (seed: string) => void;
 }

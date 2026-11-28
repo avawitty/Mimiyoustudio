@@ -4,6 +4,7 @@ import {
   AppState,
   BrandLikenessOverlayConfig,
   GenerationFailureState,
+  PocketItem,
   StudioInvocationRecord,
   StudioOutputType,
   StudioSessionConfig,
@@ -14,6 +15,10 @@ import {
   TreatmentStudioScope,
   ZineMetadata,
 } from './types';
+import {
+  PocketObjectHandoff,
+  buildPocketObjectHandoff,
+} from './utils/interiorContinuity';
 import {
   buildRegenerateInvocationRecord,
   createStudioInvocationRecord,
@@ -119,7 +124,12 @@ const MainApp: React.FC = () => {
   const { user, profile, loading: userLoading, isOnboardingOpen, setIsOnboardingOpen } = useUser();
   const { toggleTheme, theme, currentPalette, applyPalette } = useTheme();
   const [pocketPickerRequested, setPocketPickerRequested] = useState(false);
+  const [activePocketHandoff, setActivePocketHandoff] = useState<PocketObjectHandoff | null>(null);
   const [appState, setAppState] = useState<AppState>(AppState.IDLE);
+
+  useEffect(() => {
+    setActivePocketHandoff(null);
+  }, [user?.uid]);
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname;
@@ -1137,7 +1147,21 @@ const MainApp: React.FC = () => {
               />
             )}
             {viewMode === 'tailor' && (
-              userLoading ? <p role="status">Loading your Tailor profile…</p> : <TailorChamber key={user?.uid} onApplyToStudio={() => setViewMode('studio')} onOpenScry={() => setViewMode('scry')} />
+              userLoading ? (
+                <p role="status">Loading your Tailor profile…</p>
+              ) : (
+                <TailorChamber
+                  key={user?.uid}
+                  onApplyToStudio={() => setViewMode('studio')}
+                  onOpenScry={() => setViewMode('scry')}
+                  incomingPocketHandoff={
+                    activePocketHandoff?.targetChamber === 'tailor'
+                      ? activePocketHandoff
+                      : null
+                  }
+                  onClearPocketHandoff={() => setActivePocketHandoff(null)}
+                />
+              )
             )}
             {viewMode === 'scry' && (
               <ScryChamber
@@ -1160,6 +1184,12 @@ const MainApp: React.FC = () => {
             {viewMode === 'graph' && (
               <TasteGraphChamber
                 onExploreInScry={handleLaunchScryWithSeed}
+                incomingPocketHandoff={
+                  activePocketHandoff?.targetChamber === 'taste_graph'
+                    ? activePocketHandoff
+                    : null
+                }
+                onClearPocketHandoff={() => setActivePocketHandoff(null)}
                 onCreateBriefInStudio={(promptText) => {
                   try {
                     sessionStorage.setItem(
@@ -1226,15 +1256,30 @@ const MainApp: React.FC = () => {
                   setViewMode('studio');
                   setAppState(AppState.IDLE);
                 }}
-                onDevelopInDarkroom={() => {
+                onDevelopInDarkroom={(item?: PocketItem) => {
+                  setActivePocketHandoff(
+                    item
+                      ? buildPocketObjectHandoff(item, 'darkroom', user?.uid || profile?.uid || 'ghost_user')
+                      : null
+                  );
                   setViewMode('darkroom');
                   setAppState(AppState.IDLE);
                 }}
-                onInspectInTasteGraph={() => {
+                onInspectInTasteGraph={(item?: PocketItem) => {
+                  setActivePocketHandoff(
+                    item
+                      ? buildPocketObjectHandoff(item, 'taste_graph', user?.uid || profile?.uid || 'ghost_user')
+                      : null
+                  );
                   setViewMode('graph');
                   setAppState(AppState.IDLE);
                 }}
-                onCalibrateInTailor={() => {
+                onCalibrateInTailor={(item?: PocketItem) => {
+                  setActivePocketHandoff(
+                    item
+                      ? buildPocketObjectHandoff(item, 'tailor', user?.uid || profile?.uid || 'ghost_user')
+                      : null
+                  );
                   setViewMode('tailor');
                   setAppState(AppState.IDLE);
                 }}
@@ -1265,6 +1310,12 @@ const MainApp: React.FC = () => {
             )}
             {viewMode === 'darkroom' && (
               <DarkroomView
+                incomingPocketHandoff={
+                  activePocketHandoff?.targetChamber === 'darkroom'
+                    ? activePocketHandoff
+                    : null
+                }
+                onClearPocketHandoff={() => setActivePocketHandoff(null)}
                 onUseTreatmentInStudio={(recipe) => {
                   setPendingStudioTreatment(recipe);
                   setViewMode('studio');

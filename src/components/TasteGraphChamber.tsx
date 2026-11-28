@@ -20,7 +20,12 @@ import {
   saveLocalTasteGraph,
 } from '../services/localArchive';
 import { filterPositiveTasteNodes } from '../utils/zineLogic';
-import { describeTasteGraphNodeSummary } from '../utils/interiorContinuity';
+import {
+  describeTasteGraphNodeSummary,
+  PocketObjectHandoff,
+  isPocketHandoffValidForOwner,
+  findMatchingTasteNodeForHandoff,
+} from '../utils/interiorContinuity';
 import { MioApprovalGatewayModal } from './MioApprovalGatewayModal';
 import { mimiIntelligenceService } from '../services/mimiIntelligenceService';
 import {
@@ -43,6 +48,8 @@ import {
 interface TasteGraphChamberProps {
   onExploreInScry?: (query: string) => void;
   onCreateBriefInStudio?: (promptSeed: string) => void;
+  incomingPocketHandoff?: PocketObjectHandoff | null;
+  onClearPocketHandoff?: () => void;
 }
 
 const NODE_TYPE_LABELS: Record<TasteNodeType, string> = {
@@ -103,11 +110,17 @@ const CHAMBER_LABELS: Record<string, string> = {
 export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
   onExploreInScry,
   onCreateBriefInStudio,
+  incomingPocketHandoff,
+  onClearPocketHandoff,
 }) => {
   const { user, profile } = useUser();
   const { resolvedMode, currentPalette } = useTheme();
   const isDark = resolvedMode === 'dark' || Boolean(currentPalette?.isDark);
   const uid = user?.uid || profile?.uid || 'ghost_user';
+
+  const validPocketHandoff = isPocketHandoffValidForOwner(incomingPocketHandoff, uid)
+    ? incomingPocketHandoff
+    : null;
 
   const [graph, setGraph] = useState<{ nodes: TasteNode[]; edges: TasteEdge[] }>(() =>
     reconcileAccountTasteGraph(uid, profile)
@@ -661,6 +674,90 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
     setNewNodeLabel('');
   };
 
+  const matchedPocketHandoffNode = useMemo(
+    () =>
+      validPocketHandoff
+        ? findMatchingTasteNodeForHandoff(graph.nodes, validPocketHandoff)
+        : null,
+    [graph.nodes, validPocketHandoff]
+  );
+
+  useEffect(() => {
+    if (!validPocketHandoff || !matchedPocketHandoffNode) return;
+    setSelectedNodeId(matchedPocketHandoffNode.id);
+    setGraphSearchQuery('');
+    setFilterType('all');
+    setFilterRing('all');
+    setFilterApproval('all');
+  }, [validPocketHandoff?.handoffId, matchedPocketHandoffNode?.id]);
+
+  const handleAnchorPocketHandoffAsProposed = () => {
+    if (!validPocketHandoff) return;
+    const existing = findMatchingTasteNodeForHandoff(graph.nodes, validPocketHandoff);
+    if (existing) {
+      setSelectedNodeId(existing.id);
+      return;
+    }
+
+    const now = Date.now();
+    const mappedType: TasteNodeType =
+      validPocketHandoff.sourceType === 'image'
+        ? 'saved_asset'
+        : validPocketHandoff.sourceType === 'palette'
+        ? 'color_material'
+        : validPocketHandoff.sourceType === 'zine_card'
+        ? 'zine'
+        : 'cultural_reference';
+
+    const proposedNode: TasteNode = {
+      id: `node_pocket_${validPocketHandoff.sourcePocketId}`,
+      ownerId: uid,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+      source: 'user_stated',
+      approvalState: 'proposed',
+      visibility: 'private',
+      nodeType: mappedType,
+      label: validPocketHandoff.title,
+      subtitle: validPocketHandoff.artifactTypeLabel,
+      description:
+        validPocketHandoff.excerpt ||
+        'Proposed reference staged from The Pocket for relationship inspection.',
+      colorHex: '#7C6FA6',
+      provenanceNote: `Staged from Pocket record ${validPocketHandoff.sourcePocketId} · Proposed only until explicitly approved.`,
+      linkedEntityId: validPocketHandoff.sourcePocketId,
+      thumbnailUrl: validPocketHandoff.imageUrl || undefined,
+      sourceChamber: 'specimen',
+      accessionCode: `PKT.${String(now).slice(-4)}`,
+      semanticRing: 'artifacts',
+      weight: 4,
+    };
+
+    const nextEdges = [...graph.edges];
+    const breakdown = computeNodeWeightBreakdown(
+      proposedNode,
+      nextEdges,
+      getLocalDossier(uid)
+    );
+    proposedNode.weightBreakdown = breakdown;
+
+    const nextGraph = {
+      nodes: [proposedNode, ...graph.nodes],
+      edges: nextEdges,
+    };
+    setGraph(nextGraph);
+    saveLocalTasteGraph(nextGraph, uid);
+    setSelectedNodeId(proposedNode.id);
+    setFilterApproval('all');
+    setFilterRing('all');
+    setFilterType('all');
+    setGraphSearchQuery('');
+    setSyncNotice(
+      `Anchored "${validPocketHandoff.title}" as a proposed node from Pocket. Review and approve explicitly before it can influence generation.`
+    );
+  };
+
   const handleLinkToTarget = () => {
     if (!selectedNode || !newEdgeTargetId || selectedNode.id === newEdgeTargetId)
       return;
@@ -820,6 +917,70 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
           Full relationship data remains accessible in Ledger and 2D Constellation views without WebGL.
         </p>
       </div>
+
+      {validPocketHandoff && (
+        <div
+          data-testid="taste-graph-pocket-handoff-banner"
+          className="paper-card rounded-2xl border border-[#109E6C]/35 bg-[#E6F7F0]/45 dark:bg-emerald-950/30 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            {validPocketHandoff.hasMedia && validPocketHandoff.imageUrl && (
+              <img
+                src={validPocketHandoff.imageUrl}
+                alt={validPocketHandoff.title}
+                referrerPolicy="no-referrer"
+                className="w-11 h-11 rounded-xl object-cover border border-nous-border shrink-0"
+              />
+            )}
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em]">
+                <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                  POCKET REFERENCE FOCUS
+                </span>
+                <span className="text-nous-subtle">·</span>
+                <span className="text-nous-subtle">{validPocketHandoff.sourcePocketId}</span>
+              </div>
+              <p className="font-serif italic text-base text-nous-text truncate">
+                {validPocketHandoff.title}
+              </p>
+              <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                {matchedPocketHandoffNode
+                  ? `Focused matching graph node "${matchedPocketHandoffNode.label}" (${matchedPocketHandoffNode.approvalState || 'approved'}).`
+                  : 'No existing Taste Graph node matches this Pocket artifact yet. Your graph has not been mutated automatically.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {matchedPocketHandoffNode ? (
+              <button
+                type="button"
+                onClick={() => setSelectedNodeId(matchedPocketHandoffNode.id)}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-[#109E6C]/40 bg-nous-surface text-nous-text font-mono text-[10px] uppercase tracking-[0.14em] hover:border-[#109E6C] transition-colors cursor-pointer"
+              >
+                Focus node
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="taste-graph-anchor-handoff-btn"
+                onClick={handleAnchorPocketHandoffAsProposed}
+                className="min-h-[38px] px-4 py-1.5 rounded-full bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-[0.14em] hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                Anchor as Proposed Node
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Clear Pocket reference focus"
+              onClick={() => onClearPocketHandoff?.()}
+              className="min-h-[38px] px-3 py-1.5 rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <X size={12} />
+              <span>Clear</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {syncNotice && (
         <div

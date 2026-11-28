@@ -67,7 +67,7 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
     private: { label: 'POCKET PRIVATE', icon: Lock, bg: 'bg-zinc-800/80 text-zinc-300' },
     clique: { label: 'CLIQUE EXCLUSIVE', icon: Users, bg: 'bg-[#6E1E24]/90 text-rose-100 border border-[#6E1E24]' },
     maison: { label: 'MAISON ENSEMBLE', icon: Building, bg: 'bg-amber-950/80 text-amber-200 border border-amber-800/40' },
-    proscenium: { label: 'PROSCENIUM STAGE', icon: Globe, bg: 'bg-black/60 text-zinc-200 border border-white/20' },
+    proscenium: { label: 'PROSCENIUM STAGE', icon: Globe, bg: 'bg-black/80 text-zinc-100 border border-white/25' },
   }[audience];
 
   const AudienceIcon = audienceBadge.icon;
@@ -76,7 +76,7 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
     return (
       <article
         onClick={onOpen}
-        className="group relative cursor-pointer overflow-hidden rounded-[28px] border border-white/15 bg-black/60 shadow-2xl transition-all duration-300 hover:border-[#6E1E24]/80 hover:shadow-[0_20px_60px_-15px_rgba(110,30,36,0.35)]"
+        className="group relative cursor-pointer overflow-hidden rounded-[28px] border border-zinc-800 bg-[#0A0A0A] text-white shadow-2xl transition-all duration-300 hover:border-[#6E1E24]/80 hover:shadow-[0_20px_60px_-15px_rgba(110,30,36,0.35)]"
       >
         <div className="grid lg:grid-cols-12 items-stretch min-h-[480px]">
           {/* Edge-to-edge High Fidelity Cover */}
@@ -196,63 +196,66 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
   return (
     <article
       onClick={onOpen}
-      className="group relative cursor-pointer overflow-hidden rounded-[24px] border border-white/10 bg-black/50 shadow-xl transition-all duration-300 hover:border-[#6E1E24]/70 hover:-translate-y-1 hover:shadow-[0_15px_40px_-10px_rgba(110,30,36,0.3)] flex flex-col justify-between"
+      data-testid="proscenium-stage-card"
+      className="group relative cursor-pointer overflow-hidden rounded-[24px] border border-zinc-800/90 bg-[#0A0A0A] text-white shadow-xl transition-all duration-300 hover:border-[#6E1E24]/80 hover:-translate-y-1 hover:shadow-[0_15px_40px_-10px_rgba(110,30,36,0.35)] flex flex-col justify-between"
     >
       <div>
-        <div className="relative aspect-[4/3] w-full overflow-hidden bg-zinc-950">
+        <div className="relative aspect-[4/3] w-full overflow-hidden bg-black">
           <img
             src={coverUrl}
             alt={zine.title}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/20" />
           <div className="absolute top-3.5 left-3.5 flex items-center gap-2">
             <span className={`px-2.5 py-0.5 rounded-full font-mono text-[8.5px] uppercase tracking-wider backdrop-blur-md ${audienceBadge.bg}`}>
               {audienceBadge.label}
             </span>
           </div>
-          <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-[10px] font-mono text-zinc-300">
+          <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-[10px] font-mono text-zinc-100">
             <span>@{zine.userHandle || 'curator'}</span>
             <span className="tabular-nums">{zine.content?.pages?.length || 4}p</span>
           </div>
         </div>
 
-        <div className="p-5 space-y-2.5">
-          <h3 className="font-serif italic text-2xl text-zinc-100 leading-snug group-hover:text-rose-100 transition-colors line-clamp-2">
+        <div className="p-5 space-y-2.5 bg-[#0A0A0A]">
+          <h3 className="font-serif italic text-2xl text-white leading-snug group-hover:text-rose-100 transition-colors line-clamp-2">
             {zine.title}
           </h3>
-          <p className="font-serif italic text-sm text-zinc-400 line-clamp-2">
+          <p className="font-serif italic text-sm text-zinc-300 leading-relaxed line-clamp-2">
             {zine.content?.oracular_mirror || zine.tone || 'Curated collective specimen'}
           </p>
         </div>
       </div>
 
-      <div className="p-5 pt-0 flex items-center justify-between border-t border-white/5 mt-2">
+      <div className="px-5 py-4 flex items-center justify-between border-t border-white/10 bg-[#0A0A0A]">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={handleLike}
-            className={`p-1.5 rounded-full text-zinc-400 hover:text-rose-300 transition-colors ${hasLiked ? 'text-rose-400' : ''}`}
+            aria-label="Like monograph"
+            className={`p-1.5 rounded-full text-zinc-300 hover:text-rose-300 transition-colors cursor-pointer ${hasLiked ? 'text-rose-400' : ''}`}
           >
-            <Heart size={13} className={hasLiked ? 'fill-current' : ''} />
+            <Heart size={14} className={hasLiked ? 'fill-current' : ''} />
           </button>
-          <span className="font-mono text-[10px] text-zinc-500 tabular-nums">{likesCount}</span>
+          <span className="font-mono text-[11px] text-zinc-300 tabular-nums">{likesCount}</span>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={handleSaveToPocket}
-            className="p-1.5 rounded-full text-zinc-400 hover:text-white transition-colors"
-            title="Save to Pocket"
+            aria-label={isSaved ? 'Saved to Pocket' : 'Save to Pocket'}
+            className="p-1.5 rounded-full text-zinc-300 hover:text-white transition-colors cursor-pointer"
+            title={isSaved ? 'Saved to Pocket' : 'Save to Pocket'}
           >
-            {isSaved ? <Check size={13} className="text-emerald-400" /> : <Bookmark size={13} />}
+            {isSaved ? <Check size={14} className="text-emerald-400" /> : <Bookmark size={14} />}
           </button>
           <button
             type="button"
             onClick={onOpen}
-            className="px-3.5 py-1.5 rounded-full border border-white/15 bg-white/5 font-mono text-[9px] uppercase tracking-widest text-zinc-200 group-hover:bg-[#6E1E24] group-hover:border-[#6E1E24] group-hover:text-white transition-all flex items-center gap-1"
+            className="px-3.5 py-1.5 rounded-full border border-white/25 bg-white/10 font-mono text-[9.5px] uppercase tracking-widest text-white group-hover:bg-[#6E1E24] group-hover:border-[#6E1E24] group-hover:text-white transition-all flex items-center gap-1 cursor-pointer"
           >
             <span>VIEW</span>
             <ArrowUpRight size={11} />

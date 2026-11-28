@@ -177,6 +177,193 @@ export function describePocketArtifact(item: PocketItem): PocketArtifactDescript
   };
 }
 
+export type PocketHandoffTarget = 'darkroom' | 'taste_graph' | 'tailor';
+
+export interface PocketObjectHandoff {
+  handoffId: string;
+  ownerId: string;
+  sourcePocketId: string;
+  sourceType: PocketItem['type'];
+  title: string;
+  excerpt: string;
+  artifactTypeLabel: string;
+  originLabel: string;
+  provenanceLabel: string;
+  mediaStatusLabel: string;
+  hasMedia: boolean;
+  imageUrl: string | null;
+  anchorIds: string[];
+  targetChamber: PocketHandoffTarget;
+  stagedAt: number;
+  permissionNotice: string;
+}
+
+export interface TailorAxisSuggestion {
+  axisId: string;
+  axisLabel: string;
+  rationale: string;
+}
+
+export function buildPocketObjectHandoff(
+  item: PocketItem,
+  targetChamber: PocketHandoffTarget,
+  activeOwnerId?: string
+): PocketObjectHandoff {
+  const desc = describePocketArtifact(item);
+  const resolvedOwner = (activeOwnerId || item.userId || 'ghost_user').trim() || 'ghost_user';
+  const now = Date.now();
+  const rawImageUrl =
+    typeof item.content.imageUrl === 'string' && item.content.imageUrl.trim().length > 0
+      ? item.content.imageUrl.trim()
+      : null;
+
+  return {
+    handoffId: `pocket_handoff_${targetChamber}_${item.id}_${now}`,
+    ownerId: resolvedOwner,
+    sourcePocketId: item.id,
+    sourceType: item.type,
+    title: desc.title,
+    excerpt: desc.excerpt,
+    artifactTypeLabel: desc.artifactTypeLabel,
+    originLabel: desc.originLabel,
+    provenanceLabel: desc.provenanceLabel,
+    mediaStatusLabel: desc.mediaStatusLabel,
+    hasMedia: Boolean(rawImageUrl),
+    imageUrl: rawImageUrl,
+    anchorIds: Array.isArray(item.anchorIds) ? [...item.anchorIds] : [],
+    targetChamber,
+    stagedAt: now,
+    permissionNotice: desc.permissionNotice,
+  };
+}
+
+export function isPocketHandoffValidForOwner(
+  handoff: PocketObjectHandoff | null | undefined,
+  activeOwnerId: string
+): handoff is PocketObjectHandoff {
+  if (!handoff) return false;
+  const normalizedActive = (activeOwnerId || '').trim();
+  const normalizedHandoffOwner = (handoff.ownerId || '').trim();
+  if (!normalizedActive || !normalizedHandoffOwner) return false;
+  return normalizedActive === normalizedHandoffOwner;
+}
+
+export function findMatchingTasteNodeForHandoff(
+  nodes: TasteNode[],
+  handoff: PocketObjectHandoff
+): TasteNode | null {
+  if (!Array.isArray(nodes) || nodes.length === 0) return null;
+
+  // 1. Exact linkedEntityId or id match on sourcePocketId
+  const exactEntity = nodes.find(
+    (node) =>
+      node.linkedEntityId === handoff.sourcePocketId ||
+      node.id === handoff.sourcePocketId ||
+      node.id === `node_pocket_${handoff.sourcePocketId}`
+  );
+  if (exactEntity) return exactEntity;
+
+  // 2. Match via shared anchorIds
+  if (handoff.anchorIds.length > 0) {
+    const anchorSet = new Set(handoff.anchorIds);
+    const byAnchor = nodes.find(
+      (node) =>
+        (node.linkedEntityId && anchorSet.has(node.linkedEntityId)) ||
+        anchorSet.has(node.id)
+    );
+    if (byAnchor) return byAnchor;
+  }
+
+  // 3. Deterministic normalized label match
+  const normTitle = handoff.title.trim().toLowerCase();
+  if (normTitle.length >= 3) {
+    const exactLabel = nodes.find(
+      (node) => node.label.trim().toLowerCase() === normTitle
+    );
+    if (exactLabel) return exactLabel;
+
+    if (normTitle.length >= 4) {
+      const partialLabel = nodes.find((node) => {
+        const nodeLabel = node.label.trim().toLowerCase();
+        return (
+          nodeLabel.length >= 4 &&
+          (nodeLabel.includes(normTitle) || normTitle.includes(nodeLabel))
+        );
+      });
+      if (partialLabel) return partialLabel;
+    }
+  }
+
+  // 4. Deterministic match against provenanceNote or description referencing sourcePocketId
+  const byProvenanceId = nodes.find(
+    (node) =>
+      Boolean(node.provenanceNote?.includes(handoff.sourcePocketId)) ||
+      Boolean(node.description?.includes(handoff.sourcePocketId))
+  );
+  return byProvenanceId || null;
+}
+
+export function inferTailorAxisForHandoff(
+  handoff: PocketObjectHandoff
+): TailorAxisSuggestion {
+  const combined = `${handoff.title} ${handoff.excerpt} ${handoff.artifactTypeLabel}`.toLowerCase();
+
+  if (
+    handoff.sourceType === 'palette' ||
+    /\b(color|palette|swatch|chromatic|hue|pigment|violet|travertine|porcelain|obsidian)\b/i.test(combined) ||
+    /#([0-9a-f]{3}|[0-9a-f]{6})\b/i.test(combined)
+  ) {
+    return {
+      axisId: 'tailor-axis-02',
+      axisLabel: '02 Chromatics',
+      rationale: 'Color or palette cues detected in this Pocket artifact.',
+    };
+  }
+
+  if (
+    handoff.sourceType === 'mirror_reading' ||
+    handoff.sourceType === 'omen'
+  ) {
+    return {
+      axisId: 'tailor-axis-06',
+      axisLabel: '06 Lineage',
+      rationale: 'Symbolic reading or motif best evaluated against cultural lineage.',
+    };
+  }
+
+  if (handoff.sourceType === 'script' || handoff.sourceType === 'zine_card') {
+    return {
+      axisId: 'tailor-axis-05',
+      axisLabel: '05 Register',
+      rationale: 'Editorial script or edition card maps directly to voice and register.',
+    };
+  }
+
+  if (
+    /\b(glass|stone|linen|silk|concrete|wood|metal|chrome|paper|fabric|texture|material|matte|frosted|grain)\b/i.test(combined)
+  ) {
+    return {
+      axisId: 'tailor-axis-03',
+      axisLabel: '03 Materiality',
+      rationale: 'Material and surface cues detected in this Pocket artifact.',
+    };
+  }
+
+  if (handoff.hasMedia || handoff.sourceType === 'image') {
+    return {
+      axisId: 'tailor-axis-01',
+      axisLabel: '01 Vocabulary',
+      rationale: 'Visual specimen ready to evaluate against your visual vocabulary.',
+    };
+  }
+
+  return {
+    axisId: 'tailor-axis-08',
+    axisLabel: '08 Intent',
+    rationale: 'Personal note ready to evaluate against your editorial intent.',
+  };
+}
+
 export function describeEditObjectFacets(obj: EditObject): EditObjectFacetDescriptor {
   const originLabel =
     SOURCE_ORIGIN_LABELS[obj.provenance?.sourceEcosystemKind || ''] ||

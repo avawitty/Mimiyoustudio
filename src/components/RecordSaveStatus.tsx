@@ -1,18 +1,38 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useUser } from '../contexts/UserContext';
 import { retryWorkspaceSync, workspaceFamilies, workspaceRecords } from '../services/workspaceRecords';
 import type { RecordSaveStatus as SaveEvent } from '../services/durableRecords';
 import { updateSaveActivity, describeSaveActivity, confirmCollectionSync } from '../utils/workspaceSaveActivity';
+
+type CompactSavePhase = 'idle' | 'saving' | 'saved' | 'failed';
 
 export function RecordSaveStatus() {
   const { user } = useUser();
   const uid = user?.uid || 'ghost_user';
   const [activity, setActivity] = useState<SaveEvent[]>([]);
   const [retryError, setRetryError] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  // Track whether a real save transition or failure occurred so repeated
+  // background local/synced hydration pings do not cause distracting flicker.
+  const sawSavingCycleRef = useRef(false);
+  const hasShownInitialSavedRef = useRef(false);
+  const hideTimerRef = useRef<number | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setActivity([]);
     setRetryError(false);
+    setVisible(false);
+    setExpanded(false);
+    sawSavingCycleRef.current = false;
+    hasShownInitialSavedRef.current = false;
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+
     let active = true;
     const generations = new Map<string, number>();
     const observe = (event: Event) => {
@@ -21,6 +41,11 @@ export function RecordSaveStatus() {
       if (detail.uid !== uid) return;
       const generation = (generations.get(detail.family) || 0) + 1;
       generations.set(detail.family, generation);
+
+      if (detail.state === 'saving') {
+        sawSavingCycleRef.current = true;
+      }
+
       setActivity(current => updateSaveActivity(current, detail, uid));
       if (detail.state === 'synced' && detail.id !== 'collection') {
         void workspaceRecords.records(uid, detail.family, false).then(records => {
@@ -30,7 +55,14 @@ export function RecordSaveStatus() {
       }
     };
     window.addEventListener('mimi:record-save-status', observe);
-    return () => { active = false; window.removeEventListener('mimi:record-save-status', observe); };
+    return () => {
+      active = false;
+      window.removeEventListener('mimi:record-save-status', observe);
+      if (hideTimerRef.current !== null) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+    };
   }, [uid]);
 
   useEffect(() => {
@@ -55,16 +87,176 @@ export function RecordSaveStatus() {
 
   const ownedActivity = activity.filter(event => event.uid === uid);
   const description = describeSaveActivity(ownedActivity, Boolean(user));
-  if (!description && !retryError) return null;
-  return <details className="mx-4 sm:mx-6 my-2 border-b border-nous-border text-nous-subtle font-sans text-xs">
-    <summary className="min-h-11 py-3 cursor-pointer"><span role="status">{description || 'Workspace sync needs attention.'}</span></summary>
-    <div className="pb-3 space-y-2 max-w-2xl">
-      <p>This indicator covers observed durable workspace records, not every chamber’s session state. Device storage does not guarantee cross-device availability.</p>
-      {user && <button type="button" className="min-h-11 underline" onClick={async () => {
-        setRetryError(false);
-        try { await retryWorkspaceSync(uid); } catch { setRetryError(true); }
-      }}>Retry workspace sync</button>}
-      {retryError && <p role="alert">Sync could not finish. Local records have not been discarded.</p>}
+
+  const phase: CompactSavePhase = retryError || ownedActivity.some(event => event.state === 'failed')
+    ? 'failed'
+    : ownedActivity.some(event => event.state === 'saving')
+    ? 'saving'
+    : ownedActivity.length > 0
+    ? 'saved'
+    : 'idle';
+
+  // Smooth, non-flickering visibility lifecycle:
+  // - Never alters page layout (fixed overlay).
+  // - Appears on active 'saving', on 'failed', or once when first saved / after a real saving cycle.
+  // - Fades out calmly after 2.6s in 'saved' state (paused while detail popover is open).
+  useEffect(() => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+
+    if (phase === 'idle') {
+      setVisible(false);
+      return;
+    }
+
+    if (phase === 'failed') {
+      setVisible(true);
+      return;
+    }
+
+    if (phase === 'saving') {
+      sawSavingCycleRef.current = true;
+      setVisible(true);
+      return;
+    }
+
+    if (phase === 'saved') {
+      const shouldAnnounceSaved = sawSavingCycleRef.current || !hasShownInitialSavedRef.current;
+      if (shouldAnnounceSaved) {
+        hasShownInitialSavedRef.current = true;
+        sawSavingCycleRef.current = false;
+        setVisible(true);
+      }
+
+      if (!expanded) {
+        hideTimerRef.current = window.setTimeout(() => {
+          setVisible(false);
+        }, 2600);
+      }
+    }
+  }, [phase, expanded, ownedActivity.length]);
+
+  // Close popover on outside click or Escape
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [expanded]);
+
+  if (phase === 'idle' && !expanded) return null;
+
+  const compactLabel =
+    phase === 'saving'
+      ? 'Saving workspace'
+      : phase === 'failed'
+      ? 'Sync paused'
+      : 'Saved workspace';
+
+  const compactGlyph =
+    phase === 'saving' ? '◎' : phase === 'failed' ? '◌' : '◉';
+
+  const isShown = visible || expanded || phase === 'failed';
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid="workspace-save-indicator"
+      className={`fixed bottom-4 right-4 sm:bottom-5 sm:right-6 z-40 flex flex-col items-end gap-2 transition-opacity duration-300 ${
+        isShown ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+      }`}
+    >
+      {expanded && (
+        <div
+          role="dialog"
+          aria-label="Workspace persistence details"
+          className="w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-nous-border bg-nous-surface/95 backdrop-blur-md shadow-lg p-3.5 space-y-2 text-left text-xs font-sans text-nous-text"
+        >
+          <p className="font-medium leading-snug text-nous-text">
+            {description || 'Workspace sync needs attention.'}
+          </p>
+          <p className="text-[11px] leading-relaxed text-nous-subtle">
+            This indicator covers observed durable workspace records, not every chamber’s session state. Device storage does not guarantee cross-device availability.
+          </p>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            {user ? (
+              <button
+                type="button"
+                className="text-[11px] font-mono underline text-nous-text hover:text-[#0D7A53] dark:hover:text-emerald-300 cursor-pointer py-1"
+                onClick={async () => {
+                  setRetryError(false);
+                  sawSavingCycleRef.current = true;
+                  try {
+                    await retryWorkspaceSync(uid);
+                  } catch {
+                    setRetryError(true);
+                  }
+                }}
+              >
+                Retry workspace sync
+              </button>
+            ) : (
+              <span />
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setExpanded(false);
+                if (phase !== 'saving') setVisible(false);
+              }}
+              className="text-[11px] font-mono text-nous-subtle hover:text-nous-text cursor-pointer py-1"
+            >
+              Close
+            </button>
+          </div>
+          {retryError && (
+            <p role="alert" className="text-[11px] text-rose-600 dark:text-rose-400">
+              Sync could not finish. Local records have not been discarded.
+            </p>
+          )}
+        </div>
+      )}
+
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-label={description || `${compactLabel} ${compactGlyph}`}
+        onClick={() => setExpanded(prev => !prev)}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border backdrop-blur-md font-mono text-[10px] tracking-[0.06em] shadow-xs transition-colors cursor-pointer ${
+          phase === 'failed'
+            ? 'border-rose-500/40 bg-nous-surface/95 text-rose-700 dark:text-rose-300'
+            : 'border-nous-border/70 bg-nous-surface/85 text-nous-subtle hover:text-nous-text hover:border-nous-border'
+        }`}
+      >
+        <span role="status" className="leading-none">
+          {compactLabel}
+        </span>
+        <span
+          aria-hidden="true"
+          className={`leading-none text-[11px] ${
+            phase === 'saving'
+              ? 'animate-pulse motion-reduce:animate-none text-nous-text'
+              : phase === 'failed'
+              ? 'text-rose-500'
+              : 'text-[#0D7A53] dark:text-emerald-400'
+          }`}
+        >
+          {compactGlyph}
+        </span>
+      </button>
     </div>
-  </details>;
+  );
 }

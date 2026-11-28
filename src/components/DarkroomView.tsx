@@ -45,8 +45,13 @@ import {
   Archive,
   Upload,
   BookmarkPlus,
+  X,
 } from 'lucide-react';
-import { describeDarkroomWorkbenchState } from '../utils/interiorContinuity';
+import {
+  describeDarkroomWorkbenchState,
+  PocketObjectHandoff,
+  isPocketHandoffValidForOwner,
+} from '../utils/interiorContinuity';
 
 type DarkroomTab =
   | 'extraction'
@@ -60,10 +65,14 @@ type DarkroomTab =
 
 interface DarkroomViewProps {
   onUseTreatmentInStudio?: (recipe: TreatmentRecipe) => void;
+  incomingPocketHandoff?: PocketObjectHandoff | null;
+  onClearPocketHandoff?: () => void;
 }
 
 export const DarkroomView: React.FC<DarkroomViewProps> = ({
   onUseTreatmentInStudio,
+  incomingPocketHandoff,
+  onClearPocketHandoff,
 }) => {
   const { user } = useUser();
   const { currentPalette } = useTheme();
@@ -144,6 +153,36 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
       setSelectedBatchRecipeId(mh.id);
     }
   }, [uid]);
+
+  const validPocketHandoff = isPocketHandoffValidForOwner(incomingPocketHandoff, uid)
+    ? incomingPocketHandoff
+    : null;
+
+  useEffect(() => {
+    if (!validPocketHandoff) return;
+    if (validPocketHandoff.hasMedia && validPocketHandoff.imageUrl) {
+      setSynthFile({
+        id: validPocketHandoff.sourcePocketId,
+        url: validPocketHandoff.imageUrl,
+        name: validPocketHandoff.title,
+        type: 'image',
+      });
+      setSynthCatalystIsSample(false);
+      if (validPocketHandoff.excerpt) {
+        setSynthDirective(validPocketHandoff.excerpt);
+      }
+      setActiveTab('treatments');
+      setConsoleLogs((prev) => [
+        ...prev,
+        `Loaded Pocket specimen "${validPocketHandoff.title}" (${validPocketHandoff.sourcePocketId}) onto the active easel. Original record remains untouched.`,
+      ]);
+    } else {
+      setConsoleLogs((prev) => [
+        ...prev,
+        `Pocket record "${validPocketHandoff.title}" (${validPocketHandoff.sourcePocketId}) has no attached image. No substitute artwork was generated.`,
+      ]);
+    }
+  }, [validPocketHandoff?.handoffId, uid]);
 
   // ---------------------------------------------------------------------------
   // 6. IMAGE READING STATE
@@ -309,7 +348,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   const isIllustrativeSpecimenActive =
     (activeTab === 'synthesis' && (synthIsSample || synthCatalystIsSample)) ||
     (activeTab === 'sonic' && sonicIsSample) ||
-    (activeTab === 'treatments') ||
+    (activeTab === 'treatments' && synthCatalystIsSample) ||
     (activeTab === 'reading' && readingIsSample);
 
   const atelierDescriptor = describeDarkroomWorkbenchState({
@@ -324,6 +363,13 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   const [isSavingToPocket, setIsSavingToPocket] = useState(false);
 
   const handleSaveActiveToPocket = async () => {
+    if (validPocketHandoff && !validPocketHandoff.hasMedia && synthCatalystIsSample) {
+      setStudioHandoffNotice(
+        'This Pocket record has no attached image yet. Upload a plate before saving a Darkroom derivative so no illustrative sample is mistaken for your asset.'
+      );
+      return;
+    }
+
     setIsSavingToPocket(true);
     try {
       const now = Date.now();
@@ -333,6 +379,9 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
       const recipeLabel = activeRecipe
         ? `${activeRecipe.name} (v${activeRecipe.version || 1})`
         : 'Darkroom Optical Plate';
+      const lineageNote = validPocketHandoff
+        ? `Derived from Pocket record "${validPocketHandoff.title}" (${validPocketHandoff.sourcePocketId}). Original source remains untouched.`
+        : 'Non-destructive optical study preserved privately from The Darkroom.';
       const pocketRecord: PocketItem = {
         id: `darkroom_plate_${now}`,
         userId: uid,
@@ -340,14 +389,17 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
         source: 'darkroom_derivative',
         approvalState: 'approved',
         savedAt: now,
+        anchorIds: validPocketHandoff?.anchorIds || [],
         content: {
           imageUrl: specimenUrl,
-          prompt: `${recipeLabel} — non-destructive optical study preserved privately from The Darkroom.`,
+          prompt: `${recipeLabel} — ${lineageNote}`,
         },
       };
       await saveCompletePocketItem(uid, pocketRecord);
       setStudioHandoffNotice(
-        `Saved "${recipeLabel}" to your private Pocket archive on this device. Original source remains untouched.`
+        validPocketHandoff
+          ? `Saved "${recipeLabel}" as a linked derivative of "${validPocketHandoff.title}" to your private Pocket archive on this device. Original source remains untouched.`
+          : `Saved "${recipeLabel}" to your private Pocket archive on this device. Original source remains untouched.`
       );
     } catch {
       setStudioHandoffNotice(
@@ -409,6 +461,63 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
             Visible previews are not proof of durable archival
           </span>
         </div>
+
+        {validPocketHandoff && (
+          <div
+            data-testid="darkroom-pocket-handoff-banner"
+            className="rounded-2xl border border-[#109E6C]/35 bg-[#E6F7F0]/45 dark:bg-emerald-950/30 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="flex items-start gap-3.5 min-w-0">
+              {validPocketHandoff.hasMedia && validPocketHandoff.imageUrl && (
+                <img
+                  src={validPocketHandoff.imageUrl}
+                  alt={validPocketHandoff.title}
+                  referrerPolicy="no-referrer"
+                  className="w-12 h-12 rounded-xl object-cover border border-nous-border shrink-0"
+                />
+              )}
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em]">
+                  <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                    POCKET OBJECT HANDOFF
+                  </span>
+                  <span className="text-nous-subtle">·</span>
+                  <span className="text-nous-subtle">{validPocketHandoff.sourcePocketId}</span>
+                  <span className="text-nous-subtle">·</span>
+                  <span className="text-nous-subtle">{validPocketHandoff.provenanceLabel}</span>
+                </div>
+                <p className="font-serif italic text-base text-nous-text truncate">
+                  {validPocketHandoff.title}
+                </p>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  {validPocketHandoff.hasMedia
+                    ? 'Loaded directly onto your Darkroom easel for non-destructive development. Saving to Pocket creates a linked derivative and leaves the original Pocket record untouched.'
+                    : 'This Pocket record has no attached image. No substitute artwork was invented — upload a plate or switch to Synthesis to work from its text note.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {!validPocketHandoff.hasMedia && (
+                <button
+                  type="button"
+                  onClick={() => synthInputRef.current?.click()}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-[#109E6C]/40 bg-nous-surface text-nous-text font-mono text-[10px] uppercase tracking-[0.14em] hover:border-[#109E6C] transition-colors cursor-pointer"
+                >
+                  Upload plate
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Clear Pocket handoff"
+                onClick={() => onClearPocketHandoff?.()}
+                className="min-h-[38px] px-3 py-1.5 rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <X size={12} />
+                <span>Clear</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {studioHandoffNotice && (
           <div

@@ -115,10 +115,17 @@ import {
   ExternalLink,
   HelpCircle,
 } from 'lucide-react';
+import {
+  PocketObjectHandoff,
+  isPocketHandoffValidForOwner,
+  inferTailorAxisForHandoff,
+} from '../utils/interiorContinuity';
 
 interface TailorChamberProps {
   onApplyToStudio?: (styleDna: StyleDNA) => void;
   onOpenScry?: () => void;
+  incomingPocketHandoff?: PocketObjectHandoff | null;
+  onClearPocketHandoff?: () => void;
 }
 
 export const CURATED_FONTS = [
@@ -175,9 +182,22 @@ function createInitialCommencerSlots(saved?: CommencerGridSlot[]): CommencerGrid
   return createDefaultContactSheetSlots();
 }
 
-export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, onOpenScry }) => {
+export const TailorChamber: React.FC<TailorChamberProps> = ({
+  onApplyToStudio,
+  onOpenScry,
+  incomingPocketHandoff,
+  onClearPocketHandoff,
+}) => {
   const { user, profile, updateProfile } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
+
+  const validPocketHandoff = isPocketHandoffValidForOwner(incomingPocketHandoff, uid)
+    ? incomingPocketHandoff
+    : null;
+  const suggestedTailorAxis = useMemo(
+    () => (validPocketHandoff ? inferTailorAxisForHandoff(validPocketHandoff) : null),
+    [validPocketHandoff]
+  );
 
   const [versions, setVersions] = useState<TasteProfileVersion[]>(() =>
     getLocalTasteVersions(uid)
@@ -312,6 +332,32 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
   const [savePersistenceState, setSavePersistenceState] = useState<SavePersistenceState>('saved_local');
   const [compareBaseId, setCompareBaseId] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!validPocketHandoff || !suggestedTailorAxis) return;
+    setActiveAxisId(suggestedTailorAxis.axisId);
+  }, [validPocketHandoff?.handoffId, suggestedTailorAxis?.axisId]);
+
+  const handleStagePocketNoteToDraft = () => {
+    if (!validPocketHandoff) return;
+    const noteLine = `[Pocket Ref · ${validPocketHandoff.title} (${validPocketHandoff.sourcePocketId})]: ${
+      validPocketHandoff.excerpt || validPocketHandoff.artifactTypeLabel
+    }`;
+    setCalibration((prev) => {
+      const existingIntent = (prev.editorialIntent || '').trim();
+      if (existingIntent.includes(validPocketHandoff.sourcePocketId)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        editorialIntent: existingIntent ? `${existingIntent}\n${noteLine}` : noteLine,
+      };
+    });
+    setApprovalStatus('draft');
+    setStatusBanner(
+      `Staged "${validPocketHandoff.title}" into your working Tailor draft. Your approved Style DNA remains unchanged until you explicitly approve a new revision.`
+    );
+  };
 
   // Custom Brand Identity & Style Sheet states
   const [brandName, setBrandName] = useState(() => localStorage.getItem('mimi_brand_name') || 'STUDIO NOUS');
@@ -1544,6 +1590,73 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({ onApplyToStudio, o
           );
         })}
       </nav>
+
+      {/* Pocket Reference Context Banner (Non-Mutating until Explicit Draft Action) */}
+      {validPocketHandoff && suggestedTailorAxis && (
+        <div
+          data-testid="tailor-pocket-handoff-banner"
+          className="paper-card rounded-2xl border border-[#109E6C]/35 bg-[#E6F7F0]/45 dark:bg-emerald-950/30 px-4 sm:px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3.5 min-w-0">
+            {validPocketHandoff.hasMedia && validPocketHandoff.imageUrl && (
+              <img
+                src={validPocketHandoff.imageUrl}
+                alt={validPocketHandoff.title}
+                referrerPolicy="no-referrer"
+                className="w-12 h-12 rounded-xl object-cover border border-nous-border shrink-0"
+              />
+            )}
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em]">
+                <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                  POCKET REFERENCE CONTEXT
+                </span>
+                <span className="text-nous-subtle">·</span>
+                <span className="text-nous-subtle">{validPocketHandoff.sourcePocketId}</span>
+                <span className="text-nous-subtle">·</span>
+                <span className="text-nous-text">Suggested: {suggestedTailorAxis.axisLabel}</span>
+              </div>
+              <p className="font-serif italic text-base text-nous-text truncate">
+                {validPocketHandoff.title}
+              </p>
+              <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                {suggestedTailorAxis.rationale} Loaded as private reference only — your approved Tailor calibration is untouched until you edit and explicitly approve a new revision.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveAxisId(suggestedTailorAxis.axisId);
+                document
+                  .getElementById(suggestedTailorAxis.axisId)
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-[#109E6C]/40 bg-nous-surface text-nous-text font-mono text-[10px] uppercase tracking-[0.14em] hover:border-[#109E6C] transition-colors cursor-pointer"
+            >
+              Jump to {suggestedTailorAxis.axisLabel}
+            </button>
+            <button
+              type="button"
+              data-testid="tailor-stage-pocket-draft-btn"
+              onClick={handleStagePocketNoteToDraft}
+              className="min-h-[38px] px-4 py-1.5 rounded-full bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-[0.14em] hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              Stage note into draft
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss Pocket reference context"
+              onClick={() => onClearPocketHandoff?.()}
+              className="min-h-[38px] px-3 py-1.5 rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <X size={12} />
+              <span>Dismiss</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Folio Persistence & Proof Lifecycle Bar */}
       <div
