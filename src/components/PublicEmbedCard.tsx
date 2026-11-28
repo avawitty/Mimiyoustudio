@@ -97,8 +97,8 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
     const wearCount = prod.wearCount ?? matchedSource?.wearCount;
     const costPerWear =
       prod.costPerWear ??
-      (purchasePrice && purchasePrice > 0
-        ? Math.round(purchasePrice / Math.max(1, wearCount || 1))
+      (purchasePrice && purchasePrice > 0 && typeof wearCount === 'number' && wearCount > 0
+        ? Math.round(purchasePrice / wearCount)
         : undefined);
 
     return {
@@ -124,12 +124,12 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
     return (
       <article
         id={cardId}
-        className="w-full bg-nous-surface border-2 border-dashed border-[#109E6C]/50 rounded-2xl shadow-sm overflow-hidden text-nous-text font-sans transition-colors p-6 sm:p-7 space-y-5"
+        className="w-full bg-nous-surface border border-nous-border rounded-2xl shadow-sm overflow-hidden text-nous-text font-sans transition-colors p-6 sm:p-7 space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-nous-border">
-          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] font-bold">
+          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] font-semibold">
             <ShieldCheck size={13} />
-            <span>MIMI ARCHIVAL CITATION SLIP // {modeBadgeLabel}</span>
+            <span>MIMI ARCHIVAL CITATION SLIP · {modeBadgeLabel}</span>
           </div>
           <span className="font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
             {embedToken ? `REF: ${embedToken.slice(0, 12)}` : 'SOVEREIGN RECORD'}
@@ -142,9 +142,10 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
               <img
                 src={primaryProduct.imageUrl}
                 alt={primaryProduct.productTitle}
-                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-top"
               />
-              {typeof primaryProduct.wearCount === 'number' && (
+              {typeof primaryProduct.wearCount === 'number' && primaryProduct.wearCount > 0 && (
                 <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-xs text-white font-mono text-[9px] uppercase tracking-wider flex items-center justify-between">
                   <span>{primaryProduct.wearCount} Wears</span>
                   {primaryProduct.costPerWear && <span>${primaryProduct.costPerWear}/wear</span>}
@@ -155,34 +156,57 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
 
           <div className={primaryProduct?.imageUrl ? 'sm:col-span-8 space-y-3' : 'sm:col-span-12 space-y-3'}>
             <div>
+              {primaryProduct?.category && (
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-[#109E6C] block mb-1">
+                  {primaryProduct.category}
+                </span>
+              )}
               <h1 className="font-serif italic text-2xl text-nous-text leading-snug">{title}</h1>
               {subtitle && <p className="text-xs text-nous-subtle mt-0.5">{subtitle}</p>}
             </div>
 
             {editorialThesis && (
-              <blockquote className="font-serif italic text-sm text-nous-text/90 leading-relaxed border-l-2 border-[#6E1E24] pl-3.5 py-0.5">
+              <blockquote className="font-serif italic text-sm text-nous-text/90 leading-relaxed py-2 border-y border-nous-border/70">
                 "{editorialThesis.split('\n\n')[0]}"
               </blockquote>
             )}
 
             {primaryProduct && (
-              <div className="p-3.5 rounded-xl bg-nous-base/70 border border-nous-border space-y-2">
+              <div className="p-3.5 rounded-xl bg-nous-base/60 border border-nous-border space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-nous-text font-semibold">
                     {primaryProduct.productTitle} · {primaryProduct.brandOrMaker}
                   </span>
-                  {primaryProduct.sourceUrl && (
+                  {primaryProduct.sourceUrl ? (
                     <a
                       href={primaryProduct.sourceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-mono text-[10px] text-[#109E6C] hover:underline"
+                      className="inline-flex items-center gap-1 font-mono text-[10px] text-[#0D7A53] dark:text-[#109E6C] hover:underline shrink-0"
                     >
                       <span>Source</span>
                       <ExternalLink size={10} />
                     </a>
+                  ) : (
+                    <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle shrink-0">
+                      Reference
+                    </span>
                   )}
                 </div>
+
+                {primaryProduct.embedHighlights && primaryProduct.embedHighlights.length > 0 && (
+                  <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-nous-border/60 font-mono text-[10px]">
+                    {primaryProduct.embedHighlights.slice(0, 3).map((hl, hIdx) => (
+                      <div key={hIdx} className="min-w-0">
+                        <dt className="text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                          {hl.label}
+                        </dt>
+                        <dd className="text-nous-text truncate">{hl.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+
                 <p className="text-xs text-nous-subtle">
                   <strong className="font-mono text-[9.5px] uppercase text-nous-text">Observed: </strong>
                   {primaryProduct.observedFacts.slice(0, 2).join(' · ')}
@@ -191,6 +215,18 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
                   "{primaryProduct.curatorialOpinion}"
                 </p>
               </div>
+            )}
+
+            {enrichedProducts.length > 1 && (
+              <p className="font-mono text-[10px] text-nous-subtle">
+                + {enrichedProducts.length - 1} additional presented{' '}
+                {enrichedProducts.length - 1 === 1 ? 'item' : 'items'} in this Edit (
+                {enrichedProducts
+                  .slice(1, 4)
+                  .map((p) => p.brandOrMaker)
+                  .join(' · ')}
+                )
+              </p>
             )}
           </div>
         </div>
@@ -218,7 +254,7 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
             <span aria-hidden="true">·</span>
             <span className="text-[#6E1E24] dark:text-[#109E6C] font-semibold">{modeBadgeLabel}</span>
           </div>
-          <div className="flex items-center gap-1.5 text-xs font-mono text-[#109E6C]">
+          <div className="flex items-center gap-1.5 text-xs font-mono text-[#0D7A53] dark:text-[#109E6C]">
             <ShieldCheck size={14} />
             <span>VERIFIED READING</span>
           </div>
@@ -248,11 +284,11 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
       <div className="p-6 sm:p-8 space-y-8">
         {/* Editorial Thesis */}
         {editorialThesis && (
-          <div>
+          <div className="pb-6 border-b border-nous-border/70">
             <h2 className="text-xs font-mono uppercase tracking-wider text-nous-subtle mb-2">
               Curatorial Thesis
             </h2>
-            <div className="text-sm sm:text-base leading-relaxed text-nous-text/90 whitespace-pre-line font-serif italic border-l-2 border-[#109E6C]/50 pl-4 py-1">
+            <div className="text-sm sm:text-base leading-relaxed text-nous-text/90 whitespace-pre-line font-serif italic max-w-3xl">
               {editorialThesis}
             </div>
           </div>
@@ -261,12 +297,12 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
         {/* TEMPLATE 2: CAPSULE LOOKBOOK & SHOP THE EDIT */}
         {activeTemplate === 'capsule_lookbook' && (
           <div>
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 className="text-xs font-mono uppercase tracking-wider text-nous-subtle flex items-center gap-1.5">
                 <ShoppingBag size={13} className="text-[#109E6C]" />
-                <span>Capsule Lookbook & Shoppable Dossier ({enrichedProducts.length})</span>
+                <span>Capsule Lookbook & Presented Dossiers ({enrichedProducts.length})</span>
               </h2>
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[#109E6C]">
+              <span className="font-mono text-[10px] uppercase tracking-widest text-[#0D7A53] dark:text-[#109E6C]">
                 Provenance Verified
               </span>
             </div>
@@ -275,73 +311,77 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
               {enrichedProducts.map((product, pIdx) => (
                 <div
                   key={product.productId || pIdx}
-                  className="rounded-2xl border border-nous-border bg-nous-base/50 overflow-hidden flex flex-col justify-between group"
+                  className="rounded-2xl border border-nous-border bg-nous-base/40 overflow-hidden flex flex-col justify-between group"
                 >
                   <div>
                     {product.imageUrl && (
-                      <div className="aspect-4/3 bg-black/5 relative overflow-hidden border-b border-nous-border">
+                      <div className="aspect-4/3 bg-nous-base relative overflow-hidden border-b border-nous-border">
                         <img
                           src={product.imageUrl}
                           alt={product.productTitle}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-500"
                         />
-                        <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
-                          {product.starTag && (
-                            <span className="px-2 py-0.5 rounded-md bg-black/75 text-white font-mono text-[9.5px]">
-                              {product.starTag}
-                            </span>
-                          )}
-                          {typeof product.wearCount === 'number' && (
-                            <span className="px-2 py-0.5 rounded-md bg-[#0D7A53] text-white font-mono text-[9.5px] font-bold">
-                              {product.wearCount} Wears
-                            </span>
-                          )}
-                        </div>
                         {product.costPerWear && (
-                          <span className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-zinc-900/90 text-nous-text font-mono text-[10px] font-bold shadow-xs">
+                          <span className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-md bg-black/80 text-white font-mono text-[10px] tracking-wider">
                             ${product.costPerWear}/wear
                           </span>
                         )}
                       </div>
                     )}
 
-                    <div className="p-4 space-y-2.5">
+                    <div className="p-4 space-y-3">
                       <div>
-                        <span className="font-mono text-[10px] uppercase tracking-widest text-nous-subtle block">
-                          {product.brandOrMaker}
-                        </span>
-                        <h3 className="font-serif italic text-lg text-nous-text font-medium">
-                          {product.productTitle}
-                        </h3>
-                      </div>
-
-                      {(product.fiber || product.weight || product.season) && (
-                        <div className="flex flex-wrap gap-1.5 text-[9.5px] font-mono text-nous-subtle">
-                          {product.fiber && (
-                            <span className="px-2 py-0.5 rounded bg-nous-surface border border-nous-border">
-                              {product.fiber}
-                            </span>
-                          )}
-                          {product.weight && (
-                            <span className="px-2 py-0.5 rounded bg-nous-surface border border-nous-border">
-                              {product.weight}
-                            </span>
-                          )}
-                          {product.season && (
-                            <span className="px-2 py-0.5 rounded bg-nous-surface border border-nous-border">
-                              {product.season}
+                        <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.15em] text-nous-subtle mb-0.5">
+                          <span className="truncate">{product.brandOrMaker}</span>
+                          {product.category && (
+                            <span className="text-[#0D7A53] dark:text-[#109E6C] truncate shrink-0">
+                              {product.category.split('·')[0].trim()}
                             </span>
                           )}
                         </div>
-                      )}
+                        <h3 className="font-serif italic text-lg text-nous-text font-medium leading-snug">
+                          {product.productTitle}
+                        </h3>
+                        {(product.starTag || (typeof product.wearCount === 'number' && product.wearCount > 0) || product.ownershipLabel) && (
+                          <p className="font-mono text-[10px] text-nous-subtle mt-1">
+                            {[
+                              product.starTag,
+                              typeof product.wearCount === 'number' && product.wearCount > 0
+                                ? `${product.wearCount} wears`
+                                : product.ownershipLabel,
+                              product.purchasePrice ? `$${product.purchasePrice}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        )}
+                      </div>
+
+                      {product.embedHighlights && product.embedHighlights.length > 0 ? (
+                        <dl className="pt-2.5 border-t border-nous-border/70 space-y-1.5 font-mono text-[10px]">
+                          {product.embedHighlights.slice(0, 3).map((hl, hIdx) => (
+                            <div key={hIdx} className="flex items-baseline justify-between gap-3">
+                              <dt className="text-[9px] uppercase tracking-wider text-nous-subtle shrink-0">
+                                {hl.label}
+                              </dt>
+                              <dd className="text-nous-text text-right truncate">{hl.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      ) : (product.fiber || product.weight || product.season) ? (
+                        <p className="pt-2 border-t border-nous-border/70 font-mono text-[10px] text-nous-subtle">
+                          {[product.fiber, product.weight, product.season].filter(Boolean).join(' · ')}
+                        </p>
+                      ) : null}
 
                       <p className="text-xs font-serif italic text-nous-text leading-relaxed">
                         "{product.curatorialOpinion}"
                       </p>
 
-                      <ul className="text-[11px] text-nous-subtle space-y-0.5 pt-1 border-t border-nous-border/60">
-                        {product.observedFacts.slice(0, 3).map((fact, fIdx) => (
-                          <li key={fIdx} className="truncate">
+                      <ul className="text-[11px] text-nous-subtle space-y-0.5 pt-2 border-t border-nous-border/60">
+                        {product.observedFacts.slice(0, 2).map((fact, fIdx) => (
+                          <li key={fIdx} className="line-clamp-2">
                             · {fact}
                           </li>
                         ))}
@@ -353,16 +393,20 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
                     <span className="font-mono text-[9.5px] text-nous-subtle truncate">
                       {product.affiliateDisclosure || 'Independent Curatorial Selection'}
                     </span>
-                    {product.sourceUrl && (
+                    {product.sourceUrl ? (
                       <a
                         href={product.sourceUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-wider hover:opacity-90 transition-opacity"
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-wider hover:opacity-90 transition-opacity whitespace-nowrap"
                       >
-                        <span>Acquire / View</span>
+                        <span>View Source</span>
                         <ExternalLink size={10} />
                       </a>
+                    ) : (
+                      <span className="shrink-0 font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle whitespace-nowrap">
+                        Archival Plate
+                      </span>
                     )}
                   </div>
                 </div>
@@ -374,13 +418,13 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
         {/* TEMPLATE 3: DIALECTICAL COMPARISON MATRIX */}
         {activeTemplate === 'comparison_matrix' && enrichedProducts.length > 0 && (
           <div>
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h2 className="text-xs font-mono uppercase tracking-wider text-nous-subtle flex items-center gap-1.5">
                 <Layers size={13} className="text-[#109E6C]" />
-                <span>Dialectical Specimen & Garment Comparison Matrix</span>
+                <span>Dialectical Specimen & Object Comparison Matrix</span>
               </h2>
               <span className="font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
-                {enrichedProducts.length} Specimens Compared
+                {enrichedProducts.length} Presented Items Compared
               </span>
             </div>
 
@@ -388,9 +432,9 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-nous-base border-b border-nous-border font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                    <th className="p-3.5">Specimen / Piece</th>
-                    <th className="p-3.5">Material & Weight</th>
-                    <th className="p-3.5">Wear & Economics</th>
+                    <th className="p-3.5">Presented Item</th>
+                    <th className="p-3.5">Specs & Materiality</th>
+                    <th className="p-3.5">Status & Economics</th>
                     <th className="p-3.5">Observed Physical Facts</th>
                     <th className="p-3.5">Curatorial Verdict</th>
                   </tr>
@@ -398,55 +442,66 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
                 <tbody className="divide-y divide-nous-border bg-nous-surface">
                   {enrichedProducts.map((product, idx) => (
                     <tr key={product.productId || idx} className="align-top hover:bg-nous-base/40">
-                      <td className="p-3.5 min-w-[160px]">
-                        <div className="flex items-center gap-2.5">
+                      <td className="p-3.5 min-w-[170px]">
+                        <div className="flex items-start gap-2.5">
                           {product.imageUrl && (
                             <img
                               src={product.imageUrl}
                               alt={product.productTitle}
-                              className="w-11 h-11 rounded-lg object-cover border border-nous-border shrink-0"
+                              referrerPolicy="no-referrer"
+                              className="w-12 h-12 rounded-lg object-cover object-top border border-nous-border shrink-0"
                             />
                           )}
                           <div>
-                            <div className="font-serif italic font-semibold text-sm text-nous-text">
+                            <div className="font-serif italic font-semibold text-sm text-nous-text leading-snug">
                               {product.productTitle}
                             </div>
                             <div className="font-mono text-[10px] text-nous-subtle">
                               {product.brandOrMaker}
                             </div>
-                            {product.starTag && (
-                              <span className="inline-block mt-0.5 font-mono text-[9px] text-[#0D7A53]">
-                                {product.starTag}
-                              </span>
+                            {product.category && (
+                              <div className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-[#109E6C] mt-0.5">
+                                {product.category}
+                              </div>
                             )}
                           </div>
                         </div>
                       </td>
-                      <td className="p-3.5 font-mono text-[11px] text-nous-text min-w-[130px]">
-                        <div>{product.fiber || 'Archival Textile'}</div>
-                        {product.weight && (
-                          <div className="text-nous-subtle text-[10px] mt-0.5">{product.weight}</div>
-                        )}
-                        {product.condition && (
-                          <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-nous-base border border-nous-border text-[9px]">
-                            {product.condition}
-                          </span>
+                      <td className="p-3.5 font-mono text-[10.5px] text-nous-text min-w-[160px]">
+                        {product.embedHighlights && product.embedHighlights.length > 0 ? (
+                          <div className="space-y-1">
+                            {product.embedHighlights.slice(0, 3).map((hl, hIdx) => (
+                              <div key={hIdx}>
+                                <span className="text-[9px] uppercase text-nous-subtle">
+                                  {hl.label}:{' '}
+                                </span>
+                                <span>{hl.value}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <>
+                            <div>{product.fiber || 'Archival Material'}</div>
+                            {product.weight && (
+                              <div className="text-nous-subtle text-[10px] mt-0.5">{product.weight}</div>
+                            )}
+                          </>
                         )}
                       </td>
-                      <td className="p-3.5 font-mono text-[11px] min-w-[120px]">
+                      <td className="p-3.5 font-mono text-[10.5px] min-w-[130px]">
                         <div className="font-semibold text-nous-text">
-                          {typeof product.wearCount === 'number'
+                          {typeof product.wearCount === 'number' && product.wearCount > 0
                             ? `${product.wearCount} Logged Wears`
-                            : 'Unworn / Reference'}
+                            : product.ownershipLabel || 'Archival Reference'}
                         </div>
                         {product.costPerWear && (
-                          <div className="text-[#0D7A53] font-bold mt-0.5">
+                          <div className="text-[#0D7A53] dark:text-[#109E6C] font-semibold mt-0.5">
                             ${product.costPerWear} / wear
                           </div>
                         )}
                         {product.purchasePrice && (
-                          <div className="text-[10px] text-nous-subtle">
-                             Cost: ${product.purchasePrice}
+                          <div className="text-[10px] text-nous-subtle mt-0.5">
+                            Retail: ${product.purchasePrice}
                           </div>
                         )}
                       </td>
@@ -461,16 +516,20 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
                         <p className="font-serif italic text-xs text-nous-text leading-relaxed">
                           "{product.curatorialOpinion}"
                         </p>
-                        {product.sourceUrl && (
+                        {product.sourceUrl ? (
                           <a
                             href={product.sourceUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-mono text-[10px] text-[#109E6C] hover:underline mt-1.5"
+                            className="inline-flex items-center gap-1 font-mono text-[10px] text-[#0D7A53] dark:text-[#109E6C] hover:underline mt-1.5"
                           >
                             <span>Inspect Source</span>
                             <ExternalLink size={10} />
                           </a>
+                        ) : (
+                          <span className="block font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle mt-1.5">
+                            Non-commercial plate
+                          </span>
                         )}
                       </td>
                     </tr>
@@ -481,67 +540,65 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
           </div>
         )}
 
-        {/* TEMPLATE 1 (DEFAULT): FIELD-TESTED GARMENT REVIEW (with Provenance Photos & CPW) */}
+        {/* TEMPLATE 1 (DEFAULT): FIELD-TESTED OBJECT REVIEW (with Provenance Photos & Domain Specs) */}
         {activeTemplate === 'field_review' && enrichedProducts.length > 0 && (
           <div>
             <h2 className="text-xs font-mono uppercase tracking-wider text-nous-subtle mb-3">
-              Field-Tested Product Commentary & Provenance Review
+              Field-Tested Commentary & Provenance Review
             </h2>
             <div className="space-y-5">
               {enrichedProducts.map((product, pIdx) => (
                 <div
                   key={product.productId || pIdx}
-                  className="p-5 rounded-xl border border-nous-border bg-nous-base/60 space-y-4"
+                  className="p-5 rounded-xl border border-nous-border bg-nous-base/50 space-y-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-nous-border/60">
-                    <div className="flex items-center gap-3.5">
+                    <div className="flex items-start gap-3.5 min-w-0">
                       {product.imageUrl && (
                         <img
                           src={product.imageUrl}
                           alt={product.productTitle}
-                          className="w-14 h-14 rounded-xl object-cover border border-nous-border shrink-0"
+                          referrerPolicy="no-referrer"
+                          className="w-16 h-16 rounded-xl object-cover object-top border border-nous-border shrink-0"
                         />
                       )}
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-serif italic text-lg font-medium text-nous-text">
-                            {product.productTitle}
-                          </h3>
-                          {product.starTag && (
-                            <span className="px-2 py-0.5 rounded bg-nous-surface border border-nous-border font-mono text-[10px] text-[#0D7A53]">
-                              {product.starTag}
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-xs font-mono text-nous-subtle block">
-                          Maker / Lineage: {product.brandOrMaker}
+                      <div className="min-w-0">
+                        <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-[#109E6C] block">
+                          {[product.brandOrMaker, product.category].filter(Boolean).join(' · ')}
                         </span>
+                        <h3 className="font-serif italic text-lg font-medium text-nous-text leading-snug">
+                          {product.productTitle}
+                        </h3>
+                        <p className="font-mono text-[10.5px] text-nous-subtle mt-0.5">
+                          {[
+                            product.starTag,
+                            typeof product.wearCount === 'number' && product.wearCount > 0
+                              ? `${product.wearCount} wears logged`
+                              : product.ownershipLabel,
+                            product.costPerWear ? `$${product.costPerWear}/wear` : null,
+                            product.purchasePrice && !product.costPerWear ? `$${product.purchasePrice}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {typeof product.wearCount === 'number' && (
-                        <span className="px-2.5 py-1 rounded-lg bg-nous-surface border border-nous-border font-mono text-[10px] text-nous-text">
-                          {product.wearCount} Wears Logged
-                        </span>
-                      )}
-                      {product.costPerWear && (
-                        <span className="px-2.5 py-1 rounded-lg bg-[#109E6C]/10 border border-[#109E6C]/30 font-mono text-[10px] text-[#0D7A53] font-bold">
-                          ${product.costPerWear}/wear CPW
-                        </span>
-                      )}
-                      {product.sourceUrl && (
-                        <a
-                          href={product.sourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-nous-surface border border-nous-border text-xs text-[#109E6C] hover:underline"
-                        >
-                          <span>View Piece</span>
-                          <ExternalLink size={12} />
-                        </a>
-                      )}
-                    </div>
+                    {product.sourceUrl ? (
+                      <a
+                        href={product.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-nous-surface border border-nous-border font-mono text-[10.5px] text-[#0D7A53] dark:text-[#109E6C] hover:underline shrink-0 whitespace-nowrap"
+                      >
+                        <span>View Source</span>
+                        <ExternalLink size={11} />
+                      </a>
+                    ) : (
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle shrink-0">
+                        Archival Reference
+                      </span>
+                    )}
                   </div>
 
                   {/* 6-Slot Photographic Provenance Strip when available */}
@@ -559,7 +616,8 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
                             <img
                               src={shot.url}
                               alt={shot.role}
-                              className="w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover object-top"
                             />
                             <span className="absolute bottom-0 inset-x-0 bg-black/70 text-white font-mono text-[8px] uppercase text-center py-0.5">
                               {shot.label || shot.role}
@@ -570,35 +628,46 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
                     </div>
                   )}
 
-                  {/* Garment Intel Bar when available */}
-                  {(product.fiber || product.weight || product.season || product.care) && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-2.5 rounded-lg bg-nous-surface border border-nous-border/70 font-mono text-[10px]">
+                  {/* Domain-Specific Embed Highlights (or Garment Intel fallback) */}
+                  {product.embedHighlights && product.embedHighlights.length > 0 ? (
+                    <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 py-2.5 border-y border-nous-border/70 font-mono text-[10.5px]">
+                      {product.embedHighlights.slice(0, 3).map((hl, hIdx) => (
+                        <div key={hIdx}>
+                          <dt className="text-nous-subtle block text-[9px] uppercase tracking-wider">
+                            {hl.label}
+                          </dt>
+                          <dd className="text-nous-text mt-0.5">{hl.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : (product.fiber || product.weight || product.season || product.care) ? (
+                    <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-2.5 border-y border-nous-border/70 font-mono text-[10px]">
                       {product.fiber && (
                         <div>
-                          <span className="text-nous-subtle block text-[8.5px] uppercase">Fiber</span>
-                          <span className="text-nous-text">{product.fiber}</span>
+                          <dt className="text-nous-subtle block text-[8.5px] uppercase">Fiber</dt>
+                          <dd className="text-nous-text">{product.fiber}</dd>
                         </div>
                       )}
                       {product.weight && (
                         <div>
-                          <span className="text-nous-subtle block text-[8.5px] uppercase">Weight</span>
-                          <span className="text-nous-text">{product.weight}</span>
+                          <dt className="text-nous-subtle block text-[8.5px] uppercase">Weight</dt>
+                          <dd className="text-nous-text">{product.weight}</dd>
                         </div>
                       )}
                       {product.season && (
                         <div>
-                          <span className="text-nous-subtle block text-[8.5px] uppercase">Season</span>
-                          <span className="text-nous-text">{product.season}</span>
+                          <dt className="text-nous-subtle block text-[8.5px] uppercase">Season</dt>
+                          <dd className="text-nous-text">{product.season}</dd>
                         </div>
                       )}
                       {product.care && (
                         <div>
-                          <span className="text-nous-subtle block text-[8.5px] uppercase">Care</span>
-                          <span className="text-nous-text">{product.care}</span>
+                          <dt className="text-nous-subtle block text-[8.5px] uppercase">Care</dt>
+                          <dd className="text-nous-text">{product.care}</dd>
                         </div>
                       )}
-                    </div>
-                  )}
+                    </dl>
+                  ) : null}
 
                   {/* Fact vs Opinion Split */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -617,7 +686,7 @@ export const PublicEmbedCard: React.FC<PublicEmbedCardProps> = ({
                     </div>
 
                     <div className="p-3.5 rounded-lg bg-nous-surface border border-nous-border/70">
-                      <span className="text-[11px] font-mono uppercase tracking-wider text-[#109E6C] block mb-1.5">
+                      <span className="text-[11px] font-mono uppercase tracking-wider text-[#0D7A53] dark:text-[#109E6C] block mb-1.5">
                         Curatorial Impression
                       </span>
                       <p className="text-xs font-serif italic text-nous-text leading-relaxed">

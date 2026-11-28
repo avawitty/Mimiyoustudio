@@ -2584,6 +2584,10 @@ export interface ProductMention {
   care?: string;
   silhouette?: string;
   condition?: string;
+  category?: string;
+  embedArchetype?: string;
+  ownershipLabel?: string;
+  embedHighlights?: Array<{ label: string; value: string }>;
 }
 
 export interface EditReport {

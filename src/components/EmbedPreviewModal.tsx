@@ -13,6 +13,7 @@ import { EditLayoutTemplate, EditReport } from '../types';
 import { PublicEmbedCard } from './PublicEmbedCard';
 import { EvidenceItem } from './EvidenceDrawer';
 import { buildEditReportJsonLd, serializeJsonLdForScript } from '../utils/semanticGraph';
+import { EDIT_EMBED_ITEM_SPECTRUM } from '../utils/editIntelligenceDesk';
 import {
   canvasToPngBlob,
   captureElementToPngBlob,
@@ -41,9 +42,15 @@ export const EmbedPreviewModal: React.FC<EmbedPreviewModalProps> = ({
   const [selectedTemplate, setSelectedTemplate] = useState<EditLayoutTemplate>(
     report.layoutTemplate || 'field_review'
   );
+  const [focusedProductId, setFocusedProductId] = useState<string>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isExportingPng, setIsExportingPng] = useState(false);
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setFocusedProductId('all');
+  }, [isOpen, report.id]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -58,6 +65,22 @@ export const EmbedPreviewModal: React.FC<EmbedPreviewModalProps> = ({
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
+
+  const presentedProducts = report.productMentions || [];
+  const getProductKey = (prod: (typeof presentedProducts)[number], idx: number) =>
+    prod.productId || `${prod.productTitle}_${idx}`;
+  const focusedProduct =
+    focusedProductId === 'all'
+      ? null
+      : presentedProducts.find((p, idx) => getProductKey(p, idx) === focusedProductId) || null;
+  const previewReport: EditReport = focusedProduct
+    ? {
+        ...report,
+        title: focusedProduct.productTitle,
+        subtitle: [focusedProduct.brandOrMaker, focusedProduct.category].filter(Boolean).join(' · '),
+        productMentions: [focusedProduct],
+      }
+    : report;
 
   const activeTemplate = onChangeTemplate
     ? report.layoutTemplate || selectedTemplate
@@ -128,7 +151,7 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
     ctx.fillStyle = '#0D7A53';
     ctx.font = 'bold 20px "JetBrains Mono", monospace';
     ctx.fillText(
-      `MIMI ARCHIVAL ${activeTemplate.replace(/_/g, ' ').toUpperCase()} // PRESS CARD`,
+      `MIMI ARCHIVAL ${activeTemplate.replace(/_/g, ' ').toUpperCase()} · PRESS CARD`,
       72,
       104
     );
@@ -142,7 +165,7 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
     let cursorY = 196;
     ctx.fillStyle = '#141413';
     ctx.font = 'italic 54px "Cormorant Garamond", Georgia, serif';
-    const titleWords = String(report.title || 'Mimi Archival Edit').split(/\s+/);
+    const titleWords = String(previewReport.title || 'Mimi Archival Edit').split(/\s+/);
     let line = '';
     const titleLines: string[] = [];
     for (const w of titleWords) {
@@ -162,8 +185,8 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
 
     // Optional lead image
     const leadImage =
-      report.productMentions?.find((p) => p.imageUrl)?.imageUrl ||
-      report.productMentions?.find((p) => p.provenancePhotos?.[0]?.url)?.provenancePhotos?.[0]?.url ||
+      previewReport.productMentions?.find((p) => p.imageUrl)?.imageUrl ||
+      previewReport.productMentions?.find((p) => p.provenancePhotos?.[0]?.url)?.provenancePhotos?.[0]?.url ||
       sourceItems.find((s) => s.imageUrl)?.imageUrl ||
       '';
     if (leadImage) {
@@ -188,12 +211,10 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
 
     // Verdict / thesis block
     const summaryText =
-      report.editorialThesis ||
-      report.subtitle ||
-      report.inquiryQuestion ||
+      previewReport.editorialThesis ||
+      previewReport.subtitle ||
+      previewReport.inquiryQuestion ||
       'Independent editorial critique compiled in Mimi::you.';
-    ctx.fillStyle = '#109E6C';
-    ctx.fillRect(72, cursorY - 22, 4, 150);
     ctx.fillStyle = '#262523';
     ctx.font = 'italic 30px "Cormorant Garamond", Georgia, serif';
     const words = String(summaryText).split(/\s+/);
@@ -201,7 +222,7 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
     const bodyLines: string[] = [];
     for (const w of words) {
       const test = bodyLine ? `${bodyLine} ${w}` : w;
-      if (ctx.measureText(test).width > width - 180 && bodyLine) {
+      if (ctx.measureText(test).width > width - 144 && bodyLine) {
         bodyLines.push(bodyLine);
         bodyLine = w;
       } else {
@@ -210,7 +231,7 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
     }
     if (bodyLine) bodyLines.push(bodyLine);
     bodyLines.slice(0, 5).forEach((ln, idx) => {
-      ctx.fillText(ln, 96, cursorY + idx * 38);
+      ctx.fillText(ln, 72, cursorY + idx * 38);
     });
 
     // Footer
@@ -221,7 +242,7 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
     ctx.stroke();
     ctx.fillStyle = '#6E6A63';
     ctx.font = '500 18px "JetBrains Mono", monospace';
-    ctx.fillText('MIMI::YOU // SOVEREIGN RECORD', 72, height - 68);
+    ctx.fillText('MIMI::YOU · SOVEREIGN RECORD', 72, height - 68);
     ctx.fillStyle = '#0D7A53';
     ctx.textAlign = 'right';
     ctx.fillText(`TOKEN ${token.slice(0, 12).toUpperCase()}`, width - 72, height - 68);
@@ -418,14 +439,58 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
         {/* Content Split: Simulator & Code Snippets */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
           {/* Simulator Viewport Column */}
-          <div className="lg:col-span-7 p-6 overflow-y-auto bg-nous-base/30 flex justify-center items-start border-b lg:border-b-0 lg:border-r border-nous-border">
+          <div className="lg:col-span-7 p-5 sm:p-6 overflow-y-auto bg-nous-base/30 flex flex-col items-center border-b lg:border-b-0 lg:border-r border-nous-border">
+            {/* Presented Item Scope Selector */}
+            {presentedProducts.length > 1 && (
+              <div className="w-full mb-4 pb-3 border-b border-nous-border/70">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                    Presented Item Scope
+                  </span>
+                  <span className="font-mono text-[10px] text-[#0D7A53] dark:text-[#109E6C]">
+                    {focusedProduct ? 'Single-Item Spotlight' : `Full Multi-Item Edit (${presentedProducts.length})`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setFocusedProductId('all')}
+                    className={`px-2.5 py-1.5 rounded-lg font-mono text-[10.5px] whitespace-nowrap transition-colors cursor-pointer shrink-0 border ${
+                      focusedProductId === 'all'
+                        ? 'bg-nous-text text-nous-base border-nous-text font-semibold'
+                        : 'bg-nous-surface text-nous-subtle border-nous-border hover:text-nous-text'
+                    }`}
+                  >
+                    All Presented ({presentedProducts.length})
+                  </button>
+                  {presentedProducts.map((prod, idx) => {
+                    const prodKey = getProductKey(prod, idx);
+                    return (
+                      <button
+                        key={prodKey}
+                        type="button"
+                        onClick={() => setFocusedProductId(prodKey)}
+                        className={`px-2.5 py-1.5 rounded-lg font-mono text-[10.5px] whitespace-nowrap transition-colors cursor-pointer shrink-0 border ${
+                          focusedProductId === prodKey
+                            ? 'bg-[#0D7A53] text-white border-[#0D7A53] font-semibold'
+                            : 'bg-nous-surface text-nous-subtle border-nous-border hover:text-nous-text'
+                        }`}
+                      >
+                        {prod.category ? prod.category.split('·')[0].trim() : prod.brandOrMaker} · {prod.brandOrMaker}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className={`w-full ${getContainerWidth()} transition-all duration-300`}>
               <div className="mb-2 flex items-center justify-between text-[11px] font-mono text-nous-subtle">
                 <span>SIMULATED CONTAINER: {viewportMode.toUpperCase()}</span>
                 <span>TEMPLATE: {activeTemplate.replace('_', ' ').toUpperCase()}</span>
               </div>
               <PublicEmbedCard
-                report={report}
+                report={previewReport}
                 compact={viewportMode !== 'desktop'}
                 templateOverride={activeTemplate}
                 sourceItems={sourceItems}
@@ -434,8 +499,39 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
             </div>
           </div>
 
-          {/* Snippets Column */}
+          {/* Snippets & Presented Range Column */}
           <div className="lg:col-span-5 p-6 overflow-y-auto bg-nous-surface space-y-5">
+            {/* Embeddable Presented Item Range Guide */}
+            <div className="pb-4 border-b border-nous-border space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-mono uppercase tracking-wider text-nous-text font-semibold flex items-center gap-1.5">
+                  <Layers size={12} className="text-[#109E6C]" />
+                  <span>Embeddable Presented Item Range</span>
+                </h3>
+                <span className="font-mono text-[10px] text-nous-subtle">
+                  {EDIT_EMBED_ITEM_SPECTRUM.length} archetypes
+                </span>
+              </div>
+              <p className="text-xs text-nous-subtle leading-relaxed">
+                Any single object or mixed Edit can be embedded across Lookbook, Field Review, Matrix, or Citation Slip formats—including non-commercial material plates.
+              </p>
+              <dl className="divide-y divide-nous-border/70 border-y border-nous-border/70">
+                {EDIT_EMBED_ITEM_SPECTRUM.map((archetype) => (
+                  <div key={archetype.id} className="py-2">
+                    <dt className="font-mono text-[10.5px] font-semibold text-nous-text flex items-center justify-between gap-2">
+                      <span>{archetype.label}</span>
+                      <span className="text-[9.5px] font-normal text-[#0D7A53] dark:text-[#109E6C]">
+                        {archetype.shortLabel}
+                      </span>
+                    </dt>
+                    <dd className="text-[11px] text-nous-subtle mt-0.5 leading-snug">
+                      {archetype.embedFields}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
             <div>
               <h3 className="text-xs font-mono uppercase tracking-wider text-nous-subtle mb-1">
                 Shopify Theme Embed Block

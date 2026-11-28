@@ -2,7 +2,7 @@ import { ChamberInterior, ChamberInstruments, ChamberContinuityTray } from './Ch
 import { useUser } from '../contexts/UserContext';
 import { useRecordCollection } from '../hooks/useRecordCollection';
 import { useRecordDraft } from '../hooks/useRecordDraft';
-import { fetchWardrobeSnapshot, fetchAuthoredCollection, importLegacyCollection, legacyAvailable, saveEditCompilation } from '../services/collectionPersistence';
+import { fetchWardrobeSnapshot, fetchAuthoredCollection, importLegacyCollection, legacyAvailable, saveCollectionChanges, saveEditCompilation } from '../services/collectionPersistence';
 import { fetchCompleteIssues, saveWorkspaceRecord } from '../services/workspaceRecords';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
@@ -61,12 +61,17 @@ import {
   EditCompilation,
   EditCompilationIntent,
   EditOutputFormat,
+  EditEmbedArchetype,
   EDIT_COMPILATION_INTENTS,
   EDIT_OUTPUT_FORMATS,
+  EDIT_EMBED_ITEM_SPECTRUM,
   buildCanonicalEditObjects,
   buildDefaultCompilation,
   auditEditCompilation,
   extractTasteGraphObservations,
+  inferEditEmbedArchetype,
+  migrateLegacyEditObjects,
+  migrateLegacyEditCompilation,
   IntelligenceAuditFlag,
   TasteGraphObservation,
 } from '../utils/editIntelligenceDesk';
@@ -91,9 +96,23 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
 
   const { user, profile } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
-  const objectPersistence = useRecordCollection<EditObject>(uid, 'editObjects', buildCanonicalEditObjects);
+  const objectPersistence = useRecordCollection<EditObject>(
+    uid,
+    'editObjects',
+    buildCanonicalEditObjects,
+    {
+      migrate: async (accountUid, initial, observed) => {
+        const migrated = migrateLegacyEditObjects(initial);
+        if (migrated.changed) {
+          await saveCollectionChanges(accountUid, 'editObjects', initial, migrated.items, observed);
+        }
+        return migrated;
+      },
+    }
+  );
   const { items: allEditObjects, setItems: setAllEditObjects } = objectPersistence;
   const [compilation, setCompilation] = useState<EditCompilation>(() => buildDefaultCompilation(buildCanonicalEditObjects()));
+  const [activeArchetypeFilter, setActiveArchetypeFilter] = useState<'all' | EditEmbedArchetype>('all');
   const [saveError, setSaveError] = useState('');
   const [savedCompilations, setSavedCompilations] = useState<EditCompilation[]>([]);
   const [canImportBrowserEdit, setCanImportBrowserEdit] = useState(false);
@@ -146,8 +165,16 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
     'independent_critique' | 'commissioned_editorial' | 'opt_in_research'
   >('independent_critique');
   const compilationPersistence = useRecordDraft(uid, 'editCompilations', { id: 'current_edit', compilation, editorialMode, pendingTension: newTensionInput }, saved => {
-    setCompilation(saved.compilation); setEditorialMode(saved.editorialMode || 'independent_critique'); setNewTensionInput(saved.pendingTension || '');
+    setCompilation(migrateLegacyEditCompilation(saved.compilation, allEditObjects));
+    setEditorialMode(saved.editorialMode || 'independent_critique');
+    setNewTensionInput(saved.pendingTension || '');
   }, objectPersistence.ready, snapshot => objectPersistence.flush(undefined, snapshot.compilation.objectIds));
+
+  // Ensure any cached compilation referencing deprecated Unsplash seed IDs upgrades cleanly once objects load
+  useEffect(() => {
+    if (!objectPersistence.ready || !compilationPersistence.ready || allEditObjects.length === 0) return;
+    setCompilation((prev) => migrateLegacyEditCompilation(prev, allEditObjects));
+  }, [objectPersistence.ready, compilationPersistence.ready, allEditObjects]);
 
   useEffect(() => {
     if (!isTasteApprovalModalOpen) return;
@@ -440,16 +467,23 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
         `Exhibits strict structural discipline and enduring material presence across repeated study.`;
 
       const offer = obj.commerceOffers[0];
+      const objFacets = describeEditObjectFacets(obj);
 
       return {
         productId: obj.id,
         productTitle: obj.title,
         brandOrMaker: obj.brandOrMaker,
+        category: obj.category,
+        embedArchetype: inferEditEmbedArchetype(obj),
+        ownershipLabel: objFacets.ownershipLabel,
+        embedHighlights: obj.embedHighlights,
         observedFacts: facts,
         curatorialOpinion: opinion,
         affiliateDisclosure:
           offer?.affiliateDisclosure ||
-          (obj.ownershipStatus === 'owned'
+          (obj.kind === 'material'
+            ? 'Non-commercial studio material swatch · Archival reference.'
+            : obj.ownershipStatus === 'owned'
             ? 'Independent review of owned object · Non-sponsored.'
             : 'Curatorial reference and unverified candidate.'),
         sourceUrl: offer?.merchantUrl || obj.provenance.originalUrl || '',
@@ -892,159 +926,310 @@ ${activeObjects
           </div>
 
           {/* Dominant Surface: Active Accessioned Dossiers Grid (First, above registry summary & audit instruments) */}
-          <div data-testid="edit-active-dossiers">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div data-testid="edit-active-dossiers" className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
                 <span className="font-mono text-xs uppercase tracking-wider text-nous-subtle block">
-                  Active Accessioned Dossiers ({activeObjects.length} in compilation)
+                  Active Accessioned Dossiers ({activeObjects.length} presented in this Edit)
                 </span>
-                <p className="text-xs text-nous-subtle">
-                  Identity, source origin, ownership, commercial offer status, and evidence verification remain distinct on every dossier.
+                <p className="text-xs text-nous-subtle mt-0.5">
+                  Showcasing the full spectrum of items you can build an embed around—from tailoring and leather goods to metalwork, scent, and non-commercial material plates.
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsEmbedModalOpen(true)}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs text-[#0D7A53] dark:text-[#109E6C] hover:border-[#109E6C] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Code size={13} />
+                  <span>Preview Embed Range</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setIsSourcePickerOpen(true)}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs text-nous-text hover:border-[#109E6C] cursor-pointer"
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs text-nous-text hover:border-[#109E6C] cursor-pointer whitespace-nowrap"
                 >
                   + Add / Remove Sources
                 </button>
               </div>
             </div>
 
-            {activeObjects.length === 0 ? (
-              <div className="p-8 rounded-3xl bg-nous-base/50 border border-dashed border-nous-border text-center space-y-3">
-                <FolderPlus size={32} className="mx-auto text-nous-subtle" />
-                <p className="font-serif italic text-lg text-nous-text">No objects accessioned yet.</p>
-                <p className="text-xs text-nous-subtle max-w-md mx-auto">
-                  Open the Source Registry to select wardrobe garments, pocket references, or cover materials to begin compilation.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setIsSourcePickerOpen(true)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-nous-text text-nous-base text-xs font-medium cursor-pointer"
-                >
-                  Open Source Registry Picker
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {activeObjects.map((obj) => {
-                  const facets = describeEditObjectFacets(obj);
-                  return (
-                    <article
-                      key={obj.id}
-                      data-testid={`edit-dossier-card-${obj.id}`}
-                      className="p-4 rounded-2xl bg-nous-surface paper-card border border-nous-border flex flex-col justify-between hover:border-nous-subtle transition-all shadow-xs"
-                    >
-                      <div>
-                        {/* Media & Identity */}
-                        <div className="flex items-start gap-3 mb-3">
-                          {obj.mediaUrl ? (
-                            <img
-                              src={obj.mediaUrl}
-                              alt={facets.title}
-                              className="w-16 h-16 rounded-xl object-cover border border-nous-border shrink-0"
-                            />
-                          ) : (
-                            <div className="w-16 h-16 rounded-xl bg-nous-base border border-nous-border flex flex-col items-center justify-center text-nous-subtle shrink-0 px-1 text-center">
-                              <ImageIcon size={18} />
-                              <span className="font-mono text-[8px] uppercase mt-0.5">No media</span>
-                            </div>
-                          )}
+            {/* Interactive Embeddable Presented Item Range Filter Bar */}
+            {(() => {
+              const activeArchetypeMeta =
+                activeArchetypeFilter === 'all'
+                  ? null
+                  : EDIT_EMBED_ITEM_SPECTRUM.find((a) => a.id === activeArchetypeFilter) || null;
+              const filteredActiveObjects =
+                activeArchetypeFilter === 'all'
+                  ? activeObjects
+                  : activeObjects.filter((o) => inferEditEmbedArchetype(o) === activeArchetypeFilter);
 
-                          <div className="min-w-0 flex-1">
-                            <span className="font-mono text-[10px] text-nous-subtle block truncate">
-                              ID: {facets.canonicalId}
-                            </span>
-                            <h3 className="font-serif italic text-base text-nous-text font-medium truncate">
-                              {facets.title}
-                            </h3>
-                            <p className="font-mono text-xs text-nous-subtle truncate">
-                              {facets.maker} · {facets.category}
-                            </p>
-                            {obj.materials && (
-                              <p className="text-xs text-nous-subtle line-clamp-1 mt-0.5">
-                                {obj.materials}
-                              </p>
-                            )}
-                          </div>
+              return (
+                <>
+                  <div
+                    data-testid="edit-embed-archetype-spectrum"
+                    className="rounded-2xl bg-nous-surface/90 border border-nous-border p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setActiveArchetypeFilter('all')}
+                        className={`min-h-[36px] px-3 py-1.5 rounded-lg font-mono text-[11px] whitespace-nowrap transition-colors cursor-pointer shrink-0 border ${
+                          activeArchetypeFilter === 'all'
+                            ? 'bg-nous-text text-nous-base border-nous-text font-semibold'
+                            : 'bg-nous-base text-nous-subtle border-nous-border hover:text-nous-text'
+                        }`}
+                      >
+                        All Presented ({activeObjects.length})
+                      </button>
+                      {EDIT_EMBED_ITEM_SPECTRUM.map((archetype) => {
+                        const count = activeObjects.filter(
+                          (o) => inferEditEmbedArchetype(o) === archetype.id
+                        ).length;
+                        const isSelected = activeArchetypeFilter === archetype.id;
+                        return (
+                          <button
+                            key={archetype.id}
+                            type="button"
+                            onClick={() => setActiveArchetypeFilter(archetype.id)}
+                            className={`min-h-[36px] px-3 py-1.5 rounded-lg font-mono text-[11px] whitespace-nowrap transition-colors cursor-pointer shrink-0 border ${
+                              isSelected
+                                ? 'bg-[#0D7A53] text-white border-[#0D7A53] font-semibold'
+                                : 'bg-nous-base text-nous-subtle border-nous-border hover:text-nous-text'
+                            }`}
+                          >
+                            {archetype.shortLabel} ({count})
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="pt-2 border-t border-nous-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      {activeArchetypeMeta ? (
+                        <div className="min-w-0">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-[#109E6C] font-semibold">
+                            {activeArchetypeMeta.label}
+                          </span>
+                          <span className="text-nous-subtle mx-2">·</span>
+                          <span className="text-nous-text">{activeArchetypeMeta.presentedScope}</span>
+                          <p className="font-mono text-[10.5px] text-nous-subtle mt-0.5">
+                            Embeds surface: {activeArchetypeMeta.embedFields}
+                          </p>
                         </div>
-
-                        {/* Five Distinct Dossier Facets (Never Collapsed) */}
-                        <dl className="p-3 rounded-xl bg-nous-base/60 border border-nous-border text-xs space-y-1.5 mb-3">
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <dt className="text-nous-subtle font-mono">Origin</dt>
-                            <dd className="text-nous-text truncate text-right">{facets.originLabel}</dd>
-                          </div>
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <dt className="text-nous-subtle font-mono">Ownership</dt>
-                            <dd className="text-nous-text font-mono truncate text-right">
-                              {facets.ownershipLabel}
-                            </dd>
-                          </div>
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <dt className="text-nous-subtle font-mono">Commercial</dt>
-                            <dd className="font-mono truncate text-right">
-                              {facets.hasCommercialOffer ? (
-                                <span className="text-[#0D7A53] dark:text-[#109E6C]">
-                                  {facets.commercialLabel}
-                                </span>
-                              ) : (
-                                <span className="text-amber-700 dark:text-amber-300">
-                                  {facets.commercialLabel}
-                                </span>
-                              )}
-                            </dd>
-                          </div>
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <dt className="text-nous-subtle font-mono">Verification</dt>
-                            <dd
-                              className={`font-mono font-semibold text-right ${
-                                obj.verificationStatus === 'verified'
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : obj.verificationStatus === 'partially_verified'
-                                  ? 'text-amber-700 dark:text-amber-300'
-                                  : 'text-nous-subtle'
-                              }`}
-                            >
-                              {facets.verificationLabel} · {facets.evidenceSummary}
-                            </dd>
-                          </div>
-                        </dl>
-
-                        <p className="text-[10.5px] text-nous-subtle leading-snug mb-3">
-                          {facets.permissionLabel}
+                      ) : (
+                        <p className="font-mono text-[10.5px] text-nous-subtle leading-relaxed">
+                          <strong className="text-nous-text uppercase">Embeddable Item Range:</strong>{' '}
+                          Garments · Leather Goods &amp; Footwear · Fine Jewellery · Fragrance &amp; Beauty Vessels · Materials &amp; Swatches · Runway &amp; Print References. Select any type to inspect its embed fields.
                         </p>
-                      </div>
+                      )}
+                    </div>
+                  </div>
 
-                      {/* Actions */}
-                      <div className="pt-2 border-t border-nous-border flex items-center justify-between gap-2">
+                  {activeObjects.length === 0 ? (
+                    <div className="p-8 rounded-3xl bg-nous-base/50 border border-dashed border-nous-border text-center space-y-3">
+                      <FolderPlus size={32} className="mx-auto text-nous-subtle" />
+                      <p className="font-serif italic text-lg text-nous-text">No objects accessioned yet.</p>
+                      <p className="text-xs text-nous-subtle max-w-md mx-auto">
+                        Open the Source Registry to select wardrobe garments, pocket references, or cover materials to begin compilation.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setIsSourcePickerOpen(true)}
+                        className="min-h-[44px] px-4 py-2 rounded-xl bg-nous-text text-nous-base text-xs font-medium cursor-pointer"
+                      >
+                        Open Source Registry Picker
+                      </button>
+                    </div>
+                  ) : filteredActiveObjects.length === 0 && activeArchetypeMeta ? (
+                    <div className="p-7 rounded-2xl bg-nous-base/40 border border-dashed border-nous-border text-center space-y-2.5">
+                      <p className="font-serif italic text-lg text-nous-text">
+                        No {activeArchetypeMeta.label} staged in this Edit yet.
+                      </p>
+                      <p className="text-xs text-nous-subtle max-w-lg mx-auto">
+                        {activeArchetypeMeta.presentedScope}. When embedded, this item type surfaces{' '}
+                        <span className="font-mono text-nous-text">{activeArchetypeMeta.embedFields}</span>.
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                         <button
                           type="button"
-                          onClick={() => handleOpenDossier(obj)}
-                          className="min-h-[44px] px-2 text-xs font-mono text-[#0D7A53] dark:text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer"
+                          onClick={() => setIsSourcePickerOpen(true)}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-nous-text text-nous-base text-xs font-medium cursor-pointer"
                         >
-                          <span>Inspect Dossier</span>
-                          <ArrowRight size={12} />
+                          Accession from Source Registry
                         </button>
-
                         <button
                           type="button"
-                          onClick={() => handleToggleSelectObject(obj.id)}
-                          className="min-h-[44px] px-2 text-xs font-mono text-nous-subtle hover:text-red-500 cursor-pointer"
-                          title="Remove from active compilation"
+                          onClick={() => setActiveArchetypeFilter('all')}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text cursor-pointer"
                         >
-                          Remove
+                          Show All Presented ({activeObjects.length})
                         </button>
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                      {filteredActiveObjects.map((obj) => {
+                        const facets = describeEditObjectFacets(obj);
+                        const isNonCommercial = obj.kind === 'material' || obj.kind === 'reference';
+                        const archetypeMeta = EDIT_EMBED_ITEM_SPECTRUM.find(
+                          (a) => a.id === inferEditEmbedArchetype(obj)
+                        );
+                        return (
+                          <article
+                            key={obj.id}
+                            data-testid={`edit-dossier-card-${obj.id}`}
+                            className="rounded-2xl bg-nous-surface paper-card border border-nous-border overflow-hidden flex flex-col justify-between hover:border-nous-subtle transition-all shadow-xs"
+                          >
+                            <div>
+                              {/* Editorial 4:3 Gallery Plate */}
+                              <div className="group relative aspect-4/3 bg-nous-base border-b border-nous-border overflow-hidden">
+                                {obj.mediaUrl ? (
+                                  <img
+                                    src={obj.mediaUrl}
+                                    alt={facets.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover object-top group-hover:scale-[1.02] transition-transform duration-500"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex flex-col items-center justify-center text-nous-subtle px-4 text-center">
+                                    <ImageIcon size={22} />
+                                    <span className="font-mono text-[9px] uppercase tracking-widest mt-1">
+                                      No plate media
+                                    </span>
+                                  </div>
+                                )}
+                                <DestinationControls
+                                  canonicalObjectId={obj.id}
+                                  sourceType="edit"
+                                  sourceChamber="the_edit"
+                                  title={obj.title}
+                                  subtitle={[obj.brandOrMaker, obj.category].filter(Boolean).join(' · ')}
+                                  summary={obj.materials || obj.notes || ''}
+                                  imageUrl={obj.mediaUrl}
+                                  tags={[obj.category, obj.brandOrMaker, obj.verificationStatus].filter(Boolean) as string[]}
+                                  visibility="private"
+                                  publicationAuthorized={false}
+                                  variant="overlay"
+                                  position="top-right"
+                                  size="sm"
+                                  uid={uid}
+                                />
+                              </div>
+
+                              <div className="p-4 space-y-3">
+                                {/* Identity */}
+                                <div>
+                                  <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.15em] text-nous-subtle">
+                                    <span className="truncate">{facets.maker}</span>
+                                    {archetypeMeta && (
+                                      <span className="text-[#0D7A53] dark:text-[#109E6C] shrink-0">
+                                        {archetypeMeta.shortLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <h3 className="font-serif italic text-lg text-nous-text font-medium leading-snug mt-0.5">
+                                    {facets.title}
+                                  </h3>
+                                  <p className="font-mono text-[10.5px] text-nous-subtle truncate mt-0.5">
+                                    {facets.category}
+                                  </p>
+                                </div>
+
+                                {/* Domain-Specific Embed Highlights */}
+                                {obj.embedHighlights && obj.embedHighlights.length > 0 && (
+                                  <dl className="pt-2.5 border-t border-nous-border/70 space-y-1 text-[11px]">
+                                    {obj.embedHighlights.slice(0, 3).map((hl, hIdx) => (
+                                      <div key={hIdx} className="flex items-baseline justify-between gap-2">
+                                        <dt className="text-nous-subtle font-mono text-[9.5px] uppercase tracking-wider shrink-0">
+                                          {hl.label}
+                                        </dt>
+                                        <dd className="text-nous-text font-mono text-[10.5px] truncate text-right">
+                                          {hl.value}
+                                        </dd>
+                                      </div>
+                                    ))}
+                                  </dl>
+                                )}
+
+                                {/* Five Distinct Dossier Facets (Never Collapsed) */}
+                                <dl className="pt-2.5 border-t border-nous-border/70 text-xs space-y-1">
+                                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                                    <dt className="text-nous-subtle font-mono">Origin</dt>
+                                    <dd className="text-nous-text truncate text-right">{facets.originLabel}</dd>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                                    <dt className="text-nous-subtle font-mono">Ownership</dt>
+                                    <dd className="text-nous-text font-mono truncate text-right">
+                                      {facets.ownershipLabel}
+                                    </dd>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                                    <dt className="text-nous-subtle font-mono">Commercial</dt>
+                                    <dd className="font-mono truncate text-right">
+                                      {facets.hasCommercialOffer ? (
+                                        <span className="text-[#0D7A53] dark:text-[#109E6C]">
+                                          {facets.commercialLabel}
+                                        </span>
+                                      ) : isNonCommercial ? (
+                                        <span className="text-nous-subtle">
+                                          Non-commercial reference
+                                        </span>
+                                      ) : (
+                                        <span className="text-amber-700 dark:text-amber-300">
+                                          {facets.commercialLabel}
+                                        </span>
+                                      )}
+                                    </dd>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                                    <dt className="text-nous-subtle font-mono">Verification</dt>
+                                    <dd
+                                      className={`font-mono font-semibold text-right ${
+                                        obj.verificationStatus === 'verified'
+                                          ? 'text-emerald-700 dark:text-emerald-400'
+                                          : obj.verificationStatus === 'partially_verified'
+                                          ? 'text-amber-700 dark:text-amber-300'
+                                          : 'text-nous-subtle'
+                                      }`}
+                                    >
+                                      {facets.verificationLabel} · {facets.evidenceSummary}
+                                    </dd>
+                                  </div>
+                                </dl>
+                              </div>
+                            </div>
+
+                            {/* Actions */}
+                            <div className="px-4 py-2 border-t border-nous-border bg-nous-base/30 flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenDossier(obj)}
+                                className="min-h-[44px] px-1 text-xs font-mono text-[#0D7A53] dark:text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer"
+                              >
+                                <span>Inspect Dossier</span>
+                                <ArrowRight size={12} />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSelectObject(obj.id)}
+                                className="min-h-[44px] px-2 text-xs font-mono text-nous-subtle hover:text-red-500 cursor-pointer"
+                                title="Remove from active compilation"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
           {/* Secondary Instrument: Source Registry Ecosystem Overview (Collapsible below dossiers) */}
@@ -1434,7 +1619,8 @@ ${activeObjects
                       <img
                         src={obj.mediaUrl}
                         alt={obj.title}
-                        className="w-12 h-12 rounded-lg object-cover border border-nous-border shrink-0"
+                        referrerPolicy="no-referrer"
+                        className="w-12 h-12 rounded-lg object-cover object-top border border-nous-border shrink-0"
                       />
                     ) : (
                       <div className="w-12 h-12 rounded-lg bg-nous-surface border border-nous-border flex items-center justify-center text-nous-subtle shrink-0">
@@ -1448,9 +1634,11 @@ ${activeObjects
                       <p className="font-mono text-[10px] text-nous-subtle truncate">
                         {obj.brandOrMaker}
                       </p>
-                      <span className="text-[9.5px] font-mono text-[#109E6C] block truncate">
+                      <span className="text-[9.5px] font-mono text-[#0D7A53] dark:text-[#109E6C] block truncate">
                         {obj.commerceOffers.length > 0
-                          ? `Shop Link (${obj.commerceOffers[0].merchantName})`
+                          ? `Source (${obj.commerceOffers[0].merchantName})`
+                          : obj.kind === 'material' || obj.kind === 'reference'
+                          ? 'Archival / Material Reference'
                           : 'Commerce Link Needed'}
                       </span>
                     </div>
@@ -1967,7 +2155,8 @@ ${activeObjects
                           <img
                             src={leadObject.mediaUrl}
                             alt={leadObject.title}
-                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover object-top"
                           />
                         ) : (
                           <div className="p-5 text-center space-y-1.5">
@@ -2095,8 +2284,12 @@ ${activeObjects
                                     <span>Shop at {obj.commerceOffers[0].merchantName}</span>
                                     <ExternalLink size={10} />
                                   </a>
-                                ) : (
+                                ) : obj.kind === 'material' || obj.kind === 'reference' ? (
                                   <span className="text-[10px] font-mono text-nous-subtle">
+                                    Archival Reference · Non-commercial
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-mono text-amber-700 dark:text-amber-300">
                                     Link needed
                                   </span>
                                 )}
@@ -2120,7 +2313,8 @@ ${activeObjects
                                 <img
                                   src={obj.mediaUrl}
                                   alt={obj.title}
-                                  className="w-full h-full object-cover"
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover object-top"
                                 />
                                 <span
                                   className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[9.5px] font-mono uppercase font-bold tracking-wider backdrop-blur-md shadow-xs ${
@@ -2216,6 +2410,10 @@ ${activeObjects
                                   {obj.commerceOffers[0].affiliateDisclosure ||
                                     'Direct outbound merchant link.'}
                                 </p>
+                              </div>
+                            ) : obj.kind === 'material' || obj.kind === 'reference' ? (
+                              <div className="text-center py-2 text-xs font-mono text-nous-subtle">
+                                Archival / Material Reference · Non-commercial
                               </div>
                             ) : (
                               <div className="text-center py-2 text-xs font-mono text-amber-600 dark:text-amber-400">
@@ -2418,6 +2616,14 @@ ${activeObjects
         isOpen={isEmbedModalOpen}
         onClose={() => setIsEmbedModalOpen(false)}
         report={activeReport}
+        sourceItems={evidenceDrawerItems}
+        onChangeTemplate={(template) =>
+          setCompilation((prev) => ({
+            ...prev,
+            outputFormat: template as EditOutputFormat,
+            updatedAt: new Date().toISOString(),
+          }))
+        }
       />
 
       {/* 5. Taste Graph Enrichment Approval Modal */}

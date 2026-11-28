@@ -10,6 +10,28 @@ export type EditObjectKind = 'product' | 'material' | 'reference';
 export type EditOwnershipStatus = 'owned' | 'desired' | 'reference' | 'unknown';
 export type EditVerificationStatus = 'unverified' | 'partially_verified' | 'verified';
 
+export type EditEmbedArchetype =
+  | 'garment'
+  | 'leather_goods'
+  | 'jewellery'
+  | 'fragrance'
+  | 'material_swatch'
+  | 'editorial_reference';
+
+export interface EditEmbedSpecHighlight {
+  label: string;
+  value: string;
+}
+
+export interface EditEmbedArchetypeMeta {
+  id: EditEmbedArchetype;
+  label: string;
+  shortLabel: string;
+  presentedScope: string;
+  embedFields: string;
+  exampleTemplates: EditOutputFormat[];
+}
+
 export type EditCompilationIntent =
   | 'curated_marketplace'
   | 'product_comparison'
@@ -75,6 +97,8 @@ export interface EditObject {
     whySaved?: string;
     sourceEcosystemKind: 'wardrobe' | 'pocket' | 'ascension_pile' | 'cover_material' | 'zine' | 'external';
   };
+  embedArchetype?: EditEmbedArchetype;
+  embedHighlights?: EditEmbedSpecHighlight[];
   notes?: string;
 }
 
@@ -192,278 +216,552 @@ export const EDIT_OUTPUT_FORMATS: Array<{
 ];
 
 /**
- * Seed canonical Object Dossiers representing real objects from Mimi's ecosystem
+ * Full range of presented item archetypes supported across The Edit & its embeddable cards.
+ * Communicates what can be curated and surfaced in a Lookbook, Field Review, Matrix, or Citation Slip.
+ */
+export const EDIT_EMBED_ITEM_SPECTRUM: EditEmbedArchetypeMeta[] = [
+  {
+    id: 'garment',
+    label: 'Architectural Garments',
+    shortLabel: 'Garments',
+    presentedScope: 'Tailoring, sculptural knitwear, and draped ready-to-wear',
+    embedFields: 'Silhouette · Fiber composition · Season · Thimble vs. Owned wear ledger',
+    exampleTemplates: ['capsule_lookbook', 'field_review', 'comparison_matrix'],
+  },
+  {
+    id: 'leather_goods',
+    label: 'Leather Goods & Footwear',
+    shortLabel: 'Leather Goods',
+    presentedScope: 'Sculptural clutches, structured bags, and architectural shoes',
+    embedFields: 'Hide tannage · Hardware alloy · Dimensions · Visual vs. verified provenance',
+    exampleTemplates: ['capsule_lookbook', 'citation_slip', 'comparison_matrix'],
+  },
+  {
+    id: 'jewellery',
+    label: 'Fine Jewellery & Hardware',
+    shortLabel: 'Jewellery',
+    presentedScope: 'Hand-forged metalwork, sculptural cuffs, and wearable objects',
+    embedFields: 'Alloy purity · Stone cut · Gram weight · Studio edition & care patina',
+    exampleTemplates: ['field_review', 'citation_slip', 'capsule_lookbook'],
+  },
+  {
+    id: 'fragrance',
+    label: 'Fragrance & Beauty Objects',
+    shortLabel: 'Fragrance',
+    presentedScope: 'Niche extrait flacons, apothecary vessels, and sensory studies',
+    embedFields: 'Olfactory notes · Concentration & volume · Vessel material · Tactile impression',
+    exampleTemplates: ['field_review', 'capsule_lookbook', 'citation_slip'],
+  },
+  {
+    id: 'material_swatch',
+    label: 'Materials & Tactile Swatches',
+    shortLabel: 'Materials',
+    presentedScope: 'Raw textiles, architectural stone, paper stock, and surface benchmarks',
+    embedFields: 'Weave & finish · Quarry or mill origin · Non-commercial tactile anchor',
+    exampleTemplates: ['material_study', 'citation_slip', 'comparison_matrix'],
+  },
+  {
+    id: 'editorial_reference',
+    label: 'Runway & Print References',
+    shortLabel: 'Print & Runway',
+    presentedScope: 'Archival runway plates, out-of-print monographs, and lookbook citations',
+    embedFields: 'Publication lineage · Archive credit · Rights & citation slip metadata',
+    exampleTemplates: ['citation_slip', 'material_study'],
+  },
+];
+
+export const LEGACY_EDIT_SEED_IDS = new Set([
+  'dossier_burgundy_bag',
+  'dossier_boiled_wool_duster',
+  'dossier_travertine_plinth',
+  'dossier_glove_mule',
+  'dossier_cyanotype_study',
+]);
+
+export function inferEditEmbedArchetype(obj: EditObject): EditEmbedArchetype {
+  if (obj.embedArchetype) return obj.embedArchetype;
+  const hay = `${obj.category} ${obj.title} ${obj.materials || ''}`.toLowerCase();
+  if (/fragrance|parfum|extrait|scent|incense|beauty|apothecary|vessel|oil/.test(hay)) {
+    return 'fragrance';
+  }
+  if (/jewel|sterling|silver|gold|cuff|ring|earring|pendant|quartz|brass|hardware/.test(hay)) {
+    return 'jewellery';
+  }
+  if (/clutch|bag|tote|leather goods|footwear|boot|mule|shoe|loafer|pump|accessor/.test(hay)) {
+    return 'leather_goods';
+  }
+  if (obj.kind === 'material' || /swatch|travertine|limestone|organza|material study|textile|stone|paper/.test(hay)) {
+    return 'material_swatch';
+  }
+  if (obj.kind === 'reference' || /monograph|runway|print|zine|archive|cyanotype|plate|book|editorial/.test(hay)) {
+    return 'editorial_reference';
+  }
+  return 'garment';
+}
+
+/**
+ * Fashion-forward canonical Object Dossiers spanning the full range of embeddable item archetypes:
+ * Architectural Garment (Drape), Tailoring Outerwear, Sculptural Leather Goods, Fine Jewellery,
+ * Niche Fragrance Vessel, and Non-Commercial Material & Textile Swatch Reference.
  */
 export function buildCanonicalEditObjects(): EditObject[] {
   return [
     {
-      id: 'dossier_burgundy_bag',
-      kind: 'reference',
-      title: 'Burgundy Leather Bag',
-      sourceIds: ['source_pocket_ref_01'],
-      collectionIds: ['col_pocket_specimens'],
-      mediaIds: ['media_burgundy_bag'],
-      mediaUrl: 'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=800&q=80',
-      category: 'Accessories',
-      brandOrMaker: 'Maker Unverified',
-      materials: 'Leather, visually inferred',
-      dimensions: 'Approx 28cm × 18cm × 8cm',
-      color: 'Oxblood / Burgundy #4A1521',
-      starTag: '*burgundy-leather-bag',
+      id: 'dossier_edit_stagni_bodice',
+      kind: 'product',
+      embedArchetype: 'garment',
+      title: 'Corsetry-Inspired Raw Silk Bodice',
+      sourceIds: ['mimi_seed_stagni'],
+      collectionIds: ['col_live_wardrobe', 'col_edit_showcase'],
+      mediaIds: ['media_edit_stagni_bodice'],
+      mediaUrl: '/assets/aistudio/PRE-ORDER_Raw_Silk_Draped_Bodice_-_Cloud_Cream__front__c4367349.jpeg',
+      category: 'Garment · Draped Tops',
+      brandOrMaker: 'ST. AGNI',
+      materials: 'Tussah silk blend (exact composition pending garment-label verification)',
+      dimensions: 'Architectural draped waist, concealed side closure',
+      color: 'Cloud Cream',
+      starTag: '*raw-silk-bodice',
       attributes: {
-        aesthetic: 'Oxblood / Structured / Archival',
-        hardware: 'Brushed Brass, inferred',
-        structure: 'Rigid Frame Box',
+        season: 'SS',
+        silhouette: 'Corsetry-inspired draped bodice with structured tension',
+        statusNote: 'Thimble sourcing reference — pre-order candidate',
       },
-      semioticTags: ['*burgundy-leather', '*archival-silhouette', '*cordovan-undertone', '*structured-box'],
-      ownershipStatus: 'reference',
-      evidenceIds: ['ev_bag_01', 'ev_bag_02'],
+      embedHighlights: [
+        { label: 'Silhouette', value: 'Corsetry-inspired draped bodice' },
+        { label: 'Fiber', value: 'Tussah silk blend (verify label)' },
+        { label: 'Season & Custody', value: 'SS · Thimble Sourcing Reference' },
+      ],
+      semioticTags: ['*raw-silk', '*cloud-cream', '*corsetry-drape', '*sculptural-top'],
+      ownershipStatus: 'desired',
+      evidenceIds: ['ev_edit_stagni_01', 'ev_edit_stagni_02'],
       evidenceRecords: [
         {
-          id: 'ev_bag_01',
+          id: 'ev_edit_stagni_01',
           kind: 'inferred_attribute',
-          claim: 'Visually inferred full-grain vegetable tanned cowhide with glazed lacquer finish.',
-          sourceCitation: 'Visual specimen inspection in Pocket',
-          verifiedAt: '2026-03-20T10:00:00Z',
+          claim: 'Listing specifies tussah silk blend with structural bodice pleating; exact percentage awaits physical care-tag verification.',
+          sourceCitation: 'ST. AGNI Pre-Order Sourcing Sheet',
+          verifiedAt: '2026-10-12T10:00:00Z',
         },
         {
-          id: 'ev_bag_02',
+          id: 'ev_edit_stagni_02',
+          kind: 'subjective_commentary',
+          claim: 'Balances raw slubbed silk hand-feel against crisp corsetry seams—anchors tonal ivory looks without evening-wear rigidity.',
+          sourceCitation: 'Mimi Curatorial Desk',
+        },
+      ],
+      commerceOfferIds: ['offer_edit_stagni_01'],
+      commerceOffers: [
+        {
+          id: 'offer_edit_stagni_01',
+          merchantName: 'ST. AGNI Studio',
+          merchantUrl: 'https://www.st-agni.com',
+          currency: 'USD',
+          availability: 'preorder',
+          affiliateDisclosure: 'Independent Thimble sourcing reference · Non-sponsored.',
+          isVerifiedUrl: true,
+          notes: 'Pre-order release; price and fiber verification recorded upon acquisition.',
+        },
+      ],
+      verificationStatus: 'partially_verified',
+      provenance: {
+        originalUrl: 'https://www.st-agni.com',
+        uploader: 'Curator Desk',
+        collection: 'Wardrobe & Thimble · Ready-to-Wear',
+        captureDate: '2026-10-12',
+        sourcePermissions: 'Editorial & curatorial embed reference',
+        whySaved: 'Primary draped garment anchor demonstrating how Thimble pre-order pieces present honestly in embeds.',
+        sourceEcosystemKind: 'wardrobe',
+      },
+      notes: 'Demonstrates apparel & pre-order sourcing dossiers without fabricated wear history or unverified pricing.',
+    },
+    {
+      id: 'dossier_edit_ichi_blazer',
+      kind: 'product',
+      embedArchetype: 'garment',
+      title: 'Asymmetric-Closure Stand-Collar Blazer',
+      sourceIds: ['mimi_seed_ichi'],
+      collectionIds: ['col_live_wardrobe', 'col_edit_showcase'],
+      mediaIds: ['media_edit_ichi_blazer'],
+      mediaUrl: '/assets/aistudio/ICHI_Asymmetrical_Blazer_in_Black_at_Nordstrom__Size_36_8f7f770e.jpeg',
+      category: 'Garment · Architectural Tailoring',
+      brandOrMaker: 'ICHI',
+      materials: 'Undocumented — awaiting physical care-label inspection',
+      dimensions: 'Structured shoulder, off-center button placket, high stand collar',
+      color: 'Obsidian Black',
+      starTag: '*asymmetric-blazer',
+      attributes: {
+        season: 'All-Season',
+        silhouette: 'Asymmetric wrap closure with architectural stand collar',
+        tailoringNote: 'Clean waist shaping without conventional notch lapels',
+      },
+      embedHighlights: [
+        { label: 'Silhouette', value: 'Asymmetric closure · stand collar' },
+        { label: 'Fiber', value: 'Undocumented (verify care label)' },
+        { label: 'Custody', value: 'Thimble · Tailoring Reference' },
+      ],
+      semioticTags: ['*asymmetric-tailoring', '*stand-collar', '*obsidian-black', '*minimalist-blazer'],
+      ownershipStatus: 'desired',
+      evidenceIds: ['ev_edit_ichi_01', 'ev_edit_ichi_02'],
+      evidenceRecords: [
+        {
+          id: 'ev_edit_ichi_01',
           kind: 'source_citation',
-          claim: 'Saved as inspirational accessory reference for oxblood color-story and brutalist brass corners.',
-          sourceCitation: 'Pocket Capture Specimen #84',
+          claim: 'Catalogued from front and back garment photographs; fiber composition deliberately kept undocumented until label verification.',
+          sourceCitation: 'Mimi Wardrobe Curatorial Seed #005',
+          verifiedAt: '2026-10-14T11:30:00Z',
+        },
+        {
+          id: 'ev_edit_ichi_02',
+          kind: 'subjective_commentary',
+          claim: 'Diagonal front closure interrupts standard suiting symmetry and pairs effortlessly over raw silk or sculptural ivory knits.',
+          sourceCitation: 'Mimi Curatorial Desk',
+        },
+      ],
+      commerceOfferIds: ['offer_edit_ichi_01'],
+      commerceOffers: [
+        {
+          id: 'offer_edit_ichi_01',
+          merchantName: 'Nordstrom Archive Listing',
+          merchantUrl: 'https://www.nordstrom.com',
+          currency: 'USD',
+          availability: 'archive_only',
+          affiliateDisclosure: 'Independent sourcing citation · Non-sponsored.',
+          isVerifiedUrl: true,
+          notes: 'Size 36 archival retail listing reference.',
+        },
+      ],
+      verificationStatus: 'partially_verified',
+      provenance: {
+        originalUrl: 'https://www.nordstrom.com',
+        uploader: 'Curator Desk',
+        collection: 'Wardrobe & Thimble · Outerwear',
+        captureDate: '2026-10-14',
+        sourcePermissions: 'Editorial & curatorial embed reference',
+        whySaved: 'Sharp obsidian tailoring foil to cloud-cream silk and brushed silver hardware.',
+        sourceEcosystemKind: 'wardrobe',
+      },
+      notes: 'Demonstrates tailoring silhouette embeds with transparent unknown-fiber epistemic boundaries.',
+    },
+    {
+      id: 'dossier_edit_oxblood_clutch',
+      kind: 'reference',
+      embedArchetype: 'leather_goods',
+      title: 'Faceted Glazed Calfskin Frame Clutch',
+      sourceIds: ['source_pocket_clutch_01'],
+      collectionIds: ['col_pocket_specimens', 'col_edit_showcase'],
+      mediaIds: ['media_edit_oxblood_clutch'],
+      mediaUrl: '/assets/edit/edit_oxblood_frame_clutch_1795894205765.jpg',
+      category: 'Leather Goods · Sculptural Clutch',
+      brandOrMaker: 'Archival Leather Study',
+      materials: 'Glazed vegetable-tanned calfskin, brushed aged brass frame',
+      dimensions: '24 cm × 14.5 cm × 7.5 cm',
+      color: 'Deep Oxblood #4A1521',
+      starTag: '*oxblood-frame-clutch',
+      attributes: {
+        hardware: 'Brushed aged brass dual-block clasp',
+        structure: 'Faceted rigid origami-gusset body',
+        finish: 'Semi-gloss glazed aniline leather',
+      },
+      embedHighlights: [
+        { label: 'Hide & Finish', value: 'Glazed vegetable-tanned calfskin' },
+        { label: 'Hardware', value: 'Brushed aged brass frame clasp' },
+        { label: 'Dimensions', value: '24 × 14.5 × 7.5 cm · Reference' },
+      ],
+      semioticTags: ['*oxblood-leather', '*faceted-clutch', '*aged-brass', '*sculptural-accessory'],
+      ownershipStatus: 'reference',
+      evidenceIds: ['ev_edit_clutch_01', 'ev_edit_clutch_02'],
+      evidenceRecords: [
+        {
+          id: 'ev_edit_clutch_01',
+          kind: 'inferred_attribute',
+          claim: 'Faceted seam architecture holds rigid geometric volume without external logos or decorative stitching.',
+          sourceCitation: 'Pocket Visual Reference Inspection',
+          verifiedAt: '2026-10-18T10:00:00Z',
+        },
+        {
+          id: 'ev_edit_clutch_02',
+          kind: 'subjective_commentary',
+          claim: 'Provides the sole deep chromatic punctuation—blackened oxblood—against an otherwise monochrome ivory, charcoal, and stone palette.',
+          sourceCitation: 'Mimi Curatorial Desk',
         },
       ],
       commerceOfferIds: [],
       commerceOffers: [],
       verificationStatus: 'unverified',
       provenance: {
-        originalUrl: 'https://archive.example.org/specimens/burgundy-bag-1974',
         uploader: 'Curator Desk',
-        collection: 'Pocket Specimens · Accessories',
-        captureDate: '2026-03-20',
-        sourcePermissions: 'Editorial & Analytical reference only',
-        whySaved: 'Reference for deep oxblood leather patina and rigid geometric corners.',
+        collection: 'Pocket Specimens · Leather Goods',
+        captureDate: '2026-10-18',
+        sourcePermissions: 'Editorial & analytical reference specimen',
+        whySaved: 'Demonstrates how unacquired visual leather-goods references embed alongside shoppable garments.',
         sourceEcosystemKind: 'pocket',
       },
-      notes: 'Illustrative object record, not yet an identified or verified commercial product.',
+      notes: 'Visual leather-goods reference; clearly disclosed as non-commercial reference inside embeds.',
     },
     {
-      id: 'dossier_boiled_wool_duster',
+      id: 'dossier_edit_sterling_cuff',
       kind: 'product',
-      title: 'Raw Edge Duster Coat',
-      sourceIds: ['source_wardrobe_01'],
-      collectionIds: ['col_live_wardrobe'],
-      mediaIds: ['media_wool_duster'],
-      mediaUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=800&q=80',
-      category: 'Outerwear',
-      brandOrMaker: 'Atelier Scarpa',
-      materials: '100% Italian Virgin Boiled Wool',
-      dimensions: 'Length 118cm, Drop Shoulder',
-      color: 'Charcoal Melange #2D2D2E',
-      starTag: '*boiled-wool-duster',
+      embedArchetype: 'jewellery',
+      title: 'Hammered Sterling & Smoked Quartz Cuff',
+      sourceIds: ['source_jewellery_kobo_01'],
+      collectionIds: ['col_edit_showcase', 'col_live_wardrobe'],
+      mediaIds: ['media_edit_sterling_cuff'],
+      mediaUrl: '/assets/edit/edit_sterling_cuff_1795894206627.jpg',
+      category: 'Fine Jewellery · Wearable Object',
+      brandOrMaker: 'Studio Kōbō',
+      materials: '925 hand-forged sterling silver, translucent smoked quartz cabochon',
+      dimensions: '42 mm cuff width · 86 g weight · open architectural shank',
+      color: 'Oxidized Sterling / Smoked Quartz',
+      starTag: '*sterling-quartz-cuff',
       attributes: {
-        weight: '420 GSM',
-        season: 'Autumn / Winter',
-        closure: 'Raw horn buttons',
-        hemline: 'Raw selvage unhemmed edge',
+        alloy: '925 Solid Sterling Silver (unplated)',
+        stone: 'Hand-bezeled smoked quartz cabochon',
+        wearCount: 19,
+        purchasePrice: 640,
+        condition: 'Patina / Worn-In',
       },
-      semioticTags: ['*boiled-wool', '*raw-selvage', '*austere-minimalism', '*unlined-drape'],
+      embedHighlights: [
+        { label: 'Alloy & Stone', value: '925 hammered sterling · smoked quartz' },
+        { label: 'Scale', value: '42 mm band · 86 g solid forged' },
+        { label: 'Wear Record', value: 'Owned · 19 wears logged' },
+      ],
+      semioticTags: ['*hammered-sterling', '*smoked-quartz', '*sculptural-cuff', '*wearable-metalwork'],
       ownershipStatus: 'owned',
-      evidenceIds: ['ev_duster_01', 'ev_duster_02', 'ev_duster_03'],
+      evidenceIds: ['ev_edit_cuff_01', 'ev_edit_cuff_02'],
       evidenceRecords: [
         {
-          id: 'ev_duster_01',
+          id: 'ev_edit_cuff_01',
           kind: 'verified_fact',
-          claim: '100% Virgin Boiled Wool authenticated via physical garment wash tag & invoice.',
-          sourceCitation: 'Atelier Scarpa Autumn Order #4912',
-          verifiedAt: '2025-11-14T14:30:00Z',
+          claim: 'Hand-forged 925 sterling silver develops darkened crevices along hammer marks after 19 wears while high ridges buff bright.',
+          sourceCitation: 'Mimi Object Ledger · 19 Wears Logged',
+          verifiedAt: '2026-10-20T15:00:00Z',
         },
         {
-          id: 'ev_duster_02',
-          kind: 'verified_fact',
-          claim: 'Field tested across 16 wear cycles. Unlined drape resists pilling in damp climates.',
-          sourceCitation: 'Mimi Wardrobe Wear Ledger (16 wears recorded)',
-          verifiedAt: '2026-02-18T09:15:00Z',
-        },
-        {
-          id: 'ev_duster_03',
+          id: 'ev_edit_cuff_02',
           kind: 'subjective_commentary',
-          claim: 'Provides strict architectural silhouette without shoulder padding; softens organically over time.',
-          sourceCitation: 'Curator tactile evaluation',
+          claim: 'Acts as sculptural punctuation pushed over a matte black blazer sleeve or bare wrist.',
+          sourceCitation: 'Firsthand Curatorial Field Note',
         },
       ],
-      commerceOfferIds: ['offer_duster_01'],
+      commerceOfferIds: ['offer_edit_cuff_01'],
       commerceOffers: [
         {
-          id: 'offer_duster_01',
-          merchantName: 'Atelier Scarpa Direct',
-          merchantUrl: 'https://atelierscarpa.example.com/editions/raw-edge-duster',
-          price: 688,
-          currency: 'USD',
-          availability: 'in_stock',
-          affiliateDisclosure: 'Independent purchase. No commission or affiliate fee.',
-          isVerifiedUrl: true,
-          notes: 'Hand-cut in limited batches in Biella, Italy.',
-        },
-      ],
-      verificationStatus: 'verified',
-      provenance: {
-        originalUrl: 'https://atelierscarpa.example.com/editions/raw-edge-duster',
-        uploader: 'Wardrobe Owner',
-        collection: 'Live Wardrobe · Outerwear',
-        captureDate: '2025-11-14',
-        sourcePermissions: 'Author verified, full publish & transform rights granted',
-        whySaved: 'Anchor outerwear piece for transitional cooler weather.',
-        sourceEcosystemKind: 'wardrobe',
-      },
-      notes: 'Fully verified garment record with verified outbound merchant link and wear history.',
-    },
-    {
-      id: 'dossier_travertine_plinth',
-      kind: 'material',
-      title: 'Honed Roman Travertine Plinth',
-      sourceIds: ['source_ascension_pile_01'],
-      collectionIds: ['col_ascension_pile'],
-      mediaIds: ['media_travertine_plinth'],
-      mediaUrl: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=80',
-      category: 'Architectural Material',
-      brandOrMaker: 'Fondazione Querini Stampalia / Carlo Scarpa',
-      materials: 'Honed Roman Travertine Limestone with unfilled porous veins',
-      dimensions: 'Variable slab / Plinth module',
-      color: 'Warm Mineral Chalk #DCD5C9',
-      starTag: '*honed-travertine',
-      attributes: {
-        finish: 'Honed matte, unsealed open pores',
-        origin: 'Tivoli Quarry, Lazio, Italy',
-        waterReaction: 'Darkens deeply when damp, returns to chalk matte dry',
-      },
-      semioticTags: ['*travertine-limestone', '*mineral-warmth', '*carlo-scarpa', '*pitted-porosity'],
-      ownershipStatus: 'reference',
-      evidenceIds: ['ev_travertine_01'],
-      evidenceRecords: [
-        {
-          id: 'ev_travertine_01',
-          kind: 'source_citation',
-          claim: 'Architectural reference from Carlo Scarpa’s 1961–1963 restoration of Fondazione Querini Stampalia, Venice.',
-          sourceCitation: 'Archivio Carlo Scarpa, Fondazione Querini Stampalia',
-          verifiedAt: '2026-01-10T11:00:00Z',
-        },
-      ],
-      commerceOfferIds: [],
-      commerceOffers: [],
-      verificationStatus: 'partially_verified',
-      provenance: {
-        originalUrl: 'https://querinistampalia.org/scarpa-pavilion',
-        uploader: 'Curator Desk',
-        collection: 'Ascension Pile · Material Specimens',
-        captureDate: '2026-01-10',
-        sourcePermissions: 'Analytical evidence only; no commercial distribution',
-        whySaved: 'Textural benchmark for matte mineral surfaces and weathered patina.',
-        sourceEcosystemKind: 'ascension_pile',
-      },
-      notes: 'Material benchmark utilized for dialectical comparison against smooth calfskin and dry wool.',
-    },
-    {
-      id: 'dossier_glove_mule',
-      kind: 'product',
-      title: 'Square-Toe Glove Mule',
-      sourceIds: ['source_wardrobe_02'],
-      collectionIds: ['col_live_wardrobe'],
-      mediaIds: ['media_glove_mule'],
-      mediaUrl: 'https://images.unsplash.com/photo-1543163521-1bf539c55dd2?auto=format&fit=crop&w=800&q=80',
-      category: 'Footwear',
-      brandOrMaker: 'Fondazione Veneto',
-      materials: '100% Unlined Calfskin, Stacked Leather Heel',
-      dimensions: '15mm stacked heel, glove fit vamp',
-      color: 'Chalk Bone #ECE7DC',
-      starTag: '*glove-mule',
-      attributes: {
-        construction: 'Turned leather sole with Goodyear welt',
-        breakIn: 'Softens immediately to foot contours within 3 wears',
-      },
-      semioticTags: ['*calfskin-glove', '*minimalist-footwear', '*chalk-bone', '*unadorned-vamp'],
-      ownershipStatus: 'owned',
-      evidenceIds: ['ev_mule_01'],
-      evidenceRecords: [
-        {
-          id: 'ev_mule_01',
-          kind: 'verified_fact',
-          claim: '24 recorded wears with neutral beeswax care applied monthly.',
-          sourceCitation: 'Mimi Wardrobe Wear Ledger',
-          verifiedAt: '2026-03-01T16:00:00Z',
-        },
-      ],
-      commerceOfferIds: ['offer_mule_01'],
-      commerceOffers: [
-        {
-          id: 'offer_mule_01',
-          merchantName: 'Fondazione Veneto Studio',
-          merchantUrl: 'https://fondazioneveneto.example.com/footwear/glove-mule-chalk',
-          price: 480,
+          id: 'offer_edit_cuff_01',
+          merchantName: 'Studio Kōbō Editions',
+          merchantUrl: 'https://studiokobo.example.com/objects/sterling-smoked-quartz-cuff',
+          price: 640,
           currency: 'USD',
           availability: 'preorder',
-          affiliateDisclosure: 'Independent curation. Non-sponsored.',
+          affiliateDisclosure: 'Independent owned object · Non-sponsored review.',
           isVerifiedUrl: true,
-          notes: 'Next seasonal production batch shipping in May.',
+          notes: 'Cast and hand-hammered to order in small seasonal runs.',
         },
       ],
       verificationStatus: 'verified',
       provenance: {
-        originalUrl: 'https://fondazioneveneto.example.com/footwear/glove-mule-chalk',
+        originalUrl: 'https://studiokobo.example.com/objects/sterling-smoked-quartz-cuff',
         uploader: 'Wardrobe Owner',
-        collection: 'Live Wardrobe · Footwear',
-        captureDate: '2025-06-12',
-        sourcePermissions: 'Author verified, full publish rights',
-        whySaved: 'Daily architectural footwear staple.',
+        collection: 'Objects & Fine Jewellery',
+        captureDate: '2026-10-20',
+        sourcePermissions: 'Author verified · Full embed & press card rights',
+        whySaved: 'Demonstrates how fine jewellery and metalwork embed with alloy, gram weight, and patina notes.',
         sourceEcosystemKind: 'wardrobe',
       },
-      notes: 'Verified footwear dossier with current merchant preorder availability.',
+      notes: 'Demonstrates wearable metalwork / fine jewellery embeds with verified wear economics.',
     },
     {
-      id: 'dossier_cyanotype_study',
-      kind: 'reference',
-      title: '1842 Cyanotype Algae Study',
-      sourceIds: ['source_specimen_10'],
-      collectionIds: ['col_cover_materials'],
-      mediaIds: ['media_cyanotype'],
-      mediaUrl: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=800&q=80',
-      category: 'Historical Specimen',
-      brandOrMaker: 'Anna Atkins Botanical Archive',
-      materials: 'Ferric ammonium citrate & potassium ferricyanide on cotton rag paper',
-      dimensions: 'Quarto Folio 26cm × 20cm',
-      color: 'Prussian Blue #003153',
-      starTag: '*cyanotype-plate',
+      id: 'dossier_edit_fragrance_vessel',
+      kind: 'product',
+      embedArchetype: 'fragrance',
+      title: 'No. 04 Orris, Hinoki & Mineral Ash Extrait',
+      sourceIds: ['source_apothecary_silice_04'],
+      collectionIds: ['col_edit_showcase', 'col_pocket_specimens'],
+      mediaIds: ['media_edit_fragrance_vessel'],
+      mediaUrl: '/assets/edit/edit_fragrance_vessel_1795894207665.jpg',
+      category: 'Fragrance · Olfactory Vessel',
+      brandOrMaker: 'Maison Silice',
+      materials: '32% Extrait de Parfum · Smoked charcoal glass flacon, carved basalt cap',
+      dimensions: '50 ml · 11.2 cm height · Uncoated cotton rag label',
+      color: 'Smoked Charcoal / Raw Basalt',
+      starTag: '*orris-hinoki-extrait',
       attributes: {
-        printingDate: '1842-1853',
-        technique: 'Direct sun photogram without camera lens',
+        olfactoryNotes: 'Florentine orris butter, pale hinoki cedar, cold wet limestone, white vetiver',
+        concentration: '32% Extrait de Parfum (50 ml)',
+        vessel: 'Hand-blown smoked glass with solid volcanic basalt cap',
+        purchasePrice: 285,
       },
-      semioticTags: ['*prussian-blue', '*historical-cyanotype', '*cotton-rag', '*botanical-negative'],
-      ownershipStatus: 'reference',
-      evidenceIds: ['ev_cyanotype_01'],
+      embedHighlights: [
+        { label: 'Olfactory Notes', value: 'Orris root · hinoki · cold limestone' },
+        { label: 'Concentration', value: '32% Extrait · 50 ml flacon' },
+        { label: 'Vessel', value: 'Smoked glass & carved basalt cap' },
+      ],
+      semioticTags: ['*orris-root', '*hinoki-wood', '*mineral-scent', '*architectural-flacon'],
+      ownershipStatus: 'owned',
+      evidenceIds: ['ev_edit_fragrance_01', 'ev_edit_fragrance_02'],
       evidenceRecords: [
         {
-          id: 'ev_cyanotype_01',
+          id: 'ev_edit_fragrance_01',
+          kind: 'verified_fact',
+          claim: '32% extrait concentration holds close to wool lapels for 10+ hours with a dry, powdery mineral dry-down.',
+          sourceCitation: 'Personal Olfactory Field Log',
+          verifiedAt: '2026-10-22T09:00:00Z',
+        },
+        {
+          id: 'ev_edit_fragrance_02',
+          kind: 'subjective_commentary',
+          claim: 'Extends a fashion Edit beyond visual silhouette into atmosphere—the smoked glass and raw basalt mirror architectural tailoring.',
+          sourceCitation: 'Mimi Curatorial Desk',
+        },
+      ],
+      commerceOfferIds: ['offer_edit_fragrance_01'],
+      commerceOffers: [
+        {
+          id: 'offer_edit_fragrance_01',
+          merchantName: 'Maison Silice Apothecary',
+          merchantUrl: 'https://maisonsilice.example.com/editions/no-04-orris-hinoki',
+          price: 285,
+          currency: 'USD',
+          availability: 'in_stock',
+          affiliateDisclosure: 'Independent purchase · No affiliate commission.',
+          isVerifiedUrl: true,
+          notes: 'Refillable flacon; numbered cotton rag label.',
+        },
+      ],
+      verificationStatus: 'verified',
+      provenance: {
+        originalUrl: 'https://maisonsilice.example.com/editions/no-04-orris-hinoki',
+        uploader: 'Curator Desk',
+        collection: 'Beauty & Olfactory Objects',
+        captureDate: '2026-10-22',
+        sourcePermissions: 'Author verified · Full embed & press card rights',
+        whySaved: 'Demonstrates how niche fragrance & beauty vessels embed with olfactory pyramids and vessel specs.',
+        sourceEcosystemKind: 'pocket',
+      },
+      notes: 'Demonstrates sensory/apothecary embeds alongside garments and jewellery.',
+    },
+    {
+      id: 'dossier_edit_material_swatch',
+      kind: 'material',
+      embedArchetype: 'material_swatch',
+      title: 'Raw Silk Organza, Double-Faced Wool & Honed Travertine',
+      sourceIds: ['source_material_triad_01'],
+      collectionIds: ['col_ascension_pile', 'col_cover_materials', 'col_edit_showcase'],
+      mediaIds: ['media_edit_material_swatch'],
+      mediaUrl: '/assets/edit/edit_material_swatch_1795894208025.jpg',
+      category: 'Material Study · Textile & Stone',
+      brandOrMaker: 'Mimi Material Archive',
+      materials: 'Unbleached raw silk organza, dense double-faced wool, unfilled honed Roman travertine',
+      dimensions: 'Tactile Surface Triad · Non-Commercial Benchmark',
+      color: 'Raw Ivory / Matte Obsidian / Mineral Chalk',
+      starTag: '*silk-wool-travertine',
+      attributes: {
+        surfaceDialogue: 'Translucent crisp organza against opaque matte wool over porous stone',
+        quarryAndMill: 'Tivoli honed limestone benchmark · archival textile swatches',
+        commercialStatus: 'Non-commercial curatorial anchor',
+      },
+      embedHighlights: [
+        { label: 'Textile Pair', value: 'Raw silk organza · double-faced wool' },
+        { label: 'Surface Base', value: 'Unfilled honed Roman travertine' },
+        { label: 'Embed Role', value: 'Non-commercial tactile reference' },
+      ],
+      semioticTags: ['*silk-organza', '*double-faced-wool', '*honed-travertine', '*tactile-triad'],
+      ownershipStatus: 'reference',
+      evidenceIds: ['ev_edit_material_01', 'ev_edit_material_02'],
+      evidenceRecords: [
+        {
+          id: 'ev_edit_material_01',
           kind: 'source_citation',
-          claim: 'Published in British Algae: Cyanotype Impressions (1843), the first book illustrated with photographs.',
-          sourceCitation: 'British Library Rare Book & Special Collections',
-          verifiedAt: '2026-02-01T12:00:00Z',
+          claim: 'Physical studio flat-lay pairing sheer unbleached silk organza and matte black wool directly on unfilled porous travertine.',
+          sourceCitation: 'Mimi Ascension Material Index',
+          verifiedAt: '2026-10-24T12:00:00Z',
+        },
+        {
+          id: 'ev_edit_material_02',
+          kind: 'subjective_commentary',
+          claim: 'Establishes the chromatic and tactile thesis of the entire Edit—showing how non-shoppable material plates elevate commerce embeds into editorial monographs.',
+          sourceCitation: 'Mimi Curatorial Desk',
         },
       ],
       commerceOfferIds: [],
       commerceOffers: [],
       verificationStatus: 'verified',
       provenance: {
-        originalUrl: 'https://bl.uk/collection-items/british-algae-anna-atkins',
         uploader: 'Curator Desk',
-        collection: 'Cover Materials & Facades',
-        captureDate: '2026-02-01',
-        sourcePermissions: 'Public domain archival cultural heritage',
-        whySaved: 'Cover facade color palette study for Prussian blue and cotton paper grain.',
-        sourceEcosystemKind: 'cover_material',
+        collection: 'Ascension Pile · Material & Print Studies',
+        captureDate: '2026-10-24',
+        sourcePermissions: 'Original studio material study · Full editorial rights',
+        whySaved: 'Demonstrates non-commercial material swatches & mood-plates embedded directly inside The Edit.',
+        sourceEcosystemKind: 'ascension_pile',
       },
-      notes: 'Cover-image material treated as a first-class source collection for color grading and paper texture.',
+      notes: 'Demonstrates how textile swatches, stone samples, and editorial mood plates embed without requiring a merchant URL.',
     },
   ];
+}
+
+/**
+ * Non-destructively replaces untouched legacy Unsplash Edit defaults with the refined
+ * fashion-forward curatorial collection, preserving all user-authored or Wardrobe-bridged dossiers.
+ */
+export function migrateLegacyEditObjects(existing: EditObject[]): {
+  items: EditObject[];
+  changed: boolean;
+} {
+  if (!Array.isArray(existing) || existing.length === 0) {
+    return { items: existing, changed: false };
+  }
+  const hasLegacyIds = existing.some((obj) => LEGACY_EDIT_SEED_IDS.has(obj.id));
+  if (!hasLegacyIds) {
+    return { items: existing, changed: false };
+  }
+
+  const canonical = buildCanonicalEditObjects();
+  const canonicalIds = new Set(canonical.map((c) => c.id));
+  const preservedUserItems = existing.filter(
+    (obj) => !LEGACY_EDIT_SEED_IDS.has(obj.id) && !canonicalIds.has(obj.id)
+  );
+  return {
+    items: [...canonical, ...preservedUserItems],
+    changed: true,
+  };
+}
+
+/**
+ * Updates an untouched legacy seed compilation if it still points to deprecated Unsplash dossier IDs.
+ */
+export function migrateLegacyEditCompilation(
+  compilation: EditCompilation,
+  availableObjects: EditObject[]
+): EditCompilation {
+  const pointsToLegacy = compilation.objectIds.some((id) => LEGACY_EDIT_SEED_IDS.has(id));
+  if (!pointsToLegacy) return compilation;
+
+  const isLegacySeedTitle =
+    compilation.id === 'compilation_seed_001' &&
+    compilation.title === 'The Austere Capsule & Architectural Monograph';
+
+  const canonical = buildCanonicalEditObjects();
+  const preservedObjectIds = compilation.objectIds.filter((id) => !LEGACY_EDIT_SEED_IDS.has(id));
+  const nextObjectIds = Array.from(
+    new Set([
+      ...canonical.map((o) => o.id),
+      ...preservedObjectIds.filter((id) => availableObjects.some((o) => o.id === id)),
+    ])
+  );
+
+  if (isLegacySeedTitle) {
+    return {
+      ...buildDefaultCompilation(canonical),
+      objectIds: nextObjectIds,
+      createdAt: compilation.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  return {
+    ...compilation,
+    objectIds: nextObjectIds,
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 /**
@@ -584,19 +882,19 @@ export function extractTasteGraphObservations(
 }
 
 /**
- * Initial compilation record
+ * Initial compilation record — showcases all 6 fashion-forward embeddable archetypes
  */
 export function buildDefaultCompilation(objects: EditObject[]): EditCompilation {
   return {
     id: 'compilation_seed_001',
     intent: 'curated_marketplace',
-    title: 'The Austere Capsule & Architectural Monograph',
-    subtitle: 'A structured curation of raw wool, unlined calfskin, and Roman travertine',
-    thesis: 'When garments are stripped of ornamental padding, the dialectic between fiber tension and spatial stone emerges as permanent aesthetic intelligence.',
-    objectIds: objects.slice(0, 4).map((o) => o.id),
+    title: 'Sculptural Restraint: Silhouette, Object & Surface',
+    subtitle: 'A cross-disciplinary Edit spanning draped silk, asymmetric tailoring, leather goods, metalwork, scent, and tactile stone',
+    thesis: 'When architectural tailoring, hand-forged sterling, smoked-glass scent, and raw material swatches share a single editorial plane, an Edit transcends a shopping list and becomes a complete material world.',
+    objectIds: objects.slice(0, 6).map((o) => o.id),
     sourceCollectionIds: ['col_live_wardrobe', 'col_pocket_specimens', 'col_ascension_pile'],
-    relationshipIds: ['rel_wool_travertine', 'rel_cordovan_contrast'],
-    commentaryIds: ['comm_austere_01', 'comm_austere_02'],
+    relationshipIds: ['rel_silk_obsidian', 'rel_sterling_basalt'],
+    commentaryIds: ['comm_sculptural_01', 'comm_sculptural_02'],
     outputFormat: 'capsule_lookbook',
     status: 'draft',
     createdAt: new Date().toISOString(),
