@@ -7,6 +7,7 @@ import { MimiWordmark } from './MimiWordmark';
 import {
   COLOPHON_CHAMBERS,
   COLOPHON_ESSAY,
+  COLOPHON_GRAMMAR_AND_VOCABULARY,
   COLOPHON_PATRONAGE_AND_KEY_GUIDE,
   COLOPHON_PHASES,
   COLOPHON_PRACTICE_CYCLE,
@@ -68,6 +69,14 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
               className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
             >
               Practice Cycle
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => scrollToSection('colophon-vocabulary')}
+              className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Grammar &amp; Vocabulary
             </button>
             <span aria-hidden="true">·</span>
             <button
@@ -319,6 +328,57 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
             </div>
           ))}
         </div>
+      </section>
+
+      {/* SECTION 02.5: GRAMMAR & VOCABULARY — HOUSE LEXICON */}
+      <section
+        id="colophon-vocabulary"
+        data-testid="colophon-vocabulary-section"
+        aria-labelledby="colophon-vocabulary-heading"
+        className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-6 sm:p-10 space-y-8"
+      >
+        <div className="max-w-2xl space-y-2">
+          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-nous-subtle">
+            House Lexicon · Grammar &amp; Vocabulary
+          </p>
+          <h2
+            id="colophon-vocabulary-heading"
+            style={{ textWrap: 'balance' }}
+            className="font-serif italic text-3xl sm:text-4xl text-nous-text leading-tight"
+          >
+            Grammar &amp; Vocabulary
+          </h2>
+          <p className="font-sans text-sm text-nous-subtle leading-relaxed">
+            Every verb and chamber name in Mimi::You carries a specific operational boundary—so drafting, referencing, calibrating, composing, and publishing never blur into one another.
+          </p>
+        </div>
+
+        <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6 border-t border-nous-border/60 pt-6">
+          {COLOPHON_GRAMMAR_AND_VOCABULARY.map((entry) => (
+            <div
+              key={entry.term}
+              data-testid={`colophon-lexicon-${entry.term.toLowerCase().replace(/\s+/g, '-')}`}
+              className="space-y-2 pb-5 border-b border-nous-border/50 last:border-b-0"
+            >
+              <dt className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-serif italic text-2xl text-nous-text">
+                  {entry.term}
+                </span>
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400">
+                  {entry.partOfSpeech} · {entry.chamber}
+                </span>
+              </dt>
+              <dd className="space-y-1.5">
+                <p className="font-sans text-xs sm:text-sm text-nous-text/90 leading-relaxed">
+                  {entry.definition}
+                </p>
+                <p className="font-mono text-[10.5px] text-nous-subtle leading-relaxed">
+                  {entry.distinction}
+                </p>
+              </dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
       {/* SECTION 03: CHAMBER DIRECTORY — PURPOSE, INTENTION & HOW TO UTILIZE */}

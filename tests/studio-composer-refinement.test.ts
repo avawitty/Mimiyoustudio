@@ -325,7 +325,7 @@ test('04. Common Aperture unified normalization classifies images, SVGs, PDFs, d
   assert.match(oversized.validationError || '', /35 MB/);
 });
 
-test('05. Lift — Editorial Review Checkpoint exposes all 9 context dimensions cleanly and enforces non-publication boundary', () => {
+test('05. Compose — Editorial Review Checkpoint exposes all 9 context dimensions cleanly and enforces non-publication boundary', () => {
   const checkpoint = buildEditorialCheckpoint({
     actionType: 'generate',
     premise: 'Solstice architectural textile study',
@@ -346,9 +346,9 @@ test('05. Lift — Editorial Review Checkpoint exposes all 9 context dimensions 
     estimatedAllowanceLabel: 'Standard tier ($0.05 est.)',
   });
 
-  assert.equal(checkpoint.title, 'Lift — Editorial Review Checkpoint');
-  assert.equal(checkpoint.kicker, 'Stage 02 · Editorial Checkpoint · Lift');
-  assert.equal(checkpoint.confirmLabel, 'Compose & Lift Edition');
+  assert.equal(checkpoint.title, 'Compose — Editorial Review Checkpoint');
+  assert.equal(checkpoint.kicker, 'Stage 02 · Editorial Checkpoint · Compose');
+  assert.equal(checkpoint.confirmLabel, 'Compose Edition');
   assert.match(checkpoint.consequenceNotice, /does not publish or circulate externally/i);
 
   const factLabels = checkpoint.facts.map((f) => f.label);
@@ -363,7 +363,7 @@ test('05. Lift — Editorial Review Checkpoint exposes all 9 context dimensions 
   assert.ok(factLabels.includes('Allowance & Funding'));
 });
 
-test('06. Studio Composer UI & Server Contracts preserve refined instruments, Tailor rename, 5-action toolbar, Lift label, and voice translation', () => {
+test('06. Studio Composer UI, Scribe Drafts Panel, Colophon Lexicon & Server Contracts', () => {
   const read = (relPath: string) =>
     fs.readFileSync(path.join(process.cwd(), relPath), 'utf8');
 
@@ -372,6 +372,8 @@ test('06. Studio Composer UI & Server Contracts preserve refined instruments, Ta
   const sonicControl = read('src/components/SonicSignatureTailorControl.tsx');
   const layoutControl = read('src/components/EditorialPresentationControl.tsx');
   const voiceModal = read('src/components/VoiceRecorderModal.tsx');
+  const colophonChamber = read('src/components/ColophonChamber.tsx');
+  const colophonData = read('src/data/colophonData.ts');
   const serverTs = read('server.ts');
 
   // Instrument I: Unique-to-query + pre-composition notes
@@ -396,9 +398,19 @@ test('06. Studio Composer UI & Server Contracts preserve refined instruments, Ta
   assert.match(inputStudio, /data-testid="studio-inferred-semantic-tags"/);
   assert.doesNotMatch(inputStudio, /handleMicMouseDown|handleMicMouseUp/);
 
-  // Lift CTA cleanly renamed
-  assert.match(inputStudio, /data-testid="studio-generate-submit-btn"[\s\S]{0,800}>[\s\S]{0,200}Lift/);
+  // Scribe save-to-drafts action + Compose CTA + upgraded multimedia Scribe drafts panel
+  assert.match(inputStudio, /data-testid="studio-scribe-btn"/);
+  assert.match(inputStudio, /data-testid="studio-scribe-drawer-btn"/);
+  assert.match(inputStudio, /data-testid="studio-scribe-panel"/);
+  assert.match(inputStudio, /data-testid="scribed-draft-card"/);
+  assert.match(inputStudio, /data-testid="studio-generate-submit-btn"[\s\S]{0,800}>[\s\S]{0,200}Compose/);
   assert.doesNotMatch(inputStudio, /Review checkpoint/);
+
+  // Colophon Grammar & Vocabulary house lexicon
+  assert.match(colophonChamber, /data-testid="colophon-vocabulary-section"/);
+  assert.match(colophonData, /COLOPHON_GRAMMAR_AND_VOCABULARY/);
+  assert.match(colophonData, /term: 'Scribe'/);
+  assert.match(colophonData, /term: 'Compose'/);
 
   // Voice transcription optional translation support with server allowlist
   assert.match(voiceModal, /data-testid="voice-recorder-translate-select"/);

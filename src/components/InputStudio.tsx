@@ -193,6 +193,9 @@ import {
   Music,
   LayoutTemplate,
   Stamp,
+  Feather,
+  Film,
+  Search,
 } from 'lucide-react';
 import { DailyTransmission } from './DailyTransmission';
 import { TONE_TAGS, SEED_ZINES } from '../utils/zineLogic';
@@ -562,6 +565,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   };
   const [isDraftsModalOpen, setIsDraftsModalOpen] = useState(false);
   const [draftTitleInput, setDraftTitleInput] = useState('');
+  const [scribeSearchQuery, setScribeSearchQuery] = useState('');
   const [savedDrafts, setSavedDrafts] = useState<WorktableDraft[]>([]);
   const [saveDraftFeedback, setSaveDraftFeedback] = useState<string | null>(null);
   const [treatmentIntensity, setTreatmentIntensity] = useState<number>(75);
@@ -1340,20 +1344,89 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     clearError();
   };
 
+  const inspectScribeDraftMedia = (draft: Pick<WorktableDraft, 'facadeFile' | 'studioMediaItems' | 'mediaFiles' | 'referenceMediaItems'>) => {
+    const seenKeys = new Set<string>();
+    const items: Array<{ key: string; kind: 'image' | 'video' | 'audio' | 'document'; name: string; url?: string }> = [];
+
+    const pushItem = (kind: 'image' | 'video' | 'audio' | 'document', name: string, url?: string, id?: string) => {
+      const dedupeKey = id || url || `${kind}:${name}`;
+      if (seenKeys.has(dedupeKey)) return;
+      seenKeys.add(dedupeKey);
+      items.push({ key: dedupeKey, kind, name: name || 'Attachment', url });
+    };
+
+    const normalizeKind = (rawType?: string, mime?: string): 'image' | 'video' | 'audio' | 'document' => {
+      const t = (rawType || '').toLowerCase();
+      const m = (mime || '').toLowerCase();
+      if (t === 'video' || m.startsWith('video/')) return 'video';
+      if (t === 'audio' || m.startsWith('audio/')) return 'audio';
+      if (t === 'image' || m.startsWith('image/')) return 'image';
+      return 'document';
+    };
+
+    if (draft.facadeFile) {
+      pushItem('image', draft.facadeFile.name || 'Edition Cover', draft.facadeFile.url, draft.facadeFile.accessionId || 'facade');
+    }
+    for (const m of draft.studioMediaItems || []) {
+      pushItem(normalizeKind(m.type, m.mimeType), m.name || 'Media plate', m.url, m.id);
+    }
+    for (const m of draft.mediaFiles || []) {
+      pushItem(normalizeKind(m.type, m.mimeType), m.name || 'Media file', m.url, m.accessionId);
+    }
+    for (const m of draft.referenceMediaItems || []) {
+      const refKind = m.type === 'external_image' || Boolean(m.thumbnailUrl) ? 'image' : 'document';
+      const refPreviewUrl = m.thumbnailUrl || (m.type === 'external_image' ? m.url : undefined);
+      pushItem(refKind, m.title || m.domain || 'Reference', refPreviewUrl, m.id);
+    }
+
+    const counts = { images: 0, videos: 0, audio: 0, documents: 0, total: items.length };
+    for (const item of items) {
+      if (item.kind === 'image') counts.images += 1;
+      else if (item.kind === 'video') counts.videos += 1;
+      else if (item.kind === 'audio') counts.audio += 1;
+      else counts.documents += 1;
+    }
+    return { items, counts };
+  };
+
+  const formatScribeCountsLabel = (counts: { images: number; videos: number; audio: number; documents: number }, refCount: number) => {
+    const parts: string[] = [];
+    if (counts.images > 0) parts.push(`${counts.images} image${counts.images === 1 ? '' : 's'}`);
+    if (counts.videos > 0) parts.push(`${counts.videos} video${counts.videos === 1 ? '' : 's'}`);
+    if (counts.audio > 0) parts.push(`${counts.audio} audio`);
+    if (counts.documents > 0) parts.push(`${counts.documents} doc${counts.documents === 1 ? '' : 's'}`);
+    if (refCount > 0) parts.push(`${refCount} ref${refCount === 1 ? '' : 's'}`);
+    return parts.length > 0 ? parts.join(' · ') : 'Text note';
+  };
+
   const handleSaveCurrentDraft = async (customTitle?: string) => {
+    const hasContent =
+      Boolean(input.trim()) ||
+      studioMediaItems.length > 0 ||
+      mediaFiles.length > 0 ||
+      referenceMediaItems.length > 0 ||
+      Boolean(facadeFile) ||
+      activeReferenceBindings.length > 0;
+
+    if (!hasContent) {
+      setSaveDraftFeedback('Add a note, image, video, or audio file before scribing a draft.');
+      setTimeout(() => setSaveDraftFeedback(null), 3200);
+      return;
+    }
+
     try {
       const title =
         customTitle?.trim() ||
         draftTitleInput.trim() ||
-        (input.trim() ? input.trim().slice(0, 36) : 'Untitled Worktable Draft');
+        (input.trim() ? input.trim().slice(0, 44) : facadeFile?.name || studioMediaItems[0]?.name || 'Untitled Scribe Draft');
       const now = Date.now();
       const newDraft: WorktableDraft = { ...activeDraft, id: `draft_${crypto.randomUUID()}`, title, createdAt: now, updatedAt: now };
       const updated = await saveCompleteDraft(uid, newDraft);
       setSavedDrafts(updated.filter(draft => draft.id !== 'worktable_active'));
       setDraftTitleInput('');
-      setSaveDraftFeedback(`Saved draft "${title}"`);
-      setTimeout(() => setSaveDraftFeedback(null), 3000);
-    } catch (error) { setSaveDraftFeedback(error instanceof Error ? error.message : 'Draft could not be saved.'); }
+      setSaveDraftFeedback(`Scribed "${title}" to Drafts`);
+      setTimeout(() => setSaveDraftFeedback(null), 3800);
+    } catch (error) { setSaveDraftFeedback(error instanceof Error ? error.message : 'Scribe draft could not be saved.'); }
   };
 
   const handleRestoreDraft = (draft: WorktableDraft) => {
@@ -3031,14 +3104,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               </button>
               <button
                 type="button"
+                data-testid="studio-scribe-drawer-btn"
                 onClick={() => {
                   fetchCompleteDrafts(uid).then(drafts => setSavedDrafts(drafts.filter(draft => draft.id !== 'worktable_active'))).catch(error => setSaveDraftFeedback(error.message));
                   setIsDraftsModalOpen(true);
                 }}
-                title="Open saved drafts & templates"
+                title="Open Scribe drafts & templates"
                 className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap"
               >
-                Drafts{savedDrafts.length > 0 ? ` (${savedDrafts.length})` : ''}
+                Scribe{savedDrafts.length > 0 ? ` (${savedDrafts.length})` : ''}
               </button>
             </div>
 
@@ -3882,123 +3956,125 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           {/* PRIMARY TOOLBAR ROW */}
           <div
             data-testid="studio-primary-toolbar"
-            className="relative flex flex-wrap items-center justify-between gap-2.5 border-t border-nous-border/50 pt-3.5 pb-2.5"
+            className="relative flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5 border-t border-nous-border/50 pt-3.5 pb-2.5"
           >
             {/* Composition & Input Controls (5 Direct Actions + Reset) */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {/* 1. + External Material Attachment */}
-              <button
-                type="button"
-                data-testid="studio-toolbar-attach-btn"
-                onClick={() => {
-                  setIsAttachmentMenuOpen((prev) => !prev);
-                  setIsAddressMenuOpen(false);
-                  setIsTagMenuOpen(false);
-                }}
-                aria-expanded={isAttachmentMenuOpen}
-                title="Attach external files, PDFs, SVGs, audio, video, or URLs"
-                aria-label="Attach external material"
-                className={`h-8 px-2.5 rounded-lg border flex items-center gap-1 font-mono text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  isAttachmentMenuOpen
-                    ? 'bg-[#109E6C] text-white border-[#109E6C]'
-                    : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-text hover:border-[#109E6C]'
-                }`}
-              >
-                <Plus size={13} />
-                <span className="hidden sm:inline">Attach</span>
-                {studioMediaItems.length > 0 && (
-                  <span
-                    className={`ml-0.5 font-semibold ${
-                      isAttachmentMenuOpen ? 'text-white' : 'text-[#0D7A53] dark:text-emerald-300'
-                    }`}
-                  >
-                    ({studioMediaItems.length})
-                  </span>
-                )}
-              </button>
+            <div className="flex items-center justify-between sm:justify-start gap-1.5 w-full sm:w-auto">
+              <div className="flex items-center gap-1.5">
+                {/* 1. + External Material Attachment */}
+                <button
+                  type="button"
+                  data-testid="studio-toolbar-attach-btn"
+                  onClick={() => {
+                    setIsAttachmentMenuOpen((prev) => !prev);
+                    setIsAddressMenuOpen(false);
+                    setIsTagMenuOpen(false);
+                  }}
+                  aria-expanded={isAttachmentMenuOpen}
+                  title="Attach external files, PDFs, SVGs, audio, video, or URLs"
+                  aria-label="Attach external material"
+                  className={`h-9 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border flex items-center gap-1.5 sm:gap-1 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    isAttachmentMenuOpen
+                      ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                      : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-text hover:border-[#109E6C]'
+                  }`}
+                >
+                  <Plus size={13} />
+                  <span>Attach</span>
+                  {studioMediaItems.length > 0 && (
+                    <span
+                      className={`ml-0.5 font-semibold ${
+                        isAttachmentMenuOpen ? 'text-white' : 'text-[#0D7A53] dark:text-emerald-300'
+                      }`}
+                    >
+                      ({studioMediaItems.length})
+                    </span>
+                  )}
+                </button>
 
-              {/* 2. Camera — Direct Image Capture */}
-              <button
-                type="button"
-                data-testid="studio-toolbar-camera-btn"
-                onClick={() => {
-                  setIsAttachmentMenuOpen(false);
-                  setActiveContextPanel('camera');
-                }}
-                title="Direct camera capture"
-                aria-label="Direct camera capture"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <Camera size={15} />
-              </button>
+                {/* 2. Camera — Direct Image Capture */}
+                <button
+                  type="button"
+                  data-testid="studio-toolbar-camera-btn"
+                  onClick={() => {
+                    setIsAttachmentMenuOpen(false);
+                    setActiveContextPanel('camera');
+                  }}
+                  title="Direct camera capture"
+                  aria-label="Direct camera capture"
+                  className="w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                >
+                  <Camera size={15} />
+                </button>
 
-              {/* 3. Microphone — Single-Session Voice Recorder (Transcribe & Translate) */}
-              <button
-                type="button"
-                data-testid="studio-toolbar-mic-btn"
-                onClick={handleMicTap}
-                title={
-                  isVoiceRecorderOpen
-                    ? 'Close voice recorder'
-                    : 'Voice dictation — record, transcribe, and optionally translate'
-                }
-                aria-label={
-                  isVoiceRecorderOpen
-                    ? 'Close voice dictation recorder'
-                    : 'Open voice dictation recorder'
-                }
-                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                  isVoiceRecorderOpen
-                    ? 'bg-red-600 text-white'
-                    : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                {isVoiceRecorderOpen ? (
-                  <span className="text-[11px] font-bold font-mono">■</span>
-                ) : (
-                  <Mic size={15} />
-                )}
-              </button>
+                {/* 3. Microphone — Single-Session Voice Recorder (Transcribe & Translate) */}
+                <button
+                  type="button"
+                  data-testid="studio-toolbar-mic-btn"
+                  onClick={handleMicTap}
+                  title={
+                    isVoiceRecorderOpen
+                      ? 'Close voice recorder'
+                      : 'Voice dictation — record, transcribe, and optionally translate'
+                  }
+                  aria-label={
+                    isVoiceRecorderOpen
+                      ? 'Close voice dictation recorder'
+                      : 'Open voice dictation recorder'
+                  }
+                  className={`w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                    isVoiceRecorderOpen
+                      ? 'bg-red-600 text-white'
+                      : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                >
+                  {isVoiceRecorderOpen ? (
+                    <span className="text-[11px] font-bold font-mono">■</span>
+                  ) : (
+                    <Mic size={15} />
+                  )}
+                </button>
 
-              {/* 4. @ — Canonical Entity Mentions & Ascension Drawer Link */}
-              <button
-                type="button"
-                data-testid="studio-toolbar-at-btn"
-                onClick={() => {
-                  setIsAddressMenuOpen((prev) => !prev);
-                  setIsTagMenuOpen(false);
-                  setIsAttachmentMenuOpen(false);
-                }}
-                title="Reference canonical entity (@) or link visual assets via Ascension Drawer"
-                aria-label="Reference canonical entity with @"
-                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                  isAddressMenuOpen
-                    ? 'bg-[#109E6C] text-white'
-                    : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                <AtSign size={14} />
-              </button>
+                {/* 4. @ — Canonical Entity Mentions & Ascension Drawer Link */}
+                <button
+                  type="button"
+                  data-testid="studio-toolbar-at-btn"
+                  onClick={() => {
+                    setIsAddressMenuOpen((prev) => !prev);
+                    setIsTagMenuOpen(false);
+                    setIsAttachmentMenuOpen(false);
+                  }}
+                  title="Reference canonical entity (@) or link visual assets via Ascension Drawer"
+                  aria-label="Reference canonical entity with @"
+                  className={`w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                    isAddressMenuOpen
+                      ? 'bg-[#109E6C] text-white'
+                      : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                >
+                  <AtSign size={14} />
+                </button>
 
-              {/* 5. # — Semantic Tag Associations */}
-              <button
-                type="button"
-                data-testid="studio-toolbar-hash-btn"
-                onClick={() => {
-                  setIsTagMenuOpen((prev) => !prev);
-                  setIsAddressMenuOpen(false);
-                  setIsAttachmentMenuOpen(false);
-                }}
-                title="Add semantic tag (#)"
-                aria-label="Add semantic # tag"
-                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                  isTagMenuOpen
-                    ? 'bg-[#109E6C] text-white'
-                    : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                <Hash size={14} />
-              </button>
+                {/* 5. # — Semantic Tag Associations */}
+                <button
+                  type="button"
+                  data-testid="studio-toolbar-hash-btn"
+                  onClick={() => {
+                    setIsTagMenuOpen((prev) => !prev);
+                    setIsAddressMenuOpen(false);
+                    setIsAttachmentMenuOpen(false);
+                  }}
+                  title="Add semantic tag (#)"
+                  aria-label="Add semantic # tag"
+                  className={`w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                    isTagMenuOpen
+                      ? 'bg-[#109E6C] text-white'
+                      : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                >
+                  <Hash size={14} />
+                </button>
+              </div>
 
               {/* Reset Composition */}
               {(input.trim().length > 0 || studioMediaItems.length > 0) && (
@@ -4007,97 +4083,134 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   onClick={handleClearInput}
                   title="Clear prompt"
                   aria-label="Clear active composition"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-red-600 transition-colors cursor-pointer"
+                  className="w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-nous-subtle hover:text-red-600 transition-colors cursor-pointer shrink-0"
                 >
                   <RotateCcw size={14} />
                 </button>
               )}
             </div>
 
-            {/* Effort Mode + Tone + Lift */}
-            <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
-              {/* Effort Mode Selector: Lite | Normal | Deep (Strictly decoupled from Search Grounding) */}
-              <div
-                role="group"
-                aria-label="Composition Effort Mode"
-                data-testid="studio-effort-mode-selector"
-                className="inline-flex items-center rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 p-0.5 shrink-0"
-              >
-                {(['lite', 'normal', 'deep'] as const).map((modeKey) => (
-                  <button
-                    key={modeKey}
-                    type="button"
-                    aria-pressed={effortMode === modeKey}
-                    onClick={() => setEffortMode(modeKey)}
-                    className={`px-2 sm:px-2.5 py-1 rounded-md font-mono text-[10px] font-medium uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
-                      effortMode === modeKey
-                        ? 'bg-[#141413] text-white dark:bg-white dark:text-black font-semibold'
-                        : 'text-nous-subtle hover:text-nous-text'
-                    }`}
-                  >
-                    {modeKey === 'normal' ? 'Normal' : modeKey === 'lite' ? 'Lite' : 'Deep'}
-                  </button>
-                ))}
-              </div>
-
-              {/* Narrative Tone Register */}
-              <div className="relative shrink-0" title="Narrative tone">
-                <select
-                  value={selectedTone}
-                  onChange={(e) => setSelectedTone(e.target.value as ToneTag)}
-                  aria-label="Select Narrative Tone"
-                  className="h-8 px-2.5 pr-6 rounded-lg bg-[#FAF8F5] dark:bg-stone-800 border border-nous-border/80 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text appearance-none cursor-pointer hover:border-[#109E6C] whitespace-nowrap"
+            {/* Effort Mode + Tone + Scribe + Compose */}
+            <div className="flex flex-col gap-2.5 w-full sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 min-w-0 max-w-full">
+              {/* Mobile Row 2: Effort Mode & Tone Register side-by-side */}
+              <div className="flex items-center justify-between gap-2 w-full sm:w-auto">
+                {/* Effort Mode Selector: Lite | Normal | Deep (Strictly decoupled from Search Grounding) */}
+                <div
+                  role="group"
+                  aria-label="Composition Effort Mode"
+                  data-testid="studio-effort-mode-selector"
+                  className="grid grid-cols-3 sm:inline-flex items-center flex-1 sm:flex-none rounded-xl sm:rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 p-0.5 shrink-0"
                 >
-                  {availableToneTags.map((t) => (
-                    <option key={t} value={t} className="bg-stone-900 text-white font-mono text-xs">
-                      {t}
-                    </option>
+                  {(['lite', 'normal', 'deep'] as const).map((modeKey) => (
+                    <button
+                      key={modeKey}
+                      type="button"
+                      aria-pressed={effortMode === modeKey}
+                      onClick={() => setEffortMode(modeKey)}
+                      className={`min-h-[34px] sm:min-h-0 px-2 sm:px-2.5 py-1 rounded-lg sm:rounded-md font-mono text-[10px] font-medium uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap text-center ${
+                        effortMode === modeKey
+                          ? 'bg-[#141413] text-white dark:bg-white dark:text-black font-semibold'
+                          : 'text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      {modeKey === 'normal' ? 'Normal' : modeKey === 'lite' ? 'Lite' : 'Deep'}
+                    </button>
                   ))}
-                </select>
-                <ChevronDown size={11} className="absolute right-2 top-1/2 -translate-y-1/2 text-nous-subtle pointer-events-none" />
+                </div>
+
+                {/* Narrative Tone Register */}
+                <div className="relative shrink-0" title="Narrative tone">
+                  <select
+                    value={selectedTone}
+                    onChange={(e) => setSelectedTone(e.target.value as ToneTag)}
+                    aria-label="Select Narrative Tone"
+                    className="h-[38px] sm:h-8 px-3 sm:px-2.5 pr-7 sm:pr-6 rounded-xl sm:rounded-lg bg-[#FAF8F5] dark:bg-stone-800 border border-nous-border/80 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text appearance-none cursor-pointer hover:border-[#109E6C] whitespace-nowrap"
+                  >
+                    {availableToneTags.map((t) => (
+                      <option key={t} value={t} className="bg-stone-900 text-white font-mono text-xs">
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={11} className="absolute right-2.5 sm:right-2 top-1/2 -translate-y-1/2 text-nous-subtle pointer-events-none" />
+                </div>
               </div>
 
-              {/* Lift — Editorial Review Checkpoint Button */}
-              <button
-                type="button"
-                data-testid="studio-generate-submit-btn"
-                onClick={handleRequestLift}
-                disabled={isThinking}
-                title="Lift — Review assembled composition context before generating"
-                aria-label="Lift — Editorial Review Checkpoint"
-                className="min-h-[40px] px-5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
-              >
-                {isThinking ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" />
-                    <span>Composing…</span>
-                  </>
-                ) : (
-                  <span>Lift</span>
-                )}
-              </button>
+              {/* Mobile Row 3: Primary Scribe & Compose Actions as balanced 2-col bar */}
+              <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:items-center">
+                {/* Scribe — Save Note, Images, Video & Audio to Drafts (No Generation) */}
+                <button
+                  type="button"
+                  data-testid="studio-scribe-btn"
+                  onClick={() => handleSaveCurrentDraft()}
+                  disabled={isThinking}
+                  title="Scribe — Save current note and attachments as a private draft without generating"
+                  aria-label="Scribe — Save current work to drafts"
+                  className="min-h-[44px] sm:min-h-[40px] px-3.5 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <Feather size={13} />
+                  <span>Scribe</span>
+                </button>
+
+                {/* Compose — Editorial Review Checkpoint Button */}
+                <button
+                  type="button"
+                  data-testid="studio-generate-submit-btn"
+                  onClick={handleRequestLift}
+                  disabled={isThinking}
+                  title="Compose — Review assembled composition context before generating"
+                  aria-label="Compose — Editorial Review Checkpoint"
+                  className="min-h-[44px] sm:min-h-[40px] px-5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
+                >
+                  {isThinking ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>Composing…</span>
+                    </>
+                  ) : (
+                    <span>Compose</span>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
+
+          {saveDraftFeedback && !isDraftsModalOpen && (
+            <div
+              role="status"
+              data-testid="studio-scribe-feedback"
+              className="mt-2 px-3.5 py-2 rounded-xl border border-[#109E6C]/35 bg-[#E6F7F0]/50 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs font-sans text-[#0D7A53] dark:text-emerald-300"
+            >
+              <span>{saveDraftFeedback}</span>
+              <button
+                type="button"
+                onClick={() => setIsDraftsModalOpen(true)}
+                className="font-mono text-[10px] uppercase tracking-wider underline cursor-pointer"
+              >
+                Open Scribe ({savedDrafts.length})
+              </button>
+            </div>
+          )}
 
           {/* ORGANIZED INSTRUMENT STRIP: REFERENCE · DIRECTION · COMPOSITION */}
           <div
             data-testid="studio-quick-access-strip"
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 pt-3.5 border-t border-nous-border/40"
+            className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4 sm:gap-y-2.5 pt-3.5 border-t border-nous-border/40"
           >
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-              {/* Group 1: Reference */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle/80">
-                  Reference:
-                </span>
+            {/* Group 1: Reference (Single-line horizontal rail on mobile, inline on desktop) */}
+            <div className="flex items-center gap-2 min-w-0 sm:w-auto">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle/80 shrink-0">
+                Reference:
+              </span>
+              <div className="flex items-center gap-1.5 sm:gap-3 overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1 sm:flex-none sm:flex-wrap sm:overflow-visible">
                 <button
                   type="button"
                   data-testid="quick-access-pocket"
                   onClick={() => setIsPocketPickerOpen(true)}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
                     activeReferenceBindings.length > 0
-                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
-                      : 'text-nous-subtle hover:text-nous-text'
+                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
+                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
                   }`}
                 >
                   <span>
@@ -4109,10 +4222,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   type="button"
                   data-testid="quick-access-material-refs"
                   onClick={() => setIsMaterialRefDrawerOpen(true)}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
                     compiledMaterialContext.resolved.length > 0
-                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
-                      : 'text-nous-subtle hover:text-nous-text'
+                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
+                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
                   }`}
                 >
                   <span>
@@ -4127,10 +4240,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   type="button"
                   data-testid="quick-access-anchors"
                   onClick={() => setIsAnchorsDrawerOpen(true)}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
                     activeAnchorIds.length > 0
-                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
-                      : 'text-nous-subtle hover:text-nous-text'
+                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
+                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
                   }`}
                 >
                   <span>Anchors{activeAnchorIds.length > 0 ? ` (${activeAnchorIds.length})` : ''}</span>
@@ -4140,10 +4253,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   type="button"
                   data-testid="quick-access-continuum"
                   onClick={() => setIsContinuumDrawerOpen(true)}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
                     selectedContinuumIds.length > 0
-                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
-                      : 'text-nous-subtle hover:text-nous-text'
+                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
+                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
                   }`}
                 >
                   <span>Continuum{selectedContinuumIds.length > 0 ? ` (${selectedContinuumIds.length})` : ''}</span>
@@ -4153,99 +4266,103 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   type="button"
                   data-testid="quick-access-grounding"
                   onClick={() => setActiveContextPanel('grounding')}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
+                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
                     useSearch
-                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
-                      : 'text-nous-subtle hover:text-nous-text'
+                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
+                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
                   }`}
                 >
                   <Globe size={11} aria-hidden="true" />
                   <span>Search{useSearch ? ' · On' : ''}</span>
                 </button>
               </div>
-
-              {/* Group 2: Direction */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle/80">
-                  Direction:
-                </span>
-                <button
-                  type="button"
-                  data-testid="quick-access-treatments"
-                  onClick={() => setIsTreatmentsDrawerOpen(true)}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
-                    activeTreatment || accountDefaultTreatment
-                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
-                      : 'text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  <span>
-                    {activeTreatment
-                      ? activeTreatment.name
-                      : accountDefaultTreatment
-                      ? `Look · ${accountDefaultTreatment.name}`
-                      : 'Look'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="quick-access-dna"
-                  onClick={() => setActiveContextPanel('dna')}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
-                    rawModeActive
-                      ? 'text-nous-subtle/60 line-through'
-                      : aestheticCalibrationSummary.mode === 'dual' ||
-                        aestheticCalibrationSummary.mode === 'brand_only' ||
-                        aestheticCalibrationSummary.mode === 'personal_only'
-                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
-                      : 'text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  <span>
-                    Tailor
-                    {aestheticCalibrationSummary.mode === 'dual'
-                      ? ' · Dual'
-                      : aestheticCalibrationSummary.mode === 'brand_only'
-                      ? ' · Brand'
-                      : activeApprovedProofCode
-                      ? ` · ${activeApprovedProofCode}`
-                      : aestheticCalibrationSummary.mode === 'neither'
-                      ? ' · Off'
-                      : ''}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="quick-access-lens"
-                  onClick={() => setActiveContextPanel('lens')}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap py-0.5 ${
-                    activeLenses.some((l) => l.id !== 'editorial') || activeLenses.length > 1
-                      ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold underline underline-offset-4'
-                      : 'text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  <span>
-                    Lenses
-                    {activeLenses.length > 1 || activeLenses.some((l) => l.id !== 'editorial')
-                      ? ` (${activeLenses.length})`
-                      : ''}
-                  </span>
-                </button>
-              </div>
             </div>
 
-            {/* Group 3: Composition (Full Instrument Drawer) */}
-            <button
-              type="button"
-              data-testid="studio-open-instruments-drawer-btn"
-              onClick={() => setIsInstrumentDrawerOpen(true)}
-              className="min-h-[34px] font-mono text-[11px] font-semibold text-nous-text hover:text-[#0D7A53] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <Sliders size={12} aria-hidden="true" />
-              <span>All Tools →</span>
-            </button>
+            {/* Group 2 & 3: Direction + All Tools aligned on one clean row */}
+            <div className="flex items-center justify-between gap-2 min-w-0 sm:flex-1 sm:gap-4">
+              <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-none">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle/80 shrink-0">
+                  Direction:
+                </span>
+                <div className="flex items-center gap-1.5 sm:gap-3 overflow-x-auto no-scrollbar py-0.5 min-w-0 sm:flex-wrap sm:overflow-visible">
+                  <button
+                    type="button"
+                    data-testid="quick-access-treatments"
+                    onClick={() => setIsTreatmentsDrawerOpen(true)}
+                    className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
+                      activeTreatment || accountDefaultTreatment
+                        ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
+                        : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    <span>
+                      {activeTreatment
+                        ? activeTreatment.name
+                        : accountDefaultTreatment
+                        ? `Look · ${accountDefaultTreatment.name}`
+                        : 'Look'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="quick-access-dna"
+                    onClick={() => setActiveContextPanel('dna')}
+                    className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
+                      rawModeActive
+                        ? 'border-nous-border/50 bg-[#FAF8F5]/60 dark:bg-stone-900/40 sm:bg-transparent text-nous-subtle/60 line-through'
+                        : aestheticCalibrationSummary.mode === 'dual' ||
+                          aestheticCalibrationSummary.mode === 'brand_only' ||
+                          aestheticCalibrationSummary.mode === 'personal_only'
+                        ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
+                        : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    <span>
+                      Tailor
+                      {aestheticCalibrationSummary.mode === 'dual'
+                        ? ' · Dual'
+                        : aestheticCalibrationSummary.mode === 'brand_only'
+                        ? ' · Brand'
+                        : activeApprovedProofCode
+                        ? ` · ${activeApprovedProofCode}`
+                        : aestheticCalibrationSummary.mode === 'neither'
+                        ? ' · Off'
+                        : ''}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="quick-access-lens"
+                    onClick={() => setActiveContextPanel('lens')}
+                    className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
+                      activeLenses.some((l) => l.id !== 'editorial') || activeLenses.length > 1
+                        ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
+                        : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    <span>
+                      Lenses
+                      {activeLenses.length > 1 || activeLenses.some((l) => l.id !== 'editorial')
+                        ? ` (${activeLenses.length})`
+                        : ''}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Group 3: Composition (Full Instrument Drawer) */}
+              <button
+                type="button"
+                data-testid="studio-open-instruments-drawer-btn"
+                onClick={() => setIsInstrumentDrawerOpen(true)}
+                className="min-h-[32px] sm:min-h-[34px] px-2.5 sm:px-0 rounded-lg sm:rounded-none bg-black/[0.04] dark:bg-white/[0.06] sm:bg-transparent font-mono text-[11px] font-semibold text-nous-text hover:text-[#0D7A53] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Sliders size={12} aria-hidden="true" />
+                <span>All Tools →</span>
+              </button>
+            </div>
           </div>
 
           {/* CROSS-CHAMBER CONTINUITY & PERMISSION LEDGER */}
@@ -4403,30 +4520,30 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           {!isFocusMode && (
             <div
               data-testid="studio-mobile-desk-summary"
-              className="lg:hidden rounded-2xl bg-nous-surface paper-card border border-nous-border p-4 flex flex-wrap items-center justify-between gap-3"
+              className="lg:hidden rounded-2xl bg-nous-surface paper-card border border-nous-border p-3.5 sm:p-4 space-y-2.5"
             >
-              <div className="min-w-0 space-y-0.5">
-                <span className="font-mono text-[11px] text-nous-subtle block">
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-nous-subtle shrink-0">
                   Cover &amp; Material Desk
                 </span>
-                <p className="font-sans text-xs text-nous-text truncate">
+                <p className="font-mono text-[11px] text-nous-text truncate">
                   {customCoverTitle.trim() ? `“${customCoverTitle.trim()}” · ` : ''}
                   {studioMediaItems.length} media · {studioContinuityEntries.length} refs
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-3 gap-2 w-full">
                 <button
                   type="button"
                   data-testid="studio-mobile-preview-trigger"
                   onClick={() => setIsMobilePreviewOpen(true)}
-                  className="min-h-[40px] px-3 py-1.5 rounded-full border border-[#109E6C]/45 bg-[#E6F7F0] dark:bg-emerald-950/40 font-sans text-xs font-semibold text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] cursor-pointer"
+                  className="min-h-[42px] px-2.5 py-1.5 rounded-xl border border-[#109E6C]/45 bg-[#E6F7F0] dark:bg-emerald-950/40 font-sans text-xs font-semibold text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] cursor-pointer whitespace-nowrap flex items-center justify-center"
                 >
                   Preview
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsPocketPickerOpen(true)}
-                  className="min-h-[40px] px-3 py-1.5 rounded-full border border-nous-border bg-nous-panel font-sans text-xs text-nous-text hover:border-[#109E6C] cursor-pointer"
+                  className="min-h-[42px] px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-panel font-sans text-xs font-medium text-nous-text hover:border-[#109E6C] cursor-pointer whitespace-nowrap flex items-center justify-center"
                 >
                   Pocket
                 </button>
@@ -4435,7 +4552,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   aria-expanded={isMobileDeskOpen}
                   aria-controls="studio-material-desk-panel"
                   onClick={() => setIsMobileDeskOpen((prev) => !prev)}
-                  className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-nous-text text-nous-base font-sans text-xs font-medium cursor-pointer"
+                  className="min-h-[42px] px-2.5 py-1.5 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-medium cursor-pointer whitespace-nowrap flex items-center justify-center"
                 >
                   {isMobileDeskOpen ? 'Hide Desk' : 'Open Desk'}
                 </button>
@@ -4502,7 +4619,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 <p className="font-serif text-xs text-nous-subtle line-clamp-3 text-left leading-relaxed">
                   {input.trim()
                     ? input.trim()
-                    : 'Your composition premise and editorial plates assemble here before Lift.'}
+                    : 'Your composition premise and editorial plates assemble here before Compose.'}
                 </p>
                 <div className="flex items-center justify-between pt-2 border-t border-nous-border/50 font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
                   <span>{selectedTone}</span>
@@ -4529,7 +4646,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   disabled={isThinking}
                   className="flex-1 min-h-[42px] px-4 py-2 rounded-full bg-[#109E6C] text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  Lift · Create edition
+                  Compose edition
                 </button>
               </div>
             </div>
@@ -4605,7 +4722,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       <p className="font-serif text-[11px] text-nous-subtle line-clamp-2 leading-snug">
                         {input.trim()
                           ? input.trim()
-                          : 'Your composition premise and editorial plates assemble here before Lift.'}
+                          : 'Your composition premise and editorial plates assemble here before Compose.'}
                       </p>
                       <div className="flex items-center justify-between pt-1 border-t border-nous-border/50 font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
                         <span>{selectedTone}</span>
@@ -4854,13 +4971,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           <div
             data-testid="studio-bottom-references-tray"
             aria-label="Staged references and edition continuity bar"
-            className="sticky bottom-3 z-30 backdrop-blur-md shadow-lg lg:static lg:z-auto lg:backdrop-blur-none lg:shadow-2xs rounded-2xl border border-nous-border/80 bg-nous-surface/95 paper-card px-3.5 sm:px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
+            className="sticky bottom-3 z-30 backdrop-blur-md shadow-lg lg:static lg:z-auto lg:backdrop-blur-none lg:shadow-2xs rounded-2xl border border-nous-border/80 bg-nous-surface/95 paper-card px-3.5 sm:px-4 py-3 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3"
           >
-            <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
-              <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-nous-text shrink-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 w-full lg:flex-1">
+              <span className="font-mono text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-[0.18em] text-nous-text shrink-0">
                 REFERENCES
               </span>
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 min-w-0">
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1">
                 {studioMediaItems.slice(0, 5).map((item) => {
                   const hasPreview =
                     item.type === 'image' &&
@@ -4901,19 +5018,29 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsPocketPickerOpen(true)}
-                    className="h-9 px-3 rounded-lg border border-dashed border-nous-border bg-nous-base/60 font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+                    className="h-9 px-3 rounded-lg border border-dashed border-nous-border bg-nous-base/60 font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    + Bind from Pocket or Material Desk
+                    <span className="sm:hidden">+ Add reference</span>
+                    <span className="hidden sm:inline">+ Bind from Pocket or Material Desk</span>
                   </button>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="grid grid-cols-2 gap-2 w-full lg:w-auto lg:flex lg:items-center lg:shrink-0">
+              <button
+                type="button"
+                onClick={() => handleSaveCurrentDraft()}
+                disabled={isThinking}
+                className="hidden lg:inline-flex min-h-[38px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap items-center justify-center gap-1.5"
+              >
+                <Feather size={12} />
+                <span>Scribe</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setIsReceiptOpen(true)}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[42px] lg:min-h-[38px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center"
               >
                 Inspect brief
               </button>
@@ -4921,7 +5048,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 type="button"
                 onClick={handleRequestLift}
                 disabled={isThinking}
-                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                className="min-h-[42px] lg:min-h-[38px] px-4 py-1.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
                 {isThinking ? (
                   <>
@@ -4929,7 +5056,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     <span>Composing…</span>
                   </>
                 ) : (
-                  <span>Lift · Create edition</span>
+                  <span>Compose edition</span>
                 )}
               </button>
             </div>
@@ -5401,180 +5528,329 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         userId={uid}
       />
 
-      {/* Worktable Drafts & Templates Modal */}
-      {isDraftsModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-[#FAF8F5] dark:bg-stone-900 border border-nous-border rounded-3xl max-w-3xl w-full p-6 sm:p-8 space-y-6 shadow-2xl overflow-y-auto max-h-[90vh]">
-            <div className="flex items-center justify-between border-b border-nous-border/80 pb-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <FolderOpen size={18} className="text-[#109E6C]" />
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.24em] text-[#0D7A53]">
-                    WORKTABLE ARCHIVE // DRAFTS & BASELINE TEMPLATES
-                  </span>
-                </div>
-                <h2 className="font-serif italic text-2xl text-nous-text">
-                  Worktable Session & Templates
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsDraftsModalOpen(false)}
-                className="p-1 rounded-full border border-nous-border text-nous-subtle hover:text-nous-text"
-              >
-                <X size={16} />
-              </button>
-            </div>
+      {/* Scribe & Saved Drafts Panel */}
+      {isDraftsModalOpen && (() => {
+        const activeMediaSummary = inspectScribeDraftMedia(activeDraft);
+        const activeRefsCount = activeAnchorIds.length + selectedContinuumIds.length + activeReferenceBindings.length;
+        const normalizedScribeQuery = scribeSearchQuery.trim().toLowerCase();
+        const filteredScribeDrafts = normalizedScribeQuery
+          ? savedDrafts.filter((d) =>
+              `${d.title || ''} ${d.input || ''} ${d.tone || ''}`.toLowerCase().includes(normalizedScribeQuery)
+            )
+          : savedDrafts;
 
-            {/* Current Active Worktable State & Actions */}
-            <div className="p-4 rounded-2xl bg-white dark:bg-stone-800/80 border border-nous-border space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle font-bold">
-                  ACTIVE WORKTABLE CONTEXT
-                </span>
-                <span className="font-mono text-[9px] text-[#109E6C] font-semibold">
-                  {studioMediaItems.length} media · {activeAnchorIds.length} anchors · {selectedContinuumIds.length} prequels
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={draftTitleInput}
-                  onChange={(e) => setDraftTitleInput(e.target.value)}
-                  placeholder="Draft title (e.g. Objects of Affection v2)..."
-                  className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl bg-nous-panel border border-nous-border font-serif italic text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleSaveCurrentDraft()}
-                  className="px-4 py-2 rounded-xl bg-[#141413] text-white font-mono text-[9.5px] font-bold uppercase tracking-wider hover:bg-[#109E6C] transition-colors flex items-center gap-1.5"
-                >
-                  <Save size={12} />
-                  <span>Save Worktable</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClearInput}
-                  className="px-3.5 py-2 rounded-xl border border-dashed border-red-400 text-red-600 dark:text-red-400 font-mono text-[9px] font-bold uppercase tracking-wider hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors flex items-center gap-1"
-                >
-                  <RotateCcw size={11} />
-                  <span>Clean Slate (Reset)</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Saved User Drafts */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-text font-bold">
-                  SAVED USER DRAFTS ({savedDrafts.length})
-                </span>
-                <span className="font-mono text-[8.5px] text-nous-subtle">
-                  Only restores when explicitly opened
-                </span>
-              </div>
-
-              {savedDrafts.length === 0 ? (
-                <div className="p-6 rounded-2xl border border-dashed border-nous-border bg-white/40 dark:bg-stone-800/40 text-center space-y-1">
-                  <p className="font-serif italic text-xs text-nous-subtle">
-                    No saved drafts yet. Save worktable sessions at any point to revisit or branch concepts.
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+            <div
+              data-testid="studio-scribe-panel"
+              className="bg-[#FAF8F5] dark:bg-stone-900 border border-nous-border rounded-3xl max-w-3xl w-full p-5 sm:p-8 space-y-6 shadow-2xl overflow-y-auto max-h-[90vh]"
+            >
+              <div className="flex items-start justify-between gap-4 border-b border-nous-border/80 pb-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Feather size={16} className="text-[#109E6C]" />
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-[#0D7A53] dark:text-emerald-400">
+                      STUDIO SCRIBE // DRAFTS &amp; BASELINE TEMPLATES
+                    </span>
+                  </div>
+                  <h2 className="font-serif italic text-2xl sm:text-3xl text-nous-text">
+                    Scribe &amp; Saved Drafts
+                  </h2>
+                  <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                    Hold quick notes, images, video, audio, and references privately until you are ready to compose a full edition.
                   </p>
                 </div>
-              ) : (
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                  {savedDrafts.map((d) => (
+                <button
+                  type="button"
+                  aria-label="Close Scribe drafts panel"
+                  onClick={() => setIsDraftsModalOpen(false)}
+                  className="p-2 rounded-full border border-nous-border text-nous-subtle hover:text-nous-text cursor-pointer shrink-0"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {/* Active Scribe Desk Capture Card */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-stone-800/80 border border-nous-border space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle font-bold">
+                    ACTIVE STUDIO DESK
+                  </span>
+                  <span className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                    {formatScribeCountsLabel(activeMediaSummary.counts, activeRefsCount)}
+                  </span>
+                </div>
+
+                {activeMediaSummary.items.length > 0 && (
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    {activeMediaSummary.items.slice(0, 6).map((asset) => (
+                      <div
+                        key={asset.key}
+                        className="w-14 h-14 rounded-xl border border-nous-border bg-nous-panel overflow-hidden shrink-0 flex flex-col items-center justify-center text-nous-subtle"
+                        title={asset.name}
+                      >
+                        {asset.kind === 'image' && asset.url ? (
+                          <img
+                            src={asset.url}
+                            alt={asset.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : asset.kind === 'video' ? (
+                          <>
+                            <Film size={15} className="text-[#0D7A53]" />
+                            <span className="font-mono text-[8px] uppercase mt-0.5">Video</span>
+                          </>
+                        ) : asset.kind === 'audio' ? (
+                          <>
+                            <Headphones size={15} className="text-[#0D7A53]" />
+                            <span className="font-mono text-[8px] uppercase mt-0.5">Audio</span>
+                          </>
+                        ) : (
+                          <>
+                            <FileText size={15} className="text-[#0D7A53]" />
+                            <span className="font-mono text-[8px] uppercase mt-0.5">Doc</span>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                    {activeMediaSummary.items.length > 6 && (
+                      <span className="px-2.5 py-1 rounded-lg bg-nous-panel border border-nous-border font-mono text-[10px] text-nous-subtle shrink-0">
+                        +{activeMediaSummary.items.length - 6}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={draftTitleInput}
+                    onChange={(e) => setDraftTitleInput(e.target.value)}
+                    placeholder="Scribe title (e.g. Frosted glass study, voice note)..."
+                    className="flex-1 min-w-[200px] px-3.5 py-2 rounded-xl bg-nous-panel border border-nous-border font-serif italic text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  />
+                  <button
+                    type="button"
+                    data-testid="scribe-modal-save-btn"
+                    onClick={() => handleSaveCurrentDraft()}
+                    className="min-h-[38px] px-4 py-2 rounded-xl bg-[#141413] dark:bg-white text-white dark:text-black font-mono text-[10px] font-bold uppercase tracking-wider hover:bg-[#109E6C] dark:hover:bg-[#109E6C] dark:hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Feather size={12} />
+                    <span>Scribe Desk</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearInput}
+                    className="min-h-[38px] px-3.5 py-2 rounded-xl border border-dashed border-red-400/80 text-red-600 dark:text-red-400 font-mono text-[9.5px] font-bold uppercase tracking-wider hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw size={11} />
+                    <span>New Blank Note</span>
+                  </button>
+                </div>
+
+                {saveDraftFeedback && (
+                  <p role="status" className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
+                    {saveDraftFeedback}
+                  </p>
+                )}
+              </div>
+
+              {/* Scribed User Drafts */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text font-bold">
+                    SCRIBED DRAFTS ({savedDrafts.length})
+                  </span>
+                  <span className="font-mono text-[9px] text-nous-subtle">
+                    Preserves text, images, video, audio &amp; references · Opens only when chosen
+                  </span>
+                </div>
+
+                {savedDrafts.length >= 2 && (
+                  <div className="relative">
+                    <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-nous-subtle pointer-events-none" />
+                    <input
+                      type="search"
+                      value={scribeSearchQuery}
+                      onChange={(e) => setScribeSearchQuery(e.target.value)}
+                      placeholder="Filter scribed notes..."
+                      className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border text-xs font-sans text-nous-text placeholder:text-nous-subtle focus:outline-none focus:border-[#109E6C]"
+                    />
+                  </div>
+                )}
+
+                {savedDrafts.length === 0 ? (
+                  <div className="p-6 rounded-2xl border border-dashed border-nous-border bg-white/50 dark:bg-stone-800/40 text-center space-y-1.5">
+                    <p className="font-serif italic text-sm text-nous-text">
+                      Nothing scribed yet.
+                    </p>
+                    <p className="font-sans text-xs text-nous-subtle max-w-md mx-auto leading-relaxed">
+                      Tap Scribe on the Studio desk anytime to hold quick thoughts, images, video, or audio clips until you are ready to compose them into a full edition.
+                    </p>
+                  </div>
+                ) : filteredScribeDrafts.length === 0 ? (
+                  <div className="p-5 rounded-2xl border border-dashed border-nous-border text-center font-sans text-xs text-nous-subtle">
+                    No scribed drafts match “{scribeSearchQuery}”.
+                  </div>
+                ) : (
+                  <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                    {filteredScribeDrafts.map((d) => {
+                      const mediaSummary = inspectScribeDraftMedia(d);
+                      const refsTotal =
+                        (d.activeAnchorIds?.length || 0) +
+                        (d.selectedContinuumIds?.length || 0) +
+                        (d.activeReferenceBindings?.length || 0);
+                      const savedDateLabel = d.updatedAt
+                        ? new Date(d.updatedAt).toLocaleDateString(undefined, {
+                            month: 'short',
+                            day: 'numeric',
+                          })
+                        : 'Saved';
+
+                      return (
+                        <article
+                          key={d.id}
+                          data-testid="scribed-draft-card"
+                          className="p-4 rounded-2xl bg-white dark:bg-stone-800 border border-nous-border hover:border-nous-text/35 space-y-3 transition-colors"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h4 className="font-serif italic text-lg text-nous-text leading-snug truncate">
+                                  {d.title}
+                                </h4>
+                                <span className="font-mono text-[9px] px-2 py-0.5 rounded-md bg-nous-panel border border-nous-border/70 text-nous-subtle uppercase tracking-wider">
+                                  {d.tone || 'Draft'}
+                                </span>
+                                <span className="font-mono text-[9px] text-nous-subtle tabular-nums">
+                                  {savedDateLabel}
+                                </span>
+                              </div>
+                              <p className="font-serif italic text-xs text-nous-subtle line-clamp-2 leading-relaxed">
+                                {d.input?.trim() || 'Media-only scribed note — open in Studio to add narrative direction.'}
+                              </p>
+                              <div className="font-mono text-[9.5px] text-[#0D7A53] dark:text-emerald-400">
+                                {formatScribeCountsLabel(mediaSummary.counts, refsTotal)}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleRestoreDraft(d)}
+                                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#109E6C] text-white font-mono text-[9.5px] font-bold uppercase tracking-wider hover:bg-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                Open in Studio →
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteDraft(d.id)}
+                                title="Delete scribed draft"
+                                aria-label={`Delete ${d.title}`}
+                                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl border border-nous-border text-nous-subtle hover:text-red-600 hover:border-red-300 transition-colors cursor-pointer"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {mediaSummary.items.length > 0 && (
+                            <div className="flex items-center gap-2 overflow-x-auto pt-2 border-t border-nous-border/50">
+                              {mediaSummary.items.slice(0, 4).map((asset) => (
+                                <div
+                                  key={asset.key}
+                                  className="h-12 min-w-[3rem] max-w-[10rem] rounded-xl border border-nous-border/80 bg-nous-panel overflow-hidden shrink-0 flex items-center gap-1.5"
+                                  title={asset.name}
+                                >
+                                  {asset.kind === 'image' && asset.url ? (
+                                    <img
+                                      src={asset.url}
+                                      alt={asset.name}
+                                      referrerPolicy="no-referrer"
+                                      className="w-12 h-12 object-cover"
+                                    />
+                                  ) : (
+                                    <div className="px-2.5 py-1.5 flex items-center gap-1.5 text-nous-text">
+                                      {asset.kind === 'video' ? (
+                                        <Film size={13} className="text-[#0D7A53] shrink-0" />
+                                      ) : asset.kind === 'audio' ? (
+                                        <Headphones size={13} className="text-[#0D7A53] shrink-0" />
+                                      ) : (
+                                        <FileText size={13} className="text-[#0D7A53] shrink-0" />
+                                      )}
+                                      <span className="font-mono text-[9px] truncate max-w-[6.5rem]">
+                                        {asset.name}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                              {mediaSummary.items.length > 4 && (
+                                <span className="px-2.5 py-1 rounded-lg bg-nous-panel border border-nous-border font-mono text-[9.5px] text-nous-subtle shrink-0">
+                                  +{mediaSummary.items.length - 4} more
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Baseline Issue Templates (At most 3) */}
+              <div className="space-y-3 pt-3 border-t border-nous-border/80">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text font-bold">
+                    OPTIONAL BASELINE TEMPLATES ({SEED_ZINES.length})
+                  </span>
+                  <span className="font-mono text-[9px] text-nous-subtle">
+                    Unselected by default · Choose one to seed
+                  </span>
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-3">
+                  {SEED_ZINES.slice(0, 3).map((tpl) => (
                     <div
-                      key={d.id}
-                      className="p-3.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border hover:border-nous-text/40 flex items-center justify-between gap-3 transition-colors"
+                      key={tpl.id}
+                      className="p-3.5 rounded-2xl bg-white dark:bg-stone-800 border border-nous-border flex flex-col justify-between space-y-2.5"
                     >
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-serif italic text-sm text-nous-text font-semibold truncate">
-                            {d.title}
-                          </h4>
-                          <span className="font-mono text-[8px] px-1.5 py-0.5 rounded bg-nous-panel text-nous-subtle">
-                            {d.tone || 'Draft'}
-                          </span>
-                        </div>
-                        <p className="font-mono text-[8.5px] text-nous-subtle truncate">
-                          {(d.input || '').slice(0, 60) || 'Clean draft'} · {d.mediaFiles?.length || 0} media · {d.activeAnchorIds?.length || 0} anchors
+                      <div className="space-y-1.5">
+                        {tpl.coverImageUrl && (
+                          <img
+                            src={tpl.coverImageUrl}
+                            alt={tpl.title}
+                            className="w-full h-20 rounded-lg object-cover border border-nous-border"
+                          />
+                        )}
+                        <h5 className="font-serif italic text-sm text-nous-text font-bold leading-tight">
+                          {tpl.title}
+                        </h5>
+                        <p className="font-mono text-[8.5px] text-[#0D7A53] uppercase tracking-wider">
+                          {tpl.tone} · {tpl.content?.pages?.length || 0} Plates
+                        </p>
+                        <p className="font-serif italic text-[11px] text-nous-subtle line-clamp-2">
+                          {tpl.content?.culturalContext || tpl.title}
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleRestoreDraft(d)}
-                          className="px-3 py-1 rounded-lg bg-[#109E6C] text-white font-mono text-[9px] font-bold uppercase tracking-wider hover:bg-[#0D7A53] transition-colors"
-                        >
-                          Restore →
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteDraft(d.id)}
-                          title="Delete draft"
-                          className="p-1.5 rounded-lg border border-nous-border text-nous-subtle hover:text-red-600 transition-colors"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadBaselineTemplate(tpl)}
+                        className="w-full py-1.5 rounded-xl border border-nous-border bg-nous-panel hover:bg-[#109E6C] hover:text-white font-mono text-[9px] font-bold uppercase tracking-wider text-nous-text transition-colors cursor-pointer"
+                      >
+                        Use As Template
+                      </button>
                     </div>
                   ))}
                 </div>
-              )}
-            </div>
-
-            {/* Baseline Issue Templates (At most 3) */}
-            <div className="space-y-3 pt-2 border-t border-nous-border/80">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-text font-bold">
-                  OPTIONAL BASELINE TEMPLATES ({SEED_ZINES.length})
-                </span>
-                <span className="font-mono text-[8.5px] text-nous-subtle">
-                  Unselected by default · Choose one to seed
-                </span>
-              </div>
-
-              <div className="grid sm:grid-cols-3 gap-3">
-                {SEED_ZINES.slice(0, 3).map((tpl) => (
-                  <div
-                    key={tpl.id}
-                    className="p-3.5 rounded-2xl bg-white dark:bg-stone-800 border border-nous-border flex flex-col justify-between space-y-2.5"
-                  >
-                    <div className="space-y-1.5">
-                      {tpl.coverImageUrl && (
-                        <img
-                          src={tpl.coverImageUrl}
-                          alt={tpl.title}
-                          className="w-full h-20 rounded-lg object-cover border border-nous-border"
-                        />
-                      )}
-                      <h5 className="font-serif italic text-sm text-nous-text font-bold leading-tight">
-                        {tpl.title}
-                      </h5>
-                      <p className="font-mono text-[8px] text-[#0D7A53] uppercase tracking-wider">
-                        {tpl.tone} · {tpl.content?.pages?.length || 0} Plates
-                      </p>
-                      <p className="font-serif italic text-[11px] text-nous-subtle line-clamp-2">
-                        {tpl.content?.culturalContext || tpl.title}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleLoadBaselineTemplate(tpl)}
-                      className="w-full py-1.5 rounded-xl border border-nous-border bg-nous-panel hover:bg-[#109E6C] hover:text-white font-mono text-[9px] font-bold uppercase tracking-wider text-nous-text transition-colors"
-                    >
-                      Use As Template
-                    </button>
-                  </div>
-                ))}
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {isLinkModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">

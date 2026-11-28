@@ -197,9 +197,9 @@ export const COLOPHON_CHAMBERS: ColophonChamberGuide[] = [
     intention:
       'To treat writing and visual direction as an evidence-aware inquiry—separating documented facts, analytical inferences, and creative propositions while shaping an original work.',
     howToUtilize: [
-      'Draft your inquiry or observation in the Scribe field, attach images or audio memos, and select an editorial tone and reasoning depth (Lite, Standard, or Deep).',
-      'Type @ to reference saved specimens from The Pocket, add # semantic anchors, or open the Instrument Drawer to enable analytical lenses and Darkroom visual treatments.',
-      'Inspect the Context Receipt if desired, then bind the issue to generate a structured monograph with citations, research clusters, and five-plate visual synthesis.',
+      'Jot quick notes, images, video, or audio into the desk and tap Scribe to hold them privately as a working draft—zero generation occurs until you are ready.',
+      'Type @ to reference saved specimens from The Pocket, add # semantic anchors, or configure Sonic Direction, Editorial Layout, and Aesthetic Calibration.',
+      'When a scribed draft is ready to become a full publication, tap Compose to review the Editorial Checkpoint and generate a structured monograph.',
     ],
     connectedTo: [
       { view: 'archive', label: 'Stands & Pocket' },
@@ -565,4 +565,96 @@ export function filterColophonChambers(
     return haystack.includes(normalizedQuery);
   });
 }
+
+export interface ColophonLexiconEntry {
+  term: string;
+  partOfSpeech: string;
+  chamber: string;
+  definition: string;
+  distinction: string;
+}
+
+export const COLOPHON_GRAMMAR_AND_VOCABULARY: readonly ColophonLexiconEntry[] = [
+  {
+    term: 'Scribe',
+    partOfSpeech: 'verb / noun',
+    chamber: 'The Studio',
+    definition:
+      'To jot down and preserve a working draft—holding text notes alongside images, video, audio clips, and references—so you can revisit and build off it before creating a full edition.',
+    distinction: 'Scribe saves privately with zero AI generation; nothing is composed or published.',
+  },
+  {
+    term: 'Compose',
+    partOfSpeech: 'verb',
+    chamber: 'The Studio',
+    definition:
+      'To take an active Studio desk or resumed Scribe draft through the Editorial Review Checkpoint and compile a full multi-plate edition using your chosen calibration and references.',
+    distinction: 'Replaces “Lift.” Produces a private edition draft until you explicitly release it.',
+  },
+  {
+    term: 'Pocket',
+    partOfSpeech: 'noun',
+    chamber: 'Stands & Pocket',
+    definition:
+      'Your private device-local cabinet of visual specimens, clippings, notes, and Darkroom derivatives, with object-aware handoffs into Studio, Darkroom, Taste Graph, and Tailor.',
+    distinction: 'Private reference storage; staging an item never grants external publication rights.',
+  },
+  {
+    term: 'Darkroom',
+    partOfSpeech: 'noun',
+    chamber: 'The Darkroom',
+    definition:
+      'The non-destructive optical and sonic laboratory for extracting visual facts, testing film or paper treatment recipes, and saving linked derivatives back to Pocket.',
+    distinction: 'Always preserves the original Pocket specimen untouched.',
+  },
+  {
+    term: 'Tailor',
+    partOfSpeech: 'noun / verb',
+    chamber: 'The Tailor',
+    definition:
+      'Your explicit aesthetic calibration desk housing Personal Tailor Style DNA and optional Brand Likeness guidelines across visual, chromatic, material, and typographic axes.',
+    distinction: 'Nothing inferred becomes active until you review and approve a revision.',
+  },
+  {
+    term: 'Taste Graph',
+    partOfSpeech: 'noun',
+    chamber: 'Taste Graph',
+    definition:
+      'A relational observatory mapping approved influences, proposed discoveries, and explicitly excluded boundaries across your workspace.',
+    distinction: 'Proposed nodes never alter generation until explicitly approved.',
+  },
+  {
+    term: 'Scry',
+    partOfSpeech: 'verb / noun',
+    chamber: 'Scry Engine',
+    definition:
+      'Contextual cultural research across lineage, counterpoint, and archive traces that keeps verifiable citations separate from interpretive synthesis.',
+    distinction: 'A retrieved reference is evidence to inspect, not an automatic endorsement.',
+  },
+  {
+    term: 'The Edit',
+    partOfSpeech: 'noun',
+    chamber: 'The Edit',
+    definition:
+      'The editorial proofing and publishing desk where completed editions and curated object spreads pass through a release checklist for credits, visibility, and destination.',
+    distinction: 'Drafts remain private until every required release step is explicitly confirmed.',
+  },
+  {
+    term: 'Proscenium',
+    partOfSpeech: 'noun',
+    chamber: 'The Proscenium',
+    definition:
+      'The public exhibition stage, foundational Field Guide library, and friend-aware circulation threshold where intentionally released monographs are read.',
+    distinction: 'Strictly separated from private Studio drafts and device-local Pocket records.',
+  },
+  {
+    term: 'Obsidian Mirror',
+    partOfSpeech: 'noun',
+    chamber: 'Obsidian Mirror',
+    definition:
+      'A quiet reflective chamber for symbolic synthesis, cosmic transits, and site diagnostics—distinct from active multimedia drafting.',
+    distinction: 'Framed as contemplative creative provocation rather than prescription.',
+  },
+] as const;
+
 

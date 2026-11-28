@@ -198,15 +198,15 @@ export function buildEditorialCheckpoint(
 
     return {
       actionType: 'generate',
-      kicker: 'Stage 02 · Editorial Checkpoint · Lift',
-      title: 'Lift — Editorial Review Checkpoint',
+      kicker: 'Stage 02 · Editorial Checkpoint · Compose',
+      title: 'Compose — Editorial Review Checkpoint',
       summary:
         'Review your assembled composition context, active Aesthetic Calibration, sonic & layout direction, and bound references before generating.',
-      confirmLabel: 'Compose & Lift Edition',
+      confirmLabel: 'Compose Edition',
       cancelLabel: 'Return to Worktable',
       scopeToken,
       consequenceNotice:
-        'Lift initiates private Studio generation only and does not publish or circulate externally. Bound references remain scoped to this single private draft.',
+        'Compose initiates private Studio generation only and does not publish or circulate externally. Bound references remain scoped to this single private draft.',
       facts,
       blockers,
       warnings,

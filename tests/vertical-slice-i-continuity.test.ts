@@ -251,7 +251,7 @@ test('buildEditorialCheckpoint makes Studio Stage 02 release scope and reference
   });
 
   assert.match(checkpoint.kicker, /Stage 02 · Editorial Checkpoint/);
-  assert.equal(checkpoint.confirmLabel, 'Compose & Lift Edition');
+  assert.equal(checkpoint.confirmLabel, 'Compose Edition');
   assert.equal(checkpoint.cancelLabel, 'Return to Worktable');
   assert.ok(
     checkpoint.facts.some(
