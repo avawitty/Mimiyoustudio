@@ -6,6 +6,6 @@ export async function requestMimiUpdates(email: string, website = ''): Promise<s
     signal: AbortSignal.timeout(15_000),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || 'Could not request Mimi updates. Please try again later.');
+  if (!response.ok) throw new Error(result.error || 'Could not join Mimi updates. Please try again later.');
   return result.message;
 }

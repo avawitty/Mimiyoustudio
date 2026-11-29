@@ -10,7 +10,7 @@ export function MailingListSignup({ email = '' }: { email?: string }) {
     <div className="border-t border-nous-border/60 pt-5 space-y-3">
       <h3 className="font-serif italic text-xl text-nous-text">A little more Mimi, in your inbox.</h3>
       <p className="font-sans text-xs text-nous-subtle">
-        News, releases, and occasional updates from Mimi. No account needed. Unsubscribe at any time.
+        News, releases, and occasional updates from Mimi. No account or confirmation email needed. Unsubscribe at any time.
       </p>
       <form className="flex flex-wrap items-end gap-3" onSubmit={async event => {
         event.preventDefault();
@@ -30,7 +30,7 @@ export function MailingListSignup({ email = '' }: { email?: string }) {
           value={website} onChange={event => setWebsite(event.target.value)} className="hidden" />
         <button disabled={busy} type="submit"
           className="px-5 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white text-xs font-sans font-semibold cursor-pointer disabled:opacity-50">
-          {busy ? 'Requesting…' : 'Email me Mimi updates'}
+          {busy ? 'Joining…' : 'Email me Mimi updates'}
         </button>
       </form>
       {notice && <p role={notice.error ? 'alert' : 'status'} className="font-sans text-xs text-nous-text">{notice.text}</p>}

@@ -155,7 +155,7 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
             updatesNotice = ` ${await requestMimiUpdates(cleanEmail)}`;
           } catch {
             // Mailing failures must never turn successful account creation into an auth error.
-            updatesNotice = ' Your account was created, but we couldn’t request updates. Use the Mimi updates form below to try again.';
+            updatesNotice = ' Your account was created, but we couldn’t add you to Mimi updates. Use the Mimi updates form below to try again.';
           }
           setWantsUpdates(false);
         }
@@ -483,7 +483,7 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
                   <input type="checkbox" checked={wantsUpdates} disabled={isSubmitting}
                     onChange={event => setWantsUpdates(event.target.checked)} className="mt-0.5 accent-[#109E6C]" />
                   <span>Email me Mimi news, releases, and occasional updates (optional).
-                    Unsubscribe at any time. We’ll send a separate confirmation email.</span>
+                    Unsubscribe at any time. No extra confirmation needed.</span>
                 </label>
               )}
 

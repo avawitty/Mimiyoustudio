@@ -10,24 +10,27 @@ export interface MailingListOptions {
 }
 const PENDING = 'mailing_list_consent';
 const LIMITS = 'mailing_list_limits';
-const DAY = 86_400_000;
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
-const genericMessage = 'Check your inbox for a Mimi updates confirmation email. You are not subscribed until you confirm.';
+const genericMessage = 'Thanks for your interest in Mimi updates.';
+const subscribedMessage = 'You’re on the list! Look out for news from Mimi. Unsubscribe at any time.';
 class MailingError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 interface Consent {
   email: string;
-  tokenHash: string;
+  tokenHash?: string;
   requestedAt: number;
-  expiresAt: number;
-  disclosure: 'mimi-updates-v1';
+  expiresAt?: number;
+  disclosure: 'mimi-updates-v1' | 'mimi-updates-v2-direct';
+  attemptId?: string;
+  completedAt?: number;
+  failedAt?: number;
   delivered?: boolean;
   processingAt?: number;
   confirmedAt?: number;
   outcome?: string;
 }
-const invalid = () => new MailingError(400, 'This confirmation link is invalid or expired. Request a new one in Mimi’s account area.');
+const invalid = () => new MailingError(400, 'This confirmation link is invalid or expired. Join directly in Mimi’s account area; no confirmation email is needed.');
 
 export function createMailingListRouter(options: MailingListOptions = {}) {
   const router = express.Router();
@@ -35,8 +38,6 @@ export function createMailingListRouter(options: MailingListOptions = {}) {
   const backend = options.backend || resolveDistributedAiUsageBackend({ env });
   const request = options.fetchImpl || fetch;
   const now = options.now || Date.now;
-  const origin = env.VERCEL_ENV === 'preview' && env.VERCEL_URL
-    ? `https://${env.VERCEL_URL}` : (env.APP_ORIGIN || 'https://mimi.you');
   const key = env.RESEND_API_KEY || env.RESEND;
   const segment = env.RESEND_SEGMENT_ID;
   const unavailable = () => new MailingError(503, 'Mimi updates are temporarily unavailable. Please try again later.');
@@ -52,6 +53,17 @@ export function createMailingListRouter(options: MailingListOptions = {}) {
     // Never return provider bodies, which may contain addresses or credentials.
     if (!response.ok) throw unavailable();
     return response.json();
+  }
+  async function addContact(email: string): Promise<string> {
+    const contactPath = `/contacts/${encodeURIComponent(email)}`;
+    const existing = await api(contactPath);
+    if (existing?.unsubscribed === true) {
+      return 'You previously unsubscribed. Your preference is unchanged. Email hello@mimi.you if you want to rejoin.';
+    }
+    if (!existing) await api('/contacts', 'POST', { email, unsubscribed: false,
+      ...(segment ? { segments: [{ id: segment }] } : {}) });
+    else if (segment) await api(`${contactPath}/segments/${encodeURIComponent(segment)}`, 'POST');
+    return subscribedMessage;
   }
   router.use((_req, res, next) => {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
@@ -70,18 +82,19 @@ export function createMailingListRouter(options: MailingListOptions = {}) {
       if (req.body?.website) return res.status(202).json({ message: genericMessage });
       const time = now();
       const id = hash(email);
-      const token = randomBytes(32).toString('hex');
-      // Vercel overwrites x-vercel-forwarded-for. Never trust caller-supplied x-forwarded-for.
+      const attemptId = randomBytes(16).toString('hex');
+      // Trust the platform-injected IP only on Vercel; otherwise use the socket.
       const ip = env.VERCEL ? String(req.headers['x-vercel-forwarded-for'] || 'unknown') : (req.socket.remoteAddress || 'unknown');
-      const allowed = await backend.runTransaction(async tx => {
+      const previousOutcome = await backend.runTransaction(async tx => {
         const previous = await tx.get<Consent>(PENDING, id);
         const counters = await Promise.all([`ip-${hash(ip)}`, 'global'].map(async counterId => ({
           id: counterId, value: await tx.get<{ start: number; count: number }>(LIMITS, counterId),
         })));
-        if (previous?.confirmedAt) return false;
-        if (previous && time - previous.requestedAt < 15 * 60_000) {
-          if (!previous.delivered) throw unavailable();
-          return false;
+        if (previous?.completedAt) return previous.outcome || subscribedMessage;
+        // Older pending double-opt-in records do not block a new explicit signup.
+        if (previous?.attemptId && time - previous.requestedAt < 60_000) {
+          if (previous.failedAt) throw unavailable();
+          throw new MailingError(409, 'Your signup is still processing. Please try again in a minute.');
         }
         for (const [i, counter] of counters.entries()) {
           if (counter.value && time - counter.value.start < 3_600_000 && counter.value.count >= (i === 0 ? 5 : 100)) {
@@ -92,34 +105,41 @@ export function createMailingListRouter(options: MailingListOptions = {}) {
           const value = counter.value && time - counter.value.start < 3_600_000 ? counter.value : { start: time, count: 0 };
           await tx.set(LIMITS, counter.id, { start: value.start, count: value.count + 1 });
         }
-        await tx.set<Consent>(PENDING, id, { email, tokenHash: hash(token), requestedAt: time,
-          expiresAt: time + DAY, disclosure: 'mimi-updates-v1' });
-        return true;
+        await tx.set<Consent>(PENDING, id, { email, attemptId, requestedAt: time,
+          disclosure: 'mimi-updates-v2-direct' });
+        return null;
       });
-      if (allowed) {
-        const link = `${origin}/api/mailing-list/confirm?token=${id}.${token}`;
-        await api('/emails', 'POST', {
-          from: 'Mimi <hello@mimi.you>', reply_to: 'hello@mimi.you', to: [email],
-          subject: 'Confirm your Mimi updates',
-          text: `You asked to receive Mimi news, releases, and occasional updates. Confirm within 24 hours:\n${link}\n\nYou can unsubscribe from any update. If this wasn’t you, ignore this email; you won’t be subscribed.`,
-        }, `mimi-updates-${hash(token)}`);
+      if (previousOutcome) return res.status(200).json({ message: previousOutcome });
+      try {
+        const outcome = await addContact(email);
         await backend.runTransaction(async tx => {
           const record = await tx.get<Consent>(PENDING, id);
-          if (record?.tokenHash === hash(token)) await tx.set(PENDING, id, { ...record, delivered: true });
+          if (record?.attemptId !== attemptId) throw unavailable();
+          await tx.set(PENDING, id, { ...record, completedAt: now(), outcome });
         });
+        return res.status(200).json({ message: outcome });
+      } catch (err) {
+        // Keep failed attempts retryable, without claiming success or bypassing abuse limits.
+        await backend.runTransaction(async tx => {
+          const record = await tx.get<Consent>(PENDING, id);
+          if (record?.attemptId === attemptId && !record.completedAt) {
+            await tx.set(PENDING, id, { ...record, failedAt: now() });
+          }
+        }).catch(() => {});
+        throw err;
       }
-      return res.status(202).json({ message: genericMessage });
     } catch (err) {
       const error = err instanceof MailingError ? err : unavailable();
       return res.status(error.status).json({ error: error.message });
     }
   });
+  // Backward compatibility for confirmation emails already sent. No new ones are sent.
   function tokenParts(raw: unknown) {
     if (typeof raw !== 'string' || !/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(raw)) throw invalid();
     return raw.split('.');
   }
   function valid(record: Consent | null, token: string): record is Consent {
-    return !!record && record.tokenHash === hash(token) && record.expiresAt > now();
+    return !!record && record.tokenHash === hash(token) && typeof record.expiresAt === 'number' && record.expiresAt > now();
   }
   function page(res: express.Response, status: number, text: string, token?: string) {
     // Only static text and strictly validated hexadecimal tokens enter HTML.
@@ -151,17 +171,7 @@ export function createMailingListRouter(options: MailingListOptions = {}) {
       });
       let outcome = record.outcome;
       if (!record.confirmedAt) {
-        const contactPath = `/contacts/${encodeURIComponent(record.email)}`;
-        const existing = await api(contactPath);
-        if (existing?.unsubscribed === true) {
-          // Never override an unsubscribe, including when an old confirmation is replayed.
-          outcome = 'You previously unsubscribed. Your preference is unchanged. Email hello@mimi.you if you want to rejoin.';
-        } else {
-          if (!existing) await api('/contacts', 'POST', { email: record.email, unsubscribed: false,
-            ...(segment ? { segments: [{ id: segment }] } : {}) });
-          else if (segment) await api(`${contactPath}/segments/${encodeURIComponent(segment)}`, 'POST');
-          outcome = 'You’re on the list. Look out for news from Mimi! You can unsubscribe from any update.';
-        }
+        outcome = await addContact(record.email);
         await backend.runTransaction(async tx => {
           const current = await tx.get<Consent>(PENDING, id);
           if (current?.tokenHash === record.tokenHash) {
