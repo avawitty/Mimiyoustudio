@@ -1,10 +1,11 @@
-import { MaterialId, Mode, PaletteDefinition } from "./types";
+import { MaterialId, Mode, PaletteDefinition, ThemeSwatchProvenance } from "./types";
 import { resolveMaterial } from "./resolveTheme";
 
 export function applyPalette(
   palette: PaletteDefinition,
   mode: Mode,
-  materialOverrideId?: MaterialId
+  materialOverrideId?: MaterialId,
+  accentOverride?: ThemeSwatchProvenance
 ): void {
   if (typeof document === "undefined") return;
 
@@ -12,9 +13,20 @@ export function applyPalette(
   const active = palette[mode];
   const material = resolveMaterial(palette, mode, materialOverrideId);
 
+  const effectiveAccent = accentOverride?.hex ?? active.colors.accent;
+  const effectiveOnAccent = accentOverride?.onAccent ?? active.colors.onAccent;
+  const effectiveFocus = accentOverride?.hex ?? active.colors.focus;
+
   root.dataset.palette = palette.id;
   root.dataset.theme = mode;
   root.dataset.material = material.id;
+  if (accentOverride?.swatchId) {
+    root.dataset.accentSwatchId = accentOverride.swatchId;
+    root.dataset.accentSwatchName = accentOverride.swatchName;
+  } else {
+    delete root.dataset.accentSwatchId;
+    delete root.dataset.accentSwatchName;
+  }
 
   if (mode === "dark") {
     root.classList.add("dark");
@@ -31,10 +43,10 @@ export function applyPalette(
   root.style.setProperty("--color-foreground", active.colors.foreground);
   root.style.setProperty("--color-foreground-muted", active.colors.foregroundMuted);
   root.style.setProperty("--color-border", active.colors.border);
-  root.style.setProperty("--color-accent", active.colors.accent);
-  root.style.setProperty("--color-on-accent", active.colors.onAccent);
+  root.style.setProperty("--color-accent", effectiveAccent);
+  root.style.setProperty("--color-on-accent", effectiveOnAccent);
   root.style.setProperty("--color-selection", active.colors.selection);
-  root.style.setProperty("--color-focus", active.colors.focus);
+  root.style.setProperty("--color-focus", effectiveFocus);
 
   // Material surface treatment CSS variables
   root.style.setProperty("--material-opacity", String(material.textureOpacity));
@@ -48,7 +60,7 @@ export function applyPalette(
   root.style.setProperty("--warm-panel", active.colors.surfaceRaised);
   root.style.setProperty("--nous-text", active.colors.foreground);
   root.style.setProperty("--nous-subtle", active.colors.foregroundMuted);
-  root.style.setProperty("--nous-accent", active.colors.accent);
+  root.style.setProperty("--nous-accent", effectiveAccent);
   root.style.setProperty("--nous-border", active.colors.border);
 
   // Dynamic Paper Component State variables derived from ThemeContext

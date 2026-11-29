@@ -38,8 +38,13 @@ import {
   Eye,
   Trash2,
 } from 'lucide-react';
+import {
+  buildStudioRoutePayloadFromQueryItems,
+  executeMimiQuery,
+} from '../services/mimiQueryEngine';
+import { MIMI_QUERY_SOURCE_LABELS, type MimiQueryResultItem } from '../types/mimiQuery';
 
-export type ReferencePickerInitialTab = 'open_desk' | 'pocket' | 'dolls' | 'treatments';
+export type ReferencePickerInitialTab = 'open_desk' | 'pocket' | 'query_all' | 'dolls' | 'treatments';
 
 interface PocketReferencePickerProps {
   isOpen: boolean;
@@ -197,6 +202,27 @@ export const PocketReferencePicker: React.FC<PocketReferencePickerProps> = ({
       return hay.includes(q);
     });
   }, [activeList, searchQuery, selectedTag]);
+
+  const crossChamberQueryResult = useMemo(() => {
+    if (!isOpen || activeCabinet !== 'query_all') return null;
+    return executeMimiQuery(searchQuery, {
+      uid: userId,
+      permissions: {
+        ownerId: userId,
+        allowedSources: ['pocket', 'open_desk', 'wardrobe', 'edit', 'scry', 'taste_graph'],
+        includePrivate: true,
+        allowMutation: true,
+      },
+      limit: 30,
+    });
+  }, [isOpen, activeCabinet, searchQuery, userId]);
+
+  const handleBindCrossChamberItem = (item: MimiQueryResultItem) => {
+    const payload = buildStudioRoutePayloadFromQueryItems(userId, [item], searchQuery || item.title);
+    payload.bindings.forEach((b) => onBindReference(b));
+    payload.universalRefs.forEach((u) => onBindUniversalReference?.(u));
+    onClose();
+  };
 
   if (!isOpen) return null;
 
@@ -467,6 +493,25 @@ export const PocketReferencePicker: React.FC<PocketReferencePickerProps> = ({
                   >
                     <DestinationGlyph kind="pocket" active={activeCabinet === 'pocket' || unifiedPocketRecords.length > 0} className="text-[14px]" />
                     <span>Pocket ({unifiedPocketRecords.length})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    data-testid="reference-drawer-tab-query-all"
+                    aria-selected={activeCabinet === 'query_all'}
+                    onClick={() => {
+                      setActiveCabinet('query_all');
+                      setPreviewRecord(null);
+                    }}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-xl font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      activeCabinet === 'query_all'
+                        ? 'bg-nous-text text-nous-base shadow-2xs'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    <Search size={12} />
+                    <span>All Chambers</span>
                   </button>
 
                   <button
@@ -825,6 +870,81 @@ export const PocketReferencePicker: React.FC<PocketReferencePickerProps> = ({
                     </div>
                   )}
                 </>
+              )}
+
+              {/* Shared Query Intelligence Cross-Chamber Results */}
+              {activeCabinet === 'query_all' && crossChamberQueryResult && (
+                <div className="space-y-3" data-testid="reference-drawer-query-all-panel">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                    <span>Shared Query Contract v1</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Intent: {crossChamberQueryResult.compiledQuery.intent.replace(/_/g, ' ')}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{crossChamberQueryResult.items.length} authorized matches</span>
+                  </div>
+
+                  {crossChamberQueryResult.items.length === 0 ? (
+                    <div className="p-8 rounded-2xl border border-dashed border-nous-border bg-nous-panel/40 text-center space-y-1.5">
+                      <p className="font-serif italic text-lg text-nous-text">
+                        No authorized cross-chamber items match this query.
+                      </p>
+                      <p className="font-mono text-[10px] text-nous-subtle">
+                        Try a material, chamber name, saved title, or structured JSON query.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-nous-border/70 border-t border-b border-nous-border/70">
+                      {crossChamberQueryResult.items.map((item) => {
+                        const isAlreadyBound = activeBoundSourceIds.includes(item.canonicalId);
+                        return (
+                          <div
+                            key={item.id}
+                            className="py-3 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              {item.imageUrl && (
+                                <img
+                                  src={item.imageUrl}
+                                  alt={item.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-11 h-11 rounded-xl object-cover border border-nous-border shrink-0"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <span className="block font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle truncate">
+                                  {MIMI_QUERY_SOURCE_LABELS[item.sourceChamber]} · {item.relevanceReason}
+                                </span>
+                                <h4 className="font-serif italic text-[17px] text-nous-text truncate">
+                                  {item.title}
+                                </h4>
+                                <span className="block font-mono text-[9.5px] text-nous-subtle truncate">
+                                  {item.provenanceLabel}
+                                </span>
+                              </div>
+                            </div>
+                            {isAlreadyBound && onRemoveActiveBinding ? (
+                              <button
+                                type="button"
+                                onClick={() => onRemoveActiveBinding(item.canonicalId)}
+                                className="min-h-[34px] px-3 rounded-full border border-nous-border font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-rose-600 cursor-pointer shrink-0"
+                              >
+                                Unbind
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleBindCrossChamberItem(item)}
+                                className="min-h-[34px] px-3.5 rounded-full bg-[#141413] dark:bg-[#F7F6F3] text-[#F7F6F3] dark:text-[#141413] font-mono text-[10px] uppercase tracking-wider hover:opacity-90 cursor-pointer shrink-0 whitespace-nowrap"
+                              >
+                                Route to Studio →
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* Dolls Cabinet */}

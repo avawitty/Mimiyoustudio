@@ -1385,6 +1385,123 @@ export async function createMimiServer({
   });
 
   // Strictly capped, text-only guest preview endpoint for unsigned-in visitors.
+  // Mimi Query Intelligence v1 — Semantic Query Compiler (server-side Gemini, never accesses private records)
+  app.post("/api/query/interpret", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    try {
+      const body = req.body;
+      const query = typeof body?.query === "string" ? body.query.trim().slice(0, 400) : "";
+      if (!query) {
+        return res.status(400).json({ error: "Provide a query to interpret.", code: "EMPTY_QUERY" });
+      }
+      const allowedSources = Array.isArray(body?.allowedSources)
+        ? body.allowedSources.map((s: any) => String(s)).slice(0, 8)
+        : ["pocket", "open_desk", "tailor", "wardrobe", "edit", "scry", "taste_graph"];
+      const activePaletteName =
+        typeof body?.activePaletteName === "string" ? body.activePaletteName.slice(0, 64) : "Porcelain";
+
+      const controls = await aiAccessController.getRuntimeControls();
+      if (controls.emergencyShutdown) {
+        return res.status(503).json({
+          error: "Semantic interpretation is temporarily paused for maintenance.",
+          code: "AI_EMERGENCY_SHUTDOWN",
+        });
+      }
+
+      if (!aiClientOverride && !isGeminiConfigured(undefined, { allowPlatformFallback: true })) {
+        return res.status(503).json({
+          error: "Semantic interpretation is currently unavailable. Local retrieval remains active.",
+          code: "QUERY_INTERPRET_UNAVAILABLE",
+        });
+      }
+
+      const ai = resolveAiClient(undefined, "managed");
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: `Translate this aesthetic archive query into structured search facets for Mimi::you.
+Query: "${query}"
+Active palette: "${activePaletteName}"
+Authorized chambers only (do NOT recommend sources outside this list): ${allowedSources.join(", ")}
+
+Return concise material terms, color families (chosen strictly from: red, mineral, stone, botanical, ink, ochre, violet, sky, neutral), expanded conceptual keywords, recommended authorized chambers, and a crisp 1-sentence editorial interpretation.`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              expandedTerms: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "4 to 8 related aesthetic, tactile, or conceptual search terms.",
+              },
+              materials: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "Relevant material or surface words (e.g., travertine, linen, lacquer).",
+              },
+              colorFamilies: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "Matching color families from: red, mineral, stone, botanical, ink, ochre, violet, sky, neutral.",
+              },
+              recommendedSources: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "Subset of authorized chambers best suited to answer the query.",
+              },
+              interpretationSummary: {
+                type: Type.STRING,
+                description: "One crisp editorial sentence explaining how Mimi interpreted the aesthetic query.",
+              },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? "{}").trim());
+      const allowedSet = new Set(allowedSources);
+      const validFamilies = new Set([
+        "red",
+        "mineral",
+        "stone",
+        "botanical",
+        "ink",
+        "ochre",
+        "violet",
+        "sky",
+        "neutral",
+      ]);
+
+      return res.json({
+        expandedTerms: Array.isArray(parsed.expandedTerms)
+          ? parsed.expandedTerms.map(String).slice(0, 10)
+          : [],
+        materials: Array.isArray(parsed.materials) ? parsed.materials.map(String).slice(0, 6) : [],
+        colorFamilies: Array.isArray(parsed.colorFamilies)
+          ? parsed.colorFamilies
+              .map((f: any) => String(f).toLowerCase())
+              .filter((f: string) => validFamilies.has(f))
+          : [],
+        recommendedSources: Array.isArray(parsed.recommendedSources)
+          ? parsed.recommendedSources
+              .map((s: any) => String(s).toLowerCase())
+              .filter((s: string) => allowedSet.has(s))
+          : [],
+        interpretationSummary:
+          typeof parsed.interpretationSummary === "string"
+            ? parsed.interpretationSummary.slice(0, 240)
+            : "",
+      });
+    } catch (error: any) {
+      return res.status(502).json({
+        error: error?.message || "Semantic interpretation failed. Local query results remain available.",
+        code: "QUERY_INTERPRET_FAILED",
+      });
+    }
+  });
+
   // Keeps all /api/gemini/* routes strictly authenticated (D104.2) while allowing
   // limited live text previews (Lite Zine, Scry with free Wikipedia citations, Fast Spark).
   app.post("/api/guest/text-preview", async (req, res) => {

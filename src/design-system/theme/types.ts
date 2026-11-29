@@ -52,8 +52,19 @@ export type PaletteDefinition = {
   dark: PaletteMode;
 };
 
+export type ThemeSwatchProvenance = {
+  hex: HexColor;
+  onAccent: HexColor;
+  swatchId: string;
+  swatchName: string;
+  family?: string;
+  source: "tailor" | "brand" | "palette";
+  appliedAt: number;
+};
+
 export type UserAppearance = {
   paletteId: string;
   modePreference: ModePreference;
   materialOverrideId?: MaterialId;
+  accentOverride?: ThemeSwatchProvenance;
 };

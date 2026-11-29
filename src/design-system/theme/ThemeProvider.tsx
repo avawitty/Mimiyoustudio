@@ -1,10 +1,12 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import {
+  HexColor,
   MaterialId,
   MaterialPreset,
   Mode,
   ModePreference,
   PaletteDefinition,
+  ThemeSwatchProvenance,
   UserAppearance,
 } from "./types";
 import {
@@ -20,6 +22,41 @@ import {
   resolvePaletteId,
 } from "./resolveTheme";
 import { applyPalette as applyPaletteToDom } from "./applyTheme";
+
+export function computeReadableOnAccent(hex: string): HexColor {
+  const clean = hex.replace(/^#/, "").trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : clean;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) {
+    return "#FFFFFF";
+  }
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  const toLinear = (c: number) =>
+    c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  const luminance =
+    0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  return luminance > 0.36 ? "#141413" : "#FFFFFF";
+}
+
+function normalizeHexColor(hex: string): HexColor | null {
+  const raw = hex.trim();
+  const prefixed = raw.startsWith("#") ? raw : `#${raw}`;
+  if (/^#[0-9a-fA-F]{6}$/.test(prefixed)) {
+    return prefixed.toUpperCase() as HexColor;
+  }
+  if (/^#[0-9a-fA-F]{3}$/.test(prefixed)) {
+    const expanded = `#${prefixed[1]}${prefixed[1]}${prefixed[2]}${prefixed[2]}${prefixed[3]}${prefixed[3]}`;
+    return expanded.toUpperCase() as HexColor;
+  }
+  return null;
+}
 
 /**
  * Backward-compatible legacy Palette shape used by existing Mimi Studio components
@@ -43,7 +80,8 @@ export interface LegacyPalette {
 
 export function toLegacyPalette(
   definition: PaletteDefinition,
-  mode: Mode
+  mode: Mode,
+  accentOverride?: ThemeSwatchProvenance
 ): LegacyPalette {
   const active = definition[mode].colors;
   return {
@@ -56,7 +94,7 @@ export function toLegacyPalette(
     surface: active.surface,
     text: active.foreground,
     subtle: active.foregroundMuted,
-    accent: active.accent,
+    accent: accentOverride?.hex ?? active.accent,
     border: active.border,
     isDark: mode === "dark",
     swatches: definition.swatches,
@@ -87,10 +125,24 @@ function loadInitialAppearance(): UserAppearance {
         parsed.modePreference === "system"
           ? parsed.modePreference
           : "light";
+      const validOverride =
+        parsed.accentOverride &&
+        typeof parsed.accentOverride.swatchId === "string" &&
+        typeof parsed.accentOverride.hex === "string" &&
+        normalizeHexColor(parsed.accentOverride.hex)
+          ? {
+              ...parsed.accentOverride,
+              hex: normalizeHexColor(parsed.accentOverride.hex)!,
+              onAccent:
+                normalizeHexColor(parsed.accentOverride.onAccent) ??
+                computeReadableOnAccent(parsed.accentOverride.hex),
+            }
+          : undefined;
       return {
         paletteId,
         modePreference,
         materialOverrideId: parsed.materialOverrideId,
+        accentOverride: validOverride,
       };
     }
   } catch {
@@ -110,6 +162,14 @@ function loadInitialAppearance(): UserAppearance {
   };
 }
 
+export interface SwatchAccentInput {
+  id: string;
+  name: string;
+  hex: string;
+  family?: string;
+  source: "tailor" | "brand" | "palette";
+}
+
 export interface ThemeContextType {
   // New Chromatic System API
   appearance: UserAppearance;
@@ -122,6 +182,9 @@ export interface ThemeContextType {
   activeMaterial: MaterialPreset;
   materialOverrideId?: MaterialId;
   setMaterialOverrideId: (materialId?: MaterialId) => void;
+  accentOverride?: ThemeSwatchProvenance;
+  applySwatchAccent: (swatch: SwatchAccentInput) => ThemeSwatchProvenance | null;
+  clearAccentOverride: () => void;
   applyDayPorcelainPairing: () => void;
   applyNightLeadGrainPairing: () => void;
   corePalettes: PaletteDefinition[];
@@ -182,8 +245,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const currentPalette = useMemo(
-    () => toLegacyPalette(paletteDefinition, resolvedMode),
-    [paletteDefinition, resolvedMode]
+    () => toLegacyPalette(paletteDefinition, resolvedMode, appearance.accentOverride),
+    [paletteDefinition, resolvedMode, appearance.accentOverride]
   );
 
   // Sync DOM attributes & CSS variables and persist UserAppearance
@@ -191,7 +254,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     applyPaletteToDom(
       paletteDefinition,
       resolvedMode,
-      appearance.materialOverrideId
+      appearance.materialOverrideId,
+      appearance.accentOverride
     );
     try {
       window.localStorage.setItem(
@@ -217,6 +281,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     setAppearance((prev) => ({
       ...prev,
       paletteId: resolvedId,
+      accentOverride: undefined,
     }));
   };
 
@@ -227,11 +292,40 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     }));
   };
 
+  const applySwatchAccent = (
+    swatch: SwatchAccentInput
+  ): ThemeSwatchProvenance | null => {
+    const normalized = normalizeHexColor(swatch.hex);
+    if (!normalized) return null;
+    const provenance: ThemeSwatchProvenance = {
+      hex: normalized,
+      onAccent: computeReadableOnAccent(normalized),
+      swatchId: swatch.id,
+      swatchName: swatch.name,
+      family: swatch.family,
+      source: swatch.source,
+      appliedAt: Date.now(),
+    };
+    setAppearance((prev) => ({
+      ...prev,
+      accentOverride: provenance,
+    }));
+    return provenance;
+  };
+
+  const clearAccentOverride = () => {
+    setAppearance((prev) => ({
+      ...prev,
+      accentOverride: undefined,
+    }));
+  };
+
   const applyDayPorcelainPairing = () => {
     setAppearance({
       paletteId: "porcelain",
       modePreference: "light",
       materialOverrideId: "paper-fine",
+      accentOverride: undefined,
     });
   };
 
@@ -240,6 +334,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
       paletteId: prev.paletteId || "porcelain",
       modePreference: "dark",
       materialOverrideId: "lead-grain",
+      accentOverride: prev.accentOverride,
     }));
   };
 
@@ -276,6 +371,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     activeMaterial,
     materialOverrideId: appearance.materialOverrideId,
     setMaterialOverrideId,
+    accentOverride: appearance.accentOverride,
+    applySwatchAccent,
+    clearAccentOverride,
     applyDayPorcelainPairing,
     applyNightLeadGrainPairing,
     corePalettes: CORE_PALETTES,

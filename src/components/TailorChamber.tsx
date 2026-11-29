@@ -16,11 +16,14 @@ import {
   VisualDirective,
 } from '../types';
 import { useUser } from '../contexts/UserContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { DEFAULT_CALIBRATION } from '../utils/tailorDefaults';
 import { useTailorPersistence } from '../hooks/useTailorPersistence';
 import { writeSavedState, type TailorDraft } from '../services/userStatePersistence';
 import { PalettePicker } from '../design-system/components/PalettePicker';
 import { EditorialPresentationControl } from './EditorialPresentationControl';
+import { executeMimiQuery } from '../services/mimiQueryEngine';
+import type { QueryableSwatch } from '../types/mimiQuery';
 import {
   derivePresentationFromTailorCalibration,
   saveTailorPresentationDefault,
@@ -282,8 +285,31 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   const [newFavColor, setNewFavColor] = useState('#109E6C');
   const [newRejColor, setNewRejColor] = useState('#FF0055');
   const [newNarrativeTag, setNewNarrativeTag] = useState('');
+  const [swatchLookupQuery, setSwatchLookupQuery] = useState('');
+  const [selectedQueryableSwatch, setSelectedQueryableSwatch] = useState<QueryableSwatch | null>(null);
+  const {
+    currentPalette: activeThemePalette,
+    accentOverride: activeAccentOverride,
+    applySwatchAccent,
+    clearAccentOverride,
+  } = useTheme();
   const [scryLineageSuggestions, setScryLineageSuggestions] = useState<ScryLineageSuggestion[]>(
     () => deriveScryLineageSuggestions(getLocalScryFindings(uid))
+  );
+
+  const tailorSwatchQueryResult = useMemo(
+    () =>
+      executeMimiQuery(swatchLookupQuery, {
+        uid,
+        permissions: {
+          ownerId: uid,
+          allowedSources: ['tailor'],
+          includePrivate: true,
+          allowMutation: true,
+        },
+        activeTailorColors: calibration.chromatics.favoriteColors,
+      }),
+    [swatchLookupQuery, uid, calibration.chromatics.favoriteColors]
   );
 
   useEffect(() => {
@@ -2821,6 +2847,149 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
 
             <div className="border-b border-nous-border pb-5">
               <PalettePicker showHeader={true} />
+            </div>
+
+            {/* Active Theme Accent Provenance Strip */}
+            {activeAccentOverride && (
+              <div
+                data-testid="tailor-accent-provenance-banner"
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-nous-border bg-nous-surface/70"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-4 h-4 rounded-full border border-black/20 shrink-0"
+                    style={{ backgroundColor: activeAccentOverride.hex }}
+                  />
+                  <span className="font-mono text-[10px] text-nous-subtle">
+                    Active theme accent supplied by{' '}
+                    <strong className="text-nous-text">{activeAccentOverride.swatchName}</strong> ·{' '}
+                    {activeAccentOverride.swatchId} ({activeAccentOverride.hex})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="tailor-reset-accent-btn"
+                  onClick={() => {
+                    clearAccentOverride();
+                    setStatusBanner(
+                      `Reset active theme accent to ${activeThemePalette.name} default.`
+                    );
+                  }}
+                  className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text underline underline-offset-4 cursor-pointer whitespace-nowrap"
+                >
+                  Reset to Palette Default
+                </button>
+              </div>
+            )}
+
+            {/* Queryable Swatches Directory (Addressable Swatch Lookup) */}
+            <div className="space-y-3 border-b border-nous-border pb-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
+                  Addressable Swatches · Query by Name, ID, Hex, or Family
+                </span>
+                <input
+                  type="text"
+                  data-testid="tailor-swatch-query-input"
+                  value={swatchLookupQuery}
+                  onChange={(e) => setSwatchLookupQuery(e.target.value)}
+                  placeholder="Query e.g. infrared, swatch_0042, stone…"
+                  className="w-full sm:w-72 px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base font-mono text-[11px] text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-nous-text"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {tailorSwatchQueryResult.swatches.slice(0, 12).map((sw) => {
+                  const isSelected = selectedQueryableSwatch?.id === sw.id;
+                  const isActiveAccent = activeAccentOverride?.swatchId === sw.id;
+                  return (
+                    <button
+                      key={sw.id}
+                      type="button"
+                      data-testid={`tailor-swatch-chip-${sw.id}`}
+                      onClick={() =>
+                        setSelectedQueryableSwatch((prev) => (prev?.id === sw.id ? null : sw))
+                      }
+                      className={`px-2.5 py-1.5 rounded-xl border text-left flex items-center gap-2 transition-colors cursor-pointer ${
+                        isSelected || isActiveAccent
+                          ? 'border-nous-text bg-nous-surface text-nous-text'
+                          : 'border-nous-border bg-nous-base/60 text-nous-subtle hover:border-nous-text hover:text-nous-text'
+                      }`}
+                    >
+                      <span
+                        className="w-4 h-4 rounded-full border border-black/20 shrink-0"
+                        style={{ backgroundColor: sw.hex }}
+                      />
+                      <span className="font-serif italic text-[14px] text-nous-text leading-none">
+                        {sw.name}
+                      </span>
+                      <span className="font-mono text-[9px] uppercase tracking-wider opacity-75 tabular-nums">
+                        {sw.hex}
+                      </span>
+                    </button>
+                  );
+                })}
+                {tailorSwatchQueryResult.swatches.length === 0 && (
+                  <span className="font-mono text-[10px] text-nous-subtle">
+                    No addressable swatches match “{swatchLookupQuery}”.
+                  </span>
+                )}
+              </div>
+
+              {/* Swatch Action Preview Slip */}
+              {selectedQueryableSwatch && (
+                <div
+                  data-testid="tailor-swatch-action-slip"
+                  className="p-4 rounded-2xl border border-nous-border bg-[#F7F6F3] dark:bg-[#141413] text-[#141413] dark:text-[#F7F6F3] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="w-9 h-9 rounded-full border border-black/20 shrink-0"
+                      style={{ backgroundColor: selectedQueryableSwatch.hex }}
+                    />
+                    <div className="min-w-0">
+                      <span className="block font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#6E6B64] dark:text-[#9E9A90]">
+                        {selectedQueryableSwatch.id} · {selectedQueryableSwatch.family} ·{' '}
+                        {selectedQueryableSwatch.roleLabel || selectedQueryableSwatch.source}
+                      </span>
+                      <span className="block font-serif italic text-[18px] leading-snug">
+                        {selectedQueryableSwatch.name} ({selectedQueryableSwatch.hex})
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQueryableSwatch(null)}
+                      className="h-[36px] px-3 rounded-full border border-[rgba(20,20,19,0.16)] dark:border-white/15 font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#6E6B64] dark:text-[#9E9A90] hover:text-[#141413] dark:hover:text-[#F7F6F3] cursor-pointer"
+                    >
+                      Close
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="tailor-apply-swatch-accent-btn"
+                      onClick={() => {
+                        const applied = applySwatchAccent({
+                          id: selectedQueryableSwatch.id,
+                          name: selectedQueryableSwatch.name,
+                          hex: selectedQueryableSwatch.hex,
+                          family: selectedQueryableSwatch.family,
+                          source: selectedQueryableSwatch.source,
+                        });
+                        if (applied) {
+                          setStatusBanner(
+                            `Applied ${selectedQueryableSwatch.name} (${selectedQueryableSwatch.hex}) to active theme accent · Source: ${selectedQueryableSwatch.id}.`
+                          );
+                        }
+                        setSelectedQueryableSwatch(null);
+                      }}
+                      className="h-[36px] px-4 rounded-full bg-[#141413] dark:bg-[#F7F6F3] text-[#F7F6F3] dark:text-[#141413] font-mono text-[9.5px] font-medium uppercase tracking-[0.13em] hover:opacity-90 cursor-pointer whitespace-nowrap"
+                    >
+                      Apply to Theme Accent →
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid sm:grid-cols-2 gap-4">

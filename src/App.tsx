@@ -62,6 +62,7 @@ import { PocketEditionInstallStrip } from './components/PocketEditionInstallStri
 import { PngExportSheet } from './components/PngExportSheet';
 import { PdfExportSheet } from './components/PdfExportSheet';
 import { FirstVisitInvitationModal } from './components/FirstVisitInvitationModal';
+import { MimiQueryModal } from './components/MimiQueryModal';
 import { shouldShowSentinelOnMount } from './utils/browserDetection';
 import {
   detectAuthoredZinesInStorage,
@@ -749,293 +750,25 @@ const MainApp: React.FC = () => {
       {isOnboardingOpen && <OnboardingModal onClose={() => setIsOnboardingOpen(false)} />}
       {appState === AppState.THINKING && <ElevatorLoader />}
 
-      {/* Command Index Modal (Cmd+K / Quick Chamber & Artifact Switcher) */}
-      {isCommandOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-24 px-4"
-          onClick={() => setIsCommandOpen(false)}
-        >
-          <div
-            className="w-full max-w-2xl mimi-modal-shell rounded-3xl p-5 sm:p-6 space-y-5 animate-in fade-in duration-150"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-3 border-b border-nous-border pb-3.5">
-              <MimiWordmark height={20} title={null} className="text-nous-text shrink-0" />
-              <Search size={15} className="text-[#109E6C] shrink-0" />
-              <input
-                type="text"
-                autoFocus
-                value={commandQuery}
-                onChange={(e) => setCommandQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    if (focusCommandMatch && commandQuery.trim().toLowerCase().includes('focus')) {
-                      setIsFocusMode((prev) => !prev);
-                      setIsCommandOpen(false);
-                      setCommandQuery('');
-                    } else if (filteredNavItems.length > 0) {
-                      setViewMode(filteredNavItems[0].id);
-                      setAppState(AppState.IDLE);
-                      setIsCommandOpen(false);
-                      setCommandQuery('');
-                    } else if (focusCommandMatch) {
-                      setIsFocusMode((prev) => !prev);
-                      setIsCommandOpen(false);
-                      setCommandQuery('');
-                    }
-                  }
-                }}
-                placeholder="Jump to chamber, toggle Focus mode, search anchors..."
-                className="flex-1 bg-transparent font-serif italic text-xl text-nous-text outline-none focus:outline-none focus-visible:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setIsCommandOpen(false)}
-                className="p-1.5 rounded-full hover:bg-black/5 text-nous-subtle"
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            {commandStatusMessage && (
-              <div
-                role="status"
-                className="px-4 py-2.5 rounded-xl bg-[#E6F7F0] border border-[#109E6C]/40 text-[#0D7A53] font-mono text-[10px] flex items-center justify-between gap-2"
-              >
-                <span>{commandStatusMessage}</span>
-                <button type="button" onClick={() => setCommandStatusMessage(null)}>
-                  <X size={12} />
-                </button>
-              </div>
-            )}
-
-            <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-1">
-              {focusCommandMatch && (
-                <div className="space-y-2">
-                  <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle">
-                    WORKSPACE MODES
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="command-focus-mode-btn"
-                    onClick={() => {
-                      setIsFocusMode((prev) => !prev);
-                      setIsCommandOpen(false);
-                      setCommandQuery('');
-                    }}
-                    className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
-                      isFocusMode
-                        ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-stone-900'
-                        : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border hover:border-[#109E6C] text-nous-text'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-sans text-[10px] font-bold uppercase tracking-[0.2em]">
-                          {isFocusMode ? 'EXIT FOCUS VIEW MODE' : 'ENTER FOCUS VIEW MODE'}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-mono text-[8.5px] uppercase tracking-wider ${
-                            isFocusMode
-                              ? 'bg-[#109E6C] text-white font-bold'
-                              : 'bg-white dark:bg-stone-800 border border-nous-border text-nous-subtle'
-                          }`}
-                        >
-                          {isFocusMode ? 'Active · ⌘⇧F' : '⌘⇧F'}
-                        </span>
-                      </div>
-                      <p
-                        className={`font-serif italic text-xs mt-0.5 ${
-                          isFocusMode ? 'text-white/80 dark:text-stone-600' : 'text-nous-subtle'
-                        }`}
-                      >
-                        Collapse navigation rail, hide footer &amp; center active chamber for writing-first clarity.
-                      </p>
-                    </div>
-                    <ArrowRight size={14} className="shrink-0 opacity-70" />
-                  </button>
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle">
-                  EDITORIAL CHAMBERS ({filteredNavItems.length}) — RIGHT-CLICK OR [⋯] FOR OPTIONS
-                </span>
-                <div className="grid sm:grid-cols-2 gap-2">
-                  {filteredNavItems.map((item) => {
-                    const active = viewMode === item.id && appState === AppState.IDLE;
-                    const isContextOpen = contextMenuTargetId === item.id;
-                    return (
-                      <div key={item.id} className="relative">
-                        <div
-                          className={`p-3 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                            active
-                              ? 'bg-[#E6F7F0] dark:bg-emerald-950/60 border-[#109E6C] text-[#0D7A53] dark:text-emerald-300'
-                              : 'bg-nous-surface border-nous-border hover:border-nous-text'
-                          }`}
-                          onClick={() => {
-                            setViewMode(item.id);
-                            setAppState(AppState.IDLE);
-                            setIsCommandOpen(false);
-                            setCommandQuery('');
-                          }}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="font-sans text-[10px] font-semibold uppercase tracking-[0.2em] truncate">
-                              {item.label}
-                            </div>
-                            <div className="font-serif italic text-xs text-nous-subtle line-clamp-1">
-                              {item.description}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              onClick={() => setContextMenuTargetId(isContextOpen ? null : item.id)}
-                              aria-label="Result Options"
-                              className="p-1.5 rounded-full hover:bg-black/10 dark:hover:bg-white/10 text-nous-subtle transition-colors cursor-pointer"
-                            >
-                              <MoreVertical size={14} />
-                            </button>
-                            <ArrowRight size={13} className="shrink-0 opacity-60" />
-                          </div>
-                        </div>
-
-                        {/* Context Menu Dropdown */}
-                        {isContextOpen && (
-                          <div className="absolute right-2 top-14 z-50 w-48 rounded-2xl bg-white dark:bg-zinc-900 border border-nous-border shadow-xl p-1.5 space-y-1 animate-in fade-in zoom-in-95 duration-100">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setContextMenuTargetId(null);
-                                localStorage.setItem(`mimi_pinned_${item.id}`, 'true');
-                                setCommandStatusMessage(`Pinned "${item.label}" to Dashboard.`);
-                              }}
-                              className="w-full px-3 py-2 rounded-xl text-left font-mono text-[10px] uppercase tracking-wider text-nous-text hover:bg-[#E6F7F0] hover:text-[#0D7A53] flex items-center gap-2 transition-colors cursor-pointer"
-                            >
-                              <Pin size={12} className="text-[#109E6C]" />
-                              <span>Pin to Dashboard</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setContextMenuTargetId(null);
-                                const url = `${window.location.origin}/#chamber=${item.id}`;
-                                navigator.clipboard.writeText(url);
-                                setCommandStatusMessage(`Copied link for "${item.label}" to clipboard.`);
-                              }}
-                              className="w-full px-3 py-2 rounded-xl text-left font-mono text-[10px] uppercase tracking-wider text-nous-text hover:bg-[#E6F7F0] hover:text-[#0D7A53] flex items-center gap-2 transition-colors cursor-pointer"
-                            >
-                              <Copy size={12} className="text-[#109E6C]" />
-                              <span>Copy Link</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setContextMenuTargetId(null);
-                                const publicUrl = `${window.location.origin}/s/pub_${Math.random().toString(36).substring(2, 8)}/${encodeURIComponent(item.id)}`;
-                                navigator.clipboard.writeText(publicUrl);
-                                setCommandStatusMessage(`Generated & copied public URL for "${item.label}".`);
-                              }}
-                              className="w-full px-3 py-2 rounded-xl text-left font-mono text-[10px] uppercase tracking-wider text-nous-text hover:bg-[#E6F7F0] hover:text-[#0D7A53] flex items-center gap-2 transition-colors cursor-pointer"
-                            >
-                              <Share2 size={12} className="text-[#109E6C]" />
-                              <span>Share via Web</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setContextMenuTargetId(null);
-                                const targetUid = user?.uid || 'ghost_user';
-                                const res = savePocketItemLocally(
-                                  {
-                                    id: `pocket_cmd_${Date.now()}`,
-                                    userId: targetUid,
-                                    type: 'zine_card',
-                                    savedAt: Date.now(),
-                                    content: {
-                                      zineTitle: item.label,
-                                      zineArchetype: item.description,
-                                    },
-                                  },
-                                  targetUid
-                                );
-                                if (!res.ok) {
-                                  setCommandStatusMessage(
-                                    `Storage failure (${res.error?.reason || 'write_failed'}): previous Pocket items retained.`
-                                  );
-                                  return;
-                                }
-                                setCommandStatusMessage(`Added "${item.label}" to Archive (Pocket).`);
-                              }}
-                              className="w-full px-3 py-2 rounded-xl text-left font-mono text-[10px] uppercase tracking-wider text-nous-text hover:bg-[#E6F7F0] hover:text-[#0D7A53] flex items-center gap-2 transition-colors cursor-pointer"
-                            >
-                              <Archive size={12} className="text-[#109E6C]" />
-                              <span>Add to Archive</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {commandAnchors.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-nous-border">
-                  <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle">
-                    ACTIVE SEMANTIC ANCHORS — CLICK TO SCRY LINEAGE
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {commandAnchors.map((anc) => (
-                      <button
-                        key={anc.id}
-                        type="button"
-                        onClick={() => {
-                          setIsCommandOpen(false);
-                          handleLaunchScryWithSeed(anc.label);
-                        }}
-                        className="px-3.5 py-1.5 rounded-full bg-[#E6F7F0] dark:bg-emerald-950/60 border border-[#109E6C]/35 text-[#0D7A53] dark:text-emerald-300 font-serif italic text-sm flex items-center gap-1.5 hover:bg-[#109E6C] hover:text-white transition-colors"
-                      >
-                        <Compass size={11} />
-                        <span>{anc.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {commandVersions.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-nous-border">
-                  <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle">
-                    CALIBRATED STYLE DNA VERSIONS
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {commandVersions.map((ver) => (
-                      <button
-                        key={ver.id}
-                        type="button"
-                        onClick={() => {
-                          setIsCommandOpen(false);
-                          setViewMode('tailor');
-                          setAppState(AppState.IDLE);
-                        }}
-                        className="px-3.5 py-1.5 rounded-full bg-nous-surface border border-nous-border text-nous-text font-mono text-[10px] uppercase tracking-wider hover:border-[#109E6C]"
-                      >
-                        V{ver.versionNumber} · {ver.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Mimi Query Intelligence v1 — Global Command & Cross-Chamber Query Bar (Cmd+K) */}
+      <MimiQueryModal
+        isOpen={isCommandOpen}
+        onClose={() => setIsCommandOpen(false)}
+        uid={uid}
+        query={commandQuery}
+        onQueryChange={setCommandQuery}
+        viewMode={viewMode}
+        isFocusMode={isFocusMode}
+        onToggleFocusMode={() => setIsFocusMode((prev) => !prev)}
+        navItems={navItems}
+        onSelectChamber={(id) => {
+          setViewMode(id);
+          setAppState(AppState.IDLE);
+        }}
+        onLaunchScryWithSeed={handleLaunchScryWithSeed}
+        commandAnchors={commandAnchors}
+        commandVersions={commandVersions}
+      />
 
       {/* Folio Editorial Navigation Header */}
       <div

@@ -253,6 +253,11 @@ import {
   loadSignatureSignalOverrides,
 } from '../utils/signatureCompiler';
 import { getLocalConcordanceMotifs } from '../utils/continuumMotifLineage';
+import {
+  consumePendingStudioQueryRoute,
+  MIMI_QUERY_ROUTE_TO_STUDIO_EVENT,
+  type StudioQueryRoutePayload,
+} from '../services/mimiQueryEngine';
 
 const SPECTRAL_PROMPTS = [
   'What’s a question your too scared to ask?',
@@ -774,6 +779,46 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setWardrobeLibrary(getLocalWardrobeItems(uid));
     setSavedEditLibrary(getLocalSavedEdits(uid));
     setConcordanceRefreshTick((t) => t + 1);
+  }, [uid]);
+
+  useEffect(() => {
+    const applyRoutePayload = (payload: StudioQueryRoutePayload | null) => {
+      if (!payload || payload.uid !== uid) return;
+      if (payload.bindings.length > 0) {
+        setActiveReferenceBindings((prev) => {
+          const next = [...prev];
+          for (const b of payload.bindings) {
+            if (!next.some((existing) => existing.sourceObjectId === b.sourceObjectId)) {
+              next.push(b);
+            }
+          }
+          return next;
+        });
+      }
+      if (payload.universalRefs.length > 0) {
+        setActiveConcordanceReferences((prev) => {
+          const next = [...prev];
+          for (const ref of payload.universalRefs) {
+            if (!next.some((existing) => existing.sourceId === ref.sourceId && existing.sourceType === ref.sourceType)) {
+              next.push(ref);
+            }
+          }
+          return next;
+        });
+      }
+      setConcordanceRefreshTick((t) => t + 1);
+    };
+
+    applyRoutePayload(consumePendingStudioQueryRoute(uid));
+
+    const handleStudioRouteEvent = (event: Event) => {
+      const custom = event as CustomEvent<StudioQueryRoutePayload>;
+      applyRoutePayload(custom.detail || null);
+      // Clear pending sessionStorage copy so it isn't double-consumed on remount
+      consumePendingStudioQueryRoute(uid);
+    };
+    window.addEventListener(MIMI_QUERY_ROUTE_TO_STUDIO_EVENT, handleStudioRouteEvent);
+    return () => window.removeEventListener(MIMI_QUERY_ROUTE_TO_STUDIO_EVENT, handleStudioRouteEvent);
   }, [uid]);
 
   useEffect(() => {
