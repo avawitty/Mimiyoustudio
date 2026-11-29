@@ -4281,50 +4281,74 @@ ${corpusContext}`;
     return Buffer.concat([wavHeader, pcmBuffer]).toString("base64");
   }
 
-  // 8. Text-to-Speech (gemini-3.8-flash-tts — Mimi / Aoede Voice)
+  // 8. Text-to-Speech (Tier-aware Gemini 3.8 Free-Tier TTS: flash-tts on paid tiers, flash-lite-tts on baseline + automatic fallback)
   app.post("/api/gemini/tts", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
     try {
-      const { text, voiceName } = req.body;
-      const VALID_VOICES = ["Aoede", "Kore", "Puck", "Charon", "Fenrir"];
+      const { text, voiceName } = req.body || {};
+      const VALID_VOICES = ["Aoede", "Kore", "Puck", "Charon", "Fenrir", "Zephyr"];
       // Mimi maps to Aoede (intelligent, chic female speaker voice)
-      const targetVoice = (voiceName && voiceName !== "Mimi" && VALID_VOICES.includes(voiceName))
-        ? voiceName
-        : "Aoede";
+      const targetVoice =
+        typeof voiceName === "string" && voiceName !== "Mimi" && VALID_VOICES.includes(voiceName)
+          ? voiceName
+          : "Aoede";
+      const safeText =
+        typeof text === "string" && text.trim()
+          ? text.trim().slice(0, 4000)
+          : "Do you hear that? The applause? It isn't for you.";
 
       const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
-      const response = await ai.models.generateContent({
-        model: "gemini-3.8-flash-tts",
-        contents: [
-          {
-            role: "user",
-            parts: [
+      const ttsModels = isPaidTierContext(aiCtx)
+        ? ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
+        : ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];
+
+      let response: any = null;
+      let usedModel = ttsModels[0];
+      let lastErr: any = null;
+
+      for (const candidateModel of ttsModels) {
+        try {
+          usedModel = candidateModel;
+          response = await ai.models.generateContent({
+            model: candidateModel,
+            contents: [
               {
-                text: text || "Do you hear that? The applause? It isn't for you.",
+                role: "user",
+                parts: [{ text: safeText }],
               },
             ],
-          },
-        ],
-        config: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: targetVoice },
+            config: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: targetVoice },
+                },
+              },
             },
-          },
-        },
-      });
+          });
+          if (response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data) {
+            break;
+          }
+        } catch (modelErr: any) {
+          lastErr = modelErr;
+          if (aiCtx?.fundingMode === "byok") {
+            throw modelErr;
+          }
+        }
+      }
 
-      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      const base64Audio = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (!base64Audio) {
+        if (lastErr) throw lastErr;
         return res.status(500).json({ error: "No audio returned from TTS model." });
       }
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.8-flash-tts" });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: usedModel });
       const wavBase64 = pcmToWavBase64(base64Audio, 24000);
       res.json({
         audioDataUrl: `data:audio/wav;base64,${wavBase64}`,
         voiceName: "Mimi",
         underlyingVoice: targetVoice,
+        model: usedModel,
       });
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
@@ -4335,7 +4359,7 @@ ${corpusContext}`;
       if (error.status === 402 || (error.message && error.message.includes("402")) || (error.error?.code === 402)) {
         return res.status(402).json({
           error: "credits_depleted",
-          message: "AI Studio prepayment credits are depleted. Falling back to local synthesis."
+          message: "AI Studio prepayment credits are depleted. Falling back to local synthesis.",
         });
       }
       res.status(500).json({ error: redactSecrets(error.message || "Text-to-speech failed.") });

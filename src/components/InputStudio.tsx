@@ -2977,7 +2977,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </div>
 
             {/* Optional Daily Transmission (Collapsed by Default) */}
-            <ChamberInstruments label="Daily transmission · optional inspiration">
+            <ChamberInstruments
+              label="⟡ Daily Transmission"
+              subtitle="A daily dispatch of signals, discoveries & inspiration."
+              meta="OPTIONAL · CURATED DAILY EDITION"
+            >
               <DailyTransmission />
             </ChamberInstruments>
           </div>

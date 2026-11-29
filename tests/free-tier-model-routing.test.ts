@@ -129,6 +129,28 @@ test('Paid tiers unlock flagship Gemini 4 Argon & Nano Banana/Pro Image with aut
             usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 10 },
           };
         }
+        if (
+          req.model === 'gemini-3.8-flash-tts' ||
+          req.model === 'gemini-3.8-flash-lite-tts'
+        ) {
+          return {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      inlineData: {
+                        mimeType: 'audio/wav',
+                        data: Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt ').toString('base64'),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 10 },
+          };
+        }
         if (req.config?.tools?.some((tool: any) => tool?.googleSearch)) {
           return {
             text: 'Grounded historical summary.',
@@ -341,4 +363,27 @@ test('Paid tiers unlock flagship Gemini 4 Argon & Nano Banana/Pro Image with aut
   assert.equal(recordedCalls[0]?.model, 'gemini-nano-banana-2.1');
   assert.equal(recordedCalls[1]?.model, 'gemini-3.1-flash-lite-image');
   failingModels.delete('gemini-nano-banana-2.1');
+
+  // 6. TTS: Baseline tier uses free-tier gemini-3.8-flash-lite-tts; paid tier uses gemini-3.8-flash-tts with lite fallback
+  recordedCalls.length = 0;
+  const freeTts = await fetch(`${base}/api/gemini/tts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer free_tok' },
+    body: JSON.stringify({ text: 'A daily dispatch of signals.', voiceName: 'Mimi' }),
+  });
+  assert.equal(freeTts.status, 200);
+  assert.equal(((await freeTts.json()) as any).model, 'gemini-3.8-flash-lite-tts');
+
+  failingModels.add('gemini-3.8-flash-tts');
+  recordedCalls.length = 0;
+  const paidTtsFallback = await fetch(`${base}/api/gemini/tts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer paid_tok' },
+    body: JSON.stringify({ text: 'A daily dispatch of signals.', voiceName: 'Mimi' }),
+  });
+  assert.equal(paidTtsFallback.status, 200);
+  assert.equal(((await paidTtsFallback.json()) as any).model, 'gemini-3.8-flash-lite-tts');
+  assert.equal(recordedCalls[0]?.model, 'gemini-3.8-flash-tts');
+  assert.equal(recordedCalls[1]?.model, 'gemini-3.8-flash-lite-tts');
+  failingModels.delete('gemini-3.8-flash-tts');
 });

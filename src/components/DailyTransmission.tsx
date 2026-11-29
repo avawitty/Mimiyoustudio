@@ -87,6 +87,9 @@ export const DailyTransmission: React.FC = () => {
       if (audioRef.current) {
         audioRef.current.pause();
       }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
     };
   }, []);
 
@@ -220,9 +223,14 @@ export const DailyTransmission: React.FC = () => {
 
   const toggleTransmission = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isPlaying && audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
+    if (isPlaying) {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
       setIsPlaying(false);
       return;
     }
@@ -233,6 +241,17 @@ export const DailyTransmission: React.FC = () => {
         `${currentDirective.decree} ${currentDirective.note}`,
         'Mimi'
       );
+      if (audioDataUrl === 'local_synthesis_triggered') {
+        audioRef.current = null;
+        setIsPlaying(true);
+        const pollSpeechEnd = window.setInterval(() => {
+          if (!('speechSynthesis' in window) || !window.speechSynthesis.speaking) {
+            window.clearInterval(pollSpeechEnd);
+            setIsPlaying(false);
+          }
+        }, 350);
+        return;
+      }
       const audio = new Audio(audioDataUrl);
       audioRef.current = audio;
       audio.onended = () => setIsPlaying(false);
@@ -279,7 +298,7 @@ export const DailyTransmission: React.FC = () => {
           className="flex items-baseline gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
         >
           <span className="font-sans text-[11px] font-medium text-nous-subtle shrink-0">
-            Prompt
+            Dispatch
           </span>
           <p className="font-serif italic text-sm sm:text-base text-nous-text truncate min-w-0 group-hover:opacity-75 transition-opacity">
             “{currentDirective.decree}”

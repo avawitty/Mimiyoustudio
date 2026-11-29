@@ -1261,8 +1261,13 @@ export const AnalysisDisplay: React.FC<{
   }, [metadata.content.pages, editingPageIndex, structuredEditingIndex]);
 
   const toggleVoiceover = async () => {
-    if (isPlayingVoiceover && voiceAudioRef.current) {
-      voiceAudioRef.current.pause();
+    if (isPlayingVoiceover) {
+      if (voiceAudioRef.current) {
+        voiceAudioRef.current.pause();
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
       setIsPlayingVoiceover(false);
       return;
     }
@@ -1271,6 +1276,17 @@ export const AnalysisDisplay: React.FC<{
       const url = await generateSpeechAudioUrl(
         metadata.content.voiceoverScript || metadata.content.oracular_mirror
       );
+      if (url === 'local_synthesis_triggered') {
+        voiceAudioRef.current = null;
+        setIsPlayingVoiceover(true);
+        const pollSpeechEnd = window.setInterval(() => {
+          if (!('speechSynthesis' in window) || !window.speechSynthesis.speaking) {
+            window.clearInterval(pollSpeechEnd);
+            setIsPlayingVoiceover(false);
+          }
+        }, 350);
+        return;
+      }
       const audio = new Audio(url);
       voiceAudioRef.current = audio;
       audio.onended = () => setIsPlayingVoiceover(false);

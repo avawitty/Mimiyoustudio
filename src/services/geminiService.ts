@@ -1368,31 +1368,48 @@ export const generateEditorialVideo = async (params: {
   return data.videoUrl;
 };
 
-export const generateSpeechAudioUrl = async (text: string, voiceName = 'Kore'): Promise<string> => {
+const triggerBrowserSpeechFallback = (text: string): string | null => {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  const voices = window.speechSynthesis.getVoices();
+  const preferred =
+    voices.find((v) => /Samantha|Google UK English Female|Victoria|Ava|Karen|Female/i.test(v.name)) ||
+    voices.find((v) => v.lang?.toLowerCase().startsWith('en'));
+  if (preferred) utterance.voice = preferred;
+  utterance.rate = 0.94;
+  utterance.pitch = 1.0;
+  window.speechSynthesis.speak(utterance);
+  return 'local_synthesis_triggered';
+};
+
+export const generateSpeechAudioUrl = async (text: string, voiceName = 'Aoede'): Promise<string> => {
   const customApiKey = readIsolatedGeminiByokKey();
   try {
     const response = await fetch('/api/gemini/tts', {
       method: 'POST',
       headers: await buildAiRequestHeaders(customApiKey),
-      body: JSON.stringify({ text, voiceName: voiceName === 'Mimi' ? 'Kore' : voiceName, customApiKey }),
+      body: JSON.stringify({
+        text,
+        voiceName: voiceName === 'Mimi' ? 'Aoede' : voiceName,
+        customApiKey,
+      }),
     });
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
-      if (!customApiKey && (err.code === 'credits_depleted' || (response.status === 402 && /RESOURCE_EXHAUSTED|prepayment credits/i.test(String(err.error || ''))))) {
-        // Fallback to local browser synthesis if available
-        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-          console.warn('Gemini TTS credits depleted. Using browser speech synthesis.');
-          return new Promise((resolve) => {
-            const utterance = new SpeechSynthesisUtterance(text);
-            const voices = window.speechSynthesis.getVoices();
-            const preferred = voices.find(v => v.name.includes('Female') || v.name.includes('Google UK English Female'));
-            if (preferred) utterance.voice = preferred;
-            utterance.rate = 0.9;
-            utterance.pitch = 1.0;
-            window.speechSynthesis.speak(utterance);
-            resolve('local_synthesis_triggered');
-          });
+      const canFallbackLocally =
+        !customApiKey &&
+        (response.status === 401 ||
+          response.status === 402 ||
+          response.status === 429 ||
+          response.status >= 500 ||
+          err.code === 'credits_depleted');
+      if (canFallbackLocally) {
+        const localFallback = triggerBrowserSpeechFallback(text);
+        if (localFallback) {
+          console.warn('Using zero-cost browser Web Speech synthesis fallback.');
+          return localFallback;
         }
       }
       throw new Error(redactGeminiSecrets(err.message || err.error || 'TTS generation failed'));
@@ -1400,6 +1417,10 @@ export const generateSpeechAudioUrl = async (text: string, voiceName = 'Kore'): 
     const data = await response.json();
     return data.audioDataUrl;
   } catch (err) {
+    if (!customApiKey) {
+      const localFallback = triggerBrowserSpeechFallback(text);
+      if (localFallback) return localFallback;
+    }
     console.error('TTS service error:', err);
     throw err;
   }

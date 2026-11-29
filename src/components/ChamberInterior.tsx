@@ -19,10 +19,42 @@ export function ChamberInterior({ chamber, className = '', style, children, ...p
 }
 
 /** Native disclosure: keyboard operable, no focus trap, no JS or provider required. */
-export function ChamberInstruments({ label, children, className = '' }: { label: string; children: React.ReactNode; className?: string }) {
+export function ChamberInstruments({
+  label,
+  subtitle,
+  meta,
+  children,
+  className = '',
+}: {
+  label: React.ReactNode;
+  subtitle?: string;
+  meta?: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
     <details className={`chamber-instruments ${className}`}>
-      <summary>{label}</summary>
+      <summary>
+        {subtitle || meta ? (
+          <span className="inline-flex flex-col gap-0.5 align-middle ml-1.5">
+            <span className="font-serif text-sm font-medium text-nous-text leading-snug">
+              {label}
+            </span>
+            {subtitle && (
+              <span className="font-sans text-xs text-nous-subtle leading-snug">
+                {subtitle}
+              </span>
+            )}
+            {meta && (
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle/80 pt-0.5">
+                {meta}
+              </span>
+            )}
+          </span>
+        ) : (
+          label
+        )}
+      </summary>
       <div className="chamber-instruments-content">{children}</div>
     </details>
   );

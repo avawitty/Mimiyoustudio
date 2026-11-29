@@ -291,6 +291,11 @@ export const MODEL_PRICING_MICROS: Record<
     outputPer1M: 1_500_000,
     perVideo5sMicros: 250_000,
   },
+  'gemini-3.8-flash-lite-tts': {
+    inputPer1M: 100_000,
+    outputPer1M: 600_000,
+    perAudioReqMicros: 3_000,
+  },
   'gemini-3.8-flash-tts': {
     inputPer1M: 250_000,
     outputPer1M: 1_500_000,
@@ -444,7 +449,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/tts': {
     endpointKey: '/api/gemini/tts',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-3.8-flash-tts',
+    defaultModel: 'gemini-3.8-flash-lite-tts',
     minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
