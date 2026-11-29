@@ -12,6 +12,7 @@ import {
   triggerA4PdfPrint,
 } from '../utils/exportUtils';
 import { sanitizeZineProvenanceAndCitations } from '../utils/zineResearchIntelligence';
+import { formatArchivalPageFooter, sanitizeEditorialCopy } from '../utils/zineReaderHelpers';
 import {
   Printer,
   Download,
@@ -581,31 +582,31 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
       </div>
 
       {/* Dedicated Print Sheet: rendered only when window.print() is active */}
-      <div className="hidden print:block print:w-full print:m-0 print:p-8 bg-[#FBF9F5] text-[#141413]">
+      <div className="hidden print:block print:w-full print:m-0 print:p-0 bg-white text-[#141413]">
         <style>{`
           @page {
-            size: A4;
-            margin: 20mm;
+            size: A4 portrait;
+            margin: 18mm;
           }
           @media print {
             body {
-              background: #FBF9F5 !important;
+              background: #FFFFFF !important;
               color: #141413 !important;
             }
           }
         `}</style>
 
         {/* Print Cover */}
-        <div className="min-h-[90vh] flex flex-col justify-between border-b-2 border-[#141413] pb-12 mb-12">
-          <div className="space-y-3">
-            <span className="font-mono text-[11px] uppercase tracking-[0.3em] text-zinc-600">
-              MIMI ARCHIVE // PUBLICATION SPECIMEN // REV {zine.revisionNumber || 1}
+        <div className="min-h-[90vh] flex flex-col justify-between border-b border-[#D8D3CA] pb-12 mb-12 print-page-break">
+          <div className="space-y-4">
+            <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-zinc-600 block">
+              MIMI::YOU // ARCHIVAL MONOGRAPH // REV {zine.revisionNumber || 1}
             </span>
             <h1 className="font-serif italic text-6xl uppercase tracking-tight leading-none text-[#141413]">
-              {zine.title}
+              {sanitizeEditorialCopy(zine.title)}
             </h1>
             <p className="font-serif italic text-2xl text-zinc-700 pt-4 leading-relaxed max-w-2xl">
-              “{zine.content.oracular_mirror}”
+              “{sanitizeEditorialCopy(zine.content.oracular_mirror)}”
             </p>
           </div>
 
@@ -619,86 +620,93 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
               <span>{new Date(zine.timestamp).toLocaleDateString()}</span>
             </div>
             <div>
-              <span className="block uppercase tracking-wider text-[10px] text-zinc-500">FREQUENCY</span>
+              <span className="block uppercase tracking-wider text-[10px] text-zinc-500">REGISTER</span>
               <span>{zine.tone.toUpperCase()}</span>
             </div>
           </div>
         </div>
 
         {/* Expanded Reflection */}
-        <div className="py-8 border-b border-zinc-300 space-y-4 mb-8">
-          <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-zinc-500">
-            THE REFRACTION ESSAY
+        <div className="py-8 border-b border-zinc-300 space-y-4 mb-8 print-page-break">
+          <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-zinc-500 block">
+            ORACULAR JUDGMENT &amp; POETIC INTERPRETATION
           </span>
           <p className="font-serif italic text-2xl leading-relaxed text-[#141413]">
-            {zine.content.expanded_reflection}
+            {sanitizeEditorialCopy(zine.content.expanded_reflection)}
           </p>
         </div>
 
         {/* Spreads */}
         {zine.content.pages.map((p, idx) => (
-          <div key={idx} className="py-10 border-b border-zinc-300 space-y-6 break-inside-avoid mb-8">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-zinc-500">
-                ARCHIVE SPREAD 0{idx + 1}
+          <div key={idx} className="py-10 border-b border-zinc-300 space-y-6 break-inside-avoid mb-8 print-page-break">
+            <div className="mb-6">
+              <span className="font-mono text-[10px] uppercase tracking-widest text-zinc-500 block mb-2">
+                PLATE_{String(idx + 1).padStart(2, '0')} // ARCHIVE SPREAD
               </span>
-              <span className="font-sans text-xs uppercase tracking-wider font-semibold">
-                {p.headline || 'Untitled Plate'}
-              </span>
+              <h3 className="font-serif italic text-3xl text-[#141413]">
+                {sanitizeEditorialCopy(p.headline || `Untitled Plate ${idx + 1}`)}
+              </h3>
             </div>
 
             {p.originalMediaUrl && (
               <img
                 src={p.originalMediaUrl}
                 alt={p.headline || 'Plate visual'}
-                className="w-full max-h-[420px] object-cover rounded-xl border border-zinc-200"
+                className="w-full max-h-[520px] object-cover border border-zinc-200"
               />
             )}
 
             {p.bodyCopy && (
-              <p className="font-serif italic text-xl leading-relaxed text-zinc-800 pl-6 border-l border-zinc-300">
-                {p.bodyCopy}
+              <p className="font-serif text-xl leading-relaxed text-zinc-800 pl-6 border-l border-zinc-300">
+                {sanitizeEditorialCopy(p.bodyCopy)}
               </p>
             )}
           </div>
         ))}
 
-        {/* Semiotic Touchpoints Print Section */}
+        {/* Semiotic Touchpoints Print Section (Vertical Stack) */}
         {zine.content.semioticTouchpoints && (
-          <div className="py-10 border-b border-zinc-300 space-y-6 break-inside-avoid mb-8">
-            <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-zinc-500">
+          <div className="py-10 border-b border-zinc-300 space-y-6 break-inside-avoid mb-8 print-page-break">
+            <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-zinc-500 block">
               {zine.content.semioticTouchpoints.numberCode}
             </span>
             <h3 className="font-serif italic text-3xl text-[#141413]">
               {zine.content.semioticTouchpoints.subtitle}
             </h3>
 
-            <div className="grid grid-cols-3 gap-6 pt-4">
-              <div className="p-4 border border-zinc-200 rounded-xl space-y-2">
-                <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500">01 / OBJECT</span>
-                <h4 className="font-serif italic text-lg font-bold">{zine.content.semioticTouchpoints.object.title}</h4>
-                <p className="text-xs text-zinc-600">{zine.content.semioticTouchpoints.object.description}</p>
+            <div className="space-y-4 pt-2">
+              <div className="p-5 border border-amber-200 bg-[#FEF9E7] space-y-1.5">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-600">01 // OBJECT OF INTEREST — THE EDIT / WARDROBE</span>
+                <h4 className="font-serif italic text-xl">{sanitizeEditorialCopy(zine.content.semioticTouchpoints.object.title)}</h4>
+                <p className="text-sm text-zinc-700">{sanitizeEditorialCopy(zine.content.semioticTouchpoints.object.description)}</p>
               </div>
 
-              <div className="p-4 border border-zinc-200 rounded-xl space-y-2">
-                <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500">02 / LEXICON</span>
-                <h4 className="font-serif italic text-lg font-bold">{zine.content.semioticTouchpoints.lexicon.term}</h4>
-                <p className="text-xs text-zinc-600">{zine.content.semioticTouchpoints.lexicon.definition}</p>
+              <div className="p-5 border border-rose-200 bg-[#FDF2F4] space-y-1.5">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-600">02 // LEXICON ADDITION</span>
+                <h4 className="font-serif italic text-xl">{sanitizeEditorialCopy(zine.content.semioticTouchpoints.lexicon.term)}</h4>
+                <p className="text-sm text-zinc-700">{sanitizeEditorialCopy(zine.content.semioticTouchpoints.lexicon.definition)}</p>
               </div>
 
-              <div className="p-4 border border-zinc-200 rounded-xl space-y-2">
-                <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500">03 / INQUIRY</span>
-                <h4 className="font-serif italic text-lg font-bold">{zine.content.semioticTouchpoints.inquiry.fieldOrTopic}</h4>
-                <p className="text-xs text-zinc-600">{zine.content.semioticTouchpoints.inquiry.guidingQuestion}</p>
+              <div className="p-5 border border-zinc-200 bg-white space-y-1.5">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-600">03 // RELATIVE INQUIRY</span>
+                <h4 className="font-serif italic text-xl">{sanitizeEditorialCopy(zine.content.semioticTouchpoints.inquiry.fieldOrTopic)}</h4>
+                <p className="text-sm text-zinc-700">{sanitizeEditorialCopy(zine.content.semioticTouchpoints.inquiry.guidingQuestion)}</p>
               </div>
             </div>
           </div>
         )}
 
         {/* Print Footer */}
-        <div className="pt-12 text-center space-y-2 font-mono text-[10px] uppercase tracking-[0.3em] text-zinc-500">
-          <span>CANONICAL: {canonicalUrl.toUpperCase()}</span>
-          <p>MIMI ARCHIVAL PRINT ENGINE · REVISION {zine.revisionNumber || 1}</p>
+        <div className="pt-8 border-t border-zinc-300 text-center font-mono text-[8pt] uppercase tracking-[0.14em] text-zinc-600">
+          {formatArchivalPageFooter(
+            {
+              handle: zine.userHandle || 'curator',
+              issueId: manifest.provenanceCode || zine.id,
+              shortUrl: `mimi.you/z/${canonicalSlug}`,
+            },
+            1,
+            1
+          )}
         </div>
       </div>
     </>

@@ -393,27 +393,57 @@ export const createZine = async (
     fundingMode: customApiKey ? 'byok' : 'managed',
   });
   const requestHeaders = await buildAiRequestHeaders(customApiKey);
+  const isUnsignedManagedVisitor = !customApiKey && !requestHeaders.Authorization;
   const startedAt = Date.now();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
+  let usedGuestPreviewRoute = false;
   try {
-    response = await fetch('/api/gemini/zine', {
-      method: 'POST',
-      headers: requestHeaders,
-      signal: controller.signal,
-      body: requestBodyString,
-    });
-    if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
-      const refreshedHeaders = await buildAiRequestHeaders(customApiKey, {
-        forceRefreshAuth: true,
+    if (isUnsignedManagedVisitor) {
+      usedGuestPreviewRoute = true;
+      response = await fetch('/api/guest/text-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          kind: 'zine',
+          text: (cleanInputThought || text || '').trim().slice(0, 1200),
+          tone,
+          preferredLanguage: userProfile?.preferredLanguage || 'en',
+        }),
       });
+    } else {
       response = await fetch('/api/gemini/zine', {
         method: 'POST',
-        headers: refreshedHeaders,
+        headers: requestHeaders,
         signal: controller.signal,
         body: requestBodyString,
       });
+      if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+        const refreshedHeaders = await buildAiRequestHeaders(customApiKey, {
+          forceRefreshAuth: true,
+        });
+        response = await fetch('/api/gemini/zine', {
+          method: 'POST',
+          headers: refreshedHeaders,
+          signal: controller.signal,
+          body: requestBodyString,
+        });
+      } else if (response.status === 401 && !customApiKey) {
+        usedGuestPreviewRoute = true;
+        response = await fetch('/api/guest/text-preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            kind: 'zine',
+            text: (cleanInputThought || text || '').trim().slice(0, 1200),
+            tone,
+            preferredLanguage: userProfile?.preferredLanguage || 'en',
+          }),
+        });
+      }
     }
   } catch (fetchErr: any) {
     clearTimeout(timeoutId);
@@ -497,12 +527,20 @@ export const createZine = async (
       return fallbackDraft;
     }
 
-    const isAuthRequired = isUnauthenticatedAiResponse(response.status, errCode, serverMsg);
+    const isGuestCapError =
+      usedGuestPreviewRoute &&
+      (errCode === 'GUEST_PREVIEW_CAP_REACHED' ||
+        errCode === 'GUEST_PREVIEW_RATE_LIMITED' ||
+        errCode === 'GUEST_GLOBAL_CAP_REACHED');
+    const isAuthRequired =
+      isGuestCapError || isUnauthenticatedAiResponse(response.status, errCode, serverMsg);
     const isNotConfigured =
       response.status === 503 && /not configured/i.test(String(serverMsg));
     const detailSafe = errPayload?.detail ? redactGeminiSecrets(String(errPayload.detail)) : undefined;
     throw new ZineGenerationError(
-      isAuthRequired
+      isGuestCapError
+        ? `${serverMsg} Your prompt and Studio settings are preserved below.`
+        : isAuthRequired
         ? 'Sign in with Google to generate with Mimi AI. Your prompt, media, and settings are preserved.'
         : detailSafe
         ? `${serverMsg} (${detailSafe})`
@@ -995,18 +1033,44 @@ export const generateFastSpark = async (
     const brandLikeness = Boolean(
       brandLikenessOverlay?.enabled ?? tailorGuide?.applyBrandLikeness
     );
-    const response = await fetch('/api/gemini/fast-spark', {
-      method: 'POST',
-      headers: await buildAiRequestHeaders(customApiKey),
-      body: JSON.stringify({
-        text,
-        tone,
-        tailorGuide,
-        brandLikeness,
-        brandLikenessOverlay: brandLikeness ? brandLikenessOverlay ?? null : null,
-        customApiKey,
-      }),
-    });
+    const headers = await buildAiRequestHeaders(customApiKey);
+    const isUnsignedVisitor = !customApiKey && !headers.Authorization;
+    let response: Response;
+    if (isUnsignedVisitor) {
+      response = await fetch('/api/guest/text-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'fast-spark',
+          text: String(text || 'The silence of an empty gallery at dusk.').trim().slice(0, 320),
+          tone,
+        }),
+      });
+    } else {
+      response = await fetch('/api/gemini/fast-spark', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          text,
+          tone,
+          tailorGuide,
+          brandLikeness,
+          brandLikenessOverlay: brandLikeness ? brandLikenessOverlay ?? null : null,
+          customApiKey,
+        }),
+      });
+      if (response.status === 401 && !customApiKey && !(await canRetryWithFreshFirebaseToken())) {
+        response = await fetch('/api/guest/text-preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'fast-spark',
+            text: String(text || 'The silence of an empty gallery at dusk.').trim().slice(0, 320),
+            tone,
+          }),
+        });
+      }
+    }
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
       console.warn('Fast spark response error:', err);
@@ -2168,14 +2232,54 @@ export const discoverWithScry = async (params: {
   resultOrigin: 'live_grounded' | 'live_model' | 'local_fallback';
 }> => {
   try {
-    const data = await requestEditorial<{
+    const customApiKey = readIsolatedGeminiByokKey();
+    const authHeaders = await buildAiRequestHeaders(customApiKey);
+    const isUnsignedVisitor = !customApiKey && !authHeaders.Authorization;
+
+    let data: {
       directAnswer?: string;
       keyTakeaways?: string[];
       findings: Omit<ResearchFinding, 'id' | 'createdAt' | 'mode' | 'query'>[];
       directives: VisualDirective[];
       groundedSources?: { title: string; uri: string }[];
       resultOrigin?: 'live_grounded' | 'live_model' | 'local_fallback';
-    }>('scry-discover', params);
+    };
+
+    if (isUnsignedVisitor) {
+      const guestResp = await fetch('/api/guest/text-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'scry',
+          query: String(params.query || '').trim().slice(0, 320),
+          mode: params.mode,
+        }),
+      });
+      if (!guestResp.ok) {
+        throw new Error(`Guest Scry preview returned ${guestResp.status}`);
+      }
+      data = await guestResp.json();
+    } else {
+      try {
+        data = await requestEditorial<typeof data>('scry-discover', params);
+      } catch (authErr) {
+        if (!customApiKey && !(await canRetryWithFreshFirebaseToken())) {
+          const guestResp = await fetch('/api/guest/text-preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'scry',
+              query: String(params.query || '').trim().slice(0, 320),
+              mode: params.mode,
+            }),
+          });
+          if (!guestResp.ok) throw authErr;
+          data = await guestResp.json();
+        } else {
+          throw authErr;
+        }
+      }
+    }
     const now = Date.now();
     const rawFindings = data.findings || [];
     if (rawFindings.length === 0) {

@@ -61,6 +61,7 @@ interface NavigationMenuProps {
   onOpenSentinel?: () => void;
   onOpenSovereign?: () => void;
   onOpenCuratorNote: () => void;
+  onOpenHowMimiWorks?: () => void;
   onOpenOnboarding: () => void;
   onOpenSystemManual?: () => void;
   onOpenAddToHomeScreen?: () => void;
@@ -79,6 +80,7 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
   onOpenSentinel,
   onOpenSovereign,
   onOpenCuratorNote,
+  onOpenHowMimiWorks,
   onOpenOnboarding,
   onOpenSystemManual,
   onOpenAddToHomeScreen,
@@ -465,6 +467,22 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
                   Curator’s Note
                 </span>
               </button>
+
+              {onOpenHowMimiWorks && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenHowMimiWorks();
+                  }}
+                  className="p-3 rounded-xl border border-nous-border bg-white/70 dark:bg-white/5 text-left hover:border-nous-text transition-colors"
+                >
+                  <BookOpen size={14} className="text-nous-text mb-1" />
+                  <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-text">
+                    How Mimi Works
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"

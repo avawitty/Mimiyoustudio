@@ -199,7 +199,7 @@ export const COLOPHON_CHAMBERS: ColophonChamberGuide[] = [
     howToUtilize: [
       'Jot quick notes, images, video, or audio into the desk and tap Scribe to hold them privately as a working draft—zero generation occurs until you are ready.',
       'Type @ to reference saved specimens from The Pocket, add # semantic anchors, or configure Sonic Direction, Editorial Layout, and Aesthetic Calibration.',
-      'When a scribed draft is ready to become a full publication, tap Compose to review the Editorial Checkpoint and generate a structured monograph.',
+      'When a scribed draft is ready to become a full publication, tap Compose to review the Editorial Checkpoint and generate a structured monograph (signed-out visitors can run strictly capped text-only Lite previews before creating a free account).',
     ],
     connectedTo: [
       { view: 'archive', label: 'Stands & Pocket' },
@@ -219,7 +219,7 @@ export const COLOPHON_CHAMBERS: ColophonChamberGuide[] = [
       'To widen a creative hunch beyond algorithmic echo chambers—surfacing historical context, unexpected juxtapositions, and attribution before conclusions harden.',
     howToUtilize: [
       'Enter a cultural reference, movement, object, or question into the Dialectical Vector Console and choose a discovery mode such as Lineage, Contrast, or Shadow.',
-      'Select whether to search grounded external sources, your own saved items, or Shadow Memory traces.',
+      'Select whether to search grounded external sources, your own saved items, or Shadow Memory traces—unsigned-in visitors receive capped text previews grounded against open encyclopedic citations.',
       'Review each finding’s provenance, save resonant fragments to The Pocket, or seed a finding directly into The Studio as a research prompt.',
     ],
     connectedTo: [
@@ -498,12 +498,13 @@ export const COLOPHON_PATRONAGE_AND_KEY_GUIDE = {
       explanation:
         'Subject to applicable law, third-party rights, and service terms, you may use and commercialize eligible outputs within your plan’s permissions. Commercial-use tiers govern access to Mimi’s platform services and licensed features rather than restricting independently owned user content: Atelier supports individual professional work within tier limits, Proscenium Patron supports public exhibition, The Edit commerce embeds, and small studio operations, and multi-seat organizations or automated bulk pipelines require separate organization licensing.',
       operationalNotes: [
-        'Reader & Local Atelier (Free): Manual journaling, local-first Studio composition, PDF/PNG/9:16 exports, Pocket/Wardrobe archives, and free private/unlisted sharing.',
-        '🕷️ The Corps ($5/mo or $47/yr · Save 22%): Entry-level cultural participant membership with aesthetic identity calibration, cultural reference linking, and active circulation across the Mimi network.',
-        '👻 Atelier Membership ($14/mo or $133/yr · Save 21%): Deep multi-act research synthesis, Cloud Stand sync, personal Mimi Key issuance, Custom Darkroom recipes, and individual commercial client deliverables within limits.',
+        'Signed-Out Guest Previews (Strictly Capped): Visitors without an account can run up to 5 live text-only previews per UTC day (max 2/minute per hashed IP) across Studio Lite zines, Scry Engine (with open encyclopedic citations), and Fast Spark—with zero-cost browser speech playback and no media generation or scraping.',
+        'Reader & Local Atelier (Free Account): Manual journaling, local-first Studio composition, PDF/PNG/9:16 exports, Pocket/Wardrobe archives, free private/unlisted sharing, plus verified-account allowances on baseline text, voice (TTS), and plate generation.',
+        '🕷️ The Corps ($5/mo or $47/yr · Save 22%): Entry-level cultural participant membership unlocking flagship deep-reasoning text, studio image & voice models, live web grounding (with automatic baseline fallback), aesthetic identity calibration, and active circulation.',
+        '👻 Atelier Membership ($14/mo or $133/yr · Save 21%): Expanded flagship research synthesis, Cloud Stand sync, personal Mimi Key issuance, Custom Darkroom recipes, and individual commercial client deliverables within limits.',
         '🦢 Proscenium Patron & House ($38/mo or $360/yr · Save 21%): Adds monthly Highlighted Proscenium staging, The Edit commerce/editorial embeds, and small studio operations (teams require org licensing).',
       ],
-      referenceBasis: 'Reader-supported literary monograph patronage · Self-service billing governance',
+      referenceBasis: 'Reader-supported literary monograph patronage · Strictly capped guest previews · Self-service billing governance',
     },
     {
       id: 'proscenium-edit',
@@ -536,6 +537,76 @@ export const COLOPHON_PATRONAGE_AND_KEY_GUIDE = {
       referenceBasis: 'SHA-256 token digest storage · Live entitlement-clamped server proxy',
     },
   ] as ColophonPatronageNote[],
+} as const;
+
+export interface ColophonGenerationAccessTier {
+  id: 'guest-preview' | 'baseline-account' | 'paid-tiers' | 'safeguards';
+  code: string;
+  title: string;
+  allowance: string;
+  summary: string;
+  provisions: string[];
+}
+
+export const COLOPHON_GENERATION_ACCESS_TIERS = {
+  kicker: '05. Generation Access, Capped Previews & Continuity',
+  heading: 'Guest Previews, Baseline Models & Tiered Continuity',
+  intro:
+    'Mimi separates local-first authorship from metered synthesis so visitors can experience real text generation immediately under strict abuse caps, free accounts work reliably on lightweight models, and paid tiers unlock flagship depth with automatic fallback.',
+  tiers: [
+    {
+      id: 'guest-preview',
+      code: '01',
+      title: 'Signed-Out Guest Previews (Strictly Capped)',
+      allowance: 'Up to 5 text-only previews / UTC day · max 2 / min',
+      summary:
+        'Visitors browsing in a local Ghost session can test live text synthesis in Studio Lite zines, Scry Engine (paired with zero-cost encyclopedic citations), and Fast Spark without hitting dead local templates—capped per hashed network address and bounded by a shared global daily ceiling.',
+      provisions: [
+        'Strictly text-only: short prompt caps (1,200 chars for Lite zines, 320 chars for Scry & Fast Spark); no media uploads, image/video/music synthesis, or URL scraping.',
+        'Zero-cost voice fallback: Daily Transmission and issue voiceovers play cleanly through built-in browser speech synthesis when signed out.',
+        'Drafts never vanish: reaching the daily preview cap preserves your prompt and invites a free sign-in.',
+      ],
+    },
+    {
+      id: 'baseline-account',
+      code: '02',
+      title: 'Verified Free Account (Baseline Atelier)',
+      allowance: 'Personal verified allowance · baseline models',
+      summary:
+        'Signing in with a verified email unlocks Mimi’s authenticated endpoints on lightweight text, baseline speech synthesis, and baseline plate generation—while manual Scribe drafts, Pocket/Wardrobe curation, exports, and private sharing remain unlimited.',
+      provisions: [
+        'Baseline text & speech: runs on fast, low-cost text and TTS models with zero-cost encyclopedic grounding fallback.',
+        'Baseline plates: supports low-cost plate synthesis and optional zero-cost open image routing when configured.',
+        'Graceful continuity: audio playback always falls back to local browser speech if managed credits are unavailable.',
+      ],
+    },
+    {
+      id: 'paid-tiers',
+      code: '03',
+      title: 'Paid Memberships (The Corps · Atelier · Patron)',
+      allowance: 'Flagship models · automatic baseline fallback',
+      summary:
+        'Every paid membership unlocks Mimi’s highest-capability text reasoning, studio-grade image generation, higher-fidelity TTS voices, and live web/maps grounding—automatically stepping down to the baseline stack if a flagship model is temporarily busy.',
+      provisions: [
+        'Flagship deep synthesis & live search grounding across Studio, Scry, Salon, Darkroom, and Taste readings.',
+        'Studio-resolution plate generation and multi-reference image direction with automatic fallback to baseline plates.',
+        'Higher-fidelity voice synthesis with automatic fallback to fast baseline TTS and browser speech.',
+      ],
+    },
+    {
+      id: 'safeguards',
+      code: '04',
+      title: 'Privacy, Rate Limits & Boundary Architecture',
+      allowance: 'Hashed IP counters · strict auth separation',
+      summary:
+        'Guest previews live on a dedicated, isolated endpoint so core authenticated APIs never relax their verified sign-in requirement.',
+      provisions: [
+        'One-way IP hashing: guest preview limits store only non-reversible SHA-256 digests and ignore spoofed forwarding headers.',
+        'Fail-closed controls: shared rate-limit stores, global daily ceilings, and administrative pause controls protect platform availability.',
+        'Server-only keys: model credentials stay exclusively on the server and are never exposed to the browser.',
+      ],
+    },
+  ] as ColophonGenerationAccessTier[],
 } as const;
 
 export function filterColophonChambers(

@@ -18,6 +18,9 @@ import {
   RotateCcw,
   Layers,
   Share2,
+  SlidersHorizontal,
+  X,
+  Edit3,
 } from 'lucide-react';
 import {
   AspectRatio,
@@ -80,6 +83,12 @@ interface VisualizerProps {
   translationMode?: TranslationMode;
   derivativeLineage?: Record<string, any> | null;
   onOpenPlateTranslation?: () => void;
+  readerModeCollapsed?: boolean;
+  canUpscale4K?: boolean;
+  onEditPlateText?: () => void;
+  onSavePlate?: () => void;
+  isPlateSaved?: boolean;
+  plateCaptionFooter?: string;
   onProvenanceRecorded?: (
     record: ProcessedAssetProvenance,
     newImageUrl: string,
@@ -113,10 +122,18 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   translationMode,
   derivativeLineage,
   onOpenPlateTranslation,
+  readerModeCollapsed = false,
+  canUpscale4K = true,
+  onEditPlateText,
+  onSavePlate,
+  isPlateSaved = false,
+  plateCaptionFooter,
   onProvenanceRecorded,
 }) => {
   const { user } = useUser();
   const uid = user?.uid || 'ghost_user';
+  const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
+  const showStudioControls = !readerModeCollapsed || isEditDrawerOpen;
   const [imageSrc, setImageSrc] = useState<string | null>(initialImageUrl || null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -614,7 +631,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
             )}
 
             {/* Restrained Universal Pocket (♡/♥) & Open Desk (♧/♣) Plate Overlay */}
-            {(imageSrc || videoUrl) && (
+            {(imageSrc || videoUrl) && showStudioControls && (
               <DestinationControls
                 canonicalObjectId={canonicalPlateId}
                 sourceType={zineId ? 'previous_zine' : 'pocket_item'}
@@ -646,8 +663,23 @@ export const Visualizer: React.FC<VisualizerProps> = ({
               />
             )}
 
+            {/* Single Corner Edit Plate Toggle when Reader Mode is active */}
+            {readerModeCollapsed && (
+              <button
+                type="button"
+                data-testid={`visualizer-edit-plate-toggle-${plateNumber || 'cover'}`}
+                aria-expanded={isEditDrawerOpen}
+                aria-label={isEditDrawerOpen ? 'Done editing plate' : 'Edit Plate'}
+                onClick={() => setIsEditDrawerOpen((prev) => !prev)}
+                className="no-print absolute top-3 right-3 z-20 px-2.5 py-1.5 rounded-full bg-black/72 hover:bg-black/90 text-white backdrop-blur-md border border-white/20 font-mono text-[9.5px] uppercase tracking-[0.16em] flex items-center gap-1.5 shadow-md transition-all cursor-pointer"
+              >
+                {isEditDrawerOpen ? <X size={11} /> : <SlidersHorizontal size={11} />}
+                <span>{isEditDrawerOpen ? 'Done' : 'Edit Plate'}</span>
+              </button>
+            )}
+
             {(isLoading || isVideoLoading) && (
-              <div className="absolute inset-0 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center gap-3 text-white z-20">
+              <div className="no-print absolute inset-0 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center gap-3 text-white z-20">
                 <Loader2 size={24} className="animate-spin" />
                 <span className="font-mono text-[10px] uppercase tracking-[0.26em]">
                   {isVideoLoading ? 'ANIMATING OMNI FLASH...' : 'DEVELOPING PLATE...'}
@@ -655,8 +687,9 @@ export const Visualizer: React.FC<VisualizerProps> = ({
               </div>
             )}
 
-            {/* Floating Glass Pill Controls Inside Bottom of Plate */}
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 px-4 py-2 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-white flex items-center gap-3 shadow-xl">
+            {/* Floating Glass Pill Controls Inside Bottom of Plate (collapsed in Reader Mode) */}
+            {showStudioControls && (
+            <div className="no-print absolute bottom-4 left-1/2 -translate-x-1/2 z-10 px-4 py-2 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-white flex items-center gap-3 shadow-xl">
               <span className="px-2 py-0.5 rounded-full bg-white text-black font-mono text-[9px] font-bold">
                 {size}
               </span>
@@ -730,27 +763,45 @@ export const Visualizer: React.FC<VisualizerProps> = ({
                 <RotateCcw size={13} />
               </button>
             </div>
+            )}
           </div>
         </div>
       )}
 
+      {plateCaptionFooter && (
+        <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
+          <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle">
+            {plateCaptionFooter}
+          </span>
+        </div>
+      )}
+
       {/* Resolution (1K / 2K / 4K), Aspect Ratio & Per-Image Treatment Override Strip */}
-      <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+      {showStudioControls && (
+      <div
+        data-testid={`visualizer-controls-strip-${plateNumber || 'cover'}`}
+        className="no-print flex flex-wrap items-center justify-center gap-2 pt-2 pb-1 px-2 border-t border-nous-border/50"
+      >
         <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white/75 dark:bg-white/5 border border-nous-border">
-          {IMAGE_SIZES.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setSize(s)}
-              className={`px-3 py-1 rounded-full font-mono text-[10px] transition-colors cursor-pointer ${
-                size === s
-                  ? 'bg-[#2E1A18] text-white font-semibold'
-                  : 'text-nous-subtle hover:text-nous-text'
-              }`}
-            >
-              {s}
-            </button>
-          ))}
+          {IMAGE_SIZES.map((s) => {
+            const locked4k = s === '4K' && !canUpscale4K;
+            return (
+              <button
+                key={s}
+                type="button"
+                disabled={locked4k}
+                title={locked4k ? '4K upscaling requires Atelier or Patron tier' : `Set resolution ${s}`}
+                onClick={() => setSize(s)}
+                className={`px-3 py-1 rounded-full font-mono text-[10px] transition-colors cursor-pointer disabled:opacity-40 ${
+                  size === s
+                    ? 'bg-[#2E1A18] text-white font-semibold'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                {s}
+              </button>
+            );
+          })}
         </div>
 
         <select
@@ -817,10 +868,33 @@ export const Visualizer: React.FC<VisualizerProps> = ({
             </option>
           ))}
         </select>
-      </div>
 
-      {/* Canonical Visual Reference Provenance & Translation Strip (only when references/lineage exist) */}
-      {(sourceAssetRef || derivativeLineage || activeVisualPlateRefs.length > 0) && (
+        {onSavePlate && (
+          <button
+            type="button"
+            onClick={onSavePlate}
+            className="px-3 py-1.5 rounded-full border border-nous-border bg-white/75 dark:bg-white/5 hover:border-nous-text font-mono text-[10px] uppercase tracking-wider text-nous-text flex items-center gap-1 cursor-pointer"
+          >
+            {isPlateSaved ? <Check size={11} className="text-[#0D7A53]" /> : <Bookmark size={11} />}
+            <span>{isPlateSaved ? 'Saved' : 'Save Plate'}</span>
+          </button>
+        )}
+
+        {onEditPlateText && (
+          <button
+            type="button"
+            onClick={onEditPlateText}
+            className="px-3 py-1.5 rounded-full border border-nous-border bg-white/75 dark:bg-white/5 hover:border-nous-text font-mono text-[10px] uppercase tracking-wider text-nous-text flex items-center gap-1 cursor-pointer"
+          >
+            <Edit3 size={11} />
+            <span>Edit Copy</span>
+          </button>
+        )}
+      </div>
+      )}
+
+      {/* Canonical Visual Reference Provenance & Translation Strip (only when references/lineage exist and editor open) */}
+      {showStudioControls && (sourceAssetRef || derivativeLineage || activeVisualPlateRefs.length > 0) && (
         <div
           data-testid={`visualizer-translation-provenance-${plateNumber || 'cover'}`}
           className="px-3.5 py-2 rounded-2xl border border-nous-border bg-nous-panel/70 flex flex-wrap items-center justify-between gap-2 text-[11px]"

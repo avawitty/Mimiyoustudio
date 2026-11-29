@@ -7,6 +7,7 @@ import { MimiWordmark } from './MimiWordmark';
 import {
   COLOPHON_CHAMBERS,
   COLOPHON_ESSAY,
+  COLOPHON_GENERATION_ACCESS_TIERS,
   COLOPHON_GRAMMAR_AND_VOCABULARY,
   COLOPHON_PATRONAGE_AND_KEY_GUIDE,
   COLOPHON_PHASES,
@@ -93,6 +94,14 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
               className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
             >
               Patronage &amp; Mimi Key
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => scrollToSection('colophon-access-tiers')}
+              className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Guest Previews &amp; Models
             </button>
           </div>
         </div>
@@ -757,6 +766,68 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
               Open The Proscenium
             </button>
           </div>
+        </div>
+      </section>
+
+      {/* SECTION 05: GENERATION ACCESS, STRICTLY CAPPED GUEST PREVIEWS & MODEL CONTINUITY */}
+      <section
+        id="colophon-access-tiers"
+        data-testid="colophon-access-tiers-section"
+        aria-labelledby="colophon-access-tiers-heading"
+        className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-6 sm:p-10 space-y-8"
+      >
+        <div className="max-w-3xl space-y-2 border-b border-nous-border/60 pb-6">
+          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-nous-subtle">
+            {COLOPHON_GENERATION_ACCESS_TIERS.kicker}
+          </p>
+          <h2
+            id="colophon-access-tiers-heading"
+            style={{ textWrap: 'balance' }}
+            className="font-serif italic text-3xl sm:text-4xl text-nous-text leading-tight"
+          >
+            {COLOPHON_GENERATION_ACCESS_TIERS.heading}
+          </h2>
+          <p className="font-sans text-sm text-nous-subtle leading-relaxed">
+            {COLOPHON_GENERATION_ACCESS_TIERS.intro}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {COLOPHON_GENERATION_ACCESS_TIERS.tiers.map((tier) => (
+            <article
+              key={tier.id}
+              data-testid={`colophon-access-tier-${tier.id}`}
+              className="rounded-2xl border border-nous-border/70 bg-nous-base/40 p-5 sm:p-6 space-y-3.5"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                  {tier.code} · Access Policy
+                </span>
+                <span className="font-mono text-[10px] text-nous-subtle">
+                  {tier.allowance}
+                </span>
+              </div>
+
+              <h3 className="font-serif italic text-xl sm:text-2xl text-nous-text leading-snug">
+                {tier.title}
+              </h3>
+
+              <p className="font-sans text-xs sm:text-sm text-nous-text/90 leading-relaxed">
+                {tier.summary}
+              </p>
+
+              <ul className="space-y-2 pt-2 border-t border-nous-border/50 font-sans text-xs text-nous-subtle leading-relaxed">
+                {tier.provisions.map((item, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <span className="font-mono text-[10px] tabular-nums text-nous-text font-medium mt-0.5 shrink-0">
+                      {idx + 1}.
+                    </span>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          ))}
         </div>
       </section>
     </ChamberInterior>

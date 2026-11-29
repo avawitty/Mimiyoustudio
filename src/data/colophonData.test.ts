@@ -110,3 +110,18 @@ test('COLOPHON_PATRONAGE_AND_KEY_GUIDE documents patronage, Proscenium single-is
   assert.ok(!serialized.includes('Gemini-4 Argon'));
 });
 
+test('COLOPHON_GENERATION_ACCESS_TIERS documents strictly capped guest previews, tiered continuity, and hashed IP safeguards', async () => {
+  const { COLOPHON_GENERATION_ACCESS_TIERS } = await import('./colophonData');
+  assert.equal(COLOPHON_GENERATION_ACCESS_TIERS.tiers.length, 4);
+  assert.deepEqual(
+    COLOPHON_GENERATION_ACCESS_TIERS.tiers.map((t) => t.id),
+    ['guest-preview', 'baseline-account', 'paid-tiers', 'safeguards']
+  );
+  const serialized = JSON.stringify(COLOPHON_GENERATION_ACCESS_TIERS);
+  assert.ok(serialized.includes('5 text-only previews'));
+  assert.ok(serialized.includes('SHA-256'));
+  assert.ok(serialized.includes('browser speech'));
+  assert.ok(!serialized.includes('AI Studio'));
+});
+
+

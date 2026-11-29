@@ -1,5 +1,5 @@
 import { ChamberInterior, ChamberInstruments, MobileBottomSheet } from './ChamberInterior';
-import { describeStudioContinuity, getStudioStageDescriptors } from '../utils/interiorContinuity';
+import { describeStudioContinuity } from '../utils/interiorContinuity';
 import { useRecordDraft } from '../hooks/useRecordDraft';
 import { fetchCompleteDrafts, saveCompleteDraft, workspaceRecords } from '../services/workspaceRecords';
 import { getLocalPocket } from '../services/localArchive';
@@ -377,8 +377,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     getLocalLinguisticSignature(uid)
   );
   const [isIdiolectPopoverOpen, setIsIdiolectPopoverOpen] = useState(false);
+  const [isPromptHighlighted, setIsPromptHighlighted] = useState(false);
 
   useEffect(() => {
+    let highlightTimer: number | null = null;
     const handleSigChanged = (e: Event) => {
       const custom = e as CustomEvent<{ signature: LinguisticSignatureRecord | null; uid: string }>;
       if (custom.detail?.signature) {
@@ -386,6 +388,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       }
     };
     const handleFocusStudioInput = () => {
+      setIsPromptHighlighted(true);
+      if (highlightTimer) window.clearTimeout(highlightTimer);
+      highlightTimer = window.setTimeout(() => {
+        setIsPromptHighlighted(false);
+      }, 1000);
       const el = document.getElementById('studio-thought-input') as HTMLTextAreaElement | null;
       if (el) {
         el.focus();
@@ -394,6 +401,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     window.addEventListener('mimi_idiolect_signature_changed', handleSigChanged);
     window.addEventListener('mimi:focus-studio-input', handleFocusStudioInput);
     return () => {
+      if (highlightTimer) window.clearTimeout(highlightTimer);
       window.removeEventListener('mimi_idiolect_signature_changed', handleSigChanged);
       window.removeEventListener('mimi:focus-studio-input', handleFocusStudioInput);
     };
@@ -2882,24 +2890,6 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     ]
   );
 
-  const studioStages = useMemo(
-    () =>
-      getStudioStageDescriptors({
-        hasInputOrMedia: Boolean(
-          input.trim() || studioMediaItems.length > 0 || activeReferenceBindings.length > 0
-        ),
-        isCheckpointOpen: Boolean(pendingLiftCheckpoint),
-        isThinking,
-      }),
-    [
-      input,
-      studioMediaItems.length,
-      activeReferenceBindings.length,
-      pendingLiftCheckpoint,
-      isThinking,
-    ]
-  );
-
   return (
     <ChamberInterior chamber="studio"
       className={`${
@@ -2927,64 +2917,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       )}
       <fieldset disabled={!sessionPersistence.ready} className="contents">
       <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-6xl'} mx-auto space-y-5 sm:space-y-6`}>
-        {/* Operational Sequence Orientation (Worktable → Editorial Checkpoint → Edition Proof) */}
+        {/* Optional Daily Transmission (Elevated top card with clean white surface) */}
         {!isFocusMode && (
-          <div className="space-y-3">
-            <div
-              data-testid="studio-operational-sequence"
-              aria-label="Studio operational sequence"
-              className="px-4 py-3 rounded-2xl bg-nous-surface/90 paper-card border border-nous-border flex flex-wrap items-center justify-between gap-3"
-            >
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-nous-text whitespace-nowrap">
-                  STUDIO / CURRENT EDITION
-                </span>
-                <span aria-hidden="true" className="hidden sm:inline-block h-3.5 w-px bg-nous-border" />
-                <ol className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs">
-                  {studioStages.map((stage, idx) => (
-                    <li key={stage.id} className="inline-flex items-center gap-1.5">
-                      <span
-                        aria-current={stage.status === 'active' ? 'step' : undefined}
-                        className={`inline-flex items-center gap-1.5 font-sans ${
-                          stage.status === 'active'
-                            ? 'text-nous-text font-semibold'
-                            : stage.status === 'ready'
-                            ? 'text-[#0D7A53] dark:text-emerald-400'
-                            : 'text-nous-subtle'
-                        }`}
-                      >
-                        <span className="font-mono text-[11px] opacity-75">{stage.index}</span>
-                        <span>{stage.label}</span>
-                      </span>
-                      {idx < studioStages.length - 1 && (
-                        <ChevronRight size={13} className="text-nous-subtle/60" aria-hidden="true" />
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-
-              <span
-                role="status"
-                className="font-mono text-[11px] text-nous-subtle whitespace-nowrap"
-              >
-                {sessionPersistence.error
-                  ? 'Local save interrupted · Work retained in session'
-                  : sessionPersistence.ready
-                  ? 'Draft · Saved on this device'
-                  : 'Restoring local draft…'}
-              </span>
-            </div>
-
-            {/* Optional Daily Transmission (Collapsed by Default) */}
-            <ChamberInstruments
-              label="⟡ Daily Transmission"
-              subtitle="A daily dispatch of signals, discoveries & inspiration."
-              meta="OPTIONAL · CURATED DAILY EDITION"
-            >
-              <DailyTransmission />
-            </ChamberInstruments>
-          </div>
+          <ChamberInstruments
+            label="⟡ Daily Transmission"
+            subtitle="A daily dispatch of signals, discoveries & inspiration."
+            meta="OPTIONAL · CURATED DAILY EDITION"
+            className="!bg-white dark:!bg-[#121110] rounded-2xl border border-nous-border/80 shadow-xs"
+          >
+            <DailyTransmission />
+          </ChamberInstruments>
         )}
 
         {/* 2. STUDIO EDITORIAL SPREAD: CENTERED SINGLE COLUMN IN FOCUS MODE, OR 7/5 SPREAD */}
@@ -3094,7 +3036,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             })()}
             <section
               data-testid="studio-journal-container"
-              className="bg-white dark:bg-[#121110] paper-container paper-card p-5 sm:p-7 rounded-3xl border border-nous-border/80 shadow-md backdrop-blur-xs relative transition-all duration-200"
+              className={`bg-white dark:bg-[#121110] paper-container paper-card p-5 sm:p-7 rounded-3xl border shadow-md backdrop-blur-xs relative transition-all duration-300 ${
+                isPromptHighlighted
+                  ? 'border-[#141413] dark:border-white ring-2 ring-[#141413]/20 dark:ring-white/25'
+                  : 'border-nous-border/80'
+              }`}
             >
           {/* Top Row: Calm Editorial Header */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/50 pb-3 mb-3">

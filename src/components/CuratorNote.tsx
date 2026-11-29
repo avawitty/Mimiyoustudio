@@ -1,11 +1,45 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { MimiWordmark } from './MimiWordmark';
+
+const CURATOR_CHAPTERS = [
+  {
+    index: '01',
+    title: 'Issue Curation',
+    body: 'Drop raw notes, voice memos, links, or photographs onto the worktable. Mimi composes them into multi-plate zines, critical essays, and print-ready archival folios.',
+  },
+  {
+    index: '02',
+    title: 'Register & Calibration',
+    body: 'Shape prose cadence, depth, and aesthetic lenses in Tailor so every edition holds your chosen voice—from restrained and scholarly to intimate, crisp, or surreal.',
+  },
+  {
+    index: '03',
+    title: 'Plates & Sonic Signature',
+    body: 'Commission studio plates across editorial aspect ratios, trace semiotic lineages in Scry, and pair each issue with an original ambient score.',
+  },
+  {
+    index: '04',
+    title: 'Sovereign Archive',
+    body: 'Work privately on your own device by default, or sign in to synchronize your editions, taste dossier, and saved specimens across sessions.',
+  },
+] as const;
 
 export const CuratorNote: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
   isOpen,
   onClose,
 }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
@@ -13,87 +47,81 @@ export const CuratorNote: React.FC<{ isOpen: boolean; onClose: () => void }> = (
       role="dialog"
       aria-modal="true"
       aria-labelledby="curator-note-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm"
+      data-testid="curator-note-modal"
+      className="fixed inset-0 z-100 flex items-center justify-center p-4 bg-[rgba(15,15,14,0.55)] backdrop-blur-[8px] animate-in fade-in duration-200"
+      onClick={onClose}
     >
-      <div className="relative w-full max-w-2xl bg-nous-base text-nous-text border border-nous-border p-8 md:p-12 space-y-8 max-h-[85vh] overflow-y-auto">
-        <div className="flex justify-between items-start border-b border-nous-border pb-6">
-          <div className="flex items-center gap-4">
-            <MimiWordmark height={36} className="text-nous-text shrink-0" />
-            <div className="space-y-1">
-              <p className="font-sans text-xs uppercase tracking-widest text-nous-subtle">
-                Exhibition Catalogue · Orientation
-              </p>
-              <h2 id="curator-note-title" className="font-serif text-3xl md:text-4xl italic">
-                Curator’s Note
-              </h2>
-            </div>
+      <div
+        className="relative w-[calc(100%-16px)] sm:w-full max-w-[540px] max-h-[86dvh] overflow-y-auto bg-[#F7F6F3] dark:bg-[#141413] text-[#141413] dark:text-[#F7F6F3] rounded-[26px] pt-[24px] px-[24px] sm:px-[30px] pb-[22px] shadow-2xl border border-[rgba(20,20,19,0.14)] dark:border-white/15 animate-in zoom-in-95 duration-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Header Bar */}
+        <div className="flex items-center justify-between gap-3 pb-[16px] border-b border-[rgba(20,20,19,0.10)] dark:border-white/10">
+          <div className="flex items-center gap-3 min-w-0">
+            <MimiWordmark
+              height={22}
+              title={null}
+              className="text-[#141413] dark:text-[#F7F6F3] shrink-0"
+            />
+            <span
+              className="h-4 w-px bg-[rgba(20,20,19,0.14)] dark:bg-white/15 shrink-0"
+              aria-hidden="true"
+            />
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6B64] dark:text-[#9E9A90] whitespace-nowrap">
+              Curator’s Note<span className="hidden sm:inline"> · Orientation</span>
+            </span>
           </div>
+
           <button
+            type="button"
             onClick={onClose}
             aria-label="Close Curator's Note"
-            className="p-2 text-nous-subtle hover:text-nous-text transition-colors"
+            className="w-[28px] h-[28px] rounded-full border border-[rgba(20,20,19,0.14)] dark:border-white/15 flex items-center justify-center text-[#6E6B64] dark:text-[#9E9A90] hover:text-[#141413] dark:hover:text-[#F7F6F3] hover:border-[#141413] dark:hover:border-[#F7F6F3] transition-colors cursor-pointer shrink-0"
           >
-            <X size={20} />
+            <X size={12} strokeWidth={1.75} />
           </button>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-8">
-          <div className="space-y-6">
-            <section className="space-y-2">
-              <h3 className="font-sans text-xs uppercase tracking-widest font-semibold text-nous-text">
-                01. Issue Curation
-              </h3>
-              <p className="font-serif text-lg leading-relaxed text-nous-subtle">
-                The primary editorial workflow. Transmute raw journal entries, voice memos, photos,
-                or video clips into a multi-page museum zine with tombstone metadata and chromatic
-                analysis.
-              </p>
-            </section>
-
-            <section className="space-y-2">
-              <h3 className="font-sans text-xs uppercase tracking-widest font-semibold text-nous-text">
-                02. Aesthetic Frequencies
-              </h3>
-              <p className="font-serif text-lg leading-relaxed text-nous-subtle">
-                Tone filters (Chic, Academic, Romantic, Cryptic, Corporate, Unhinged) govern the
-                issue’s prose cadence, aspect ratio, and visual composition.
-              </p>
-            </section>
-          </div>
-
-          <div className="space-y-6">
-            <section className="space-y-2">
-              <h3 className="font-sans text-xs uppercase tracking-widest font-semibold text-nous-text">
-                03. Multimodal & Live Salon
-              </h3>
-              <p className="font-serif text-lg leading-relaxed text-nous-subtle">
-                Generate studio plates across 8 aspect ratios and 1K–4K resolution, animate frames
-                into cinema via Omni Flash, compose Lyria soundtracks, or converse with Mimi in the
-                Salon.
-              </p>
-            </section>
-
-            <section className="space-y-2">
-              <h3 className="font-sans text-xs uppercase tracking-widest font-semibold text-nous-text">
-                04. Cloud Archive & Ghost Mode
-              </h3>
-              <p className="font-serif text-lg leading-relaxed text-nous-subtle">
-                Operate locally in Ghost Mode or sign in with Google in the Identity Vault to
-                synchronize your issues, echoes, and Pocket fragments to Firestore.
-              </p>
-            </section>
-          </div>
+        {/* Title & Editorial Opening */}
+        <div className="mt-[22px] text-left">
+          <h2
+            id="curator-note-title"
+            className="font-serif italic text-[28px] sm:text-[34px] text-[#141413] dark:text-[#F7F6F3] leading-[1.12] tracking-tight text-balance"
+          >
+            A note from the editorial desk.
+          </h2>
+          <p className="font-serif italic text-[15px] sm:text-[16px] text-[#57544E] dark:text-[#B5B0A6] leading-[1.48] mt-[10px]">
+            Mimi is built like a private press—unhurried enough to notice what you mean, structured
+            enough to preserve what endures.
+          </p>
         </div>
 
-        <div className="pt-6 border-t border-nous-border flex justify-between items-center">
-          <p className="font-serif italic text-nous-subtle text-lg">
+        {/* Numbered Chapters */}
+        <div className="mt-[18px] divide-y divide-[rgba(20,20,19,0.10)] dark:divide-white/10 text-left">
+          {CURATOR_CHAPTERS.map((chapter) => (
+            <section key={chapter.index} className="py-[13px] first:pt-[4px]">
+              <h3 className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#6E6B64] dark:text-[#9E9A90] tabular-nums">
+                {chapter.index}. {chapter.title}
+              </h3>
+              <p className="font-serif text-[15.5px] sm:text-[16px] leading-[1.48] text-[#141413]/90 dark:text-[#F7F6F3]/90 mt-1">
+                {chapter.body}
+              </p>
+            </section>
+          ))}
+        </div>
+
+        {/* Footer Epigraph & Return CTA */}
+        <div className="mt-[18px] pt-[16px] border-t border-[rgba(20,20,19,0.10)] dark:border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <p className="font-serif italic text-[15px] text-[#57544E] dark:text-[#B5B0A6] text-left">
             “Restraint is a structural requirement.”
           </p>
           <button
+            type="button"
+            data-testid="curator-note-close-btn"
             onClick={onClose}
-            className="px-5 py-2.5 bg-nous-text text-nous-base font-sans text-xs uppercase tracking-widest font-medium hover:opacity-90 transition-opacity"
+            className="w-full sm:w-auto h-[44px] px-6 rounded-full bg-[#141413] dark:bg-[#F7F6F3] hover:bg-[#262523] dark:hover:bg-[#E7E5DF] text-[#F7F6F3] dark:text-[#141413] font-mono text-[10.5px] font-medium uppercase tracking-[0.14em] flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            Return to Studio
+            <span>Return to Studio →</span>
           </button>
         </div>
       </div>

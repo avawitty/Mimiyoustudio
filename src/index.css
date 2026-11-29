@@ -294,15 +294,34 @@ body > #root {
 }
 
 @media print {
-  body {
-    background: white !important;
-    color: black !important;
+  @page {
+    size: A4 portrait;
+    margin: 18mm;
   }
-  .no-print {
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #141413 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .no-print,
+  button,
+  nav,
+  [data-testid^="visualizer-edit-plate"],
+  [data-testid="reader-floating-action-pill"] {
     display: none !important;
   }
   .print-page-break {
+    break-after: page;
     page-break-after: always;
+  }
+  .print-avoid-break,
+  article,
+  figure,
+  blockquote {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
 

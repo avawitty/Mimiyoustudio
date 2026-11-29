@@ -1,4 +1,5 @@
-export const FIRST_VISIT_SEEN_KEY = 'mimi_first_visit_seen_v1';
+export const FIRST_VISIT_SEEN_KEY = 'mimi_first_visit_seen';
+const LEGACY_FIRST_VISIT_SEEN_KEY = 'mimi_first_visit_seen_v1';
 
 export interface FirstVisitEvaluationInput {
   pathname?: string;
@@ -66,7 +67,10 @@ export function shouldShowFirstVisitInvitation(
 export function readFirstVisitSeenFlag(): boolean {
   if (typeof window === 'undefined') return true;
   try {
-    return localStorage.getItem(FIRST_VISIT_SEEN_KEY) === 'true';
+    return (
+      localStorage.getItem(FIRST_VISIT_SEEN_KEY) === 'true' ||
+      localStorage.getItem(LEGACY_FIRST_VISIT_SEEN_KEY) === 'true'
+    );
   } catch {
     return false;
   }
@@ -76,6 +80,7 @@ export function markFirstVisitInvitationSeen(): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(FIRST_VISIT_SEEN_KEY, 'true');
+    localStorage.setItem(LEGACY_FIRST_VISIT_SEEN_KEY, 'true');
   } catch {
     // Best-effort persistence
   }

@@ -310,10 +310,10 @@ export const PdfExportSheet: React.FC = () => {
                 size={14}
                 className={watermarkEnabled ? 'text-[#0D7A53] shrink-0' : 'text-nous-subtle shrink-0'}
               />
-              <span>{PDF_WATERMARK_TEXT} Watermark</span>
+              <span>{PDF_WATERMARK_TEXT} Archival Imprint</span>
             </div>
             <p className="text-[11.5px] text-nous-subtle mt-0.5 leading-snug">
-              Stamp a subtle diagonal {PDF_WATERMARK_TEXT} mark across every page to protect your intellectual property when sharing.
+              Embed protected archival attribution metadata and canonical edition imprint in the single-line bottom margin footer (zero diagonal overlays).
             </p>
           </div>
           <button
@@ -374,7 +374,7 @@ export const PdfExportSheet: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Print-Ready PDF Export and Distribution"
-      className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="no-print fixed inset-0 z-[120] bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isGenerating) closePdfExportSheet();
       }}
@@ -433,20 +433,6 @@ export const PdfExportSheet: React.FC = () => {
                     data-testid="pdf-layout-schematic"
                     className={`${schematicAspectClass} relative overflow-hidden max-w-full bg-white text-[#141413] border border-[#D8D3CA] rounded-sm shadow-sm p-3 flex flex-col justify-between transition-all duration-200`}
                   >
-                    {watermarkEnabled && (
-                      <div
-                        data-testid="pdf-schematic-watermark-overlay"
-                        aria-hidden="true"
-                        className="pointer-events-none select-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 -rotate-[28deg]"
-                      >
-                        <span className="font-serif italic text-[13px] tracking-[0.1em] text-[#141413]/25 whitespace-nowrap">
-                          {PDF_WATERMARK_TEXT}
-                        </span>
-                        <span className="font-serif italic text-[13px] tracking-[0.1em] text-[#141413]/25 whitespace-nowrap">
-                          {PDF_WATERMARK_TEXT}
-                        </span>
-                      </div>
-                    )}
                     <div className="flex items-center justify-between border-b border-[#E5E0D8] pb-1 font-mono text-[7px] uppercase tracking-widest text-[#6E6A63]">
                       <span>MIMI PRESS</span>
                       <span className="text-[#0D7A53] font-semibold">
@@ -482,9 +468,9 @@ export const PdfExportSheet: React.FC = () => {
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between border-t border-[#E5E0D8] pt-1 font-mono text-[6.5px] uppercase tracking-wider text-[#6E6A63]">
-                      <span>{selectedOrientation}</span>
-                      <span className="text-[#0D7A53]">P01</span>
+                    <div className="flex items-center justify-between gap-2 border-t border-[#E5E0D8] pt-1 font-mono text-[5.5px] uppercase tracking-wider text-[#6E6A63]">
+                      <span className="truncate">MIMI::YOU // ARCHIVAL</span>
+                      <span className="text-[#0D7A53] shrink-0">P01</span>
                     </div>
                   </div>
 

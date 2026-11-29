@@ -76,6 +76,7 @@ import {
   Copy,
   FileText,
   Type,
+  ArrowDown,
 } from 'lucide-react';
 import { exportZineAsPrintReadyPdf } from '../utils/exportUtils';
 import {
@@ -136,6 +137,12 @@ import {
   toEditorialTitleCase,
 } from '../utils/zineLogic';
 import {
+  extractRawDebrisAndDirectives,
+  resolveZineEntitlements,
+  sanitizeEditorialCopy,
+  shouldRenderCelestialModule,
+} from '../utils/zineReaderHelpers';
+import {
   CelestialCalibrationPlate as CelestialPlateType,
   PlateVoiceComment,
   ZineAnnotation,
@@ -162,12 +169,14 @@ import {
 const ActSpread: React.FC<{
   page: ZinePage;
   index: number;
+  totalPlates: number;
   zineId: string;
   zineTitle: string;
   zineTone: ToneTag;
   onEdit: (idx: number) => void;
   onSavePlateToPocket?: (page: ZinePage, index: number) => void;
   isPlateSaved?: boolean;
+  canUpscale4K?: boolean;
   fontSizeScale: 'normal' | 'large';
   isReadingMode: boolean;
   editorialPresentation?: EditorialPresentation;
@@ -194,12 +203,14 @@ const ActSpread: React.FC<{
 }> = ({
   page,
   index,
+  totalPlates,
   zineId,
   zineTitle,
   zineTone,
   onEdit,
   onSavePlateToPocket,
   isPlateSaved,
+  canUpscale4K = true,
   fontSizeScale,
   isReadingMode,
   editorialPresentation,
@@ -219,29 +230,31 @@ const ActSpread: React.FC<{
   const actRoman = romanNumerals[index] || String(index + 1);
   const tokens = resolveEditorialPresentationTokens(editorialPresentation);
   const variant = tokens.getPlateLayoutVariant(index);
+  // Alternating Left/Right editorial spreads on desktop (matching video_1.mov), stacked cleanly on mobile
+  const isRightMedia = index % 2 === 1;
   const mediaColClass =
     variant === 'full-plate'
       ? 'md:col-span-12'
-      : variant === 'paired'
-      ? 'md:col-span-6'
-      : variant === 'essay-first'
-      ? 'md:col-span-4 md:order-2'
-      : variant === 'asymmetric-right'
-      ? 'md:col-span-6 lg:col-span-7 md:order-2'
-      : 'md:col-span-6 lg:col-span-7';
+      : isRightMedia
+      ? 'md:col-span-6 lg:col-span-6 md:order-2'
+      : 'md:col-span-6 lg:col-span-6 md:order-1';
   const proseColClass =
     variant === 'full-plate'
       ? 'md:col-span-12 max-w-3xl'
-      : variant === 'paired'
-      ? 'md:col-span-6'
-      : variant === 'essay-first'
-      ? 'md:col-span-8 md:order-1'
-      : variant === 'asymmetric-right'
-      ? 'md:col-span-6 lg:col-span-5 md:order-1'
-      : 'md:col-span-6 lg:col-span-5';
+      : isRightMedia
+      ? 'md:col-span-6 lg:col-span-6 md:order-1'
+      : 'md:col-span-6 lg:col-span-6 md:order-2';
+
+  const cleanHeadline = sanitizeEditorialCopy(page.headline);
+  const cleanSubhead = sanitizeEditorialCopy(page.subhead);
+  const cleanBodyCopy = sanitizeEditorialCopy(page.bodyCopy);
+  const plateCaptionFooter = `GENERATIVE OUTPUT // ${String(zineTone || 'EDITORIAL').toUpperCase()} // PLATE ${
+    index + 1
+  } OF ${totalPlates}`;
 
   return (
     <section
+      data-testid={`editorial-plate-spread-${index + 1}`}
       data-editorial-preset={tokens.presentation.preset}
       className={`${
         tokens.presentation.spacing === 'compact'
@@ -249,14 +262,12 @@ const ActSpread: React.FC<{
           : tokens.presentation.spacing === 'balanced'
           ? 'py-12 md:py-16'
           : 'py-14 md:py-20'
-      } ${
-        isReadingMode ? '' : 'border-t border-nous-border/70'
-      } space-y-8`}
+      } border-t border-nous-border/60 space-y-8 break-inside-avoid`}
     >
       <div className="grid md:grid-cols-12 gap-8 lg:gap-12 items-start">
-        {/* Framed Continuum Plate */}
+        {/* Framed Editorial Visual Plate */}
         <div className={`${mediaColClass} space-y-3`}>
-          <div className="w-full rounded-2xl overflow-hidden border border-nous-border bg-nous-surface shadow-md">
+          <div className="w-full overflow-hidden border border-nous-border bg-white dark:bg-zinc-900 shadow-xs">
             <Visualizer
               prompt={page.imagePrompt}
               initialImageUrl={page.originalMediaUrl}
@@ -265,9 +276,15 @@ const ActSpread: React.FC<{
               zineTitle={zineTitle}
               zineTone={zineTone}
               plateNumber={page.pageNumber || index + 1}
-              plateHeadline={page.headline}
+              plateHeadline={cleanHeadline}
               plateLayout={page.layoutType}
               saveAsType="saved_plate"
+              readerModeCollapsed={true}
+              canUpscale4K={canUpscale4K}
+              onSavePlate={onSavePlateToPocket ? () => onSavePlateToPocket(page, index) : undefined}
+              isPlateSaved={isPlateSaved}
+              onEditPlateText={!isReadingMode ? () => onEdit(index) : undefined}
+              plateCaptionFooter={plateCaptionFooter}
               treatmentPresentation={treatmentPresentation}
               treatment={treatment}
               accountDefaultTreatment={accountDefaultTreatment}
@@ -287,37 +304,10 @@ const ActSpread: React.FC<{
               }
             />
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
-            <span>
-              Act {actRoman} · Plate {index + 1}
-            </span>
-            {!isReadingMode && (
-              <div className="flex items-center gap-3">
-                {onSavePlateToPocket && (
-                  <button
-                    type="button"
-                    onClick={() => onSavePlateToPocket(page, index)}
-                    className="text-[#0D7A53] hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    {isPlateSaved ? <Check size={10} /> : <Bookmark size={10} />}
-                    <span>{isPlateSaved ? 'Plate Saved' : 'Save Plate to Pocket'}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onEdit(index)}
-                  className="text-[#0D7A53] hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <Edit3 size={10} />
-                  <span>Attach Specimen / Edit</span>
-                </button>
-              </div>
-            )}
-          </div>
 
-          {/* Inline Media Sticky Tray */}
-          {!isReadingMode && (
-            <div className="pt-2 px-1">
+          {/* Inline Media Sticky Tray (only shown if annotations exist or studio non-reading mode) */}
+          {!isReadingMode && annotations.some((a) => a.mediaAnchorId === `act-${index}-media`) && (
+            <div className="no-print pt-1 px-1">
               <InlineStickyTray
                 anchorType="media"
                 anchorLabel={`Act ${actRoman} // Plate 0${index + 1}`}
@@ -339,49 +329,36 @@ const ActSpread: React.FC<{
           )}
         </div>
 
-        {/* Continuum Literary Prose & Marginalia */}
+        {/* Clean Literary Prose Spread (zero hardware ledgers or confidence noise) */}
         <div className={`${proseColClass} space-y-6`}>
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-nous-border/50 pb-5">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#0D7A53] font-semibold tabular-nums">
-                  Act {actRoman} · {index + 1}
+          <div className="border-b border-nous-border/60 pb-5 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-[#8B1E24] dark:text-red-400 font-semibold tabular-nums">
+                PLATE_0{index + 1} // ACT {actRoman}
+              </span>
+              {page.carouselRole && (
+                <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                  · {page.carouselRole.replace(/^\d+_/, '')}
                 </span>
-                {page.carouselRole && (
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                    · {page.carouselRole.replace(/^\d+_/, '')}
-                  </span>
-                )}
-              </div>
-              {page.headline && (
-                <h3
-                  className={`${tokens.fonts.headingClass} text-3xl sm:text-4xl md:text-5xl text-nous-text tracking-tight leading-[1.06]`}
-                >
-                  {toEditorialTitleCase(page.headline)}
-                </h3>
-              )}
-              {page.subhead && (
-                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle pt-1">
-                  {page.subhead}
-                </p>
               )}
             </div>
-
-            {!isReadingMode && (
-              <button
-                type="button"
-                onClick={() => onEdit(index)}
-                className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text text-[10px] font-mono uppercase tracking-[0.18em] flex items-center gap-1.5 hover:border-nous-text transition-colors shrink-0 cursor-pointer"
+            {cleanHeadline && (
+              <h3
+                className={`${tokens.fonts.headingClass} text-3xl sm:text-4xl md:text-5xl text-nous-text tracking-tight leading-[1.08]`}
               >
-                <Edit3 size={12} />
-                <span>Edit Plate</span>
-              </button>
+                {toEditorialTitleCase(cleanHeadline)}
+              </h3>
+            )}
+            {cleanSubhead && (
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle pt-1">
+                {cleanSubhead}
+              </p>
             )}
           </div>
 
-          {page.bodyCopy && (
+          {cleanBodyCopy && (
             <div className="space-y-4">
-              {normalizeEditorialSentenceCase(page.bodyCopy)
+              {normalizeEditorialSentenceCase(cleanBodyCopy)
                 .split(/\n\n+/)
                 .map((paragraph, pIdx) => (
                   <p
@@ -401,114 +378,39 @@ const ActSpread: React.FC<{
             </div>
           )}
 
-          {/* Inline Prose Sticky Tray */}
-          {!isReadingMode && (
-            <div className="pt-2">
-              <InlineStickyTray
-                anchorType="text"
-                anchorLabel={`Act ${actRoman} Literary Prose`}
-                annotations={annotations.filter(
-                  (a) =>
-                    a.pageIndex === index &&
-                    (!a.mediaAnchorId || a.targetType === 'text')
-                )}
-                onOpenComposer={() =>
-                  onOpenComposer({
-                    pageIndex: index,
-                    targetQuote: page.bodyCopy
-                      ? page.bodyCopy.slice(0, 160)
-                      : undefined,
-                  })
-                }
-                onDeleteAnnotation={onDeleteAnnotation}
-              />
-            </div>
+          {/* Subtle Pull-Quote when present */}
+          {(page as ZinePage & { pullQuote?: string }).pullQuote && (
+            <blockquote className="pl-4 border-l-2 border-[#8B1E24]/70 font-serif italic text-base sm:text-lg text-nous-subtle leading-relaxed">
+              “{normalizeEditorialSentenceCase(sanitizeEditorialCopy((page as ZinePage & { pullQuote?: string }).pullQuote))}”
+            </blockquote>
           )}
 
-          {/* TACTILE SUBSTRATE & HARDWARE LEDGER */}
-          {!isReadingMode && page.tactileLedger && (
-            <div className="pt-4 pb-2 border-t border-nous-border/50 text-xs">
-              <span className="block font-mono text-[9px] uppercase tracking-[0.22em] text-[#109E6C] mb-2 font-bold">
-                TACTILE SUBSTRATE & HARDWARE LEDGER
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-sans">
-                <div>
-                  <span className="text-nous-subtle block text-[10px] font-mono uppercase">Primary Substrate</span>
-                  <span className="font-serif italic text-nous-text">{page.tactileLedger.primarySubstrate}</span>
-                </div>
-                <div>
-                  <span className="text-nous-subtle block text-[10px] font-mono uppercase">Hardware / Finishes</span>
-                  <span className="font-serif italic text-nous-text">{page.tactileLedger.hardwareOrFinishes}</span>
-                </div>
+          {/* Inline Prose Sticky Tray (shown only if user already pinned notes on this plate) */}
+          {!isReadingMode &&
+            annotations.some(
+              (a) =>
+                a.pageIndex === index &&
+                (!a.mediaAnchorId || a.targetType === 'text')
+            ) && (
+              <div className="no-print pt-2">
+                <InlineStickyTray
+                  anchorType="text"
+                  anchorLabel={`Act ${actRoman} Literary Prose`}
+                  annotations={annotations.filter(
+                    (a) =>
+                      a.pageIndex === index &&
+                      (!a.mediaAnchorId || a.targetType === 'text')
+                  )}
+                  onOpenComposer={() =>
+                    onOpenComposer({
+                      pageIndex: index,
+                      targetQuote: cleanBodyCopy ? cleanBodyCopy.slice(0, 160) : undefined,
+                    })
+                  }
+                  onDeleteAnnotation={onDeleteAnnotation}
+                />
               </div>
-              {page.tactileLedger.sensoryProperties?.length > 0 && (
-                <div className="mt-2 text-[10px] font-mono text-nous-subtle flex items-center gap-1.5 flex-wrap">
-                  <span className="uppercase text-[#78716C]">Sensory Notes:</span>
-                  <span className="text-nous-text">{page.tactileLedger.sensoryProperties.join(' · ')}</span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* EPISTEMIC SCOPE & SOURCE PROVENANCE */}
-          {!isReadingMode && page.epistemicSummary && (
-            <div className="pt-2.5 text-[10.5px] font-mono text-nous-subtle border-t border-nous-border/30">
-              {page.epistemicSummary}
-            </div>
-          )}
-
-          {!isReadingMode && page.groundingCitations && page.groundingCitations.length > 0 && (
-            <div className="pt-3 pb-2 border-t border-nous-border/40 text-xs space-y-1.5">
-              <span className="block font-mono text-[9px] uppercase tracking-[0.22em] text-[#109E6C] font-bold">
-                {page.groundingCitations.some(
-                  (c) => c.verificationStatus === 'verified_external' || Boolean(c.pageOrUrl)
-                )
-                  ? `GROUNDED CITATIONS & PROVENANCE (${page.groundingCitations.length})`
-                  : `STUDIO SOURCE PROVENANCE (${page.groundingCitations.length})`}
-              </span>
-              <ul className="space-y-2">
-                {page.groundingCitations.map((cite, i) => (
-                  <li key={i} className="text-xs text-nous-text flex items-start gap-1.5">
-                    <span className="text-[#109E6C] font-mono shrink-0">[{i + 1}]</span>
-                    <div>
-                      {cite.pageOrUrl ? (
-                        <a href={cite.pageOrUrl} target="_blank" rel="noreferrer" className="underline hover:opacity-75 font-medium flex items-center gap-1">
-                          <span>{cite.sourceTitle}</span>
-                          <ExternalLink size={10} className="shrink-0" />
-                        </a>
-                      ) : (
-                        <strong className="font-medium">{cite.sourceTitle}</strong>
-                      )}
-                      <p className="text-[11px] text-nous-subtle italic mt-0.5">“{cite.citationText}”</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {!isReadingMode && page.groundingSources && page.groundingSources.length > 0 && (
-            <div className="pt-4 space-y-2 border-t border-nous-border/40">
-              <span className="block font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle">
-                VERIFIED GROUNDING COORDINATES
-              </span>
-              <ul className="space-y-1.5">
-                {page.groundingSources.map((src, i) => (
-                  <li key={i}>
-                    <a
-                      href={src.uri}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs font-sans text-nous-text underline flex items-center gap-1 hover:opacity-75"
-                    >
-                      <span className="truncate">{src.title}</span>
-                      <ExternalLink size={11} className="shrink-0" />
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+            )}
         </div>
       </div>
     </section>
@@ -744,7 +646,6 @@ export const AnalysisDisplay: React.FC<{
     loadAccountTypography(uid).then(font => { if (active) setActiveCustomFont(font); }).catch(() => {});
     return () => { active = false; };
   }, [uid]);
-  const [showColophonDrawer, setShowColophonDrawer] = useState(false);
   const [showCoverCovenantInspector, setShowCoverCovenantInspector] = useState(false);
   const [showRestyleDrawer, setShowRestyleDrawer] = useState(false);
   const [spreadPageCursor, setSpreadPageCursor] = useState(0);
@@ -859,6 +760,7 @@ export const AnalysisDisplay: React.FC<{
   const [showComparePanel, setShowComparePanel] = useState(false);
   const [showSaveMenu, setShowSaveMenu] = useState(false);
   const [showSectionsMenu, setShowSectionsMenu] = useState(false);
+  const [showRawDebrisDrawer, setShowRawDebrisDrawer] = useState(false);
   const [isSavedAsAnchor, setIsSavedAsAnchor] = useState(false);
 
   // Continuum Revision & Branching State
@@ -1146,6 +1048,19 @@ export const AnalysisDisplay: React.FC<{
     metadata.content.semioticTouchpoints ||
     buildDefaultSemioticTouchpoints(metadata.title, metadata.tone, metadata.content.seedPrompt);
 
+  const entitlements = useMemo(
+    () => resolveZineEntitlements(profile, user),
+    [profile, user]
+  );
+
+  const hasAuthorizedCelestial = useMemo(
+    () =>
+      shouldRenderCelestialModule(metadata.content.celestialCalibration, {
+        isReadingMode,
+      }),
+    [metadata.content.celestialCalibration, isReadingMode]
+  );
+
   const celestialCalibration = useMemo(() => {
     const savedPlate = metadata.content.celestialCalibration;
     if (isAuthorizedCelestialPlate(savedPlate)) {
@@ -1163,7 +1078,7 @@ export const AnalysisDisplay: React.FC<{
       zineTitle: metadata.title,
       zineArchetype: metadata.content.archetype_identity,
       activeScryTags: savedPlate?.activeScryTags,
-      includedInPublication: savedPlate?.includedInPublication ?? true,
+      includedInPublication: savedPlate?.includedInPublication ?? false,
     });
   }, [
     metadata.content.celestialCalibration,
@@ -1871,50 +1786,66 @@ export const AnalysisDisplay: React.FC<{
         onPromoteVoiceComment={handlePromoteVoiceComment}
       />
 
-      {/* UNIFIED SLIM HEADER BAR: Studio Back + Primary Views + Sections Dropdown + Reading Controls */}
-      <div className="sticky top-16 z-20 px-4 md:px-12 pt-3 pointer-events-none">
-        <div className="max-w-5xl mx-auto pointer-events-auto flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 rounded-2xl bg-nous-surface/95 backdrop-blur-xl border border-nous-border shadow-sm">
-          <div className="flex flex-wrap items-center gap-1 min-w-0">
+      {/* UNIFIED SLIM HEADER BAR: Compact Mobile Header (ISSUE_ID + Format/Tone) + Desktop Views */}
+      <div className="no-print sticky top-14 sm:top-16 z-20 px-3 sm:px-4 md:px-12 pt-2.5 pointer-events-none">
+        <div className="max-w-5xl mx-auto pointer-events-auto flex items-center justify-between gap-2 px-3 sm:px-4 py-2 rounded-2xl bg-[#F9F8F6]/95 dark:bg-nous-surface/95 backdrop-blur-xl border border-nous-border shadow-xs">
+          <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               onClick={onReset}
               aria-label="Return to Studio"
-              className="flex items-center gap-1 px-2 py-1.5 rounded-xl font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-nous-text hover:text-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-1 px-2 py-1 rounded-xl font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-nous-text hover:text-[#8B1E24] transition-colors cursor-pointer whitespace-nowrap"
             >
               <ChevronLeft size={14} />
               <span>Studio</span>
             </button>
 
-            <span className="h-4 w-px bg-nous-border mx-1" />
+            <span className="h-4 w-px bg-nous-border mx-0.5" />
 
-            {(
-              [
-                { id: 'continuum', label: 'Full Issue' },
-                { id: 'poster', label: 'Poster' },
-                { id: 'atlas', label: 'Atlas' },
-                { id: 'screenwrite', label: 'Script' },
-                { id: 'carousel', label: 'Carousel' },
-              ] as const
-            ).map((view) => (
-              <button
-                key={view.id}
-                type="button"
-                onClick={() => {
-                  setReaderTab(view.id);
-                  setShowSectionsMenu(false);
-                }}
-                className={`px-2.5 py-1.5 rounded-xl font-mono text-[10px] font-semibold uppercase tracking-[0.12em] transition-all whitespace-nowrap cursor-pointer ${
-                  readerTab === view.id
-                    ? 'bg-nous-text text-nous-base'
-                    : 'text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                {view.label}
-              </button>
-            ))}
+            {/* Compact Mobile Issue ID + Tone/Format Pill */}
+            <div
+              data-testid="mobile-compact-issue-header"
+              className="flex md:hidden items-center gap-2 min-w-0"
+            >
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-nous-text truncate">
+                NO.{metadata.content.coverComposite?.issueNumeral || '01'}
+              </span>
+              <span className="px-2 py-0.5 rounded-full border border-nous-border bg-white/80 dark:bg-white/10 font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle whitespace-nowrap">
+                {metadata.tone} · {String(metadata.content.studioConfig?.studio?.generation?.outputType || 'ZINE').toUpperCase()}
+              </span>
+            </div>
 
-            {/* Sections Dropdown for Cover, Acts, Lenses & Epilogue */}
-            <div className="relative">
+            {/* Desktop Primary View Switcher */}
+            <div className="hidden md:flex items-center gap-1">
+              {(
+                [
+                  { id: 'continuum', label: 'Full Issue' },
+                  { id: 'poster', label: 'Poster' },
+                  { id: 'atlas', label: 'Atlas' },
+                  { id: 'screenwrite', label: 'Script' },
+                  { id: 'carousel', label: 'Carousel' },
+                ] as const
+              ).map((view) => (
+                <button
+                  key={view.id}
+                  type="button"
+                  onClick={() => {
+                    setReaderTab(view.id);
+                    setShowSectionsMenu(false);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl font-mono text-[10px] font-semibold uppercase tracking-[0.12em] transition-all whitespace-nowrap cursor-pointer ${
+                    readerTab === view.id
+                      ? 'bg-nous-text text-nous-base'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  {view.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Sections Dropdown for Cover, Acts, Lenses & Epilogue (Desktop) */}
+            <div className="relative hidden md:block">
               <button
                 type="button"
                 onClick={() => setShowSectionsMenu((prev) => !prev)}
@@ -2017,18 +1948,20 @@ export const AnalysisDisplay: React.FC<{
                       Mirror Specimen
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReaderTab('celestial');
-                      setShowSectionsMenu(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
-                      readerTab === 'celestial' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
-                    }`}
-                  >
-                    Celestial
-                  </button>
+                  {hasAuthorizedCelestial && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReaderTab('celestial');
+                        setShowSectionsMenu(false);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                        readerTab === 'celestial' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
+                      }`}
+                    >
+                      Celestial
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -2046,7 +1979,29 @@ export const AnalysisDisplay: React.FC<{
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Compact Mobile PDF Trigger */}
+          <div className="flex md:hidden items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                setIsExportingPdf(true);
+                try {
+                  const outcome = await exportZineAsPrintReadyPdf({ zine: metadata });
+                  setRevisionNotice(outcome.message);
+                } finally {
+                  setIsExportingPdf(false);
+                }
+              }}
+              disabled={isExportingPdf}
+              aria-label="Export A4 PDF"
+              className="px-2.5 py-1 rounded-xl border border-[#109E6C]/40 bg-[#E6F7F0]/80 text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              {isExportingPdf ? <Loader2 size={10} className="animate-spin" /> : <FileText size={10} />}
+              <span>PDF</span>
+            </button>
+          </div>
+
+          <div className="hidden md:flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() =>
@@ -2133,12 +2088,12 @@ export const AnalysisDisplay: React.FC<{
 
       <div
         ref={zineContainerRef}
-        className="max-w-5xl mx-auto px-4 sm:px-6 md:px-12 pt-6 sm:pt-8 space-y-14 sm:space-y-20"
+        className="max-w-5xl mx-auto px-4 sm:px-6 md:px-12 pt-5 sm:pt-8 pb-28 space-y-14 sm:space-y-20 bg-[#F9F8F6] dark:bg-transparent"
       >
-        {/* REVEALED OUTPUT ACTIONS BAR (Refine · Regenerate · Compare · Save · Export · Publish) */}
+        {/* REVEALED OUTPUT ACTIONS BAR (Hidden on mobile where compact header + bottom floating pill govern flow) */}
         <section
           data-testid="revealed-output-actions"
-          className="border border-nous-border rounded-2xl bg-white/75 dark:bg-zinc-900/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          className="no-print hidden md:flex border border-nous-border rounded-2xl bg-white/80 dark:bg-zinc-900/60 px-4 py-2.5 flex-wrap items-center justify-between gap-3"
         >
           <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
             <span className="font-semibold text-nous-text">
@@ -2870,8 +2825,12 @@ export const AnalysisDisplay: React.FC<{
               )}
 
               <EditorialZineMasthead
-                title={showTitleComposer ? draftTitleText || metadata.title : metadata.title}
-                subtitle={showTitleComposer ? draftSubtitleText : metadata.subtitle}
+                title={sanitizeEditorialCopy(
+                  showTitleComposer ? draftTitleText || metadata.title : metadata.title
+                )}
+                subtitle={sanitizeEditorialCopy(
+                  showTitleComposer ? draftSubtitleText : metadata.subtitle
+                )}
                 style={showTitleComposer ? draftTitleStyle : metadata.content.editorialTitleStyle}
                 tone={metadata.tone}
                 issueNumber={metadata.content.coverComposite?.issueNumeral || '01'}
@@ -2880,7 +2839,7 @@ export const AnalysisDisplay: React.FC<{
               />
 
               <blockquote className="font-serif italic text-xl sm:text-2xl md:text-4xl text-nous-subtle leading-relaxed max-w-3xl">
-                “{normalizeEditorialSentenceCase(metadata.content.oracular_mirror)}”
+                “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(metadata.content.oracular_mirror))}”
               </blockquote>
 
               <div className="flex flex-wrap items-center justify-between gap-4 sm:gap-6 pt-4 border-t border-nous-border">
@@ -2912,12 +2871,12 @@ export const AnalysisDisplay: React.FC<{
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                <div className="no-print flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={toggleVoiceover}
                     disabled={isLoadingVoiceover}
-                    className="px-5 py-2.5 rounded-full border border-nous-text/35 hover:border-nous-text bg-white/60 dark:bg-white/5 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    className="hidden sm:flex px-5 py-2.5 rounded-full border border-nous-text/35 hover:border-nous-text bg-white/60 dark:bg-white/5 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text items-center justify-center gap-2 transition-all cursor-pointer"
                   >
                     {isLoadingVoiceover ? (
                       <Loader2 size={14} className="animate-spin" />
@@ -2964,7 +2923,7 @@ export const AnalysisDisplay: React.FC<{
                       aria-expanded={showSocialFallbackMenu}
                       disabled={isPublishingShare}
                       onClick={handleShareZineMetadata}
-                      className="px-4 py-2.5 rounded-full border border-nous-text/35 hover:border-nous-text bg-white/60 dark:bg-white/5 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                      className="hidden sm:flex px-4 py-2.5 rounded-full border border-nous-text/35 hover:border-nous-text bg-white/60 dark:bg-white/5 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
                     >
                       {isPublishingShare ? (
                         <Loader2 size={14} className="animate-spin text-[#109E6C]" />
@@ -3169,14 +3128,17 @@ export const AnalysisDisplay: React.FC<{
 
               <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-center">
                 <div className="lg:col-span-5 space-y-2">
-                  <div className="rounded-3xl overflow-hidden border border-nous-border bg-nous-surface shadow-xl">
+                  <div className="overflow-hidden border border-nous-border bg-white dark:bg-zinc-900 shadow-sm">
                     <Visualizer
                       prompt={metadata.coverImagePrompt || metadata.content.pages[0]?.imagePrompt || metadata.title}
                       initialImageUrl={metadata.coverImageUrl || metadata.content.pages[0]?.originalMediaUrl}
                       defaultAspectRatio="3:4"
                       zineId={metadata.id}
-                      zineTitle={metadata.title}
+                      zineTitle={sanitizeEditorialCopy(metadata.title)}
                       zineTone={metadata.tone}
+                      readerModeCollapsed={true}
+                      canUpscale4K={entitlements.canUpscale4K}
+                      plateCaptionFooter={`COVER PLATE // ${String(metadata.tone || 'EDITORIAL').toUpperCase()}`}
                       treatmentPresentation={activeTreatmentPresentation}
                       treatment={metadata.content.activeTreatment}
                       accountDefaultTreatment={accountDefaultTreatment}
@@ -3189,32 +3151,13 @@ export const AnalysisDisplay: React.FC<{
                       }
                     />
                   </div>
-                  {!isReadingMode && (
-                    <InlineStickyTray
-                      anchorType="media"
-                      anchorLabel={`Cover Plate // ${metadata.title}`}
-                      annotations={annotations.filter(
-                        (a) => a.mediaAnchorId === 'cover-media'
-                      )}
-                      onOpenComposer={() =>
-                        openInlineComposer({
-                          mediaAnchor: {
-                            id: 'cover-media',
-                            label: `Cover Plate // ${metadata.title}`,
-                          },
-                        })
-                      }
-                      onDeleteAnnotation={handleDeleteAnnotation}
-                      className="px-1"
-                    />
-                  )}
                 </div>
 
                 {/* ELEVATED THE REFRACTION (ZINE SUMMARY) IMMEDIATELY ALONGSIDE HERO COVER */}
                 <div className="lg:col-span-7 space-y-6">
                   <div className="space-y-2">
-                    <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.28em] text-[#0D7A53]">
-                      THE REFRACTION // EDITORIAL SYNTHESIS
+                    <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.28em] text-[#8B1E24] dark:text-red-400">
+                      EXECUTIVE SUMMARY // THE REFRACTION
                     </span>
                     <div className="w-16 h-0.5 bg-nous-text" />
                   </div>
@@ -3226,27 +3169,32 @@ export const AnalysisDisplay: React.FC<{
                         : 'text-xl md:text-3xl'
                     }`}
                   >
-                    {normalizeEditorialSentenceCase(metadata.content.expanded_reflection)}
+                    {normalizeEditorialSentenceCase(sanitizeEditorialCopy(metadata.content.expanded_reflection))}
                   </p>
 
-                  {!isReadingMode && (
-                    <InlineStickyTray
-                      anchorType="text"
-                      anchorLabel="Editorial Synthesis"
-                      annotations={annotations.filter(
-                        (a) =>
-                          a.pageIndex === undefined &&
-                          (!a.mediaAnchorId || a.targetType === 'text')
-                      )}
-                      onOpenComposer={() =>
-                        openInlineComposer({
-                          targetQuote: metadata.content.expanded_reflection?.slice(0, 160),
-                        })
-                      }
-                      onDeleteAnnotation={handleDeleteAnnotation}
-                      className="pt-2"
-                    />
-                  )}
+                  {!isReadingMode &&
+                    annotations.some(
+                      (a) =>
+                        a.pageIndex === undefined &&
+                        (!a.mediaAnchorId || a.targetType === 'text')
+                    ) && (
+                      <InlineStickyTray
+                        anchorType="text"
+                        anchorLabel="Editorial Synthesis"
+                        annotations={annotations.filter(
+                          (a) =>
+                            a.pageIndex === undefined &&
+                            (!a.mediaAnchorId || a.targetType === 'text')
+                        )}
+                        onOpenComposer={() =>
+                          openInlineComposer({
+                            targetQuote: sanitizeEditorialCopy(metadata.content.expanded_reflection)?.slice(0, 160),
+                          })
+                        }
+                        onDeleteAnnotation={handleDeleteAnnotation}
+                        className="no-print pt-2"
+                      />
+                    )}
                 </div>
               </div>
             </section>
@@ -3493,11 +3441,14 @@ export const AnalysisDisplay: React.FC<{
             </div>
 
             <div className="grid lg:grid-cols-12 gap-8 items-start">
-              <div className="lg:col-span-5 rounded-3xl overflow-hidden border border-nous-border bg-nous-surface shadow-sm">
+              <div className="lg:col-span-5 overflow-hidden border border-nous-border bg-white dark:bg-zinc-900 shadow-xs">
                 <Visualizer
                   prompt={screenwritePlate.visualPrompt || screenwritePlate.sceneHeading}
                   initialImageUrl={screenwritePlate.imageUrl}
                   defaultAspectRatio="4:3"
+                  readerModeCollapsed={true}
+                  canUpscale4K={entitlements.canUpscale4K}
+                  plateCaptionFooter="SCREENWRITE FRAME // DRAMATIC TREATMENT"
                   zineId={metadata.id}
                   zineTitle={metadata.title}
                   zineTone={metadata.tone}
@@ -3601,9 +3552,11 @@ export const AnalysisDisplay: React.FC<{
                 key={spreadPageCursor}
                 page={metadata.content.pages[spreadPageCursor]}
                 index={spreadPageCursor}
+                totalPlates={metadata.content.pages.length}
                 zineId={metadata.id}
-                zineTitle={metadata.title}
+                zineTitle={sanitizeEditorialCopy(metadata.title)}
                 zineTone={metadata.tone}
+                canUpscale4K={entitlements.canUpscale4K}
                 fontSizeScale={fontSizeScale}
                 isReadingMode={isReadingMode}
                 editorialPresentation={activePresentation}
@@ -3635,9 +3588,11 @@ export const AnalysisDisplay: React.FC<{
                   key={i}
                   page={page}
                   index={i}
+                  totalPlates={metadata.content.pages.length}
                   zineId={metadata.id}
-                  zineTitle={metadata.title}
+                  zineTitle={sanitizeEditorialCopy(metadata.title)}
                   zineTone={metadata.tone}
+                  canUpscale4K={entitlements.canUpscale4K}
                   fontSizeScale={fontSizeScale}
                   isReadingMode={isReadingMode}
                   editorialPresentation={activePresentation}
@@ -3663,12 +3618,14 @@ export const AnalysisDisplay: React.FC<{
           </div>
         )}
 
-        {/* PLATE 06: SEMIOTIC TOUCHPOINTS (Object, Lexicon, Inquiry) */}
+        {/* PLATE 06: SEMIOTIC TOUCHPOINTS (Semiotics & Visual Directives + Triplicate Wardrobe Portal) */}
         {(readerTab === 'continuum' || readerTab === 'semiotic') && (
           <SemioticTouchpointsPlate
             plate={semioticTouchpoints}
             zineId={metadata.id}
-            zineTitle={metadata.title}
+            zineTitle={sanitizeEditorialCopy(metadata.title)}
+            canLinkWardrobeCommerce={entitlements.canLinkWardrobeCommerce}
+            isReadingMode={isReadingMode}
             onEdit={() => setStructuredEditingIndex(0)}
             onUpdatePlate={handleUpdateSemioticPlate}
             onSaveObjectToPocket={handleSaveTouchpointObject}
@@ -3681,7 +3638,7 @@ export const AnalysisDisplay: React.FC<{
         {(readerTab === 'continuum' || readerTab === 'biosemiotics') && metadata.content.biosemioticsPlate && (
           <BiosemioticsPlateComponent
             plate={metadata.content.biosemioticsPlate}
-            zineTitle={metadata.title}
+            zineTitle={sanitizeEditorialCopy(metadata.title)}
             userHandle={profile?.handle || 'subject_01'}
             onSaveToPocket={async (bioPlate) => {
               await addToPocket(uid, 'zine_card', {
@@ -3699,7 +3656,7 @@ export const AnalysisDisplay: React.FC<{
         {(readerTab === 'continuum' || readerTab === 'mirror') && metadata.content.mirrorSpecimenPlate && (
           <MirrorSpecimenPlateComponent
             plate={metadata.content.mirrorSpecimenPlate}
-            zineTitle={metadata.title}
+            zineTitle={sanitizeEditorialCopy(metadata.title)}
             userHandle={profile?.handle || 'subject_01'}
             onSaveToPocket={async (mirrorPlate) => {
               await addToPocket(uid, 'zine_card', {
@@ -3712,13 +3669,13 @@ export const AnalysisDisplay: React.FC<{
           />
         )}
 
-        {/* PLATE 07: CELESTIAL CALIBRATION */}
-        {(readerTab === 'continuum' || readerTab === 'celestial') && (
+        {/* PLATE 07: CELESTIAL CALIBRATION — Strictly omitted from DOM when inactive/unauthorized */}
+        {(readerTab === 'continuum' || readerTab === 'celestial') && hasAuthorizedCelestial && (
           <CelestialCalibrationPlate
             plate={celestialCalibration}
             onToggleInclude={handleToggleCelestialIncluded}
             onUpdatePlate={handleUpdateCelestialPlate}
-            zineTitle={metadata.title}
+            zineTitle={sanitizeEditorialCopy(metadata.title)}
             zineArchetype={metadata.content.archetype_identity}
             createdAtMs={metadata.timestamp}
             isReadingMode={isReadingMode}
@@ -3731,510 +3688,307 @@ export const AnalysisDisplay: React.FC<{
           />
         )}
 
-        {/* PLATE 08: CONCLUSION PLATE (SYNTHESIS & PROSPECTIVE OUTLOOK) */}
-        {(readerTab === 'continuum' || readerTab === 'conclusion') && (
-          <section className="py-16 md:py-20 border-t border-nous-border/70 space-y-8">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="space-y-1.5">
-                <span className="block font-mono text-[10px] uppercase tracking-[0.3em] text-[#0D7A53] font-bold">
-                  PLATE 08 // CONCLUSION · EDITORIAL SYNTHESIS
+        {/* ARCHITECTURAL BLUEPRINT — Dark Technical Grid Chamber (matches video_1.mov) */}
+        {(readerTab === 'continuum' || readerTab === 'conclusion') && (() => {
+          const cleanConclusion = sanitizeEditorialCopy(
+            metadata.content.structuralConclusion ||
+              conclusionPlate.finalEditorialObservation ||
+              'Composure becomes the final architectural revision.'
+          );
+          const cleanQuestion = sanitizeEditorialCopy(
+            conclusionPlate.centralQuestionRevisited || metadata.content.oracular_mirror
+          );
+          const firstDiscovery = sanitizeEditorialCopy(
+            conclusionPlate.keyDiscoveries?.[0] ||
+              metadata.content.pages[0]?.headline ||
+              'Primary structural motif registered.'
+          );
+          const firstTension = sanitizeEditorialCopy(
+            conclusionPlate.unresolvedTensions?.[0] ||
+              metadata.content.pages[metadata.content.pages.length - 1]?.headline ||
+              'Counter-tension held in reserve for the sequel issue.'
+          );
+          const debrisModel = extractRawDebrisAndDirectives(
+            metadata,
+            activeLensBadges.join(' · ')
+          );
+
+          return (
+            <section
+              data-testid="architectural-blueprint-chamber"
+              className="py-12 md:py-16 break-inside-avoid"
+            >
+              <div
+                className="relative border border-white/15 bg-[#0A0A0A] text-[#F9F8F6] p-6 sm:p-10 space-y-8 shadow-2xl"
+                style={{
+                  backgroundImage:
+                    'linear-gradient(to right, rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.04) 1px, transparent 1px)',
+                  backgroundSize: '28px 28px',
+                }}
+              >
+                <span className="pointer-events-none absolute top-3 left-4 font-mono text-[8.5px] uppercase tracking-[0.22em] text-white/35">
+                  TL_REF_01
                 </span>
-                <h3 className="font-serif italic text-3xl md:text-5xl text-nous-text tracking-tight leading-none">
-                  {toEditorialTitleCase(conclusionPlate.title)}
-                </h3>
+                <span className="pointer-events-none absolute bottom-3 right-4 font-mono text-[8.5px] uppercase tracking-[0.22em] text-white/35">
+                  BR_REF_04
+                </span>
+
+                <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/12 pt-3 pb-5">
+                  <div className="space-y-1.5">
+                    <span className="block font-mono text-[10px] uppercase tracking-[0.28em] text-[#DC2626] font-semibold">
+                      ARCHITECTURAL BLUEPRINT // PRODUCTION SPEC
+                    </span>
+                    <h3 className="font-serif italic text-3xl sm:text-5xl text-[#F9F8F6] leading-none">
+                      {toEditorialTitleCase(sanitizeEditorialCopy(conclusionPlate.title))}
+                    </h3>
+                  </div>
+                  {!isReadingMode && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectiveInstrumentRefresh('conclusion')}
+                      className="no-print px-3 py-1.5 border border-white/20 bg-white/5 hover:border-white/50 font-mono text-[9.5px] uppercase tracking-[0.16em] text-white/80 cursor-pointer"
+                    >
+                      Refresh Spec
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="border border-white/15 bg-white/[0.03] p-5 space-y-2">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#DC2626]">
+                      01 // CLIMAX MANIFEST
+                    </span>
+                    <p className="font-serif italic text-lg text-[#F9F8F6] leading-relaxed">
+                      {normalizeEditorialSentenceCase(cleanConclusion)}
+                    </p>
+                  </div>
+
+                  <div className="border border-white/15 bg-white/[0.03] p-5 space-y-2">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-white/60">
+                      02 // END PROJECT_SPEC
+                    </span>
+                    <p className="font-serif text-[15px] text-white/85 leading-relaxed">
+                      {normalizeEditorialSentenceCase(cleanQuestion)}
+                    </p>
+                  </div>
+
+                  <div className="border border-white/15 bg-white/[0.03] p-5 space-y-2">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-white/60">
+                      03 // INCITING DEBRIS
+                    </span>
+                    <p className="font-serif italic text-base text-white/85 leading-relaxed">
+                      “{debrisModel.rawInput.slice(0, 220)}”
+                    </p>
+                  </div>
+
+                  <div className="border border-white/15 bg-white/[0.03] p-5 space-y-2">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#DC2626]">
+                      04 // STRUCTURAL PIVOT
+                    </span>
+                    <p className="font-serif text-[15px] text-white/85 leading-relaxed">
+                      {firstDiscovery} — {firstTension}
+                    </p>
+                  </div>
+                </div>
               </div>
-              {!isReadingMode && (
+            </section>
+          );
+        })()}
+
+        {/* ORIGINAL DEBRIS + MIMI'S PROVOCATION + CRIMSON CONTINUUM CTA (matches video_1.mov) */}
+        {(() => {
+          const debrisModel = extractRawDebrisAndDirectives(
+            metadata,
+            activeLensBadges.join(' · ')
+          );
+          const cleanProvocation = sanitizeEditorialCopy(
+            metadata.content.provocation ||
+              'What if your compulsion to edit the experience while you are still inside it is the exact mechanism keeping you from ever being touched by it?'
+          );
+          const prov = metadata.content.sessionProvenance;
+          const cfg = metadata.content.studioConfig?.studio;
+          const privacy = prov?.privacy || cfg?.governance?.privacy || 'private';
+
+          return (
+            <section className="py-16 md:py-24 border-t border-nous-border text-center space-y-14">
+              {/* Minimal ORIGINAL DEBRIS Reference */}
+              <div className="max-w-2xl mx-auto space-y-3">
+                <span className="block font-mono text-[9.5px] uppercase tracking-[0.28em] text-nous-subtle">
+                  ORIGINAL DEBRIS // {debrisModel.rawLogId}
+                </span>
+                <p className="font-serif italic text-[15px] sm:text-base text-nous-subtle leading-relaxed px-4">
+                  “{debrisModel.rawInput}”
+                </p>
+              </div>
+
+              {/* Centered Italic MIMI'S PROVOCATION */}
+              <div className="max-w-3xl mx-auto space-y-6 pt-4">
+                <div className="flex items-center justify-center gap-4 text-[10px] font-mono uppercase tracking-[0.3em] text-[#8B1E24] dark:text-red-400 font-semibold">
+                  <span className="w-10 h-px bg-nous-border" />
+                  <span>MIMI’S PROVOCATION</span>
+                  <span className="w-10 h-px bg-nous-border" />
+                </div>
+
+                <blockquote className="font-serif italic text-2xl sm:text-4xl md:text-[42px] text-nous-text leading-[1.3]">
+                  “{normalizeEditorialSentenceCase(cleanProvocation)}”
+                </blockquote>
+
+                <div className="no-print pt-4 flex flex-wrap items-center justify-center gap-3">
+                  {entitlements.canChainContinuum && (
+                    <button
+                      type="button"
+                      data-testid="provocation-continuum-cta"
+                      onClick={handleTriggerContinuum}
+                      className="px-7 py-3 rounded-full bg-[#8B1E24] hover:bg-[#6E161B] text-white font-mono text-[10.5px] font-semibold uppercase tracking-[0.24em] inline-flex items-center gap-2 shadow-md transition-colors cursor-pointer"
+                    >
+                      <ArrowDown size={13} />
+                      <span>CONTINUUM</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleAnchorProvocation}
+                    disabled={anchoredProvocation}
+                    className="px-5 py-3 rounded-full border border-nous-border bg-white/80 dark:bg-zinc-900 hover:border-nous-text text-nous-text font-mono text-[10px] uppercase tracking-[0.2em] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {anchoredProvocation ? <Check size={12} className="text-[#0D7A53]" /> : <Bookmark size={12} />}
+                    <span>{anchoredProvocation ? 'Anchored' : 'Anchor Provocation'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* COLLAPSED ACCESS_RAW_DEBRIS DRAWER (Separates User Input from Engine Directives + Consolidated Colophon) */}
+              <div className="no-print pt-6 max-w-3xl mx-auto space-y-6">
                 <button
                   type="button"
-                  onClick={() => handleSelectiveInstrumentRefresh('conclusion')}
-                  className="px-3 py-1.5 border border-nous-border bg-white/80 dark:bg-zinc-900 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#0D7A53] hover:border-[#109E6C] cursor-pointer"
+                  data-testid="access-raw-debris-toggle"
+                  aria-expanded={showRawDebrisDrawer}
+                  onClick={() => setShowRawDebrisDrawer((prev) => !prev)}
+                  className="px-6 py-2.5 border border-nous-text/40 hover:border-nous-text bg-white/80 dark:bg-zinc-900 font-mono text-[10.5px] font-semibold uppercase tracking-[0.24em] text-nous-text transition-colors cursor-pointer"
                 >
-                  Refresh Conclusion Only
+                  {showRawDebrisDrawer ? 'CLOSE_RAW_DEBRIS' : 'ACCESS_RAW_DEBRIS'}
                 </button>
-              )}
-            </div>
 
-            <div className="p-6 sm:p-8 rounded-3xl border border-nous-border bg-white/75 dark:bg-white/[0.03] space-y-6">
-              <div className="space-y-2">
-                <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-nous-subtle font-bold block">
-                  CENTRAL QUESTION REVISITED
-                </span>
-                <p className="font-serif italic text-xl sm:text-2xl text-nous-text leading-relaxed">
-                  {conclusionPlate.centralQuestionRevisited}
-                </p>
-              </div>
-
-              <div className="grid md:grid-cols-2 gap-6 pt-4 border-t border-nous-border/60">
-                <div className="space-y-2.5">
-                  <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold block">
-                    KEY DISCOVERIES across PLATES
-                  </span>
-                  <ul className="space-y-2">
-                    {(conclusionPlate.keyDiscoveries || []).map((disc, idx) => (
-                      <li
-                        key={idx}
-                        className="font-serif italic text-base text-nous-text flex items-start gap-2"
-                      >
-                        <span className="font-mono text-xs text-[#109E6C] mt-1">0{idx + 1}</span>
-                        <span>{disc}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="space-y-2.5">
-                  <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-amber-800 dark:text-amber-300 font-bold block">
-                    UNRESOLVED DIALECTICAL TENSIONS
-                  </span>
-                  <ul className="space-y-2">
-                    {(conclusionPlate.unresolvedTensions || []).map((ten, idx) => (
-                      <li
-                        key={idx}
-                        className="font-serif italic text-base text-nous-subtle flex items-start gap-2"
-                      >
-                        <span className="font-mono text-xs text-amber-600 mt-1">•</span>
-                        <span>{ten}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-nous-border/60 space-y-1.5">
-                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold block">
-                  FINAL EDITORIAL OBSERVATION
-                </span>
-                <p className="font-serif italic text-lg sm:text-xl text-nous-text leading-relaxed">
-                  “{normalizeEditorialSentenceCase(conclusionPlate.finalEditorialObservation)}”
-                </p>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* DEDICATED REFERENCE LEDGER (Search Grounding Citations) */}
-        {metadata.content.referenceLedger && metadata.content.referenceLedger.length > 0 && (
-          <section className="py-12 md:py-16 border-t border-nous-border/70 space-y-8">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.3em] text-[#0D7A53] font-semibold">
-                    REFERENCE LEDGER // VERIFIED GROUNDING
-                  </span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#109E6C]" />
-                  <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-                    GOOGLE SEARCH CITATIONS
-                  </span>
-                </div>
-                <h3 className="font-serif italic text-3xl md:text-5xl text-nous-text tracking-tight leading-none">
-                  Verified Field Evidence & Citations
-                </h3>
-                <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                  External coordinates discovered via live Google Search grounding
-                </p>
-              </div>
-            </div>
-
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {metadata.content.referenceLedger.map((ref, idx) => (
-                <a
-                  key={idx}
-                  href={ref.uri}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="p-5 rounded-2xl border border-nous-border bg-white/70 dark:bg-white/5 hover:border-nous-text transition-all group flex flex-col justify-between space-y-3"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[9px] uppercase tracking-widest text-[#0D7A53]">
-                        {ref.domain || `REF_${idx + 1}`}
-                      </span>
-                      <ExternalLink size={12} className="text-nous-subtle group-hover:text-nous-text transition-colors" />
-                    </div>
-                    <h4 className="font-serif italic text-lg text-nous-text group-hover:text-[#109E6C] transition-colors line-clamp-2">
-                      {ref.title}
-                    </h4>
-                    {ref.snippet && (
-                      <p className="font-sans text-xs text-nous-subtle line-clamp-3 leading-relaxed">
-                        {ref.snippet}
-                      </p>
-                    )}
-                  </div>
-                  <span className="font-mono text-[9px] text-nous-subtle truncate block pt-1 border-t border-nous-border/40">
-                    {ref.uri}
-                  </span>
-                </a>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* MIMI'S PROVOCATION Card */}
-        <section className="mimi-card p-8 sm:p-12 space-y-6 border border-nous-border">
-          <div className="flex items-center justify-between">
-            <span className="font-sans text-[10px] font-semibold uppercase tracking-[0.28em] text-[#0D7A53]">
-              MIMI’S PROVOCATION
-            </span>
-            <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
-              CONTINUUM CATALYST
-            </span>
-          </div>
-
-          <blockquote className="font-serif italic text-2xl sm:text-3xl md:text-4xl text-nous-text leading-relaxed">
-            “{metadata.content.provocation ||
-              'What if your compulsion to edit the experience while you are still inside it is the exact mechanism keeping you from ever being touched by it?'}”
-          </blockquote>
-
-          <div className="pt-2 flex flex-wrap items-center justify-between gap-4">
-            <button
-              type="button"
-              onClick={handleAnchorProvocation}
-              disabled={anchoredProvocation}
-              className="px-6 py-3 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.24em] flex items-center gap-2 transition-all shadow-sm"
-            >
-              {anchoredProvocation ? <Check size={13} /> : null}
-              <span>
-                {anchoredProvocation
-                  ? 'PROVOCATION ANCHORED TO VAULT'
-                  : 'ANCHOR PROVOCATION'}
-              </span>
-              {!anchoredProvocation && <ArrowRight size={13} />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleTriggerContinuum}
-              className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle hover:text-nous-text underline"
-            >
-              Respond in Sequel Issue →
-            </button>
-          </div>
-        </section>
-
-        {/* STRUCTURAL CONCLUSION & BEGIN CONTINUUM */}
-        <section className="py-20 border-t border-nous-border text-center space-y-14">
-          <div className="space-y-6 max-w-3xl mx-auto">
-            <div className="flex items-center justify-center gap-4 text-[10px] font-mono uppercase tracking-[0.3em] text-nous-subtle">
-              <span className="w-12 h-px bg-nous-border" />
-              <span>STRUCTURAL CONCLUSION</span>
-              <span className="w-12 h-px bg-nous-border" />
-            </div>
-
-            <p className="font-serif italic text-2xl md:text-4xl text-nous-text leading-relaxed">
-              {normalizeEditorialSentenceCase(
-                metadata.content.structuralConclusion ||
-                  'We are caught inside the metagroupthink, where the individual dissolves into the trope. When the rehearsal never ends, composure becomes the final script revision.'
-              )}
-            </p>
-          </div>
-
-          <div className="flex flex-col items-center gap-3">
-            <button
-              type="button"
-              onClick={handleTriggerContinuum}
-              className="group flex flex-col items-center gap-3 focus:outline-none"
-            >
-              <div className="w-14 h-14 rounded-full border border-nous-border bg-white/80 dark:bg-white/5 flex items-center justify-center text-nous-text group-hover:border-[#109E6C] group-hover:scale-105 transition-all shadow-md">
-                <RefreshCw
-                  size={18}
-                  className="group-hover:rotate-180 transition-transform duration-500"
-                />
-              </div>
-              <div className="space-y-0.5">
-                <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.28em] text-nous-text">
-                  BEGIN CONTINUUM
-                </span>
-                <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-nous-subtle">
-                  (SEQUEL ISSUE)
-                </span>
-              </div>
-            </button>
-          </div>
-
-          <div className="relative pt-16 pb-12 max-w-2xl mx-auto">
-            <div className="flex items-center justify-center gap-3 text-[9px] font-mono uppercase tracking-[0.28em] text-nous-subtle mb-6">
-              <Sparkles size={11} />
-              <span>SEED_TRACE // DEBRIS ANCHOR</span>
-            </div>
-
-            <p className="font-serif italic text-lg md:text-xl text-nous-subtle/85 leading-relaxed relative z-10">
-              “{metadata.content.seedPrompt || metadata.content.oracular_mirror}”
-            </p>
-
-            <div className="pt-10 select-none pointer-events-none flex flex-col items-center justify-center opacity-30">
-              <MimiWordmark height={68} title="Mimi::you" className="text-nous-text mx-auto" />
-              <span className="sr-only">Mimi.</span>
-              <span className="font-mono text-[10px] uppercase tracking-[0.45em] text-nous-text mt-3">
-                END OF MANIFEST
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* Editorial Apparatus: Material Index (Wardrobe & Edit Attribution) */}
-        {Array.isArray(metadata.content.materialIndex) &&
-          metadata.content.materialIndex.length > 0 && (
-            <MaterialIndexPanel
-              entries={metadata.content.materialIndex}
-              mode="creator"
-            />
-          )}
-
-        {/* Editorial Apparatus: Editorial Thesis, 7-Criterion Validation Pass & Concordance Manifest */}
-        {(metadata.content.editorialThesis ||
-          metadata.content.editorialValidation ||
-          (Array.isArray(metadata.content.concordanceManifest) &&
-            metadata.content.concordanceManifest.length > 0)) && (
-          <section
-            data-testid="concordance-editorial-apparatus"
-            className="pt-8 border-t border-nous-border/60 space-y-6"
-          >
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="space-y-1">
-                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
-                  Concordance &amp; Editorial Intelligence Apparatus
-                </span>
-                <h3 className="font-serif italic text-2xl text-nous-text">
-                  Thesis Alignment, Relevance Audit &amp; Bound Chamber Lineage
-                </h3>
-              </div>
-              {metadata.content.editorialValidation && (
-                <span className="font-mono text-[10px] tabular-nums text-nous-subtle">
-                  Validation Score: {metadata.content.editorialValidation.overallScore}/100 ·{' '}
-                  <span
-                    className={
-                      metadata.content.editorialValidation.passed
-                        ? 'text-[#0D7A53] font-semibold'
-                        : 'text-amber-700 dark:text-amber-400 font-semibold'
-                    }
+                {showRawDebrisDrawer && (
+                  <div
+                    data-testid="raw-debris-drawer-panel"
+                    className="text-left border border-nous-border bg-white dark:bg-zinc-900/90 p-6 sm:p-8 space-y-6 shadow-sm animate-in fade-in duration-150"
                   >
-                    {metadata.content.editorialValidation.passed ? 'VERIFIED' : 'REVIEW RECOMMENDED'}
-                  </span>
-                </span>
-              )}
-            </div>
+                    {/* 1. SOURCE INPUT (THE IMPULSE) — Cormorant Garamond italic 15px inside clean bordered slip */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#8B1E24] dark:text-red-400 font-bold">
+                          RAW DEBRIS // USER INPUT
+                        </span>
+                        <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                          {debrisModel.rawLogId}
+                        </span>
+                      </div>
+                      <div
+                        data-testid="raw-debris-user-input-slip"
+                        className="p-4 sm:p-5 border border-nous-border bg-[#F9F8F6] dark:bg-black/30"
+                      >
+                        <p className="font-serif italic text-[15px] leading-relaxed text-nous-text">
+                          {debrisModel.rawInput}
+                        </p>
+                      </div>
+                    </div>
 
-            {metadata.content.editorialThesis && (
-              <div className="p-5 rounded-2xl border border-nous-border bg-nous-surface/60 space-y-2">
-                <div className="font-mono text-[10px] text-nous-subtle">
-                  Domain:{' '}
-                  <span className="text-nous-text font-semibold">
-                    {metadata.content.editorialThesis.primaryDomain.replace(/_/g, ' ')}
-                  </span>
-                  {' · '}
-                  {metadata.content.editorialThesis.inquiryDomains.join(' · ')}
-                </div>
-                <p className="font-serif italic text-base text-nous-text">
-                  {metadata.content.editorialThesis.conceptualTension}
-                </p>
-                <p className="text-xs text-nous-subtle leading-relaxed">
-                  {metadata.content.editorialThesis.narrativeDirection}
-                </p>
-              </div>
-            )}
+                    {/* 2. EDITORIAL DIRECTIVES (THE ENGINE) — Compact 10px-11px Monospace Key-Value Badges */}
+                    <div className="space-y-2.5 pt-2 border-t border-nous-border/70">
+                      <span className="block font-mono text-[10px] uppercase tracking-[0.24em] text-nous-subtle font-semibold">
+                        EDITORIAL DIRECTIVES // ENGINE PARAMETERS
+                      </span>
+                      <div
+                        data-testid="raw-debris-directive-badges"
+                        className="flex flex-wrap gap-2"
+                      >
+                        {debrisModel.directives.map((badge) => (
+                          <span
+                            key={badge.key}
+                            className="px-2.5 py-1 border border-nous-border bg-[#F9F8F6] dark:bg-white/5 font-mono text-[10.5px] uppercase tracking-[0.12em] text-nous-text"
+                          >
+                            <span className="text-nous-subtle">{badge.key}:</span>{' '}
+                            <span className="font-semibold">{badge.value}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
 
-            {metadata.content.editorialValidation && (
-              <div className="space-y-3">
-                {metadata.content.editorialValidation.detectedDomainLeakage.length > 0 && (
-                  <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-nous-text">
-                    <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-amber-800 dark:text-amber-300 block mb-1">
-                      Foreign Domain Leakage Detected
-                    </span>
-                    <p>
-                      Flagged terms: {metadata.content.editorialValidation.detectedDomainLeakage.join(', ')}.
-                      {metadata.content.editorialValidation.recommendedRegenerations.length > 0
-                        ? ` Recommended regeneration: ${metadata.content.editorialValidation.recommendedRegenerations.map((r) => r.instrument).join(', ')}.`
-                        : ''}
-                    </p>
+                    {/* 3. CONSOLIDATED COLOPHON & PROVENANCE (Single quiet ledger, zero per-plate noise) */}
+                    <div
+                      data-testid="colophon-session-provenance"
+                      className="pt-4 border-t border-nous-border/70 space-y-3 font-mono text-[10.5px] text-nous-subtle"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="uppercase tracking-[0.2em] text-nous-text font-semibold">
+                          COLOPHON // PROVENANCE &amp; VERIFICATION
+                        </span>
+                        <span>
+                          ISSUE {metadata.id} · REV {metadata.revisionNumber || 1} · {String(privacy).toUpperCase()}
+                        </span>
+                      </div>
+
+                      {debrisModel.provenanceNote && (
+                        <p className="text-nous-text/80">{debrisModel.provenanceNote}</p>
+                      )}
+
+                      {metadata.content.editorialValidation && (
+                        <p>
+                          Editorial Audit: {metadata.content.editorialValidation.overallScore}/100 (
+                          {metadata.content.editorialValidation.passed ? 'VERIFIED' : 'ARCHIVAL DRAFT'})
+                        </p>
+                      )}
+
+                      {metadata.content.referenceLedger && metadata.content.referenceLedger.length > 0 && (
+                        <div className="space-y-1.5 pt-1">
+                          <span className="block text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
+                            GROUNDING REFERENCES ({metadata.content.referenceLedger.length})
+                          </span>
+                          <ul className="space-y-1">
+                            {metadata.content.referenceLedger.map((ref, idx) => (
+                              <li key={idx} className="truncate">
+                                <a
+                                  href={ref.uri}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="underline hover:text-nous-text"
+                                >
+                                  [{idx + 1}] {ref.title || ref.domain || ref.uri}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {Array.isArray(metadata.content.materialIndex) &&
+                        metadata.content.materialIndex.length > 0 && (
+                          <div className="pt-2">
+                            <MaterialIndexPanel
+                              entries={metadata.content.materialIndex}
+                              mode="creator"
+                            />
+                          </div>
+                        )}
+                    </div>
                   </div>
                 )}
-
-                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {metadata.content.editorialValidation.criteria.map((c) => (
-                    <div
-                      key={c.id}
-                      className="p-3.5 rounded-xl border border-nous-border bg-nous-surface/40 space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
-                        <span className="text-nous-text font-semibold truncate">{c.label}</span>
-                        <span className={c.status === 'pass' ? 'text-[#0D7A53]' : 'text-amber-700 dark:text-amber-400'}>
-                          {c.score}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-nous-subtle leading-snug">{c.finding}</p>
-                    </div>
-                  ))}
-                </div>
               </div>
-            )}
 
-            {Array.isArray(metadata.content.concordanceManifest) &&
-              metadata.content.concordanceManifest.length > 0 && (
-                <div className="space-y-2">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle block">
-                    Universal Concordance Manifest ({metadata.content.concordanceManifest.length})
-                  </span>
-                  <div className="divide-y divide-nous-border border border-nous-border rounded-2xl bg-nous-surface/40 px-4">
-                    {metadata.content.concordanceManifest.map((entry) => (
-                      <div
-                        key={entry.referenceId}
-                        className="py-3 flex flex-wrap items-baseline justify-between gap-2"
-                      >
-                        <div className="space-y-0.5 min-w-0">
-                          <div className="font-mono text-[10px] tabular-nums text-nous-subtle">
-                            <span className="text-[#0D7A53] font-semibold">
-                              {entry.concordanceCode}
-                            </span>
-                            {' · '}
-                            <span>{entry.chamberLabel}</span>
-                            {' · '}
-                            <span>v{entry.sourceVersion}</span>
-                            {' · '}
-                            <span>{entry.intent}</span>
-                            {' · '}
-                            <span>{entry.fidelity}</span>
-                          </div>
-                          <p className="font-serif italic text-base text-nous-text">
-                            {entry.title}
-                          </p>
-                          <p className="text-xs text-nous-subtle">{entry.snapshotSummary}</p>
-                        </div>
-                        <span className="font-mono text-[9.5px] text-nous-subtle shrink-0">
-                          {entry.attributionState === 'represented_in_output'
-                            ? 'Represented in output'
-                            : 'Included in model request'}
-                          {' · '}
-                          {entry.publicationPermission ? 'Public OK' : 'Private'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-          </section>
-        )}
-
-        {/* MINIMALIST COLOPHON / HOW THIS WAS COMPOSED DRAWER */}
-        <section className="pt-8 border-t border-nous-border/60">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <MimiWordmark height={18} title={null} className="text-nous-text opacity-85" />
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-nous-subtle">
-                COLOPHON // ARCHIVAL PROVENANCE & LINEAGE
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowColophonDrawer((prev) => !prev)}
-              className="px-3.5 py-1.5 rounded-full border border-nous-border bg-white/60 dark:bg-white/5 font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-text hover:border-[#109E6C] transition-colors"
-            >
-              {showColophonDrawer ? 'HIDE COLOPHON' : 'HOW THIS WAS COMPOSED →'}
-            </button>
-          </div>
-
-          {showColophonDrawer && (() => {
-            const prov = metadata.content.sessionProvenance;
-            const cfg = metadata.content.studioConfig?.studio;
-            const activeLenses = prov?.activeLenses || cfg?.intelligence?.lenses || [];
-            const groundingEnabled =
-              prov?.groundingEnabled ?? cfg?.grounding?.enabled ?? false;
-            const groundingSources =
-              prov?.groundingSources || cfg?.grounding?.sources || ['library'];
-            const researchDepth =
-              prov?.researchDepth || cfg?.grounding?.researchDepth || 'quick';
-            const effortMode =
-              prov?.effortMode || cfg?.mode || (metadata.isDeepThinking ? 'deep' : 'normal');
-            const outputType =
-              prov?.outputType || cfg?.generation?.outputType || 'zine';
-            const privacy =
-              prov?.privacy || cfg?.governance?.privacy || 'private';
-
-            return (
-              <div
-                data-testid="colophon-session-provenance"
-                className="mt-4 p-6 rounded-2xl border border-nous-border bg-[#F4F0E8]/70 dark:bg-white/[0.02] grid sm:grid-cols-3 gap-6 font-mono text-xs animate-in fade-in duration-150"
-              >
-                <div className="space-y-1.5">
-                  <span className="text-[9px] uppercase tracking-widest text-[#0D7A53] font-bold block">
-                    STUDIO SESSION PROVENANCE
-                  </span>
-                  <p data-testid="pocket-used-context">
-                    Used Pocket image context: {metadata.content.usedContextReceipt
-                      ? `${metadata.content.usedContextReceipt.actuallyDispatchedSourceIds.length} dispatched · ${metadata.content.usedContextReceipt.model}`
-                      : 'No dispatch receipt recorded'}
-                  </p>
-                  <p className="text-nous-text">
-                    Effort: {String(effortMode).toUpperCase()} · Output: {String(outputType).toUpperCase()}
-                  </p>
-                  <p className="text-nous-text">
-                    Grounding:{' '}
-                    {groundingEnabled
-                      ? `ON (${groundingSources.join('+')} · ${researchDepth})`
-                      : 'OFF (Decoupled from effort)'}
-                  </p>
-                  <p className="text-nous-subtle text-[10px]">
-                    Lenses:{' '}
-                    {activeLenses.length > 0
-                      ? activeLenses
-                          .map(
-                            (l) =>
-                              `${l.id} ${Math.round(l.weight * 100)}%${
-                                l.mode ? ` (${l.mode})` : ''
-                              }`
-                          )
-                          .join(' · ')
-                      : 'editorial default'}
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="text-[9px] uppercase tracking-widest text-[#0D7A53] font-bold block">
-                    BOUND MEMORY & INTELLIGENCE
-                  </span>
-                  <p className="text-nous-text">
-                    Anchors: {prov?.boundAnchorLabels?.length || 0} · Specimens:{' '}
-                    {prov?.boundSpecimenLabels?.length || 0} · Continuum:{' '}
-                    {prov?.linkedContinuumTitles?.length || 0}
-                  </p>
-                  <p className="text-nous-text">
-                    DNA: {prov?.tailorDnaApplied ? 'Active' : 'Bypassed'} · Idiolect:{' '}
-                    {prov?.linguisticSignatureApplied ? 'Active' : 'Off'}
-                  </p>
-                  <p className="text-nous-subtle text-[10px]">
-                    {prov?.protocolPresetName
-                      ? `Protocol Preset: ${prov.protocolPresetName}`
-                      : `Touchpoint Key: ${semioticTouchpoints.inquiry.noveltyKey || 'ver_01'}`}
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="text-[9px] uppercase tracking-widest text-[#0D7A53] font-bold block">
-                    GOVERNANCE & EDITION INTEGRITY
-                  </span>
-                  <p className="text-nous-text">
-                    Privacy: {String(privacy).toUpperCase()} · Rev {metadata.revisionNumber || 1}
-                  </p>
-                  <p className="text-nous-subtle text-[10px]">
-                    Issue ID: {metadata.id} · Mode: {metadata.content.generationMode || 'editorial'}
-                  </p>
-                  {((prov?.addressTags?.length || 0) > 0 || (prov?.topicTags?.length || 0) > 0) && (
-                    <p className="text-nous-subtle text-[10px]">
-                      Addressing/Motifs: {[...(prov?.addressTags || []), ...(prov?.topicTags || [])].join(' ')}
-                    </p>
-                  )}
-                  {(metadata.content.assetProvenance?.length || 0) > 0 && (
-                    <p className="text-[#0D7A53] text-[10px]">
-                      Nano Banana Derivatives: {metadata.content.assetProvenance?.length} recorded
-                    </p>
-                  )}
-                </div>
+              <div className="pt-6 select-none pointer-events-none flex flex-col items-center justify-center opacity-30">
+                <MimiWordmark height={52} title="Mimi::you" className="text-nous-text mx-auto" />
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.42em] text-nous-text mt-2">
+                  END OF ISSUE
+                </span>
               </div>
-            );
-          })()}
-        </section>
+            </section>
+          );
+        })()}
 
         {/* Reader's Margin & Context Annotations */}
-        <section className="pt-8 border-t border-nous-border/70">
+        <section className="no-print pt-8 border-t border-nous-border/70">
           <AnnotationMargin
             zineId={metadata.id}
             authorHandle={profile?.handle || 'subject_01'}
@@ -4242,8 +3996,69 @@ export const AnalysisDisplay: React.FC<{
         </section>
 
         {/* Echo Chamber */}
-        <EchoChamber zineId={metadata.id} />
+        <div className="no-print">
+          <EchoChamber zineId={metadata.id} />
+        </div>
       </div>
+
+      {/* PERSISTENT BOTTOM FLOATING ACTION PILL (SHARE · VOICE · SAVE · CONTINUUM) */}
+      <nav
+        aria-label="Zine Reader Quick Actions"
+        data-testid="reader-floating-action-pill"
+        className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1rem)]"
+      >
+        <div className="flex items-center gap-0.5 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-[#141413]/92 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border border-white/15 shadow-2xl">
+          <button
+            type="button"
+            onClick={handleShareZineMetadata}
+            disabled={isPublishingShare}
+            className="px-2 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {shareFeedback !== 'idle' ? <Check size={11} className="text-emerald-400" /> : <Share2 size={11} />}
+            <span>{shareFeedback === 'copied' ? 'Copied' : 'Share'}</span>
+          </button>
+
+          <span className="h-3.5 w-px bg-white/15" />
+
+          <button
+            type="button"
+            onClick={toggleVoiceover}
+            disabled={isLoadingVoiceover}
+            className="px-2 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {isLoadingVoiceover ? (
+              <Loader2 size={11} className="animate-spin" />
+            ) : isPlayingVoiceover ? (
+              <Square size={10} className="text-red-400" />
+            ) : (
+              <Volume2 size={11} />
+            )}
+            <span>{isPlayingVoiceover ? 'Stop' : 'Voice'}</span>
+          </button>
+
+          <span className="h-3.5 w-px bg-white/15" />
+
+          <button
+            type="button"
+            onClick={handleBookmarkIssue}
+            className="px-2 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {isSavedToPocket ? <Check size={11} className="text-emerald-400" /> : <Bookmark size={11} />}
+            <span>{isSavedToPocket ? 'Saved' : 'Save'}</span>
+          </button>
+
+          <span className="h-3.5 w-px bg-white/15" />
+
+          <button
+            type="button"
+            onClick={handleTriggerContinuum}
+            className="px-2.5 sm:px-3.5 py-1.5 rounded-full bg-[#8B1E24] hover:bg-[#A3242B] text-white font-mono text-[9px] sm:text-[9.5px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <GitBranch size={10} />
+            <span>Continuum</span>
+          </button>
+        </div>
+      </nav>
 
       {/* Circulate Modal (Audience Permissions: Private, Clique, Maison, Proscenium) */}
       <CirculateModal
@@ -4263,7 +4078,7 @@ export const AnalysisDisplay: React.FC<{
           content: {
             ...metadata.content,
             semioticTouchpoints,
-            celestialCalibration,
+            celestialCalibration: hasAuthorizedCelestial ? celestialCalibration : metadata.content.celestialCalibration,
             screenwritePlate,
             conclusionPlate,
           },

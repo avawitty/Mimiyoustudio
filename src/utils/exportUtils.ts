@@ -9,6 +9,7 @@ import {
   sanitizeZineProvenanceAndCitations,
 } from './zineResearchIntelligence';
 import { normalizeEditorialSentenceCase, toEditorialTitleCase } from './zineLogic';
+import { buildArchivalPrintPagesPlan } from './zineReaderHelpers';
 import {
   buildA4ArchivalMonographHtml,
   buildVertical9x16DeckHtml,
@@ -537,18 +538,18 @@ export async function exportZineAsPrintReadyPdf(params: {
   }
 
   const allPlates = resolveExportPlatesWithImages(resolvedManifest, params.zine);
-  const safeContent = params.zine?.content
-    ? sanitizeZineProvenanceAndCitations(params.zine.content)
-    : undefined;
-  const hasColophonPage = Boolean(
-    safeContent?.semioticTouchpoints ||
-      safeContent?.provocation ||
-      safeContent?.structuralConclusion ||
-      safeContent?.conclusionPlate ||
-      isPublishableCelestialPlate(safeContent?.celestialCalibration) ||
-      (resolvedManifest.researchIntelligence?.sources || []).some(isDocumentarySupportingSource)
+  const archivalPlan = buildArchivalPrintPagesPlan(
+    resolvedManifest,
+    params.zine,
+    allPlates.map((p) => ({
+      plateCode: p.plateCode,
+      headline: p.headline,
+      subhead: p.subhead,
+      bodyCopy: p.bodyCopy,
+      imageUrl: p.imageUrl || undefined,
+    }))
   );
-  const expectedPageCount = 1 + allPlates.length + (hasColophonPage ? 1 : 0);
+  const expectedPageCount = archivalPlan.length;
 
   const generatePdf = ({
     paperSize,
@@ -570,8 +571,8 @@ export async function exportZineAsPrintReadyPdf(params: {
   if (params.configureBeforeGenerate !== false && !params.autoDownload) {
     return openPdfExportConfigurator({
       title: resolvedManifest.title || params.zine?.title || 'Untitled Monograph',
-      subtitle: 'Choose paper size, orientation, and optional Mimi::you watermark before generating.',
-      shareText: `${resolvedManifest.title} — Print-Ready Monograph PDF`,
+      subtitle: 'Choose paper size, orientation, and archival footer imprint before generating.',
+      shareText: `${resolvedManifest.title} — Print-Ready Archival Monograph PDF`,
       initialPaperSize: params.paperSize || 'a4',
       initialOrientation: params.orientation || 'portrait',
       initialWatermark: Boolean(params.watermark),

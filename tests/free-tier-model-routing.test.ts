@@ -387,3 +387,200 @@ test('Paid tiers unlock flagship Gemini 4 Argon & Nano Banana/Pro Image with aut
   assert.equal(recordedCalls[1]?.model, 'gemini-3.8-flash-lite-tts');
   failingModels.delete('gemini-3.8-flash-tts');
 });
+
+test('Strictly capped /api/guest/text-preview runs live text-only previews without weakening /api/gemini/* 401 auth', async (t) => {
+  const envPaths = createTempEnvPaths('guest-preview');
+  const recordedCalls: Array<{ model: string }> = [];
+  let nowMs = 1_800_000_000_000;
+
+  const mockAi = {
+    models: {
+      generateContent: async (req: any) => {
+        recordedCalls.push({ model: req.model });
+        if (req.config?.responseMimeType === 'application/json') {
+          const promptStr = String(req.contents || '');
+          if (promptStr.includes('Scry Discovery Mode')) {
+            return {
+              text: JSON.stringify({
+                directAnswer: 'Brutalism privileges raw concrete mass and honest joinery.',
+                keyTakeaways: ['Raw material honesty', 'Sculptural light', 'Monolithic civic form'],
+                findings: [
+                  {
+                    title: 'Barbican Estate',
+                    creatorOrEra: 'Chamberlin, Powell and Bon, 1965–1976',
+                    category: 'Architecture',
+                    relevanceSummary: 'Landmark post-war bush-hammered concrete complex.',
+                    retrievedEvidence: 'Constructed in London with elevated pedestrian podiums.',
+                    modelInterpretation: 'Useful anchor for geometric pacing and shadow.',
+                    whyItConnects: 'Directly exemplifies brutalist concrete articulation.',
+                    sourceTitle: 'Barbican Estate Archive',
+                  },
+                ],
+                directives: [
+                  {
+                    numberCode: '01',
+                    title: 'Anchor the Mass',
+                    category: 'Layout',
+                    directiveQuote: 'Use generous margins to balance dense typography.',
+                  },
+                ],
+              }),
+            };
+          }
+          return {
+            text: JSON.stringify({
+              title: 'Quiet Concrete',
+              archetype_identity: 'Minimalist Archivist',
+              structuralConclusion: 'Material weight clarifies editorial proportion.',
+              tombstone: {
+                title: 'Quiet Concrete',
+                temporal_range: '2026',
+                materials: 'Text-Only Preview',
+                source: 'Guest Preview',
+                accession_note: 'GUEST_PREVIEW // 01',
+              },
+              oracular_mirror: 'Restraint reveals structure.',
+              expanded_reflection: 'An architectural meditation on raw material honesty.',
+              analysis: {
+                visualPalette: ['#141413', '#EAE6DF', '#109E6C'],
+                colorTheory: 'Chalk and basalt contrast.',
+                emotionalPalette: ['Still', 'Observant'],
+                recurringThemes: ['Architecture', 'Restraint'],
+                centralMetaphor: 'Cast shadow on limestone.',
+                vibeIndex: ['Minimalist', 'Editorial'],
+              },
+              pages: [
+                {
+                  pageNumber: 1,
+                  layoutType: 'editorial',
+                  headline: 'Surface and Mass',
+                  subhead: 'Act I',
+                  bodyCopy: 'Unfinished surfaces register the passage of light without ornament.',
+                  imagePrompt: 'North-lit limestone wall with quiet shadow.',
+                },
+              ],
+              voiceoverScript: 'Restraint reveals structure.',
+              ambientDirection: 'Quiet room tone.',
+              semioticTouchpoints: {
+                object: { title: 'Cast Limestone Block', category: 'Material', description: 'Honed raw sample.' },
+                lexicon: { term: 'Tectonic', definition: 'Expressive construction.', contextualUsage: 'Tectonic honesty.' },
+                inquiry: { fieldOrTopic: 'Architecture', guidingQuestion: 'How does weight shape silence?', suggestedScryQuery: 'brutalist light' },
+              },
+              screenwritePlate: {
+                sceneHeading: 'INT. GALLERY - DUSK',
+                setting: 'Quiet concrete hall',
+                action: 'Light shifts slowly across the floor.',
+                sensoryAtmosphere: 'Cool stone air.',
+                dialogue: [{ character: 'CURATOR', line: 'Leave the margin open.' }],
+              },
+              conclusionPlate: {
+                title: 'Closing Note',
+                centralQuestionRevisited: 'Why restraint endures.',
+                keyDiscoveries: ['Honest material', 'Measured pacing'],
+                unresolvedTensions: ['Permanence vs. circulation'],
+                finalEditorialObservation: 'Stillness holds attention.',
+              },
+            }),
+          };
+        }
+        return { text: 'A sharp two-sentence thesis anchored in architectural restraint.' };
+      },
+    },
+  };
+
+  const server = await createMimiServer({
+    serveFrontend: false,
+    aiClientOverride: mockAi,
+    commerceStorePath: envPaths.commerceStorePath,
+    aiUsageStorePath: envPaths.aiUsageStorePath,
+    publicationStorePath: envPaths.publicationStorePath,
+    commerceNowFn: () => nowMs,
+    aiControlEnvOverride: {
+      MIMI_GUEST_DAILY_CAP: '3',
+      MIMI_GUEST_RPM_CAP: '2',
+      MIMI_GUEST_GLOBAL_DAILY_CAP: '20',
+    },
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${addr.port}`;
+
+  t.after(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    envPaths.cleanup();
+  });
+
+  // 1. Authenticated /api/gemini/zine remains strictly 401 without Bearer token
+  const unauthMain = await fetch(`${base}/api/gemini/zine`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: 'Hello' }),
+  });
+  assert.equal(unauthMain.status, 401);
+
+  // 2. Guest route rejects media uploads / BYOK keys (strictly text-only)
+  const mediaReject = await fetch(`${base}/api/guest/text-preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'zine', text: 'Hello', imageBase64: 'abc' }),
+  });
+  assert.equal(mediaReject.status, 400);
+  assert.equal(((await mediaReject.json()) as any).code, 'GUEST_TEXT_ONLY');
+
+  // 3. Guest live fast-spark works without auth on gemini-3.1-flash-lite
+  const sparkRes = await fetch(`${base}/api/guest/text-preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'fast-spark', text: 'Raw wool and limestone', tone: 'Chic' }),
+  });
+  assert.equal(sparkRes.status, 200);
+  const sparkData = (await sparkRes.json()) as any;
+  assert.equal(sparkData.model, 'gemini-3.1-flash-lite');
+  assert.equal(sparkData.guestPreview.remainingToday, 2);
+
+  // 4. Guest live Lite zine works without auth
+  const zineRes = await fetch(`${base}/api/guest/text-preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'zine', text: 'Brutalist concrete architecture', tone: 'Chic' }),
+  });
+  assert.equal(zineRes.status, 200);
+  const zineData = (await zineRes.json()) as any;
+  assert.equal(zineData.title, 'Quiet Concrete');
+  assert.equal(zineData.generationMode, 'guest-text-preview');
+  assert.equal(zineData.guestPreview.remainingToday, 1);
+
+  // 5. Burst cap (2/minute) blocks immediate 3rd call, even with forged x-forwarded-for
+  const burstBlocked = await fetch(`${base}/api/guest/text-preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.99' },
+    body: JSON.stringify({ kind: 'fast-spark', text: 'Burst attempt' }),
+  });
+  assert.equal(burstBlocked.status, 429);
+  assert.equal(((await burstBlocked.json()) as any).code, 'GUEST_PREVIEW_RATE_LIMITED');
+
+  // 6. After 61s, 3rd (final daily) call succeeds (Scry)
+  nowMs += 61_000;
+  const scryRes = await fetch(`${base}/api/guest/text-preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'scry', query: 'Brutalist architecture', mode: 'Lineage' }),
+  });
+  assert.equal(scryRes.status, 200);
+  const scryData = (await scryRes.json()) as any;
+  assert.equal(scryData.findings.length, 1);
+  assert.equal(scryData.guestPreview.remainingToday, 0);
+
+  // 7. 4th call on same UTC day is blocked by strict daily cap (429), even with forged header
+  nowMs += 61_000;
+  const dailyBlocked = await fetch(`${base}/api/guest/text-preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.42' },
+    body: JSON.stringify({ kind: 'zine', text: 'Over daily cap' }),
+  });
+  assert.equal(dailyBlocked.status, 429);
+  assert.equal(((await dailyBlocked.json()) as any).code, 'GUEST_PREVIEW_CAP_REACHED');
+  assert.ok(recordedCalls.every((c) => c.model === 'gemini-3.1-flash-lite'));
+});
+

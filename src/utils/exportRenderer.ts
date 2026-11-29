@@ -12,6 +12,13 @@ import {
   sanitizeZineProvenanceAndCitations,
 } from './zineResearchIntelligence';
 import { normalizeEditorialSentenceCase, toEditorialTitleCase } from './zineLogic';
+import {
+  buildArchivalPrintPagesPlan,
+  extractRawDebrisAndDirectives,
+  formatArchivalPageFooter,
+  sanitizeEditorialCopy,
+  shouldRenderCelestialModule,
+} from './zineReaderHelpers';
 import { resolveEditorialPresentationTokens } from './editorialPresentation';
 import {
   canvasToPngBlob,
@@ -104,13 +111,15 @@ export function resolveExportPlatesWithImages(
 }
 
 /**
- * Generates an A4 Archival Monograph HTML document formatted directly after the
- * Mimi_Zine.pdf editorial reference:
- * - Cormorant Garamond italic/serif typography with ligatures disabled to avoid PDF `!e` glyph corruption
- * - Clean porcelain/white archival paper with emerald left-ruled synthesis block
- * - Oracular Mirror card, clean non-overlapping Celestial Correspondence card, numbered Semiotic Touchpoints
- * - Intact Plate sheets (image + PLATE_0X + headline + commentary) with zero floating UI controls
- * - Production / Screenwrite phases, Raw Debris impulse box, and Mimi's Provocation footer
+ * Generates an A4 Archival Monograph HTML document formatted after the
+ * Mimi Zine Packet archival specification:
+ * - @page A4 portrait with 18mm margins and clean break-after: page rules
+ * - Zero diagonal watermark overlays; clean single-line 8pt monospace footer on every page:
+ *   `MIMI::YOU // @HANDLE | ISSUE_ID | mimi.you/z/{id} — PAGE XX OF YY`
+ * - Static block headers with margin-bottom: 24px (zero position: absolute collisions)
+ * - Full 12–16 page archival pagination (Cover, Oracular/Mirror, optional Celestial/Biosemiotic,
+ *   paired Full-Bleed Visual Plate + Dedicated Commentary pages, Semiotic Index,
+ *   Vertical Triplicate Slip + Production Spec, Raw Debris, Centered Provocation)
  */
 export function buildA4ArchivalMonographHtml(
   manifest: PublicationEditionManifest,
@@ -125,14 +134,13 @@ export function buildA4ArchivalMonographHtml(
   const printPaperSize: ExportPaperSize = options?.paperSize === 'letter' ? 'letter' : 'a4';
   const printOrientation: ExportOrientation =
     options?.orientation === 'landscape' ? 'landscape' : 'portrait';
-  const includeWatermark = Boolean(options?.watermark);
+  const includeProtectedImprint = Boolean(options?.watermark);
   const printPageSizeCss = `${printPaperSize === 'letter' ? 'letter' : 'A4'} ${printOrientation}`;
-  const printSheetMaxWidth = printOrientation === 'landscape' ? '1020px' : '740px';
+  const printSheetMaxWidth = printOrientation === 'landscape' ? '1020px' : '760px';
   const safeContent = zine?.content
     ? sanitizeZineProvenanceAndCitations(zine.content)
     : undefined;
   const intel = manifest.researchIntelligence || safeContent?.researchIntelligence;
-  const blueprint = manifest.editorialBlueprint || intel?.blueprint;
   const docSources = (intel?.sources || []).filter(isDocumentarySupportingSource);
   const allPlates = resolveExportPlatesWithImages(manifest, zine);
   const presentationTokens = resolveEditorialPresentationTokens(
@@ -143,29 +151,28 @@ export function buildA4ArchivalMonographHtml(
   const printBodyFont = presentationTokens.fonts.body;
   const printHeadingFont = presentationTokens.fonts.heading;
   const printLineHeight = presentationTokens.spacing.printLineHeight;
-  const printSheetPadding =
-    presentationTokens.presentation.spacing === 'compact'
-      ? '26px 32px 22px 32px'
-      : presentationTokens.presentation.spacing === 'balanced'
-      ? '34px 38px 26px 38px'
-      : '40px 44px 30px 44px';
   const printTitleAlign = presentationTokens.isCenteredMasthead ? 'center' : 'left';
-  const printCoverHeight = Math.round(
-    220 + (presentationTokens.presentation.imageToTextRatio - 25) * 2.2
-  );
-
-  const selectedPlates =
-    typeof options?.singlePlateIndex === 'number' &&
-    allPlates[options.singlePlateIndex]
-      ? [allPlates[options.singlePlateIndex]]
-      : allPlates;
 
   const isSinglePlateMode = typeof options?.singlePlateIndex === 'number';
-  const titleText = toEditorialTitleCase(manifest.title || zine?.title || 'Untitled Monograph');
+  const selectedPlates =
+    isSinglePlateMode && allPlates[options!.singlePlateIndex!]
+      ? [allPlates[options!.singlePlateIndex!]]
+      : allPlates;
+
+  const titleText = toEditorialTitleCase(
+    sanitizeEditorialCopy(manifest.title || zine?.title || 'Untitled Monograph')
+  );
   const titleEsc = escapeExportHtml(titleText);
-  const provenanceCode = escapeExportHtml(manifest.provenanceCode || 'NM-001');
+  const provenanceCode = escapeExportHtml(
+    (manifest.provenanceCode || safeContent?.tombstone?.accession_note || 'NM-001').toUpperCase()
+  );
+  const issueIdRaw =
+    manifest.provenanceCode ||
+    safeContent?.tombstone?.accession_note ||
+    `ISSUE_${(manifest.editionId || zine?.id || '001').slice(-6).toUpperCase()}`;
+  const handleRaw = zine?.userHandle || manifest.authorHandle || 'curator';
   const canonicalSlug = manifest.slug || manifest.zineId || manifest.editionId || 'edition';
-  const canonicalUrl = `https://www.mimi.you/z/${canonicalSlug}`;
+  const shortUrl = `mimi.you/z/${canonicalSlug}`;
   const issuedDate = new Date(
     zine?.timestamp || manifest.publishedAt || Date.now()
   ).toLocaleDateString('en-US', {
@@ -194,14 +201,22 @@ export function buildA4ArchivalMonographHtml(
     ? actPlates
     : selectedPlates;
 
-  const refractionText = normalizeEditorialSentenceCase(
-    safeContent?.expanded_reflection ||
-      manifest.abstract ||
-      selectedPlates[0]?.bodyCopy ||
-      ''
+  const thesisText = normalizeEditorialSentenceCase(
+    sanitizeEditorialCopy(
+      safeContent?.expanded_reflection ||
+        manifest.abstract ||
+        manifest.description ||
+        selectedPlates[0]?.bodyCopy ||
+        ''
+    )
   );
-  const mirrorQuoteText = normalizeEditorialSentenceCase(
-    safeContent?.oracular_mirror || manifest.subtitle || ''
+  const oracularText = normalizeEditorialSentenceCase(
+    sanitizeEditorialCopy(
+      safeContent?.oracular_mirror ||
+        manifest.conceptualThesis ||
+        manifest.subtitle ||
+        ''
+    )
   );
   const coverImage =
     zine?.coverImageUrl ||
@@ -211,111 +226,123 @@ export function buildA4ArchivalMonographHtml(
     null;
 
   const celestial = safeContent?.celestialCalibration;
-  const showCelestial = Boolean(
-    celestial &&
-      celestial.isUserAuthorized === true &&
-      celestial.enabled !== false &&
-      celestial.includedInPublication === true &&
-      celestial.sunSign?.trim()
-  );
-
-  const semiotic = safeContent?.semioticTouchpoints;
-  const screenwrite = safeContent?.screenwritePlate;
+  const showCelestial = shouldRenderCelestialModule(celestial, { forPublication: true });
   const biosemiotics = safeContent?.biosemioticsPlate;
   const mirrorSpecimen = safeContent?.mirrorSpecimenPlate;
+  const semiotic = safeContent?.semioticTouchpoints;
+  const screenwrite = safeContent?.screenwritePlate;
   const conclusionPlate = safeContent?.conclusionPlate;
-  const structuralConclusion = safeContent?.structuralConclusion || '';
+  const structuralConclusion = sanitizeEditorialCopy(safeContent?.structuralConclusion || '');
   const referenceLedger = safeContent?.referenceLedger || [];
-  const seedPrompt = safeContent?.seedPrompt || '';
-  const provocation =
+  const provocation = sanitizeEditorialCopy(
     safeContent?.provocation ||
-    conclusionPlate?.finalEditorialObservation ||
-    '';
-
-  const anchorTags = Array.from(
-    new Set([
-      ...(safeContent?.sessionProvenance?.boundAnchorLabels || []),
-      ...(safeContent?.sessionProvenance?.boundSpecimenLabels || []),
-      ...(safeContent?.analysis?.vibeIndex || []),
-      ...(safeContent?.analysis?.recurringThemes || []),
-      ...(safeContent?.archetype_identity ? [safeContent.archetype_identity] : []),
-    ])
-  ).slice(0, 8);
-
-  const hasCurrentStudiesSheet = Boolean(
-    semiotic || biosemiotics || mirrorSpecimen || showCelestial
-  );
-  const hasClosingSheet = Boolean(
-    conclusionPlate ||
-      provocation ||
-      structuralConclusion ||
-      seedPrompt ||
-      referenceLedger.length > 0 ||
-      intel
+      conclusionPlate?.finalEditorialObservation ||
+      'Carry the discipline of quiet observation forward.'
   );
 
-  const totalLogicalPages = isSinglePlateMode
-    ? 1
-    : 1 +
-      (screenwrite ? 1 : 0) +
-      platesToRender.length +
-      (hasCurrentStudiesSheet ? 1 : 0) +
-      (hasClosingSheet ? 1 : 0);
+  const debrisPayload = zine
+    ? extractRawDebrisAndDirectives(zine)
+    : {
+        rawInput: sanitizeEditorialCopy(
+          safeContent?.seedPrompt || manifest.abstract || manifest.title || ''
+        ),
+        rawLogId: 'RAW_INPUT_LOG_0001',
+        directives: [
+          { key: 'REGISTER', value: (manifest.tone || 'EDITORIAL').toUpperCase() },
+          { key: 'DEPTH', value: 'NORMAL' },
+        ],
+        provenanceNote: null,
+      };
 
-  let pageCounter = 0;
-  const watermarkLayerHtml = includeWatermark
-    ? `<div class="a4-watermark-layer" aria-hidden="true">
-        <div class="a4-watermark-grid">
-          <span class="a4-watermark-mark">Mimi::you</span>
-          <span class="a4-watermark-mark">Mimi::you</span>
-          <span class="a4-watermark-mark">Mimi::you</span>
-          <span class="a4-watermark-mark">Mimi::you</span>
-          <span class="a4-watermark-mark">Mimi::you</span>
-          <span class="a4-watermark-mark">Mimi::you</span>
-        </div>
-        <div class="a4-watermark-stamp">Mimi::you &middot; Protected Share Copy</div>
-      </div>`
-    : '';
-  const renderPageFooter = () => {
-    pageCounter += 1;
+  const footerMeta = {
+    handle: handleRaw,
+    issueId: issueIdRaw,
+    shortUrl,
+  };
+
+  const renderArchivalFooter = (pageNumber: number, totalPages: number) => {
+    const footerLine = formatArchivalPageFooter(footerMeta, pageNumber, totalPages);
     return `
-      ${watermarkLayerHtml}
-      <footer class="a4-footer">
-        <span class="a4-footer-url">${escapeExportHtml(canonicalUrl)}</span>
-        <span class="a4-footer-meta">${includeWatermark ? 'Mimi::you &middot; ' : ''}${escapeExportHtml(issuedDate)} &middot; Page ${pageCounter} of ${totalLogicalPages}</span>
+      <footer class="a4-footer" data-archival-footer="true">
+        <span class="a4-footer-line">${escapeExportHtml(footerLine)}</span>
       </footer>`;
   };
 
-  const coverPageHtml = isSinglePlateMode
-    ? ''
-    : `
-    <section class="a4-sheet">
-      <div class="a4-eyebrow-row">
-        <span>${escapeExportHtml(
-          safeContent?.tombstone?.accession_note ||
-            `LOG_${(manifest.editionId || '001').slice(-6).toUpperCase()}`
-        )}</span>
-        <span class="a4-eyebrow-rule"></span>
-        <span>${escapeExportHtml((manifest.visibility || 'EDITION').toUpperCase())} &middot; MIMI::YOU</span>
-      </div>
+  // Single-plate isolated print mode
+  let pagesMarkup = '';
+  if (isSinglePlateMode) {
+    const plate = platesToRender[0];
+    const displayNum = (options?.singlePlateIndex ?? 0) + 1;
+    const plateNumStr = String(displayNum).padStart(2, '0');
+    const totalStr = String(allPlates.length || 1).padStart(2, '0');
+    const plateHeadline = escapeExportHtml(
+      toEditorialTitleCase(sanitizeEditorialCopy(plate?.headline || `Untitled Plate ${plateNumStr}`))
+    );
+    const plateBody = escapeExportHtml(
+      normalizeEditorialSentenceCase(sanitizeEditorialCopy(plate?.bodyCopy || ''))
+    );
+    const plateSubhead = escapeExportHtml(
+      sanitizeEditorialCopy(plate?.subhead || plate?.plateCode || `PLATE_${plateNumStr}`)
+    );
 
-      <h1 class="a4-display-title">${titleEsc}</h1>
-
+    pagesMarkup = `
+    <section class="a4-sheet a4-plate-sheet">
+      <header class="a4-static-header">
+        <div class="a4-plate-tag-row">
+          <span class="a4-plate-code">${escapeExportHtml(
+            plate?.plateCode || `PLATE_${plateNumStr}`
+          )} // ${plateNumStr} OF ${totalStr}</span>
+          <span class="a4-plate-sub">${plateSubhead}</span>
+        </div>
+        <h2 class="a4-plate-headline">${plateHeadline}</h2>
+      </header>
       ${
-        refractionText
-          ? `<div class="a4-strategic-box">
-              <div class="a4-kicker-emerald">
-                <span class="a4-dot"></span>
-                <span>THE REFRACTION // EDITORIAL SYNTHESIS</span>
-              </div>
-              <p class="a4-italic-lead">&ldquo;${escapeExportHtml(refractionText)}&rdquo;</p>
-            </div>`
+        plate?.imageUrl
+          ? `<figure class="a4-plate-figure">
+              <img src="${escapeExportHtml(plate.imageUrl)}" alt="${plateHeadline}" />
+            </figure>`
           : ''
       }
+      <div class="a4-plate-commentary">
+        <p>${plateBody}</p>
+      </div>
+      ${renderArchivalFooter(1, 1)}
+    </section>`;
+  } else {
+    const planPlates = platesToRender.map((p) => ({
+      plateCode: p.plateCode,
+      headline: sanitizeEditorialCopy(p.headline),
+      subhead: sanitizeEditorialCopy(p.subhead),
+      bodyCopy: sanitizeEditorialCopy(p.bodyCopy),
+      imageUrl: p.imageUrl || undefined,
+    }));
+    const pagePlan = buildArchivalPrintPagesPlan(manifest, zine, planPlates);
+    const totalLogicalPages = pagePlan.length;
+
+    pagesMarkup = pagePlan
+      .map((spec) => {
+        if (spec.kind === 'cover_manifest') {
+          return `
+    <section class="a4-sheet a4-cover-sheet" data-page-kind="cover_manifest">
+      <header class="a4-static-header">
+        <div class="a4-eyebrow-row">
+          <span>${provenanceCode}</span>
+          <span class="a4-eyebrow-rule"></span>
+          <span>${escapeExportHtml((manifest.tone || zine?.tone || 'EDITORIAL').toUpperCase())} &middot; ${escapeExportHtml(issuedDate.toUpperCase())}</span>
+        </div>
+        <h1 class="a4-display-title">${titleEsc}</h1>
+        ${
+          manifest.subtitle || safeContent?.archetype_identity
+            ? `<div class="a4-cover-subline">${escapeExportHtml(
+                sanitizeEditorialCopy(safeContent?.archetype_identity || manifest.subtitle || '')
+              )}</div>`
+            : ''
+        }
+      </header>
 
       ${
-        mirrorQuoteText
-          ? `<p class="a4-mirror-quote">&ldquo;${escapeExportHtml(mirrorQuoteText)}&rdquo;</p>`
+        oracularText
+          ? `<blockquote class="a4-cover-pullquote">&ldquo;${escapeExportHtml(oracularText)}&rdquo;</blockquote>`
           : ''
       }
 
@@ -327,239 +354,63 @@ export function buildA4ArchivalMonographHtml(
           : ''
       }
 
+      ${
+        thesisText
+          ? `<div class="a4-strategic-box">
+              <div class="a4-kicker-emerald">
+                <span class="a4-dot"></span>
+                <span>THE REFRACTION // EDITORIAL SYNTHESIS</span>
+              </div>
+              <p class="a4-italic-lead">${escapeExportHtml(thesisText)}</p>
+            </div>`
+          : ''
+      }
+
       <div class="a4-tombstone-grid">
         <div>
-          <span class="a4-tombstone-label">COMPONENTS</span>
+          <span class="a4-tombstone-label">MATERIALS</span>
           <span class="a4-tombstone-val">${escapeExportHtml(
-            safeContent?.tombstone?.materials ||
-              'Archival paper, silver-halide grain, editorial marginalia'
+            safeContent?.tombstone?.materials || 'Archival matte stock, silver-halide grain'
           )}</span>
         </div>
         <div>
           <span class="a4-tombstone-label">TEMPORAL</span>
           <span class="a4-tombstone-val">${escapeExportHtml(
-            safeContent?.tombstone?.temporal_range || manifest.subtitle || 'Contemporary Continuum'
+            safeContent?.tombstone?.temporal_range || issuedDate
           )}</span>
         </div>
         <div>
-          <span class="a4-tombstone-label">ORIGIN / PROVENANCE</span>
-          <span class="a4-tombstone-val">${escapeExportHtml(
-            safeContent?.tombstone?.source || 'Mimi Editorial Atelier'
-          )} &middot; ${provenanceCode}</span>
+          <span class="a4-tombstone-label">CURATED BY</span>
+          <span class="a4-tombstone-val">@${escapeExportHtml(handleRaw.replace(/^@+/, ''))} &middot; ${provenanceCode}</span>
+        </div>
+      </div>
+
+      ${renderArchivalFooter(spec.pageNumber, totalLogicalPages)}
+    </section>`;
+        }
+
+        if (spec.kind === 'oracular_mirror') {
+          return `
+    <section class="a4-sheet" data-page-kind="oracular_mirror">
+      <header class="a4-static-header">
+        <div class="a4-kicker-emerald">PAGE ${String(spec.pageNumber).padStart(2, '0')} // ORACULAR JUDGMENT &amp; POETIC INTERPRETATION</div>
+        <h2 class="a4-section-title">Oracular Judgment &amp; Mirror Synthesis</h2>
+      </header>
+
+      <div class="a4-card-soft">
+        <div class="a4-kicker-dark">PRIMARY THESIS VERDICT</div>
+        <div class="a4-card-elevated" style="margin-top: 12px;">
+          <p class="a4-verdict-quote">&ldquo;${escapeExportHtml(
+            oracularText || thesisText || titleText
+          )}&rdquo;</p>
         </div>
       </div>
 
       ${
-        anchorTags.length > 0
-          ? `<div class="a4-anchor-row">
-              <span class="a4-tombstone-label">ARCHETYPE &amp; ANCHOR INDEX (${escapeExportHtml(
-                safeContent?.archetype_identity || zine?.tone || 'Editorial Monograph'
-              )})</span>
-              <div class="a4-anchor-chips">
-                ${anchorTags
-                  .map((tag) => `<span class="a4-chip">${escapeExportHtml(tag)}</span>`)
-                  .join('')}
-              </div>
-            </div>`
-          : ''
-      }
-
-      ${renderPageFooter()}
-    </section>`;
-
-  const screenwritePageHtml =
-    !isSinglePlateMode && screenwrite
-      ? `
-    <section class="a4-sheet">
-      <div class="a4-kicker-emerald">PLATE 02 // SCREENWRITE &middot; DRAMATIC TREATMENT</div>
-      <h2 class="a4-section-title">${escapeExportHtml(
-        toEditorialTitleCase(screenwrite.sceneHeading)
-      )}</h2>
-      ${
-        screenwrite.setting
-          ? `<div class="a4-phase-label">${escapeExportHtml(screenwrite.setting)}</div>`
-          : ''
-      }
-
-      ${
-        screenwrite.imageUrl
-          ? `<figure class="a4-plate-figure">
-              <img src="${escapeExportHtml(screenwrite.imageUrl)}" alt="${escapeExportHtml(
-                screenwrite.sceneHeading
-              )}" />
-            </figure>`
-          : ''
-      }
-
-      <div class="a4-phase-block">
-        <div class="a4-phase-label">STAGE ACTION &amp; BLOCKING</div>
-        <p class="a4-phase-copy">${escapeExportHtml(screenwrite.action)}</p>
-      </div>
-
-      ${
-        screenwrite.dialogue && screenwrite.dialogue.length > 0
-          ? `<div class="a4-phase-block">
-              <div class="a4-phase-label">DIALOGUE &amp; VOICE</div>
-              ${screenwrite.dialogue
-                .slice(0, 4)
-                .map(
-                  (d) => `<p class="a4-phase-copy"><strong>${escapeExportHtml(
-                    d.character
-                  )}${d.parenthetical ? ` (${escapeExportHtml(d.parenthetical)})` : ''}:</strong> &ldquo;${escapeExportHtml(d.line)}&rdquo;</p>`
-                )
-                .join('')}
-            </div>`
-          : ''
-      }
-
-      <div class="a4-output-spec">
-        <div class="a4-phase-label">ATMOSPHERE // MIMI SCREENPLAY ENGINE</div>
-        <p class="a4-phase-copy">${escapeExportHtml(
-          screenwrite.sensoryAtmosphere ||
-            `${allPlates.length} plates compiled with archival treatment continuity.`
-        )}</p>
-      </div>
-
-      ${renderPageFooter()}
-    </section>`
-      : '';
-
-  const platesHtml = platesToRender
-    .map((plate, idx) => {
-      const displayNum = isSinglePlateMode
-        ? (options?.singlePlateIndex ?? 0) + 1
-        : plate.plateNumber || idx + 1;
-      const plateNumStr = String(displayNum).padStart(2, '0');
-      const totalStr = String(allPlates.length || platesToRender.length).padStart(2, '0');
-      const plateHeadline = escapeExportHtml(
-        toEditorialTitleCase(plate.headline || `Untitled Plate ${plateNumStr}`)
-      );
-      const plateBody = escapeExportHtml(
-        normalizeEditorialSentenceCase(plate.bodyCopy || '')
-      );
-      const plateSubhead = escapeExportHtml(
-        plate.subhead || plate.plateCode || `PLATE_${plateNumStr}`
-      );
-      const citations = (plate.groundingCitations || []).slice(0, 3);
-
-      return `
-    <section class="a4-sheet a4-plate-sheet">
-      ${
-        plate.imageUrl
-          ? `<figure class="a4-plate-figure">
-              <img src="${escapeExportHtml(plate.imageUrl)}" alt="${plateHeadline}" />
-            </figure>`
-          : ''
-      }
-
-      <div class="a4-plate-header">
-        <div class="a4-plate-tag-row">
-          <span class="a4-plate-code">${escapeExportHtml(
-            plate.plateCode || `PLATE_${plateNumStr}`
-          )} // ${plateNumStr} OF ${totalStr}</span>
-          <span class="a4-plate-sub">${plateSubhead}</span>
-        </div>
-        <h2 class="a4-plate-headline">${plateHeadline}</h2>
-      </div>
-
-      ${
-        plate.epistemicSummary
-          ? `<div class="a4-epistemic-line">${escapeExportHtml(plate.epistemicSummary)}</div>`
-          : ''
-      }
-
-      <div class="a4-plate-commentary">
-        <p>${plateBody}</p>
-      </div>
-
-      ${
-        citations.length > 0
-          ? `<div class="a4-plate-citations">
-              ${citations
-                .map(
-                  (c) =>
-                    `<div class="a4-citation-item"><span>[${escapeExportHtml(
-                      c.sourceId || 'REF'
-                    )}]</span> ${escapeExportHtml(c.sourceTitle)}</div>`
-                )
-                .join('')}
-            </div>`
-          : ''
-      }
-
-      ${renderPageFooter()}
-    </section>`;
-    })
-    .join('\n');
-
-  const currentStudiesPageHtml =
-    !isSinglePlateMode && hasCurrentStudiesSheet
-      ? `
-    <section class="a4-sheet">
-      ${
-        semiotic
-          ? `<div class="a4-semiotic-card">
-              <div class="a4-kicker-emerald">SEMIOTIC TOUCHPOINTS</div>
-              <ol class="a4-touchpoint-list">
-                <li>
-                  <span class="a4-num">01</span>
-                  <div>
-                    <strong>${escapeExportHtml(semiotic.object.title || '')}</strong>
-                    <span> &mdash; ${escapeExportHtml(semiotic.object.description || '')}</span>
-                  </div>
-                </li>
-                <li>
-                  <span class="a4-num">02</span>
-                  <div>
-                    <strong>${escapeExportHtml(semiotic.lexicon.term || '')}</strong>
-                    <span> (${escapeExportHtml(semiotic.lexicon.partOfSpeech || '')}) &mdash; ${escapeExportHtml(
-                      semiotic.lexicon.definition || ''
-                    )}</span>
-                  </div>
-                </li>
-                <li>
-                  <span class="a4-num">03</span>
-                  <div>
-                    <strong>${escapeExportHtml(semiotic.inquiry.fieldOrTopic || '')}</strong>
-                    <span> &mdash; ${escapeExportHtml(semiotic.inquiry.guidingQuestion || '')}</span>
-                  </div>
-                </li>
-              </ol>
-            </div>`
-          : ''
-      }
-
-      ${
-        biosemiotics
-          ? `<div class="a4-card-soft">
-              <div class="a4-kicker-emerald">BIOSEMIOTICS &amp; SIGN PROCESS</div>
-              <div class="a4-card-elevated">
-                <h3 class="a4-section-heading">${escapeExportHtml(
-                  biosemiotics.organismAnalogy || biosemiotics.concept || 'Biosemiotic Sign Translation'
-                )}</h3>
-                ${
-                  biosemiotics.morphologicalPrinciple
-                    ? `<div class="a4-phase-label">MORPHOLOGY: ${escapeExportHtml(
-                        biosemiotics.morphologicalPrinciple
-                      )}</div>`
-                    : ''
-                }
-                <p class="a4-oracle-body">${escapeExportHtml(
-                  [
-                    biosemiotics.signClassification,
-                    biosemiotics.editorialTranslation || biosemiotics.creativeApplication,
-                  ]
-                    .filter(Boolean)
-                    .join(' — ')
-                )}</p>
-                ${
-                  biosemiotics.ethicalGuardrailNote || biosemiotics.guardrailsNotice
-                    ? `<div class="a4-audit-row">${escapeExportHtml(
-                        biosemiotics.ethicalGuardrailNote || biosemiotics.guardrailsNotice || ''
-                      )}</div>`
-                    : ''
-                }
-              </div>
+        thesisText
+          ? `<div class="a4-editorial-essay">
+              <div class="a4-phase-label">POETIC INTERPRETATION</div>
+              <p class="a4-body-prose">${escapeExportHtml(thesisText)}</p>
             </div>`
           : ''
       }
@@ -567,24 +418,51 @@ export function buildA4ArchivalMonographHtml(
       ${
         mirrorSpecimen
           ? `<div class="a4-card-soft">
-              <div class="a4-kicker-dark">OBSIDIAN MIRROR SPECIMEN</div>
-              <div class="a4-card-elevated" style="margin-top: 8px;">
+              <div class="a4-kicker-emerald">MIRROR / REFLECTION SYNTHESIS</div>
+              <div class="a4-card-elevated" style="margin-top: 10px;">
                 <h3 class="a4-section-heading">${escapeExportHtml(
-                  mirrorSpecimen.motifTitle || mirrorSpecimen.title
+                  toEditorialTitleCase(
+                    sanitizeEditorialCopy(mirrorSpecimen.motifTitle || mirrorSpecimen.title || 'Reflective Study')
+                  )
                 )}</h3>
                 <p class="a4-oracle-body">&ldquo;${escapeExportHtml(
-                  mirrorSpecimen.reflectiveInterpretation
+                  normalizeEditorialSentenceCase(
+                    sanitizeEditorialCopy(mirrorSpecimen.reflectiveInterpretation || '')
+                  )
                 )}&rdquo;</p>
+              </div>
+            </div>`
+          : conclusionPlate?.centralQuestionRevisited
+          ? `<div class="a4-card-soft">
+              <div class="a4-kicker-emerald">MIRROR / REFLECTION SYNTHESIS</div>
+              <div class="a4-card-elevated" style="margin-top: 10px;">
+                <p class="a4-oracle-body">${escapeExportHtml(
+                  normalizeEditorialSentenceCase(
+                    sanitizeEditorialCopy(conclusionPlate.centralQuestionRevisited)
+                  )
+                )}</p>
               </div>
             </div>`
           : ''
       }
 
+      ${renderArchivalFooter(spec.pageNumber, totalLogicalPages)}
+    </section>`;
+        }
+
+        if (spec.kind === 'celestial_biosemiotic') {
+          return `
+    <section class="a4-sheet" data-page-kind="celestial_biosemiotic">
+      <header class="a4-static-header">
+        <div class="a4-kicker-emerald">PAGE ${String(spec.pageNumber).padStart(2, '0')} // INTELLIGENCE CORRESPONDENCE</div>
+        <h2 class="a4-section-title">${escapeExportHtml(spec.title)}</h2>
+      </header>
+
       ${
         showCelestial && celestial
           ? `<div class="a4-celestial-card">
               <div class="a4-celestial-head">
-                <span class="a4-kicker-blue">&#9734; CELESTIAL CALIBRATION</span>
+                <span class="a4-kicker-crimson">&#9734; CELESTIAL CALIBRATION</span>
                 <span class="a4-celestial-badge">${escapeExportHtml(
                   [celestial.sunSign, celestial.moonSign, celestial.risingSign]
                     .filter(Boolean)
@@ -593,169 +471,420 @@ export function buildA4ArchivalMonographHtml(
               </div>
               ${
                 celestial.calculatedDataSummary
-                  ? `<div class="a4-celestial-sub">${escapeExportHtml(celestial.calculatedDataSummary)}</div>`
+                  ? `<div class="a4-celestial-sub">${escapeExportHtml(
+                      sanitizeEditorialCopy(celestial.calculatedDataSummary)
+                    )}</div>`
                   : ''
               }
               <p class="a4-celestial-copy">&ldquo;${escapeExportHtml(
-                celestial.scryThemeCrossover || celestial.temperamentSummary || ''
+                normalizeEditorialSentenceCase(
+                  sanitizeEditorialCopy(
+                    celestial.scryThemeCrossover || celestial.temperamentSummary || ''
+                  )
+                )
               )}&rdquo;</p>
+              ${
+                celestial.dominantElement || celestial.materialAffinity?.length
+                  ? `<div class="a4-audit-row">ELEMENT: ${escapeExportHtml(
+                      celestial.dominantElement || 'BALANCED'
+                    )}${
+                      celestial.materialAffinity?.length
+                        ? ` &middot; AFFINITY: ${escapeExportHtml(celestial.materialAffinity.join(', '))}`
+                        : ''
+                    }</div>`
+                  : ''
+              }
             </div>`
           : ''
       }
 
-      ${renderPageFooter()}
-    </section>`
-      : '';
-
-  const closingPageHtml =
-    !isSinglePlateMode && hasClosingSheet
-      ? `
-    <section class="a4-sheet">
       ${
-        conclusionPlate
+        biosemiotics
           ? `<div class="a4-card-soft">
-              <div class="a4-kicker-emerald">CONCLUSION PLATE // EDITORIAL SYNTHESIS</div>
-              <div class="a4-card-elevated">
-                <h2 class="a4-section-heading">${escapeExportHtml(
-                  toEditorialTitleCase(conclusionPlate.title)
-                )}</h2>
+              <div class="a4-kicker-emerald">BIOSEMIOTIC &amp; SENSORY CORRESPONDENCE</div>
+              <div class="a4-card-elevated" style="margin-top: 12px;">
+                <h3 class="a4-section-heading">${escapeExportHtml(
+                  sanitizeEditorialCopy(
+                    biosemiotics.organismAnalogy ||
+                      biosemiotics.concept ||
+                      biosemiotics.title ||
+                      'Biosemiotic Sign Translation'
+                  )
+                )}</h3>
+                ${
+                  biosemiotics.morphologicalPrinciple
+                    ? `<div class="a4-phase-label">MORPHOLOGY: ${escapeExportHtml(
+                        sanitizeEditorialCopy(biosemiotics.morphologicalPrinciple)
+                      )}</div>`
+                    : ''
+                }
                 <p class="a4-oracle-body">${escapeExportHtml(
-                  conclusionPlate.centralQuestionRevisited
+                  sanitizeEditorialCopy(
+                    [
+                      biosemiotics.signClassification,
+                      biosemiotics.biologicalDefinition,
+                      biosemiotics.editorialTranslation || biosemiotics.creativeApplication,
+                    ]
+                      .filter(Boolean)
+                      .join(' — ')
+                  )
                 )}</p>
-                ${
-                  conclusionPlate.keyDiscoveries && conclusionPlate.keyDiscoveries.length > 0
-                    ? `<ol class="a4-touchpoint-list" style="margin-top: 12px;">
-                        ${conclusionPlate.keyDiscoveries
-                          .slice(0, 4)
-                          .map(
-                            (disc, i) => `
-                          <li>
-                            <span class="a4-num">0${i + 1}</span>
-                            <span>${escapeExportHtml(disc)}</span>
-                          </li>`
-                          )
-                          .join('')}
-                      </ol>`
-                    : ''
-                }
-                ${
-                  conclusionPlate.finalEditorialObservation
-                    ? `<div class="a4-audit-row">&ldquo;${escapeExportHtml(
-                        normalizeEditorialSentenceCase(conclusionPlate.finalEditorialObservation)
-                      )}&rdquo;</div>`
-                    : ''
-                }
               </div>
             </div>`
           : ''
       }
 
-      ${
-        provocation
-          ? `<div class="a4-provocation-block">
-              <div class="a4-kicker-emerald">&#10022; MIMI&rsquo;S PROVOCATION</div>
-              <p class="a4-provocation-quote">&ldquo;${escapeExportHtml(
-                normalizeEditorialSentenceCase(provocation)
-              )}&rdquo;</p>
-            </div>`
-          : ''
-      }
+      ${renderArchivalFooter(spec.pageNumber, totalLogicalPages)}
+    </section>`;
+        }
 
-      ${
-        structuralConclusion
-          ? `<div class="a4-output-spec">
-              <div class="a4-phase-label">STRUCTURAL CONCLUSION</div>
-              <p class="a4-phase-copy">${escapeExportHtml(
-                normalizeEditorialSentenceCase(structuralConclusion)
-              )}</p>
-            </div>`
-          : ''
-      }
+        if (spec.kind === 'visual_plate') {
+          const pIdx = spec.plateIndex ?? 0;
+          const plate = platesToRender[pIdx];
+          const plateNumStr = String(pIdx + 1).padStart(2, '0');
+          const totalPlateStr = String(platesToRender.length).padStart(2, '0');
+          const plateHeadline = escapeExportHtml(
+            toEditorialTitleCase(sanitizeEditorialCopy(plate?.headline || `Plate ${plateNumStr}`))
+          );
+          const plateSubhead = escapeExportHtml(
+            sanitizeEditorialCopy(plate?.subhead || plate?.plateCode || `PLATE_${plateNumStr}`)
+          );
 
-      ${
-        seedPrompt
-          ? `<div class="a4-debris-card">
-              <div class="a4-debris-kicker">SEED_TRACE // DEBRIS ANCHOR</div>
-              <blockquote class="a4-debris-text">&ldquo;${escapeExportHtml(
-                seedPrompt
-              )}&rdquo;</blockquote>
-            </div>`
-          : ''
-      }
+          return `
+    <section class="a4-sheet a4-visual-plate-sheet" data-page-kind="visual_plate">
+      <header class="a4-static-header">
+        <div class="a4-plate-tag-row">
+          <span class="a4-plate-code">PLATE_${plateNumStr} // VISUAL SPECIMEN (${plateNumStr} OF ${totalPlateStr})</span>
+          <span class="a4-plate-sub">${plateSubhead}</span>
+        </div>
+      </header>
 
-      ${
-        referenceLedger.length > 0 || intel || blueprint || docSources.length > 0
-          ? `<div class="a4-ledger-box">
-              <div class="a4-phase-label">Editorial Blueprint &amp; Epistemic Ledger</div>
+      <div class="a4-fullbleed-stage">
+        ${
+          plate?.imageUrl
+            ? `<figure class="a4-fullbleed-figure">
+                <img src="${escapeExportHtml(plate.imageUrl)}" alt="${plateHeadline}" />
+                <figcaption class="a4-plate-caption">FIG. ${plateNumStr} &mdash; ${plateHeadline}</figcaption>
+              </figure>`
+            : `<div class="a4-plate-placeholder">
+                <span class="a4-plate-code">PLATE_${plateNumStr}</span>
+                <p class="a4-plate-headline">${plateHeadline}</p>
+              </div>`
+        }
+      </div>
+
+      ${renderArchivalFooter(spec.pageNumber, totalLogicalPages)}
+    </section>`;
+        }
+
+        if (spec.kind === 'plate_commentary') {
+          const pIdx = spec.plateIndex ?? 0;
+          const plate = platesToRender[pIdx];
+          const plateNumStr = String(pIdx + 1).padStart(2, '0');
+          const totalPlateStr = String(platesToRender.length).padStart(2, '0');
+          const plateHeadline = escapeExportHtml(
+            toEditorialTitleCase(sanitizeEditorialCopy(plate?.headline || `Plate ${plateNumStr}`))
+          );
+          const plateSubhead = escapeExportHtml(
+            sanitizeEditorialCopy(plate?.subhead || plate?.plateCode || `PLATE_${plateNumStr}`)
+          );
+          const plateBody = escapeExportHtml(
+            normalizeEditorialSentenceCase(sanitizeEditorialCopy(plate?.bodyCopy || ''))
+          );
+
+          return `
+    <section class="a4-sheet a4-commentary-sheet" data-page-kind="plate_commentary">
+      <header class="a4-static-header">
+        <div class="a4-plate-tag-row">
+          <span class="a4-plate-code">PLATE_${plateNumStr} // EDITORIAL COMMENTARY (${plateNumStr} OF ${totalPlateStr})</span>
+          <span class="a4-plate-sub">${plateSubhead}</span>
+        </div>
+        <h2 class="a4-plate-headline">${plateHeadline}</h2>
+      </header>
+
+      <div class="a4-plate-commentary a4-commentary-expanded">
+        <p>${plateBody}</p>
+      </div>
+
+      ${renderArchivalFooter(spec.pageNumber, totalLogicalPages)}
+    </section>`;
+        }
+
+        if (spec.kind === 'semiotic_touchpoints') {
+          const items: Array<{ num: string; label: string; title: string; detail: string }> = [];
+          if (semiotic?.object) {
+            items.push({
+              num: '01',
+              label: 'OBJECT OF INTEREST',
+              title: sanitizeEditorialCopy(semiotic.object.title || 'Archival Object'),
+              detail: sanitizeEditorialCopy(semiotic.object.description || ''),
+            });
+          }
+          if (semiotic?.lexicon) {
+            items.push({
+              num: '02',
+              label: `LEXICON (${semiotic.lexicon.partOfSpeech || 'TERM'})`,
+              title: sanitizeEditorialCopy(semiotic.lexicon.term || 'Key Term'),
+              detail: sanitizeEditorialCopy(semiotic.lexicon.definition || ''),
+            });
+          }
+          if (semiotic?.inquiry) {
+            items.push({
+              num: '03',
+              label: 'RELATIVE INQUIRY',
+              title: sanitizeEditorialCopy(semiotic.inquiry.fieldOrTopic || 'Research Thread'),
+              detail: sanitizeEditorialCopy(semiotic.inquiry.guidingQuestion || ''),
+            });
+          }
+          const discoveries = conclusionPlate?.keyDiscoveries || [];
+          discoveries.forEach((disc, i) => {
+            items.push({
+              num: String(items.length + 1).padStart(2, '0'),
+              label: `SEMIOTIC SIGNAL 0${i + 1}`,
+              title: `Observation ${i + 1}`,
+              detail: sanitizeEditorialCopy(disc),
+            });
+          });
+          if (items.length === 0) {
+            items.push({
+              num: '01',
+              label: 'CORE THESIS',
+              title: titleText,
+              detail: thesisText || oracularText,
+            });
+          }
+
+          return `
+    <section class="a4-sheet" data-page-kind="semiotic_touchpoints">
+      <header class="a4-static-header">
+        <div class="a4-kicker-emerald">PAGE ${String(spec.pageNumber).padStart(2, '0')} // FULL INDEX</div>
+        <h2 class="a4-section-title">Refined Semiotic Touchpoints</h2>
+      </header>
+
+      <div class="a4-semiotic-card">
+        <ol class="a4-touchpoint-list">
+          ${items
+            .map(
+              (item) => `
+          <li class="a4-touchpoint-item">
+            <span class="a4-num">${item.num}</span>
+            <div class="a4-touchpoint-body">
+              <div class="a4-phase-label">${escapeExportHtml(item.label)}</div>
+              <strong class="a4-touchpoint-title">${escapeExportHtml(item.title)}</strong>
               ${
-                blueprint
-                  ? `<p class="a4-ledger-note"><strong>Register (${blueprint.actCount} Acts):</strong> ${escapeExportHtml(
-                      blueprint.editorialRegister
-                    )}</p>`
+                item.detail
+                  ? `<p class="a4-touchpoint-copy">${escapeExportHtml(item.detail)}</p>`
                   : ''
               }
+            </div>
+          </li>`
+            )
+            .join('')}
+        </ol>
+      </div>
+
+      ${renderArchivalFooter(spec.pageNumber, totalLogicalPages)}
+    </section>`;
+        }
+
+        if (spec.kind === 'triplicate_and_spec') {
+          const phases = [
+            {
+              code: 'PHASE_01 // INCITING DEBRIS',
+              detail:
+                sanitizeEditorialCopy(screenwrite?.sceneHeading) ||
+                sanitizeEditorialCopy(debrisPayload.rawInput).slice(0, 180) ||
+                'Initial sensory impulse captured.',
+            },
+            {
+              code: 'PHASE_02 // STRUCTURAL PIVOT',
+              detail:
+                sanitizeEditorialCopy(screenwrite?.action) ||
+                sanitizeEditorialCopy(thesisText).slice(0, 200) ||
+                'Reframing visual tension into archival cadence.',
+            },
+            {
+              code: 'PHASE_03 // ATMOSPHERE & CONTINUITY',
+              detail:
+                sanitizeEditorialCopy(screenwrite?.sensoryAtmosphere) ||
+                `${platesToRender.length} archival plates sequenced with editorial restraint.`,
+            },
+            {
+              code: 'FINISHED_FORM // ARCHIVAL MONOGRAPH',
+              detail: `${titleText} — ${platesToRender.length} plates compiled for print and digital circulation.`,
+            },
+          ];
+
+          return `
+    <section class="a4-sheet" data-page-kind="triplicate_and_spec">
+      <header class="a4-static-header">
+        <div class="a4-kicker-emerald">PAGE ${String(spec.pageNumber).padStart(2, '0')} // CARRY FORWARD &amp; PRODUCTION SPEC</div>
+        <h2 class="a4-section-title">Triplicate Slip &amp; Production Spec</h2>
+      </header>
+
+      <div class="a4-triplicate-stack">
+        <div class="a4-slip a4-slip-yellow">
+          <div class="a4-slip-kicker">01 // OBJECT OF INTEREST &mdash; THE EDIT / WARDROBE</div>
+          <div class="a4-slip-title">${escapeExportHtml(
+            sanitizeEditorialCopy(semiotic?.object?.title || 'Curated Archive Specimen')
+          )}</div>
+          <p class="a4-slip-copy">${escapeExportHtml(
+            sanitizeEditorialCopy(
+              semiotic?.object?.description ||
+                semiotic?.object?.provenanceOrPrice ||
+                'Material anchor carried forward into The Edit & Wardrobe.'
+            )
+          )}</p>
+        </div>
+
+        <div class="a4-slip a4-slip-pink">
+          <div class="a4-slip-kicker">02 // LEXICON ADDITION</div>
+          <div class="a4-slip-title">${escapeExportHtml(
+            sanitizeEditorialCopy(semiotic?.lexicon?.term || 'Editorial Concept')
+          )}</div>
+          <p class="a4-slip-copy">${escapeExportHtml(
+            sanitizeEditorialCopy(
+              semiotic?.lexicon?.definition ||
+                'Key conceptual term archived for ongoing lexicon cross-reference.'
+            )
+          )}</p>
+        </div>
+
+        <div class="a4-slip a4-slip-white">
+          <div class="a4-slip-kicker">03 // RELATIVE INQUIRY</div>
+          <div class="a4-slip-title">${escapeExportHtml(
+            sanitizeEditorialCopy(semiotic?.inquiry?.fieldOrTopic || 'Scry Research Vector')
+          )}</div>
+          <p class="a4-slip-copy">${escapeExportHtml(
+            sanitizeEditorialCopy(
+              semiotic?.inquiry?.guidingQuestion ||
+                'Core research thread queued for exploration in Scry.'
+            )
+          )}</p>
+        </div>
+      </div>
+
+      <div class="a4-production-spec">
+        <div class="a4-kicker-dark" style="margin-bottom: 12px;">PRODUCTION SPEC // PHASE_01 &mdash; FINISHED_FORM</div>
+        <div class="a4-phase-stack">
+          ${phases
+            .map(
+              (ph) => `
+          <div class="a4-phase-block">
+            <div class="a4-phase-label">${escapeExportHtml(ph.code)}</div>
+            <p class="a4-phase-copy">${escapeExportHtml(ph.detail)}</p>
+          </div>`
+            )
+            .join('')}
+        </div>
+      </div>
+
+      ${renderArchivalFooter(spec.pageNumber, totalLogicalPages)}
+    </section>`;
+        }
+
+        if (spec.kind === 'raw_debris') {
+          return `
+    <section class="a4-sheet" data-page-kind="raw_debris">
+      <header class="a4-static-header">
+        <div class="a4-kicker-emerald">PAGE ${String(spec.pageNumber).padStart(2, '0')} // SOURCE TRANSCRIPT &amp; DIRECTIVES</div>
+        <h2 class="a4-section-title">(( )) RAW DEBRIS (THE IMPULSE)</h2>
+      </header>
+
+      <div class="a4-debris-card">
+        <div class="a4-debris-kicker">RAW DEBRIS // USER INPUT &middot; ${escapeExportHtml(debrisPayload.rawLogId)}</div>
+        <blockquote class="a4-debris-text">&ldquo;${escapeExportHtml(
+          debrisPayload.rawInput
+        )}&rdquo;</blockquote>
+      </div>
+
+      <div class="a4-directives-panel">
+        <div class="a4-phase-label">EDITORIAL DIRECTIVES</div>
+        <div class="a4-directive-badges">
+          ${debrisPayload.directives
+            .map(
+              (d) =>
+                `<span class="a4-directive-badge"><strong>${escapeExportHtml(d.key)}:</strong> ${escapeExportHtml(
+                  d.value
+                )}</span>`
+            )
+            .join('')}
+        </div>
+      </div>
+
+      ${
+        docSources.length > 0 || referenceLedger.length > 0 || debrisPayload.provenanceNote
+          ? `<div class="a4-ledger-box">
+              <div class="a4-phase-label">CONSOLIDATED COLOPHON &amp; PROVENANCE</div>
               ${
-                intel?.clusters && intel.clusters.length > 0
-                  ? `<div style="margin-top: 6px;">
-                      <div class="a4-phase-label" style="margin-bottom: 3px;">CLUSTER RELATIONSHIPS</div>
-                      <ul class="a4-ledger-list">${intel.clusters
-                        .slice(0, 4)
-                        .map((cl) => {
-                          const label = cl.name || (cl as any).clusterName || cl.clusterId;
-                          const summary =
-                            cl.subtitle ||
-                            cl.definition ||
-                            (cl as any).editorialTakeaway ||
-                            '';
-                          return `<li><strong>${escapeExportHtml(label)}${
-                            summary ? ':' : ''
-                          }</strong> ${escapeExportHtml(summary)}</li>`;
-                        })
-                        .join('')}</ul>
-                    </div>`
+                debrisPayload.provenanceNote
+                  ? `<p class="a4-ledger-note">${escapeExportHtml(debrisPayload.provenanceNote)}</p>`
                   : ''
               }
               ${
                 docSources.length > 0
-                  ? `<div style="margin-top: 6px;">
-                      <div class="a4-phase-label" style="margin-bottom: 3px;">DOCUMENTARY SOURCE PROVENANCE</div>
-                      <ul class="a4-ledger-list">${docSources
-                        .slice(0, 5)
-                        .map(
-                          (s) =>
-                            `<li>[${escapeExportHtml(s.sourceId)}] ${escapeExportHtml(
-                              s.title
-                            )}${s.uri ? ` (${escapeExportHtml(s.uri)})` : ''}</li>`
-                        )
-                        .join('')}</ul>
-                    </div>`
+                  ? `<ul class="a4-ledger-list">${docSources
+                      .slice(0, 6)
+                      .map(
+                        (s) =>
+                          `<li>[${escapeExportHtml(s.sourceId)}] ${escapeExportHtml(s.title)}${
+                            s.uri ? ` (${escapeExportHtml(s.uri)})` : ''
+                          }</li>`
+                      )
+                      .join('')}</ul>`
                   : referenceLedger.length > 0
-                  ? `<div style="margin-top: 6px;">
-                      <div class="a4-phase-label" style="margin-bottom: 3px;">REFERENCE LEDGER</div>
-                      <ul class="a4-ledger-list">${referenceLedger
-                        .slice(0, 4)
-                        .map(
-                          (r) =>
-                            `<li>[${escapeExportHtml(r.domain || 'REF')}] ${escapeExportHtml(
-                              r.title
-                            )}${r.uri ? ` (${escapeExportHtml(r.uri)})` : ''}</li>`
-                        )
-                        .join('')}</ul>
-                    </div>`
+                  ? `<ul class="a4-ledger-list">${referenceLedger
+                      .slice(0, 6)
+                      .map(
+                        (r) =>
+                          `<li>[${escapeExportHtml(r.domain || 'REF')}] ${escapeExportHtml(r.title)}${
+                            r.uri ? ` (${escapeExportHtml(r.uri)})` : ''
+                          }</li>`
+                      )
+                      .join('')}</ul>`
                   : ''
               }
             </div>`
           : ''
       }
 
-      ${renderPageFooter()}
-    </section>`
-      : '';
+      ${renderArchivalFooter(spec.pageNumber, totalLogicalPages)}
+    </section>`;
+        }
+
+        // Final Page: MIMI'S PROVOCATION centered
+        return `
+    <section class="a4-sheet a4-provocation-sheet" data-page-kind="provocation">
+      <div class="a4-provocation-center">
+        <div class="a4-kicker-emerald" style="justify-content: center;">&#10022; MIMI&rsquo;S PROVOCATION</div>
+        <blockquote class="a4-provocation-quote">&ldquo;${escapeExportHtml(
+          normalizeEditorialSentenceCase(provocation)
+        )}&rdquo;</blockquote>
+        ${
+          structuralConclusion
+            ? `<p class="a4-closing-conclusion">${escapeExportHtml(
+                normalizeEditorialSentenceCase(structuralConclusion)
+              )}</p>`
+            : ''
+        }
+        <div class="a4-colophon-imprint">
+          MIMI::YOU ARCHIVAL PRESS &middot; ${titleEsc} &middot; ${provenanceCode}${
+            includeProtectedImprint ? ' &middot; PROTECTED ARCHIVAL IMPRINT' : ''
+          }
+        </div>
+      </div>
+
+      ${renderArchivalFooter(spec.pageNumber, totalLogicalPages)}
+    </section>`;
+      })
+      .join('\n');
+  }
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="mimi-archival-imprint" content="${includeProtectedImprint ? 'protected' : 'standard'}" />
   <title>${titleEsc} — Mimi::you A4 Archival Monograph</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -763,7 +892,7 @@ export function buildA4ArchivalMonographHtml(
   <style>
     @page {
       size: ${printPageSizeCss};
-      margin: 14mm 16mm;
+      margin: 18mm;
     }
     *, *::before, *::after {
       box-sizing: border-box;
@@ -781,16 +910,16 @@ export function buildA4ArchivalMonographHtml(
     }
     .a4-sheet {
       position: relative;
-      overflow: hidden;
       width: 100%;
       max-width: ${printSheetMaxWidth};
+      min-height: 1040px;
       margin: 24px auto;
-      padding: ${printSheetPadding};
+      padding: 44px 48px 34px 48px;
       background: #FFFFFF;
       border: 1px solid #EAE6DF;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 20px;
       font-family: ${printBodyFont};
       line-height: ${printLineHeight};
       break-inside: avoid;
@@ -798,66 +927,31 @@ export function buildA4ArchivalMonographHtml(
       break-after: page;
       page-break-after: always;
     }
-    .a4-watermark-layer {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      user-select: none;
-      z-index: 20;
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .a4-watermark-grid {
-      position: absolute;
-      inset: -25%;
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      align-items: center;
-      justify-items: center;
-      gap: 110px 72px;
-      transform: rotate(-28deg);
-    }
-    .a4-watermark-mark {
-      font-family: 'Cormorant Garamond', Georgia, serif;
-      font-style: italic;
-      font-weight: 500;
-      font-size: 46px;
-      letter-spacing: 0.08em;
-      color: rgba(20, 20, 19, 0.075);
-      text-shadow: 0 0 1px rgba(255, 255, 255, 0.35);
-      white-space: nowrap;
-    }
-    .a4-watermark-stamp {
-      position: absolute;
-      right: 16px;
-      bottom: 42px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 8px;
-      letter-spacing: 0.2em;
-      text-transform: uppercase;
-      color: rgba(13, 122, 83, 0.45);
-    }
     .a4-sheet:last-of-type {
       break-after: auto;
       page-break-after: auto;
+    }
+    .a4-static-header {
+      position: static;
+      display: block;
+      margin: 0 0 24px 0;
     }
     @media print {
       html, body {
         background: #FFFFFF !important;
       }
-      button, nav, .no-print {
+      button, nav, .no-print,
+      [data-testid^="visualizer-edit-plate"],
+      [data-testid="reader-floating-action-pill"] {
         display: none !important;
       }
       .a4-sheet {
         max-width: none;
         width: 100%;
-        min-height: auto;
+        min-height: 256mm;
         margin: 0;
-        padding: ${presentationTokens.spacing.printPaddingMm};
+        padding: 0;
         border: none;
-        justify-content: space-between;
       }
     }
     .a4-eyebrow-row {
@@ -866,9 +960,10 @@ export function buildA4ArchivalMonographHtml(
       gap: 12px;
       font-family: 'JetBrains Mono', monospace;
       font-size: 9px;
-      letter-spacing: 0.24em;
+      letter-spacing: 0.22em;
       text-transform: uppercase;
       color: #78746D;
+      margin-bottom: 16px;
     }
     .a4-eyebrow-rule {
       flex: 1;
@@ -880,7 +975,7 @@ export function buildA4ArchivalMonographHtml(
       font-family: ${printHeadingFont};
       font-style: italic;
       font-weight: 400;
-      font-size: 40px;
+      font-size: 46px;
       line-height: 1.06;
       letter-spacing: -0.01em;
       text-transform: uppercase;
@@ -888,11 +983,28 @@ export function buildA4ArchivalMonographHtml(
       color: #141413;
       overflow-wrap: break-word;
     }
+    .a4-cover-subline {
+      margin-top: 12px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #6E6A63;
+      text-align: ${printTitleAlign};
+    }
+    .a4-cover-pullquote {
+      margin: 0;
+      padding: 14px 0 14px 20px;
+      border-left: 2px solid #141413;
+      font-style: italic;
+      font-size: 20px;
+      line-height: 1.5;
+      color: #262523;
+    }
     .a4-strategic-box {
       border-left: 3px solid #109E6C;
       background: #F6FAF8;
       padding: 18px 22px;
-      border-radius: 0 12px 12px 0;
     }
     .a4-kicker-emerald {
       display: flex;
@@ -906,6 +1018,14 @@ export function buildA4ArchivalMonographHtml(
       color: #0D7A53;
       margin-bottom: 10px;
     }
+    .a4-kicker-crimson {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: #991B1B;
+    }
     .a4-dot {
       width: 7px;
       height: 7px;
@@ -916,29 +1036,21 @@ export function buildA4ArchivalMonographHtml(
     .a4-italic-lead {
       margin: 0;
       font-style: italic;
-      font-size: 18px;
-      line-height: 1.55;
-      color: #262523;
-    }
-    .a4-mirror-quote {
-      margin: 0;
-      font-style: italic;
-      font-size: 15px;
+      font-size: 17px;
       line-height: 1.6;
-      color: #6E6A63;
+      color: #262523;
     }
     .a4-cover-frame {
       margin: 0;
       width: 100%;
-      max-height: ${printCoverHeight + 24}px;
       overflow: hidden;
-      border-radius: 12px;
       border: 1px solid #E5E0D8;
       background: #FAF8F5;
+      break-inside: avoid;
     }
     .a4-cover-frame img {
       width: 100%;
-      height: ${printCoverHeight}px;
+      max-height: 360px;
       object-fit: cover;
       display: block;
     }
@@ -946,7 +1058,7 @@ export function buildA4ArchivalMonographHtml(
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 14px;
-      padding-top: 12px;
+      padding-top: 14px;
       border-top: 1px solid #E5E0D8;
     }
     .a4-tombstone-label {
@@ -967,23 +1079,32 @@ export function buildA4ArchivalMonographHtml(
     .a4-card-soft {
       background: #FAF8F5;
       border: 1px solid #EAE6DF;
-      border-radius: 16px;
-      padding: 20px;
+      padding: 22px;
+      break-inside: avoid;
     }
     .a4-card-elevated {
       background: #FFFFFF;
       border: 1px solid #EAE6DF;
-      border-radius: 12px;
       padding: 20px;
     }
-    .a4-oracle-head {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 16px;
+    .a4-verdict-quote {
+      margin: 0;
+      font-style: italic;
+      font-size: 24px;
+      line-height: 1.45;
+      color: #141413;
+    }
+    .a4-editorial-essay {
+      padding: 6px 0;
+    }
+    .a4-body-prose {
+      margin: 0;
+      font-size: 17px;
+      line-height: 1.72;
+      color: #262523;
     }
     .a4-section-heading {
-      margin: 0 0 8px 0;
+      margin: 0 0 10px 0;
       font-style: italic;
       font-weight: 400;
       font-size: 24px;
@@ -992,15 +1113,9 @@ export function buildA4ArchivalMonographHtml(
     .a4-oracle-body {
       margin: 0;
       font-style: italic;
-      font-size: 15px;
-      line-height: 1.55;
+      font-size: 16px;
+      line-height: 1.62;
       color: #3A3835;
-    }
-    .a4-emblem {
-      font-size: 26px;
-      color: #D8D3CA;
-      line-height: 1;
-      flex-shrink: 0;
     }
     .a4-audit-row {
       margin-top: 14px;
@@ -1008,107 +1123,99 @@ export function buildA4ArchivalMonographHtml(
       border-top: 1px solid #EFECE6;
       font-family: 'JetBrains Mono', monospace;
       font-size: 8.5px;
-      letter-spacing: 0.2em;
+      letter-spacing: 0.18em;
       text-transform: uppercase;
       color: #78746D;
     }
     .a4-celestial-card {
-      border: 1px solid #D9E4F7;
-      background: #F7FAFF;
-      border-radius: 16px;
-      padding: 18px 20px;
+      border: 1px solid #E5D5D5;
+      background: #FCF9F9;
+      padding: 22px;
+      break-inside: avoid;
     }
     .a4-celestial-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
-      margin-bottom: 6px;
-    }
-    .a4-kicker-blue {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9px;
-      font-weight: 600;
-      letter-spacing: 0.2em;
-      text-transform: uppercase;
-      color: #2563EB;
+      margin-bottom: 10px;
     }
     .a4-celestial-badge {
       font-family: 'JetBrains Mono', monospace;
       font-size: 8.5px;
       letter-spacing: 0.14em;
       text-transform: uppercase;
-      color: #1E40AF;
-      background: #E8F0FE;
-      padding: 3px 8px;
-      border-radius: 999px;
+      color: #7F1D1D;
+      background: #FEE2E2;
+      padding: 3px 9px;
     }
     .a4-celestial-sub {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 8.5px;
+      font-size: 9px;
       letter-spacing: 0.16em;
       text-transform: uppercase;
-      color: #3B82F6;
-      margin-bottom: 8px;
+      color: #6E6A63;
+      margin-bottom: 10px;
     }
     .a4-celestial-copy {
       margin: 0;
       font-style: italic;
-      font-size: 15px;
-      line-height: 1.55;
+      font-size: 16px;
+      line-height: 1.6;
       color: #262523;
     }
-    .a4-semiotic-card {
-      border: 1px solid #C8EBDD;
-      background: #F4FBF8;
-      border-radius: 14px;
-      padding: 18px 20px;
+    .a4-fullbleed-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 0;
     }
-    .a4-touchpoint-list {
-      list-style: none;
+    .a4-fullbleed-figure {
       margin: 0;
-      padding: 0;
+      width: 100%;
+      break-inside: avoid;
+    }
+    .a4-fullbleed-figure img {
+      width: 100%;
+      max-height: 760px;
+      object-fit: cover;
+      display: block;
+      border: 1px solid #E5E0D8;
+    }
+    .a4-plate-caption {
+      margin-top: 12px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 8.5px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #6E6A63;
+      text-align: right;
+    }
+    .a4-plate-placeholder {
+      width: 100%;
+      min-height: 460px;
+      border: 1px dashed #D8D3CA;
+      background: #FAF8F5;
       display: flex;
       flex-direction: column;
-      gap: 10px;
-    }
-    .a4-touchpoint-list li {
-      display: flex;
-      align-items: baseline;
+      align-items: center;
+      justify-content: center;
       gap: 12px;
-      font-style: italic;
-      font-size: 15px;
-      line-height: 1.45;
-      color: #262523;
-    }
-    .a4-num {
-      font-family: 'JetBrains Mono', monospace;
-      font-style: normal;
-      font-size: 9.5px;
-      font-weight: 600;
-      color: #0D7A53;
-      flex-shrink: 0;
-    }
-    .a4-plate-sheet {
-      background: #FAF8F5;
+      padding: 36px;
+      text-align: center;
     }
     .a4-plate-figure {
       margin: 0;
       width: 100%;
-      background: #FFFFFF;
-      padding: 10px;
       border: 1px solid #E5E0D8;
-      border-radius: 10px;
+      break-inside: avoid;
     }
     .a4-plate-figure img {
       width: 100%;
-      max-height: 410px;
+      max-height: 420px;
       object-fit: cover;
-      border-radius: 6px;
       display: block;
-    }
-    .a4-plate-header {
-      padding-top: 4px;
     }
     .a4-plate-tag-row {
       display: flex;
@@ -1116,8 +1223,8 @@ export function buildA4ArchivalMonographHtml(
       justify-content: space-between;
       gap: 12px;
       border-bottom: 1px solid #E5E0D8;
-      padding-bottom: 8px;
-      margin-bottom: 10px;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
       font-family: 'JetBrains Mono', monospace;
       font-size: 9px;
       letter-spacing: 0.2em;
@@ -1134,48 +1241,129 @@ export function buildA4ArchivalMonographHtml(
       margin: 0;
       font-style: italic;
       font-weight: 400;
-      font-size: 30px;
-      line-height: 1.12;
-      text-transform: uppercase;
+      font-size: 34px;
+      line-height: 1.14;
       color: #141413;
       overflow-wrap: break-word;
     }
-    .a4-epistemic-line {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9.5px;
-      color: #0D7A53;
-      line-height: 1.45;
-    }
     .a4-plate-commentary {
       border-left: 2px solid #D8D3CA;
-      padding-left: 16px;
+      padding-left: 20px;
+    }
+    .a4-commentary-expanded {
+      padding-top: 8px;
+      padding-bottom: 8px;
     }
     .a4-plate-commentary p {
       margin: 0;
-      font-style: italic;
-      font-size: 16.5px;
-      line-height: 1.62;
-      color: #2B2A28;
+      font-size: 18px;
+      line-height: 1.78;
+      color: #262523;
     }
-    .a4-plate-citations {
+    .a4-semiotic-card {
+      border: 1px solid #E5E0D8;
+      background: #FAF8F5;
+      padding: 22px 24px;
+    }
+    .a4-touchpoint-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
       display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
+      flex-direction: column;
+      gap: 18px;
     }
-    .a4-citation-item {
+    .a4-touchpoint-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #EAE6DF;
+      break-inside: avoid;
+    }
+    .a4-touchpoint-item:last-child {
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+    .a4-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      color: #0D7A53;
+      flex-shrink: 0;
+      padding-top: 2px;
+    }
+    .a4-touchpoint-title {
+      display: block;
+      font-style: italic;
+      font-weight: 500;
+      font-size: 19px;
+      color: #141413;
+      margin-bottom: 4px;
+    }
+    .a4-touchpoint-copy {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.58;
+      color: #3A3835;
+    }
+    .a4-triplicate-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .a4-slip {
+      padding: 16px 20px;
+      border: 1px solid #E5E0D8;
+      break-inside: avoid;
+    }
+    .a4-slip-yellow {
+      background: #FEF9E7;
+      border-color: #E8D58E;
+    }
+    .a4-slip-pink {
+      background: #FDF2F4;
+      border-color: #EBC3CB;
+    }
+    .a4-slip-white {
+      background: #FFFFFF;
+      border-color: #D8D3CA;
+    }
+    .a4-slip-kicker {
       font-family: 'JetBrains Mono', monospace;
       font-size: 8.5px;
+      font-weight: 600;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
       color: #524E48;
-      background: #FFFFFF;
-      border: 1px solid #E5E0D8;
-      padding: 4px 8px;
-      border-radius: 6px;
+      margin-bottom: 6px;
+    }
+    .a4-slip-title {
+      font-style: italic;
+      font-size: 20px;
+      color: #141413;
+      margin-bottom: 4px;
+    }
+    .a4-slip-copy {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.55;
+      color: #3A3835;
+    }
+    .a4-production-spec {
+      border-top: 1px solid #141413;
+      padding-top: 16px;
+    }
+    .a4-phase-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }
     .a4-kicker-dark {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 9.5px;
+      font-size: 9px;
       font-weight: 600;
-      letter-spacing: 0.24em;
+      letter-spacing: 0.22em;
       text-transform: uppercase;
       color: #141413;
     }
@@ -1183,138 +1371,144 @@ export function buildA4ArchivalMonographHtml(
       margin: 0;
       font-style: italic;
       font-weight: 400;
-      font-size: 34px;
+      font-size: 32px;
+      line-height: 1.14;
       color: #141413;
     }
     .a4-phase-block {
-      border-top: 1px solid #E5E0D8;
-      padding-top: 14px;
+      border-top: 1px solid #EAE6DF;
+      padding-top: 10px;
+      break-inside: avoid;
     }
     .a4-phase-label {
       font-family: 'JetBrains Mono', monospace;
       font-size: 8.5px;
-      letter-spacing: 0.2em;
+      letter-spacing: 0.18em;
       text-transform: uppercase;
       color: #78746D;
-      margin-bottom: 6px;
-    }
-    .a4-phase-title {
-      margin: 0 0 6px 0;
-      font-style: italic;
-      font-weight: 400;
-      font-size: 22px;
-      color: #141413;
+      margin-bottom: 4px;
     }
     .a4-phase-copy {
-      margin: 0 0 6px 0;
-      font-style: italic;
-      font-size: 15px;
+      margin: 0;
+      font-size: 14.5px;
       line-height: 1.55;
-      color: #4A4742;
-    }
-    .a4-output-spec {
-      border: 1px solid #D8D3CA;
-      background: #FAF8F5;
-      border-radius: 18px;
-      padding: 20px 22px;
+      color: #3A3835;
     }
     .a4-debris-card {
-      border: 1px solid #EAE6DF;
+      border: 1px solid #D8D3CA;
       background: #FAF8F5;
-      border-radius: 18px;
-      padding: 22px 26px;
+      padding: 26px 28px;
+      break-inside: avoid;
     }
     .a4-debris-kicker {
-      text-align: center;
       font-family: 'JetBrains Mono', monospace;
       font-size: 9px;
-      letter-spacing: 0.24em;
+      letter-spacing: 0.22em;
       text-transform: uppercase;
       color: #78746D;
-      margin-bottom: 12px;
+      margin-bottom: 14px;
     }
     .a4-debris-text {
       margin: 0;
+      font-family: 'Cormorant Garamond', Georgia, serif;
       font-style: italic;
       font-size: 15.5px;
-      line-height: 1.6;
-      color: #3A3835;
+      line-height: 1.7;
+      color: #262523;
+      white-space: pre-wrap;
     }
-    .a4-provocation-block {
-      text-align: center;
-      padding: 18px 12px;
-      border-top: 1px solid #EAE6DF;
+    .a4-directives-panel {
+      padding-top: 8px;
     }
-    .a4-provocation-block .a4-kicker-emerald {
-      justify-content: center;
+    .a4-directive-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
     }
-    .a4-provocation-quote {
-      margin: 0;
-      font-style: italic;
-      font-size: 22px;
-      line-height: 1.45;
-      color: #141413;
+    .a4-directive-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      letter-spacing: 0.1em;
+      color: #262523;
+      background: #FAF8F5;
+      border: 1px solid #E5E0D8;
+      padding: 4px 10px;
     }
     .a4-ledger-box {
       border-top: 1px solid #EAE6DF;
-      padding-top: 12px;
+      padding-top: 14px;
       font-family: 'JetBrains Mono', monospace;
       font-size: 9px;
       color: #524E48;
     }
     .a4-ledger-note {
-      margin: 0 0 6px 0;
+      margin: 0 0 8px 0;
+      line-height: 1.55;
     }
     .a4-ledger-list {
       margin: 0;
       padding-left: 16px;
+      line-height: 1.6;
+    }
+    .a4-provocation-sheet {
+      justify-content: space-between;
+    }
+    .a4-provocation-center {
+      margin: auto 0;
+      text-align: center;
+      padding: 48px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+    }
+    .a4-provocation-quote {
+      margin: 0;
+      max-width: 560px;
+      font-style: italic;
+      font-size: 28px;
+      line-height: 1.42;
+      color: #141413;
+    }
+    .a4-closing-conclusion {
+      margin: 0;
+      max-width: 520px;
+      font-size: 16px;
+      line-height: 1.65;
+      color: #524E48;
+    }
+    .a4-colophon-imprint {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid #E5E0D8;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 8.5px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #78746D;
     }
     .a4-footer {
       margin-top: auto;
       padding-top: 12px;
-      border-top: 1px solid #EFECE6;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
+      border-top: 1px solid #E5E0D8;
+      text-align: center;
       font-family: 'JetBrains Mono', monospace;
-      font-size: 8.5px;
-      letter-spacing: 0.12em;
-      color: #78746D;
+      font-size: 8pt;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #6E6A63;
     }
-    .a4-footer-url {
-      overflow-wrap: anywhere;
-    }
-    .a4-footer-meta {
+    .a4-footer-line {
+      display: block;
       white-space: nowrap;
-    }
-    .a4-anchor-row {
-      padding-top: 8px;
-      border-top: 1px dashed #E5E0D8;
-    }
-    .a4-anchor-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 4px;
-    }
-    .a4-chip {
-      font-style: italic;
-      font-size: 11px;
-      color: #262523;
-      background: #FAF8F5;
-      border: 1px solid #E5E0D8;
-      padding: 2px 9px;
-      border-radius: 999px;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
   </style>
 </head>
-<body>
-  ${coverPageHtml}
-  ${screenwritePageHtml}
-  ${platesHtml}
-  ${currentStudiesPageHtml}
-  ${closingPageHtml}
+<body data-archival-imprint="${includeProtectedImprint ? 'protected' : 'standard'}">
+  ${pagesMarkup}
 </body>
 </html>`;
 }

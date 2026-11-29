@@ -742,11 +742,8 @@ const MainApp: React.FC = () => {
         onDismissLater={handleDismissFirstVisit}
         onOpenCalibration={() => {
           handleDismissFirstVisit();
-          setIsOnboardingOpen(true);
-        }}
-        onOpenHomeScreenCard={() => {
-          handleDismissFirstVisit();
-          setIsAddToHomeScreenOpen(true);
+          setViewMode('tailor');
+          setAppState(AppState.IDLE);
         }}
       />
       {isOnboardingOpen && <OnboardingModal onClose={() => setIsOnboardingOpen(false)} />}
@@ -1422,89 +1419,168 @@ const MainApp: React.FC = () => {
 
       {/* Institutional Sub-Footer (Hidden in Zen Mode & Focus Mode) */}
       {!(isZenMode || isFocusMode) && (
-      <div className="transition-all duration-500 ease-in-out opacity-100 translate-y-0 h-auto">
-        <footer className="px-4 sm:px-6 md:px-12 py-5 border-t border-nous-border/60 text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.18em] text-nous-subtle flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-          <div className="flex items-center gap-2.5">
-            <MimiWordmark height={18} title="Mimi::you" className="text-nous-text opacity-85 shrink-0" />
-            <span>MIMI::YOU · CHAMBERS, TASTE INTELLIGENCE & EDITORIAL INFRASTRUCTURE · V1.0</span>
+      <div className="no-print transition-all duration-500 ease-in-out opacity-100 translate-y-0 h-auto">
+        <footer
+          data-testid="app-footer"
+          className="border-t border-nous-border/60 text-nous-subtle"
+        >
+          {/* Mobile Editorial Colophon Footer */}
+          <div className="md:hidden px-6 pt-6 pb-14 space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <MimiWordmark height={18} title="Mimi::you" className="text-nous-text opacity-90 shrink-0" />
+                <span className="h-3.5 w-px bg-nous-border/80 shrink-0" aria-hidden="true" />
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle truncate">
+                  Editorial Desk
+                </span>
+              </div>
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle/75 tabular-nums shrink-0">
+                v1.0
+              </span>
+            </div>
+
+            <nav
+              aria-label="Footer navigation"
+              className="grid grid-cols-2 gap-x-6 gap-y-1 pt-4 border-t border-nous-border/40 font-mono text-[10px] uppercase tracking-[0.14em]"
+            >
+              <button
+                type="button"
+                onClick={() => setIsMenuOpen(true)}
+                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+              >
+                Directory
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('colophon');
+                  setAppState(AppState.IDLE);
+                }}
+                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+              >
+                Colophon
+              </button>
+              <button
+                type="button"
+                data-testid="footer-curator-note-mobile"
+                onClick={() => setIsNoteOpen(true)}
+                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+              >
+                Curator’s Note
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFirstVisitOpen(true)}
+                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+              >
+                How Mimi Works
+              </button>
+              <button
+                type="button"
+                onClick={() => setPatronageModalState({ open: true, tab: 'plans' })}
+                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+              >
+                Patronage
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAddToHomeScreenOpen(true)}
+                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+              >
+                Home Screen
+              </button>
+            </nav>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
-            <button
-              type="button"
-              onClick={() => setIsMenuOpen(true)}
-              className="hover:text-nous-text underline"
-            >
-              Directory Menu
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => {
-                setViewMode('colophon');
-                setAppState(AppState.IDLE);
-              }}
-              className="hover:text-nous-text underline"
-            >
-              Colophon
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setViewMode('dossier')}
-              className="hover:text-nous-text underline"
-            >
-              Aesthetic Dossier
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setViewMode('tailor')}
-              className="hover:text-nous-text underline"
-            >
-              Tailor Calibration
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setViewMode('scry')}
-              className="hover:text-nous-text underline"
-            >
-              Scry Discovery
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setIsIdentityShareOpen(true)}
-              className="hover:text-nous-text underline"
-            >
-              Identity & Share
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setIsNoteOpen(true)}
-              className="hover:text-nous-text underline"
-            >
-              Curator’s Note
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setPatronageModalState({ open: true, tab: 'plans' })}
-              className="hover:text-nous-text underline"
-            >
-              Patronage &amp; Mimi Key
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setIsAddToHomeScreenOpen(true)}
-              className="hover:text-nous-text underline"
-            >
-              Home Screen
-            </button>
-            <span>·</span>
-            <span className="text-[#109E6C] font-semibold">Zen Mode (⌘⇧Z)</span>
+
+          {/* Desktop Editorial Footer */}
+          <div className="hidden md:flex items-center justify-between gap-6 px-8 lg:px-12 py-5 text-[10px] font-mono uppercase tracking-[0.15em]">
+            <div className="flex items-center gap-3 shrink-0">
+              <MimiWordmark height={18} title="Mimi::you" className="text-nous-text opacity-85 shrink-0" />
+              <span className="h-3.5 w-px bg-nous-border/80 shrink-0" aria-hidden="true" />
+              <span className="text-nous-subtle/90 whitespace-nowrap">
+                Taste Intelligence &amp; Editorial Desk · v1.0
+              </span>
+            </div>
+
+            <nav aria-label="Footer navigation" className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2">
+              <button
+                type="button"
+                onClick={() => setIsMenuOpen(true)}
+                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Directory
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('colophon');
+                  setAppState(AppState.IDLE);
+                }}
+                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Colophon
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('dossier')}
+                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Dossier
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('tailor')}
+                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Tailor
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('scry')}
+                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Scry
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsIdentityShareOpen(true)}
+                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Share
+              </button>
+              <button
+                type="button"
+                data-testid="footer-curator-note-desktop"
+                onClick={() => setIsNoteOpen(true)}
+                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Curator’s Note
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFirstVisitOpen(true)}
+                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                How Mimi Works
+              </button>
+              <button
+                type="button"
+                onClick={() => setPatronageModalState({ open: true, tab: 'plans' })}
+                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Patronage
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAddToHomeScreenOpen(true)}
+                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Home Screen
+              </button>
+              <span className="text-[#109E6C] font-semibold whitespace-nowrap">
+                Zen (⌘⇧Z)
+              </span>
+            </nav>
           </div>
         </footer>
       </div>
@@ -1580,6 +1656,7 @@ const MainApp: React.FC = () => {
         onOpenIdentityShare={() => setIsIdentityShareOpen(true)}
         onOpenSentinel={() => setIsSentinelOpen(true)}
         onOpenCuratorNote={() => setIsNoteOpen(true)}
+        onOpenHowMimiWorks={() => setIsFirstVisitOpen(true)}
         onOpenOnboarding={() => setIsOnboardingOpen(true)}
         onOpenSystemManual={() => setIsSystemManualOpen(true)}
         onOpenAddToHomeScreen={() => setIsAddToHomeScreenOpen(true)}

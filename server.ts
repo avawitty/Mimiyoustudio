@@ -1384,6 +1384,389 @@ export async function createMimiServer({
     }
   });
 
+  // Strictly capped, text-only guest preview endpoint for unsigned-in visitors.
+  // Keeps all /api/gemini/* routes strictly authenticated (D104.2) while allowing
+  // limited live text previews (Lite Zine, Scry with free Wikipedia citations, Fast Spark).
+  app.post("/api/guest/text-preview", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    try {
+      const body = req.body;
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return res.status(400).json({ error: "Invalid request payload.", code: "INVALID_PAYLOAD" });
+      }
+      if (JSON.stringify(body).length > 16_384) {
+        return res.status(413).json({
+          error: "Guest text previews are limited to short text prompts without media uploads.",
+          code: "GUEST_PAYLOAD_TOO_LARGE",
+        });
+      }
+      if (
+        (Array.isArray(body.mediaFiles) && body.mediaFiles.length > 0) ||
+        body.imageBase64 ||
+        body.audioBase64 ||
+        body.customApiKey
+      ) {
+        return res.status(400).json({
+          error: "Guest previews are strictly text-only. Sign in to attach images, audio, or custom keys.",
+          code: "GUEST_TEXT_ONLY",
+        });
+      }
+
+      const kind = String(body.kind || "").trim();
+      if (kind !== "zine" && kind !== "scry" && kind !== "fast-spark") {
+        return res.status(400).json({
+          error: "Unsupported guest preview kind. Allowed: zine, scry, fast-spark.",
+          code: "INVALID_GUEST_PREVIEW_KIND",
+        });
+      }
+
+      const maxChars = kind === "zine" ? 1200 : 320;
+      const rawPrompt = kind === "scry" ? body.query : body.text;
+      const cleanPrompt = typeof rawPrompt === "string" ? rawPrompt.trim().slice(0, maxChars) : "";
+      if (!cleanPrompt) {
+        return res.status(400).json({
+          error: "Please provide a short text prompt to preview.",
+          code: "EMPTY_PROMPT",
+        });
+      }
+
+      const controls = await aiAccessController.getRuntimeControls();
+      if (controls.emergencyShutdown) {
+        return res.status(503).json({
+          error: "AI generation is temporarily paused for maintenance.",
+          code: "AI_EMERGENCY_SHUTDOWN",
+        });
+      }
+      if (controls.blockedEndpoints.includes("/api/guest/text-preview")) {
+        return res.status(503).json({
+          error: "Guest text previews are temporarily paused. Sign in to continue.",
+          code: "AI_ENDPOINT_PAUSED",
+        });
+      }
+
+      if (!aiClientOverride && !isGeminiConfigured(undefined, { allowPlatformFallback: true })) {
+        return res.status(503).json({
+          error: "AI text preview is currently unavailable.",
+          code: "GUEST_PREVIEW_UNAVAILABLE",
+        });
+      }
+
+      const effectiveEnv = aiControlEnvOverride || commerceEnvOverride || process.env;
+      const dailyIpCap = Math.max(1, Number(effectiveEnv.MIMI_GUEST_DAILY_CAP) || 5);
+      const burstIpCap = Math.max(1, Number(effectiveEnv.MIMI_GUEST_RPM_CAP) || 2);
+      const globalDailyCap = Math.max(1, Number(effectiveEnv.MIMI_GUEST_GLOBAL_DAILY_CAP) || 250);
+      const nowMs = commerceNowFn ? commerceNowFn() : Date.now();
+      const utcDay = new Date(nowMs).toISOString().slice(0, 10);
+
+      // Trust platform-injected client IP only on Vercel; otherwise use socket remoteAddress so forged x-forwarded-for cannot bypass caps.
+      const trustedIp = effectiveEnv.VERCEL
+        ? String(req.headers["x-vercel-forwarded-for"] || "unknown").split(",")[0].trim()
+        : req.socket?.remoteAddress || "unknown";
+      const ipHash = await sha256(`mimi-guest:${trustedIp}`);
+      const ipDocId = `guest_ip_${ipHash.slice(0, 32)}_${utcDay}`;
+      const globalDocId = `guest_global_${utcDay}`;
+
+      let remainingToday = 0;
+      const quotaResult = await aiAccessController.backend.runTransaction(async (tx) => {
+        const ipDoc =
+          (await tx.get<{ count: number; recentTimestampsMs: number[] }>("ai_guest_text_limits", ipDocId)) || {
+            count: 0,
+            recentTimestampsMs: [],
+          };
+        const globalDoc =
+          (await tx.get<{ count: number }>("ai_guest_text_limits", globalDocId)) || { count: 0 };
+
+        const recent = (Array.isArray(ipDoc.recentTimestampsMs) ? ipDoc.recentTimestampsMs : []).filter(
+          (ts) => typeof ts === "number" && nowMs - ts < 60_000
+        );
+
+        if (globalDoc.count >= globalDailyCap) {
+          return {
+            allowed: false as const,
+            status: 503,
+            code: "GUEST_GLOBAL_CAP_REACHED",
+            message:
+              "Today’s shared guest preview allowance has been reached. Sign in (free) to continue generating with your personal allowance.",
+          };
+        }
+        if (ipDoc.count >= dailyIpCap) {
+          return {
+            allowed: false as const,
+            status: 429,
+            code: "GUEST_PREVIEW_CAP_REACHED",
+            message: `You’ve used today’s ${dailyIpCap} signed-out text previews. Sign in (free) for your personal allowance, media plates, and cloud sync.`,
+          };
+        }
+        if (recent.length >= burstIpCap) {
+          return {
+            allowed: false as const,
+            status: 429,
+            code: "GUEST_PREVIEW_RATE_LIMITED",
+            message: `Guest previews are limited to ${burstIpCap} requests per minute. Wait a moment or sign in (free) for higher limits.`,
+          };
+        }
+
+        const nextIpCount = (ipDoc.count || 0) + 1;
+        const nextGlobalCount = (globalDoc.count || 0) + 1;
+        await tx.set("ai_guest_text_limits", ipDocId, {
+          count: nextIpCount,
+          recentTimestampsMs: [...recent, nowMs],
+          updatedAtMs: nowMs,
+        });
+        await tx.set("ai_guest_text_limits", globalDocId, {
+          count: nextGlobalCount,
+          updatedAtMs: nowMs,
+        });
+        return {
+          allowed: true as const,
+          remainingToday: Math.max(0, dailyIpCap - nextIpCount),
+        };
+      });
+
+      if (!quotaResult.allowed) {
+        return res.status(quotaResult.status).json({
+          error: quotaResult.message,
+          code: quotaResult.code,
+          dailyCap: dailyIpCap,
+          remainingToday: 0,
+        });
+      }
+      remainingToday = quotaResult.remainingToday;
+
+      const ai = resolveAiClient(undefined, "managed");
+      const guestModels = ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
+      const callGuestTextModel = async (
+        contents: any,
+        config: Record<string, any>
+      ): Promise<{ response: any; modelUsed: string }> => {
+        let lastErr: any = null;
+        for (const candidate of guestModels) {
+          try {
+            const response = await ai.models.generateContent({
+              model: candidate,
+              contents,
+              config,
+            });
+            return { response, modelUsed: candidate };
+          } catch (err: any) {
+            lastErr = err;
+          }
+        }
+        throw lastErr || new Error("Guest text generation failed.");
+      };
+
+      const safeTone =
+        typeof body.tone === "string" && body.tone.trim() ? body.tone.trim().slice(0, 32) : "Chic";
+
+      if (kind === "fast-spark") {
+        const { response, modelUsed } = await callGuestTextModel(
+          `Reframe this raw note into a sharp, minimalist 2-sentence editorial thesis in a ${safeTone} tone:\n\n"${cleanPrompt}"`,
+          { systemInstruction: BASE_MIMI_PERSONA }
+        );
+        return res.json({
+          spark: response.text || "",
+          model: modelUsed,
+          guestPreview: { remainingToday, dailyCap: dailyIpCap },
+        });
+      }
+
+      if (kind === "scry") {
+        const VALID_SCRY_MODES = [
+          "Direct Search",
+          "Lineage",
+          "Contrast",
+          "Shadow",
+          "Counterpoint",
+          "Material History",
+          "Adjacent Worlds",
+        ];
+        const rawMode = typeof body.mode === "string" ? body.mode.trim().slice(0, 40) : "";
+        const safeMode = VALID_SCRY_MODES.includes(rawMode) ? rawMode : "Direct Search";
+
+        // Zero-cost encyclopedic grounding (no paid Google Search calls for unsigned-in previews)
+        const wiki = await fetchFreeWikipediaGrounding(cleanPrompt, 4);
+        const webSources = wiki.sources;
+        const groundedSourcesList =
+          webSources.length > 0
+            ? webSources.map((s, idx) => `[${idx + 1}] ${s.title} — ${s.uri}`).join("\n")
+            : "No external web grounding chunks retrieved for this query.";
+
+        const { response, modelUsed } = await callGuestTextModel(
+          `Scry Discovery Mode: ${safeMode}
+User Query: "${cleanPrompt}"
+
+Open Encyclopedic Notes:
+${wiki.summary || "(Use verified historical, cultural, scientific, literary, or artistic knowledge.)"}
+
+Available Reference URLs (ONLY assign a sourceUri from this list if it directly matches the finding):
+${groundedSourcesList}
+
+Return JSON with:
+1. "directAnswer": A clear, plain-spoken 2-3 sentence synthesis directly answering the user's query in "${safeMode}" mode.
+2. "keyTakeaways": Exactly 3 concise 1-sentence bullet takeaways.
+3. "findings": 3 specific real-world cultural/historical/material/artistic/scientific references answering "${cleanPrompt}" with title, creatorOrEra, category, relevanceSummary, retrievedEvidence, modelInterpretation, whyItConnects, sourceTitle, and optional sourceUri from the list above.
+4. "directives": 3 numbered practical creative directives (01, 02, 03).`,
+          {
+            systemInstruction: BASE_MIMI_PERSONA,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                directAnswer: { type: Type.STRING },
+                keyTakeaways: { type: Type.ARRAY, items: { type: Type.STRING } },
+                findings: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      creatorOrEra: { type: Type.STRING },
+                      category: { type: Type.STRING },
+                      relevanceSummary: { type: Type.STRING },
+                      retrievedEvidence: { type: Type.STRING },
+                      modelInterpretation: { type: Type.STRING },
+                      whyItConnects: { type: Type.STRING },
+                      sourceTitle: { type: Type.STRING },
+                      sourceUri: { type: Type.STRING },
+                      proposedNodeLabel: { type: Type.STRING },
+                      proposedRelation: { type: Type.STRING },
+                    },
+                    required: [
+                      "title",
+                      "creatorOrEra",
+                      "category",
+                      "relevanceSummary",
+                      "retrievedEvidence",
+                      "modelInterpretation",
+                      "whyItConnects",
+                      "sourceTitle",
+                    ],
+                  },
+                },
+                directives: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      numberCode: { type: Type.STRING },
+                      title: { type: Type.STRING },
+                      category: { type: Type.STRING },
+                      directiveQuote: { type: Type.STRING },
+                    },
+                    required: ["numberCode", "title", "category", "directiveQuote"],
+                  },
+                },
+              },
+              required: ["directAnswer", "keyTakeaways", "findings", "directives"],
+            },
+          }
+        );
+
+        const parsed = JSON.parse(
+          response.text || '{"directAnswer":"","keyTakeaways":[],"findings":[],"directives":[]}'
+        );
+        const validUris = new Set(webSources.map((w) => w.uri));
+        if (Array.isArray(parsed.findings)) {
+          parsed.findings.forEach((f: any) => {
+            if (f.sourceUri && validUris.has(f.sourceUri)) {
+              f.grounded = true;
+              return;
+            }
+            delete f.sourceUri;
+            f.grounded = false;
+          });
+        }
+        return res.json({
+          ...parsed,
+          groundedSources: webSources,
+          resultOrigin: webSources.length > 0 ? "live_grounded" : "live_model",
+          model: modelUsed,
+          guestPreview: { remainingToday, dailyCap: dailyIpCap },
+        });
+      }
+
+      // kind === "zine": Text-only Lite monograph preview (no media/image generation, no paid search)
+      const preferredLanguage =
+        typeof body.preferredLanguage === "string" && body.preferredLanguage.trim()
+          ? body.preferredLanguage.trim().slice(0, 12)
+          : "en";
+      const langLine =
+        preferredLanguage !== "en"
+          ? `\nWrite all editorial prose in language code "${preferredLanguage}".`
+          : "";
+
+      const { response, modelUsed } = await callGuestTextModel(
+        `Compose a concise, sharp, text-only 3-act Mimi editorial zine monograph (Lite Guest Preview) in a "${safeTone}" tone exploring this prompt:
+
+"${cleanPrompt}"${langLine}
+
+Requirements:
+- Return strictly valid JSON matching the schema.
+- Produce 3 rich, distinct acts in "pages" (pageNumber 1, 2, 3) with original editorial headlines, subheads, substantive bodyCopy, and concrete art-direction imagePrompts.
+- Keep claims honest: distinguish observable references from interpretive commentary, and never fabricate citations or URLs.
+- Provide cohesive analysis, semioticTouchpoints, screenwritePlate, conclusionPlate, voiceoverScript, and ambientDirection.`,
+        {
+          systemInstruction: BASE_MIMI_PERSONA,
+          responseMimeType: "application/json",
+          responseSchema: zineResponseSchema,
+        }
+      );
+
+      const parsedZine = JSON.parse(response.text || "{}");
+      if (!parsedZine.title || !Array.isArray(parsedZine.pages) || parsedZine.pages.length === 0) {
+        return res.status(502).json({
+          error: "Guest preview returned an incomplete issue. Please retry.",
+          code: "INCOMPLETE_RESPONSE",
+        });
+      }
+
+      const palette =
+        Array.isArray(parsedZine.analysis?.visualPalette) && parsedZine.analysis.visualPalette.length > 0
+          ? parsedZine.analysis.visualPalette
+          : ["#141413", "#EAE6DF", "#109E6C"];
+
+      const hydratedPages = parsedZine.pages.slice(0, 4).map((p: any, idx: number) => ({
+        ...p,
+        pageNumber: idx + 1,
+        imageUrl: createEditorialSvgDataUri(
+          p.headline || `Act 0${idx + 1}`,
+          p.subhead || parsedZine.title,
+          palette
+        ),
+      }));
+
+      return res.json({
+        ...parsedZine,
+        pages: hydratedPages,
+        coverImage: createEditorialSvgDataUri(
+          parsedZine.title,
+          parsedZine.archetype_identity || safeTone,
+          palette
+        ),
+        generationMode: "guest-text-preview",
+        modelUsed,
+        guestPreview: {
+          remainingToday,
+          dailyCap: dailyIpCap,
+          textOnly: true,
+        },
+      });
+    } catch (err: any) {
+      if (err?.code === "AI_QUOTA_STORE_UNAVAILABLE") {
+        return res.status(503).json({
+          error: "Guest preview quota store is temporarily unavailable. Please try again shortly.",
+          code: "AI_QUOTA_STORE_UNAVAILABLE",
+        });
+      }
+      console.error("Guest text preview error:", redactSecrets(String(err?.message || err)));
+      return res.status(500).json({
+        error: redactSecrets(err?.message || "Guest text preview failed."),
+        code: "GUEST_PREVIEW_FAILED",
+      });
+    }
+  });
+
   app.use("/api/gemini", createAiRouteGuard());
 
   // 1. Create Zine (High Thinking with gemini-4-argon, Lite Mode with gemini-3.1-flash-lite, or Standard with gemini-4-hydrogen)

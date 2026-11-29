@@ -12,6 +12,7 @@ import {
   normalizeEditorialSentenceCase,
   toEditorialTitleCase,
 } from '../utils/zineLogic';
+import { sanitizeEditorialCopy } from '../utils/zineReaderHelpers';
 import { PressProofLightbox } from './PressProofLightbox';
 import { CoverCompositeMonograph } from './CoverCompositeMonograph';
 import { EditorialZineMasthead } from './EditorialZineMasthead';
@@ -468,12 +469,12 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   {currentPlate.subhead || currentPlate.plateCode}
                 </span>
                 <h2 className="font-serif italic text-2xl sm:text-3xl leading-tight">
-                  {toEditorialTitleCase(currentPlate.headline)}
+                  {toEditorialTitleCase(sanitizeEditorialCopy(currentPlate.headline))}
                 </h2>
               </div>
 
               <p className="font-serif italic text-sm sm:text-base opacity-85 leading-relaxed border-l-2 border-[#109E6C] pl-3">
-                “{normalizeEditorialSentenceCase(currentPlate.bodyCopy)}”
+                “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(currentPlate.bodyCopy))}”
               </p>
             </div>
           )}
@@ -606,7 +607,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
       )}
 
       {/* Dedicated Reader Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#D8D3CA] px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <header className="no-print sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#D8D3CA] px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
         {/* Reading Progress Bar */}
         <div className="absolute top-0 left-0 w-full h-[2px] bg-[#D8D3CA]/30">
           <div
@@ -871,14 +872,16 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
 
               {(manifest.abstract || zine.abstract) && (
                 <p className="font-sans text-sm sm:text-base text-[#262523] leading-relaxed">
-                  {manifest.abstract || zine.abstract}
+                  {sanitizeEditorialCopy(manifest.abstract || zine.abstract)}
                 </p>
               )}
 
               {(manifest.conceptualThesis || zine.conceptualThesis || zine.content.oracular_mirror) && (
                 <blockquote className="border-l-2 border-[#109E6C] pl-4 font-serif italic text-lg text-[#524E48] leading-relaxed">
                   “{normalizeEditorialSentenceCase(
-                    manifest.conceptualThesis || zine.conceptualThesis || zine.content.oracular_mirror
+                    sanitizeEditorialCopy(
+                      manifest.conceptualThesis || zine.conceptualThesis || zine.content.oracular_mirror
+                    )
                   )}”
                 </blockquote>
               )}
@@ -1053,22 +1056,14 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                       <h2
                         className={`${editionPresentationTokens.fonts.headingClass} text-3xl sm:text-4xl text-[#141413] leading-tight`}
                       >
-                        {toEditorialTitleCase(activePlate.headline)}
+                        {toEditorialTitleCase(sanitizeEditorialCopy(activePlate.headline))}
                       </h2>
                       <div className="h-px w-16 bg-[#D8D3CA]" />
                       <p
                         className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-lg text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} first-letter:text-4xl first-letter:font-serif first-letter:float-left first-letter:mr-2.5 first-letter:leading-none`}
                       >
-                        {normalizeEditorialSentenceCase(activePlate.bodyCopy)}
+                        {normalizeEditorialSentenceCase(sanitizeEditorialCopy(activePlate.bodyCopy))}
                       </p>
-                      {activePlate.epistemicSummary && (
-                        <aside className="pt-4 border-t border-[#E5E0D8] font-sans text-xs text-[#6E6A63] leading-relaxed">
-                          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#0D7A53] block mb-1">
-                            Margin Note
-                          </span>
-                          {activePlate.epistemicSummary}
-                        </aside>
-                      )}
                     </div>
 
                     <div className="pt-4 border-t border-[#E5E0D8] flex items-center justify-between gap-3">
@@ -1147,12 +1142,12 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               <p
                 className={`${editionPresentationTokens.fonts.bodyClass} text-base text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
               >
-                {manifest.abstract || zine.abstract}
+                {sanitizeEditorialCopy(manifest.abstract || zine.abstract)}
               </p>
             )}
 
             <blockquote className="font-serif italic text-2xl sm:text-3xl text-[#524E48] leading-relaxed border-y border-[#D8D3CA] py-5 max-w-2xl">
-              “{normalizeEditorialSentenceCase(zine.content.oracular_mirror)}”
+              “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(zine.content.oracular_mirror))}”
             </blockquote>
 
             {manifest.externalLinks && manifest.externalLinks.length > 0 && (
@@ -1280,7 +1275,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                         <h2
                           className={`${editionPresentationTokens.fonts.headingClass} text-3xl sm:text-4xl text-[#141413] leading-tight`}
                         >
-                          {toEditorialTitleCase(plate.headline)}
+                          {toEditorialTitleCase(sanitizeEditorialCopy(plate.headline))}
                         </h2>
                         <p
                           className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-lg text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${
@@ -1289,7 +1284,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                               : ''
                           }`}
                         >
-                          {normalizeEditorialSentenceCase(plate.bodyCopy)}
+                          {normalizeEditorialSentenceCase(sanitizeEditorialCopy(plate.bodyCopy))}
                         </p>
                       </div>
                     </div>
@@ -1298,7 +1293,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                       <h2
                         className={`${editionPresentationTokens.fonts.headingClass} text-3xl sm:text-4xl text-[#141413]`}
                       >
-                        {toEditorialTitleCase(plate.headline)}
+                        {toEditorialTitleCase(sanitizeEditorialCopy(plate.headline))}
                       </h2>
 
                       {plate.imageUrl && (
@@ -1321,7 +1316,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                       <p
                         className={`${editionPresentationTokens.fonts.bodyClass} text-lg sm:text-xl text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
                       >
-                        {normalizeEditorialSentenceCase(plate.bodyCopy)}
+                        {normalizeEditorialSentenceCase(sanitizeEditorialCopy(plate.bodyCopy))}
                       </p>
                     </div>
                   )}

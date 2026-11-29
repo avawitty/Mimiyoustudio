@@ -174,25 +174,37 @@ test('resolveExportPlatesWithImages preserves plate and fallback cover artwork',
   assert.equal(resolvedFallback[0].imageUrl, 'https://cdn.example.com/cover-ghost.jpg');
 });
 
-test('buildA4ArchivalMonographHtml formats A4 sheets visually after reference while keeping only current spreads', () => {
+test('buildA4ArchivalMonographHtml formats multi-page archival packet with clean footer, zero diagonal watermarks, and sanitized copy', () => {
   const html = buildA4ArchivalMonographHtml(sampleManifest, sampleZine);
 
   assert.match(html, /@page\s*\{[^}]*size:\s*A4 portrait/i);
+  assert.match(html, /margin:\s*18mm/i);
   assert.match(html, /font-variant-ligatures:\s*none/);
   assert.match(html, /THE REFRACTION \/\/ EDITORIAL SYNTHESIS/);
-  assert.match(html, /PLATE 02 \/\/ SCREENWRITE/);
+  assert.match(html, /ORACULAR JUDGMENT &amp; POETIC INTERPRETATION/);
   assert.match(html, /CELESTIAL CALIBRATION/);
-  assert.match(html, /SEMIOTIC TOUCHPOINTS/);
+  assert.match(html, /Refined Semiotic Touchpoints/);
+  assert.match(html, /Triplicate Slip &amp; Production Spec/);
+  assert.match(html, /PHASE_01 \/\/ INCITING DEBRIS/);
+  assert.match(html, /FINISHED_FORM \/\/ ARCHIVAL MONOGRAPH/);
+  assert.match(html, /\(\( \)\) RAW DEBRIS \(THE IMPULSE\)/);
+  assert.match(html, /MIMI&rsquo;S PROVOCATION/);
   assert.match(html, /https:\/\/cdn\.example\.com\/plate-01\.jpg/);
   assert.match(html, /https:\/\/cdn\.example\.com\/plate-02\.jpg/);
-  assert.match(html, /SEED_TRACE \/\/ DEBRIS ANCHOR/);
-  assert.match(html, /MIMI&rsquo;S PROVOCATION/);
 
-  // Must not revert to old PDF section labels or leak interactive toolbar controls
-  assert.doesNotMatch(html, /ORACULAR JUDGMENT/);
-  assert.doesNotMatch(html, /The Oracle Speaks\./);
-  assert.doesNotMatch(html, /PRODUCTION_SPEC/);
-  assert.doesNotMatch(html, /RAW DEBRIS/);
+  // Single-line 8pt monospace archival footer format on every page
+  assert.match(
+    html,
+    /MIMI::YOU \/\/ @AVAWITTY \| LOG_0X8339 \| mimi\.you\/z\/the-architecture-of-absence — PAGE 01 OF 11/
+  );
+  assert.match(
+    html,
+    /MIMI::YOU \/\/ @AVAWITTY \| LOG_0X8339 \| mimi\.you\/z\/the-architecture-of-absence — PAGE 11 OF 11/
+  );
+
+  // Zero diagonal watermark layers and zero interactive toolbar controls
+  assert.doesNotMatch(html, /a4-watermark-layer/);
+  assert.doesNotMatch(html, /a4-watermark-grid/);
   assert.doesNotMatch(html, />1K</);
   assert.doesNotMatch(html, />2K</);
   assert.doesNotMatch(html, />4K</);

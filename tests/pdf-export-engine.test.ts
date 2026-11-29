@@ -269,14 +269,14 @@ test('compilePageImagesToPdfBlob embeds optional Mimi::you watermark metadata an
   assert.match(protectedAscii, /Intellectual Property Protected/);
 });
 
-test('buildA4ArchivalMonographHtml includes Mimi::you watermark layer only when watermark is enabled', () => {
+test('buildA4ArchivalMonographHtml omits diagonal watermark overlays and embeds single-line archival footer imprint', () => {
   const manifest = {
     editionId: 'ed_wm_1',
     zineId: 'zine_wm_1',
     slug: 'watermark-test',
     title: 'Watermark Test Monograph',
     subtitle: 'Editorial Proof',
-    abstract: 'Testing optional IP protection watermark rendering.',
+    abstract: 'Testing clean archival footer attribution without diagonal overlays.',
     tone: 'EDITORIAL',
     provenanceCode: 'NM-WM1',
     authorHandle: 'avaawittkop',
@@ -287,10 +287,16 @@ test('buildA4ArchivalMonographHtml includes Mimi::you watermark layer only when 
 
   const cleanHtml = buildA4ArchivalMonographHtml(manifest, null, { watermark: false });
   assert.equal(cleanHtml.includes('class="a4-watermark-layer"'), false);
+  assert.equal(cleanHtml.includes('data-archival-imprint="standard"'), true);
+  assert.match(
+    cleanHtml,
+    /MIMI::YOU \/\/ @AVAAWITTKOP \| NM-WM1 \| mimi\.you\/z\/watermark-test — PAGE 01 OF 06/
+  );
 
-  const watermarkedHtml = buildA4ArchivalMonographHtml(manifest, null, { watermark: true });
-  assert.equal(watermarkedHtml.includes('class="a4-watermark-layer"'), true);
-  assert.equal(watermarkedHtml.includes('Mimi::you &middot; Protected Share Copy'), true);
+  const protectedHtml = buildA4ArchivalMonographHtml(manifest, null, { watermark: true });
+  assert.equal(protectedHtml.includes('class="a4-watermark-layer"'), false);
+  assert.equal(protectedHtml.includes('data-archival-imprint="protected"'), true);
+  assert.equal(protectedHtml.includes('PROTECTED ARCHIVAL IMPRINT'), true);
 });
 
 test('PdfExportSheet pub/sub distribution opens, updates subscribers, and closes cleanly', () => {

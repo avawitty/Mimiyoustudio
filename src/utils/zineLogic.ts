@@ -1442,13 +1442,16 @@ export function stripEditorialContextBundle(rawInput: string = ''): string {
     ''
   );
 
-  // Strip [BOUND *NAME-TAG ...] blocks, Studio compiler appendices, PROTOCOL intake prefixes, and [Curatorial Artifact Note: ...]
+  // Strip [EDITORIAL THESIS // ...], [BOUND *NAME-TAG ...] blocks, Studio compiler appendices, PROTOCOL intake prefixes, and [Curatorial Artifact Note: ...]
   text = text
+    .replace(/\[EDITORIAL THESIS\s*\/\/[^\]]*\]/gi, '')
+    .replace(/\[(?:CELESTIAL CALIBRATION|SEMIOTIC DIRECTIVE|SYSTEM DIRECTIVE|GROUNDING CONTEXT)\s*\/\/[^\]]*\]/gi, '')
     .replace(/\s*\[(?:BIOSEMIOTIC LENS\s*\/\/|STUDIO SESSION CONFIGURATION|PALIMPSEST DIRECTIVE\s*\/\/)[\s\S]*$/i, '')
     .replace(/\[BOUND \*NAME-TAG[\s\S]*$/i, '')
     .replace(/\[Curatorial Artifact Note:[\s\S]*?\]/gi, '')
     .replace(/^PROTOCOL\s+\d+\s*\/\/\s*[^:]+:\s*/i, '')
     .replace(/^Volume \d+ Follow-up to:[^.]+\.\s*(?:Basic Logic:\s*|Base Logic:\s*)?/i, '')
+    .replace(/^\s*(?:Subject|Editorial Thesis|User Prompt|Seed Impulse)\s*:\s*/i, '')
     .replace(/(^|\s)\*[A-Za-z][A-Za-z0-9_-]{1,28}\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

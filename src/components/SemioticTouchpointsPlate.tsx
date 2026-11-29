@@ -12,6 +12,7 @@ import {
   SemioticTouchpointsPlate as SemioticPlateType,
   TriplicateSlipPathway,
   TriplicateSlipState,
+  WardrobeItem,
 } from '../types';
 import {
   ShoppingBag,
@@ -28,6 +29,9 @@ import {
   Layers,
   Download,
   RefreshCw,
+  Link2,
+  Plus,
+  X,
 } from 'lucide-react';
 import {
   createInitialTriplicateSlipState,
@@ -35,18 +39,21 @@ import {
   formatTriplicateRegistrationMark,
 } from '../utils/motifPulseOct27';
 import { buildDefaultSemioticTouchpoints } from '../utils/zineLogic';
+import { sanitizeEditorialCopy } from '../utils/zineReaderHelpers';
 import { proposeLexiconTerm } from '../utils/unratifiedLexicon';
 import {
   buildSemioticActionProposals,
   executeApprovedSemioticAction,
-  SEMIOTIC_DESTINATION_META,
 } from '../utils/semioticActionEngine';
+import { getLocalWardrobeItems } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
 
 interface SemioticTouchpointsPlateProps {
   plate: SemioticPlateType;
   zineId?: string;
   zineTitle?: string;
+  canLinkWardrobeCommerce?: boolean;
+  isReadingMode?: boolean;
   onEdit?: () => void;
   onUpdatePlate?: (updated: SemioticPlateType) => void;
   onSaveObjectToPocket?: (object: SemioticPlateType['object']) => void;
@@ -86,6 +93,8 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   plate,
   zineId = 'active_edition',
   zineTitle = 'Current Edition',
+  canLinkWardrobeCommerce = true,
+  isReadingMode = false,
   onEdit,
   onUpdatePlate,
   onSaveObjectToPocket,
@@ -105,7 +114,15 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
       title: plate.object.title,
     })
   );
-  const [showSlipLedger, setShowSlipLedger] = useState(false);
+  const [showWardrobePicker, setShowWardrobePicker] = useState(false);
+  const [linkTitleInput, setLinkTitleInput] = useState(plate.object.title || '');
+  const [linkMaterialInput, setLinkMaterialInput] = useState(plate.object.provenanceOrPrice || '');
+  const [linkUrlInput, setLinkUrlInput] = useState(
+    (plate.object as any).shoppableUrl || (plate.object as any).sourceUrl || ''
+  );
+  const [attachedWardrobeLabel, setAttachedWardrobeLabel] = useState<string | null>(
+    (plate.object as any).linkedWardrobeItemLabel || null
+  );
   const [isEditingInline, setIsEditingInline] = useState(false);
   const [draftObjectTitle, setDraftObjectTitle] = useState(plate.object.title || '');
   const [draftObjectProv, setDraftObjectProv] = useState(plate.object.provenanceOrPrice || '');
@@ -116,6 +133,14 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   const [draftInquiryTopic, setDraftInquiryTopic] = useState(plate.inquiry.fieldOrTopic || '');
   const [draftInquiryQuestion, setDraftInquiryQuestion] = useState(plate.inquiry.guidingQuestion || '');
   const [draftInquiryQuery, setDraftInquiryQuery] = useState(plate.inquiry.suggestedScryQuery || '');
+
+  const wardrobeItems = React.useMemo(() => {
+    try {
+      return getLocalWardrobeItems(uid) || [];
+    } catch {
+      return [];
+    }
+  }, [uid, showWardrobePicker]);
 
   const handleApplyPreset = (seed: string, tone: string) => {
     const generated = buildDefaultSemioticTouchpoints(
@@ -320,558 +345,636 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
     }
   };
 
-  return (
-    <section className="py-16 md:py-24 border-t border-nous-border/70 space-y-10">
-      {/* Plate Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[10px] uppercase tracking-[0.3em] text-[#0D7A53] tabular-nums font-semibold">
-              {plate.numberCode || 'PLATE 06 // SEMIOTIC TOUCHPOINTS'}
-            </span>
-            <span className="w-1.5 h-1.5 rounded-full bg-[#109E6C]" />
-            <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-              DEDUPLICATED ISSUE SYNTHESIS · {plate.noveltyKey || 'VERIFIED PROVENANCE'}
-            </span>
-          </div>
+  const handleBindWardrobeItem = (item: {
+    id?: string;
+    title: string;
+    materialNote?: string;
+    imageUrl?: string;
+    url?: string;
+  }) => {
+    const updatedObject = {
+      ...plate.object,
+      title: item.title.trim() || plate.object.title,
+      provenanceOrPrice: (item.materialNote || '').trim() || plate.object.provenanceOrPrice,
+      imageUrl: item.imageUrl || plate.object.imageUrl,
+      shoppableUrl: item.url?.trim() || (plate.object as any).shoppableUrl,
+      linkedWardrobeItemId: item.id || (plate.object as any).linkedWardrobeItemId,
+      linkedWardrobeItemLabel: item.title.trim(),
+      isSavedToPocket: true,
+    } as SemioticPlateType['object'];
 
-          <h3 className="font-serif italic text-4xl md:text-6xl text-nous-text tracking-tight uppercase leading-none">
+    setDraftObjectTitle(updatedObject.title);
+    setDraftObjectProv(updatedObject.provenanceOrPrice || '');
+    setAttachedWardrobeLabel(item.title.trim());
+    setSavedObj(true);
+    setTriplicateSlip((prev) => executeTriplicateSlipPathway(prev, 'to_acquire'));
+
+    if (onUpdatePlate) {
+      onUpdatePlate({
+        ...plate,
+        object: updatedObject,
+      });
+    }
+    if (onSaveObjectToPocket) {
+      onSaveObjectToPocket(updatedObject);
+    }
+    handleApproveSemioticAction('TO_ACQUIRE');
+    setShowWardrobePicker(false);
+  };
+
+  const handleToggleLexiconSlip = () => {
+    if (savedLex) {
+      setSavedLex(false);
+      return;
+    }
+    handleSaveLexicon();
+    handleApproveSemioticAction('TO_LEXICON');
+  };
+
+  const handleLaunchScrySlip = () => {
+    handleExploreInScry();
+    handleApproveSemioticAction('TO_RESEARCH');
+  };
+
+  const cleanObjectTitle = sanitizeEditorialCopy(plate.object.title);
+  const cleanObjectDesc = sanitizeEditorialCopy(plate.object.description);
+  const cleanObjectProv = sanitizeEditorialCopy(plate.object.provenanceOrPrice);
+  const cleanLexDef = sanitizeEditorialCopy(plate.lexicon.definition);
+  const cleanInquiryQuestion = sanitizeEditorialCopy(plate.inquiry.guidingQuestion);
+  const cleanInquiryTopic = sanitizeEditorialCopy(plate.inquiry.fieldOrTopic);
+  const linkedUrl = (plate.object as any).shoppableUrl || (plate.object as any).sourceUrl || '';
+
+  return (
+    <section
+      data-testid="semiotic-touchpoints-section"
+      className="py-16 md:py-24 border-t border-nous-border/70 space-y-12"
+    >
+      {/* Editorial Section Header (matches video_1.mov SEMIOTICS & VISUAL DIRECTIVES) */}
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-nous-border/70 pb-5">
+        <div className="space-y-2">
+          <span className="block font-mono text-[10px] uppercase tracking-[0.28em] text-[#8B1E24] dark:text-red-400 font-semibold">
+            SEMIOTICS &amp; VISUAL DIRECTIVES // {registrationMark}
+          </span>
+          <h3 className="font-serif italic text-3xl sm:text-5xl text-nous-text tracking-tight leading-none">
             {plate.subtitle || 'Three things to carry forward.'}
           </h3>
-
-          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle pt-1">
-            01 Physical Artifact · 02 Lexicon Addition · 03 Search-Grounded Scry Inquiry
-          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              handleApplyPreset(
-                `${plate.object.title} ${plate.lexicon.term} ${Math.random()}`,
-                'THE ARCHIVIST'
-              )
-            }
-            className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text text-[10px] font-mono uppercase tracking-[0.18em] flex items-center gap-1.5 hover:border-[#0D7A53] transition-colors"
-          >
-            <RefreshCw size={12} className="text-[#0D7A53]" />
-            <span>Synthesize New Trio</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setIsEditingInline(!isEditingInline);
-              if (onEdit && !onUpdatePlate) onEdit();
-            }}
-            className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text text-[10px] font-mono uppercase tracking-[0.18em] flex items-center gap-1.5 hover:border-nous-text transition-colors"
-          >
-            <Edit3 size={12} />
-            <span>{isEditingInline ? 'Close Editor' : 'Customize Trio'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Archetype Preset Bar */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-nous-subtle mr-1">
-          ARCHETYPE PRESETS:
-        </span>
-        {ARCHETYPE_PRESETS.map((preset) => (
-          <button
-            key={preset.label}
-            type="button"
-            onClick={() => handleApplyPreset(preset.seed, preset.tone)}
-            className="px-3 py-1 rounded-lg border border-nous-border bg-nous-surface/70 hover:border-[#0D7A53] text-[9.5px] font-mono uppercase tracking-wider text-nous-subtle hover:text-nous-text transition-colors"
-          >
-            {preset.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Inline Editor Drawer */}
-      {isEditingInline && (
-        <div className="p-6 rounded-2xl border border-nous-border bg-nous-surface space-y-5 animate-in fade-in duration-150">
-          <div className="flex items-center justify-between border-b border-nous-border pb-3">
-            <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold">
-              CUSTOMIZE SEMIOTIC TOUCHPOINTS (OBJECT · LEXICON · INQUIRY)
-            </span>
+        {!isReadingMode && (
+          <div className="no-print flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleSaveInlineEdit}
-              className="px-4 py-1.5 rounded-xl bg-[#0D7A53] text-white font-mono text-[10px] uppercase tracking-widest hover:opacity-90 transition-opacity"
+              onClick={() =>
+                handleApplyPreset(
+                  `${plate.object.title} ${plate.lexicon.term} ${Math.random()}`,
+                  'THE ARCHIVIST'
+                )
+              }
+              className="px-3 py-1.5 border border-nous-border bg-white/80 dark:bg-zinc-900 text-nous-text text-[10px] font-mono uppercase tracking-[0.16em] flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
             >
-              Apply Changes
+              <RefreshCw size={11} />
+              <span>Resynthesize</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditingInline(!isEditingInline);
+                if (onEdit && !onUpdatePlate) onEdit();
+              }}
+              className="px-3 py-1.5 border border-nous-border bg-white/80 dark:bg-zinc-900 text-nous-text text-[10px] font-mono uppercase tracking-[0.16em] flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
+            >
+              <Edit3 size={11} />
+              <span>{isEditingInline ? 'Close Editor' : 'Edit Signal'}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Inline Editor Drawer (only when Edit Signal is toggled) */}
+      {isEditingInline && !isReadingMode && (
+        <div className="no-print p-6 border border-nous-border bg-white dark:bg-zinc-900 space-y-5 animate-in fade-in duration-150">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border pb-3">
+            <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-text font-bold">
+              CUSTOMIZE SEMIOTIC SIGNALS
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {ARCHETYPE_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => handleApplyPreset(preset.seed, preset.tone)}
+                  className="px-2.5 py-1 border border-nous-border text-[9px] font-mono uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-nous-text transition-colors cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleSaveInlineEdit}
+                className="px-4 py-1 bg-[#141413] text-white font-mono text-[10px] uppercase tracking-widest hover:bg-black cursor-pointer"
+              >
+                Apply
+              </button>
+            </div>
           </div>
           <div className="grid md:grid-cols-3 gap-5">
             <div className="space-y-2.5">
               <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-                01. Physical Object Title & Provenance
+                01. Object Title &amp; Material Provenance
               </label>
               <input
                 type="text"
                 value={draftObjectTitle}
                 onChange={(e) => setDraftObjectTitle(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-nous-base border border-nous-border font-serif text-sm text-nous-text"
+                className="w-full px-3 py-2 bg-nous-base border border-nous-border font-serif text-sm text-nous-text"
                 placeholder="Object title"
               />
               <input
                 type="text"
                 value={draftObjectProv}
                 onChange={(e) => setDraftObjectProv(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-xl bg-nous-base border border-nous-border font-mono text-xs text-nous-subtle"
-                placeholder="Provenance or price"
+                className="w-full px-3 py-1.5 bg-nous-base border border-nous-border font-mono text-xs text-nous-subtle"
+                placeholder="Material / provenance / archive price"
               />
               <textarea
                 value={draftObjectDesc}
                 onChange={(e) => setDraftObjectDesc(e.target.value)}
                 rows={3}
-                className="w-full px-3 py-2 rounded-xl bg-nous-base border border-nous-border font-serif text-xs text-nous-text"
-                placeholder="Object description"
+                className="w-full px-3 py-2 bg-nous-base border border-nous-border font-serif text-xs text-nous-text"
+                placeholder="Commentary"
               />
             </div>
 
             <div className="space-y-2.5">
               <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-                02. Lexicon Term & Definition
+                02. Lexicon Term &amp; Definition
               </label>
               <input
                 type="text"
                 value={draftLexTerm}
                 onChange={(e) => setDraftLexTerm(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-nous-base border border-nous-border font-serif text-sm text-nous-text"
+                className="w-full px-3 py-2 bg-nous-base border border-nous-border font-serif text-sm text-nous-text"
                 placeholder="Lexicon term"
               />
               <input
                 type="text"
                 value={draftLexPos}
                 onChange={(e) => setDraftLexPos(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-xl bg-nous-base border border-nous-border font-mono text-xs text-nous-subtle"
-                placeholder="Part of speech"
+                className="w-full px-3 py-1.5 bg-nous-base border border-nous-border font-mono text-xs text-nous-subtle"
+                placeholder="Part of speech / domain"
               />
               <textarea
                 value={draftLexDef}
                 onChange={(e) => setDraftLexDef(e.target.value)}
                 rows={3}
-                className="w-full px-3 py-2 rounded-xl bg-nous-base border border-nous-border font-serif text-xs text-nous-text"
-                placeholder="Definition"
+                className="w-full px-3 py-2 bg-nous-base border border-nous-border font-serif text-xs text-nous-text"
+                placeholder="1-sentence definition"
               />
             </div>
 
             <div className="space-y-2.5">
               <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-                03. Research Topic & Scry Query
+                03. Research Inquiry &amp; Scry Query
               </label>
               <input
                 type="text"
                 value={draftInquiryTopic}
                 onChange={(e) => setDraftInquiryTopic(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-nous-base border border-nous-border font-serif text-sm text-nous-text"
+                className="w-full px-3 py-2 bg-nous-base border border-nous-border font-serif text-sm text-nous-text"
                 placeholder="Critical theme"
               />
               <textarea
                 value={draftInquiryQuestion}
                 onChange={(e) => setDraftInquiryQuestion(e.target.value)}
                 rows={2}
-                className="w-full px-3 py-2 rounded-xl bg-nous-base border border-nous-border font-serif text-xs text-nous-text"
-                placeholder="Guiding question"
+                className="w-full px-3 py-2 bg-nous-base border border-nous-border font-serif text-xs text-nous-text"
+                placeholder="Core research question"
               />
               <input
                 type="text"
                 value={draftInquiryQuery}
                 onChange={(e) => setDraftInquiryQuery(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-xl bg-nous-base border border-nous-border font-mono text-xs text-[#0D7A53]"
-                placeholder="Recommended Scry query"
+                className="w-full px-3 py-1.5 bg-nous-base border border-nous-border font-mono text-xs text-[#0D7A53]"
+                placeholder="Scry query"
               />
             </div>
           </div>
         </div>
       )}
 
-      {/* THE TRIPLICATE SLIP — Streamlined Hairline Manifold Control Bar */}
-      <div className="p-6 sm:p-8 rounded-3xl border border-nous-border bg-[#FAF8F5] dark:bg-stone-900/60 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-nous-border pb-4">
-          <div>
-            <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold block">
-              MOTIF 03 // THE TRIPLICATE SLIP · CARBON-COPY MANIFOLD ({triplicateSlip.starTag})
-            </span>
-            <p className="font-serif italic text-sm text-nous-subtle mt-1">
-              One originating reference produces three separate department slips. Choosing one pathway preserves intuitive autonomy.
-            </p>
-          </div>
-          <span className="font-mono text-xs font-bold text-nous-text px-3 py-1 rounded-xl bg-white dark:bg-zinc-900 border border-nous-border">
-            REG MARK: {registrationMark}
-          </span>
-        </div>
-
-        <div className="grid sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-nous-border">
-          <div className="p-4 sm:px-6 first:pl-0 last:pr-0 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[9.5px] uppercase tracking-widest font-bold text-nous-text">
-                PINK SLIP // TO LEXICON
-              </span>
-              <button
-                type="button"
-                onClick={() => handleDispatchSlipPathway('to_lexicon')}
-                className={`px-2.5 py-0.5 rounded font-mono text-[9px] uppercase tracking-widest font-bold transition-colors ${
-                  triplicateSlip.activatedPathways.to_lexicon
-                    ? 'bg-[#109E6C] text-white'
-                    : 'bg-nous-panel border border-nous-border text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                [ RESEARCH ]
-              </button>
-            </div>
-            <p className="font-serif italic text-sm text-nous-text">
-              Investigate in Scry
-            </p>
-            <span className="block font-mono text-[8.5px] text-nous-subtle leading-normal">
-              Dispatches Scry research inquiry only.
-            </span>
-          </div>
-
-          <div className="p-4 sm:px-6 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[9.5px] uppercase tracking-widest font-bold text-nous-text">
-                YELLOW SLIP // TO ACQUIRE
-              </span>
-              <button
-                type="button"
-                onClick={() => handleDispatchSlipPathway('to_acquire')}
-                className={`px-2.5 py-0.5 rounded font-mono text-[9px] uppercase tracking-widest font-bold transition-colors ${
-                  triplicateSlip.activatedPathways.to_acquire
-                    ? 'bg-[#109E6C] text-white'
-                    : 'bg-nous-panel border border-nous-border text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                [ ACQUIRE ]
-              </button>
-            </div>
-            <p className="font-serif italic text-sm text-nous-text">
-              Source in Thimble (Considering)
-            </p>
-            <span className="block font-mono text-[8.5px] text-nous-subtle leading-normal">
-              Creates candidate record without ownership claim.
-            </span>
-          </div>
-
-          <div className="p-4 sm:px-6 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[9.5px] uppercase tracking-widest font-bold text-nous-text">
-                WHITE SLIP // TO MAKE
-              </span>
-              <button
-                type="button"
-                onClick={() => handleDispatchSlipPathway('to_make')}
-                className={`px-2.5 py-0.5 rounded font-mono text-[9px] uppercase tracking-widest font-bold transition-colors ${
-                  triplicateSlip.activatedPathways.to_make
-                    ? 'bg-[#109E6C] text-white'
-                    : 'bg-nous-panel border border-nous-border text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                [ STAGE ]
-              </button>
-            </div>
-            <p className="font-serif italic text-sm text-nous-text">
-              Stage in Studio & Darkroom
-            </p>
-            <span className="block font-mono text-[8.5px] text-nous-subtle leading-normal">
-              Stages issue-scoped creative direction.
-            </span>
-          </div>
-        </div>
-
-        {(showSlipLedger || triplicateSlip.history.length > 0) && (
-          <div className="pt-3 border-t border-nous-border/60 flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] text-nous-subtle">
-            <div className="space-y-1">
-              {triplicateSlip.history.length === 0 ? (
-                <span>No department slips dispatched yet. Click any slip above to test isolated routing.</span>
-              ) : (
-                triplicateSlip.history.map((h, idx) => (
-                  <div key={idx} className="text-nous-text">
-                    ✓ [{h.department.toUpperCase()}] {h.summary}
-                  </div>
-                ))
-              )}
-            </div>
-            <span className="px-2.5 py-1 rounded bg-white dark:bg-zinc-900 border border-nous-border text-[#0D7A53] font-bold">
-              TAILOR MUTATED: {String(triplicateSlip.tailorMutated).toUpperCase()} · SIGNATURE MUTATED: {String(triplicateSlip.signatureMutated).toUpperCase()}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Three-Panel Grid */}
-      <div className="grid lg:grid-cols-3 gap-6 md:gap-8 items-stretch">
-        {/* PANEL 01: Physical Object / Touchpoint Card */}
-        <div id="touchpoint_card_01" className="p-7 sm:p-8 rounded-3xl bg-[#FAF8F5] dark:bg-stone-900 border border-nous-border flex flex-col justify-between space-y-6 shadow-sm hover:border-[#109E6C]/50 transition-all">
+      {/* SEMIOTICS & VISUAL DIRECTIVES — 2-Column Editorial Signal Card Grid (matches video_1.mov) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* SIGN_01: Primary Tactile Object / Wardrobe Signal */}
+        <article
+          id="touchpoint_card_01"
+          className="border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-6 sm:p-7 flex flex-col justify-between gap-5"
+        >
           <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-nous-border/60 pb-3">
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold">
-                SPECIMEN // 01 · TACTILE OBJECT
+            <div className="flex items-center justify-between gap-2 border-b border-nous-border/70 pb-2.5 font-mono text-[9.5px] uppercase tracking-[0.2em]">
+              <span className="text-[#8B1E24] dark:text-red-400 font-bold">SIGN_01 // OBJECT</span>
+              <span className="text-nous-subtle truncate max-w-[60%]">
+                {cleanObjectProv || 'ARCHIVAL SPECIMEN'}
               </span>
-              <button
-                type="button"
-                onClick={() => handleExportCardPng('touchpoint_card_01', plate.object.title)}
-                title="Export high-resolution PNG specimen card"
-                className="p-1 rounded-lg border border-nous-border text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors flex items-center gap-1 font-mono text-[8.5px]"
-              >
-                <Download size={11} />
-                <span>PNG</span>
-              </button>
             </div>
 
-            {plate.object.imageUrl && (
-              <div className="relative rounded-2xl overflow-hidden border border-nous-border aspect-[4/5] bg-stone-100 dark:bg-stone-800">
-                <img
-                  src={plate.object.imageUrl}
-                  alt={plate.object.title}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-            )}
-
-            <div className="space-y-1 pt-1">
-              {plate.object.provenanceOrPrice && (
-                <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-[#0D7A53] font-semibold">
-                  {plate.object.provenanceOrPrice}
-                </span>
-              )}
-              <h4 className="font-serif italic text-2xl text-nous-text leading-snug">
-                {plate.object.title}
+            <div className="space-y-2">
+              <h4 className="font-serif italic text-2xl sm:text-3xl text-nous-text leading-snug">
+                {cleanObjectTitle}
               </h4>
+              <p className="font-serif text-[15px] text-nous-subtle leading-relaxed">
+                {cleanObjectDesc}
+              </p>
             </div>
 
-            <p className="font-serif italic text-sm text-nous-subtle leading-relaxed">
-              {plate.object.description}
-            </p>
+            <div className="p-3.5 bg-[#F4F2EE] dark:bg-black/30 border border-nous-border/70 space-y-1">
+              <span className="block font-mono text-[8.5px] uppercase tracking-[0.22em] text-nous-subtle">
+                DIRECTIVE // MATERIAL PROVENANCE
+              </span>
+              <p className="font-mono text-[10.5px] text-nous-text leading-relaxed">
+                {cleanObjectProv || 'Pair tactile garment specimen with the issue silhouette palette.'}
+              </p>
+            </div>
           </div>
 
-          <div className="pt-3 border-t border-nous-border flex flex-col gap-2">
+          <div className="pt-3 border-t border-nous-border/70 flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={handleSaveObject}
-              disabled={savedObj}
-              className={`w-full py-2.5 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 transition-all ${
-                savedObj
-                  ? 'bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C]/40'
-                  : 'bg-[#141413] hover:bg-black text-white'
+              onClick={() => setShowWardrobePicker((prev) => !prev)}
+              className="no-print font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text hover:text-[#8B1E24] underline underline-offset-4 cursor-pointer"
+            >
+              + Attach from Wardrobe
+            </button>
+            <span
+              className={`px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.18em] border ${
+                savedObj || attachedWardrobeLabel
+                  ? 'border-[#0D7A53]/40 bg-[#E6F7F0] text-[#0D7A53]'
+                  : 'border-nous-border text-nous-subtle'
               }`}
             >
-              {savedObj ? <Check size={12} className="text-[#109E6C]" /> : <Bookmark size={12} />}
-              <span>{savedObj ? 'SAVED TO POCKET' : 'SAVE TO ARTIFACT BOX'}</span>
-            </button>
+              {savedObj || attachedWardrobeLabel ? 'CURATED' : 'UNPRODUCED'}
+            </span>
           </div>
-        </div>
+        </article>
 
-        {/* PANEL 02: Lexicon Addition Card */}
-        <div id="touchpoint_card_02" className="p-7 sm:p-8 rounded-3xl bg-[#FAF8F5] dark:bg-stone-900 border border-nous-border flex flex-col justify-between space-y-6 shadow-sm hover:border-[#109E6C]/50 transition-all">
+        {/* SIGN_02: Lexicon & Critical Inquiry Signal */}
+        <article
+          id="touchpoint_card_02"
+          className="border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-6 sm:p-7 flex flex-col justify-between gap-5"
+        >
           <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-nous-border/60 pb-3">
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold">
-                SPECIMEN // 02 · TASTE LEXICON
+            <div className="flex items-center justify-between gap-2 border-b border-nous-border/70 pb-2.5 font-mono text-[9.5px] uppercase tracking-[0.2em]">
+              <span className="text-[#8B1E24] dark:text-red-400 font-bold">SIGN_02 // LEXICON &amp; INQUIRY</span>
+              <span className="text-nous-subtle">
+                {plate.lexicon.partOfSpeech || 'TERM'}
               </span>
-              <button
-                type="button"
-                onClick={() => handleExportCardPng('touchpoint_card_02', plate.lexicon.term)}
-                title="Export high-resolution PNG lexicon card"
-                className="p-1 rounded-lg border border-nous-border text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors flex items-center gap-1 font-mono text-[8.5px]"
-              >
-                <Download size={11} />
-                <span>PNG</span>
-              </button>
             </div>
 
-            <div className="space-y-1 pt-2">
-              <span className="block font-mono text-[9px] uppercase tracking-[0.22em] text-[#0D7A53]">
-                {plate.lexicon.partOfSpeech}
-              </span>
-              <h4 className="font-serif italic text-3xl sm:text-4xl text-nous-text leading-none">
+            <div className="space-y-2">
+              <h4 className="font-serif italic text-2xl sm:text-3xl text-nous-text leading-snug">
                 {plate.lexicon.term}
               </h4>
-              <p className="font-mono text-[10px] text-nous-subtle pt-1">
-                {plate.lexicon.etymologyOrCadence}
+              <p className="font-serif text-[15px] text-nous-subtle leading-relaxed">
+                {cleanLexDef}
               </p>
             </div>
 
-            <div className="p-4 rounded-2xl bg-white dark:bg-stone-800 border border-nous-border space-y-2">
-              <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-nous-subtle">
-                DEFINITION & VALUE ANCHOR
+            <div className="p-3.5 bg-[#F4F2EE] dark:bg-black/30 border border-nous-border/70 space-y-1">
+              <span className="block font-mono text-[8.5px] uppercase tracking-[0.22em] text-nous-subtle">
+                DIRECTIVE // {cleanInquiryTopic.toUpperCase()}
               </span>
-              <p className="font-serif italic text-sm text-nous-text leading-relaxed">
-                {plate.lexicon.definition}
+              <p className="font-mono text-[10.5px] text-nous-text leading-relaxed">
+                “{cleanInquiryQuestion}”
               </p>
-            </div>
-
-            <div className="space-y-1">
-              <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-nous-subtle">
-                CONTEXTUAL CITATION
-              </span>
-              <blockquote className="font-serif italic text-xs text-nous-subtle leading-relaxed pl-3 border-l-2 border-[#109E6C]">
-                {plate.lexicon.contextualUsage}
-              </blockquote>
             </div>
           </div>
 
-          <div className="pt-3 border-t border-nous-border flex flex-col gap-2">
+          <div className="pt-3 border-t border-nous-border/70 flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={handleSaveLexicon}
-              disabled={savedLex}
-              className={`w-full py-2.5 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 transition-all ${
+              onClick={() => handleExportCardPng('touchpoint_card_02', plate.lexicon.term)}
+              className="no-print font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle hover:text-nous-text flex items-center gap-1 cursor-pointer"
+            >
+              <Download size={11} />
+              <span>Export Card</span>
+            </button>
+            <span
+              className={`px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.18em] border ${
                 savedLex
-                  ? 'bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C]/40'
-                  : 'bg-[#141413] hover:bg-black text-white'
+                  ? 'border-[#0D7A53]/40 bg-[#E6F7F0] text-[#0D7A53]'
+                  : 'border-nous-border text-nous-subtle'
               }`}
             >
-              {savedLex ? <Check size={12} className="text-[#109E6C]" /> : <Bookmark size={12} />}
-              <span>{savedLex ? 'ADDED TO LEXICON' : 'ADD TO LEXICON'}</span>
-            </button>
+              {savedLex ? 'INDEXED' : 'PROPOSED'}
+            </span>
           </div>
-        </div>
-
-        {/* PANEL 03: Research Inquiry Card */}
-        <div id="touchpoint_card_03" className="p-7 sm:p-8 rounded-3xl bg-[#FAF8F5] dark:bg-stone-900 border border-nous-border flex flex-col justify-between space-y-6 shadow-sm hover:border-[#109E6C]/50 transition-all">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-nous-border/60 pb-3">
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold">
-                SPECIMEN // 03 · RESEARCH INQUIRY
-              </span>
-              <button
-                type="button"
-                onClick={() => handleExportCardPng('touchpoint_card_03', plate.inquiry.fieldOrTopic || 'research_inquiry')}
-                title="Export high-resolution PNG research card"
-                className="p-1 rounded-lg border border-nous-border text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors flex items-center gap-1 font-mono text-[8.5px]"
-              >
-                <Download size={11} />
-                <span>PNG</span>
-              </button>
-            </div>
-
-            <div className="space-y-1.5 pt-1">
-              <span className="block font-mono text-[9px] uppercase tracking-[0.22em] text-nous-subtle">
-                CRITICAL THEME
-              </span>
-              <h4 className="font-serif italic text-2xl text-nous-text leading-snug">
-                {plate.inquiry.fieldOrTopic}
-              </h4>
-            </div>
-
-            <p className="font-serif italic text-base text-nous-text leading-relaxed">
-              “{plate.inquiry.guidingQuestion}”
-            </p>
-
-            {plate.inquiry.searchGroundingBenefit && (
-              <div className="p-3 rounded-xl bg-white dark:bg-stone-800 border border-nous-border space-y-1">
-                <span className="block font-mono text-[8px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold">
-                  GROUNDING PROVENANCE
-                </span>
-                <p className="font-serif italic text-xs text-nous-subtle leading-relaxed">
-                  {plate.inquiry.searchGroundingBenefit}
-                </p>
-              </div>
-            )}
-
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-stone-800 border border-nous-border space-y-1">
-              <span className="block font-mono text-[8px] uppercase tracking-[0.24em] text-nous-subtle">
-                RECOMMENDED SCRY QUERY
-              </span>
-              <p className="font-mono text-xs text-[#0D7A53] select-all">
-                “{plate.inquiry.suggestedScryQuery}”
-              </p>
-            </div>
-          </div>
-
-          <div className="pt-3 border-t border-nous-border flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={handleExploreInScry}
-              className="w-full py-2.5 rounded-full bg-[#141413] hover:bg-black text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 transition-all"
-            >
-              <Compass size={12} />
-              <span>EXPLORE IN SCRY</span>
-            </button>
-          </div>
-        </div>
+        </article>
       </div>
 
-      {/* CONCORDANCE SEMIOTIC ACTION ENGINE (6 Approval-Gated Destinations + Reuse-First Check) */}
+      {/* THREE THINGS TO CARRY FORWARD — UPGRADED TRIPLICATE CARBON-COPY SLIP (Yellow · Pink · White) */}
       <div
-        data-testid="semiotic-action-engine"
-        className="p-6 sm:p-8 rounded-3xl border border-nous-border bg-[#FAF8F5] dark:bg-stone-900/60 space-y-5"
+        data-testid="triplicate-slip-portal"
+        className="space-y-4"
       >
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-nous-border pb-4">
-          <div className="space-y-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
-              Semiotic Action Engine · Cross-Chamber Dispatch
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-nous-subtle font-semibold block">
+              THREE THINGS TO CARRY FORWARD // TRIPLICATE CARBON-COPY SLIP
             </span>
-            <h4 className="font-serif italic text-2xl text-nous-text">
-              Approve Discoveries Across Chambers
-            </h4>
-            <p className="text-xs text-nous-subtle">
-              Every action is explicit and reversible. TO_ACQUIRE checks your owned Wardrobe first before adding to Thimble.
-            </p>
           </div>
-          <span className="font-mono text-[10px] tabular-nums text-nous-subtle">
-            {Object.keys(actionResults).length} / 6 dispatched
+          <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
+            {triplicateSlip.starTag} · {registrationMark}
           </span>
         </div>
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {actionProposals.map((proposal) => {
-            const meta = SEMIOTIC_DESTINATION_META[proposal.destination];
-            const res = actionResults[proposal.destination];
-            return (
-              <div
-                key={proposal.id}
-                data-testid={`semiotic-action-${proposal.destination}`}
-                className="p-4 rounded-2xl border border-nous-border bg-white dark:bg-stone-900 flex flex-col justify-between space-y-3"
-              >
-                <div className="space-y-1.5">
-                  <div className="font-mono text-[9.5px] text-nous-subtle">
-                    <span className="text-[#0D7A53] font-semibold">{meta.label}</span>
-                    {' · '}
-                    <span>{meta.chamber}</span>
-                  </div>
-                  <h5 className="font-serif italic text-base text-nous-text leading-snug">
-                    {proposal.title}
-                  </h5>
-                  <p className="text-xs text-nous-subtle leading-relaxed line-clamp-2">
-                    {proposal.rationale}
-                  </p>
-                </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
+          {/* 01 // YELLOW SLIP — OBJECT OF INTEREST (THE EDIT / WARDROBE COMMERCE PORTAL) */}
+          <div
+            data-testid="triplicate-slip-yellow"
+            className="border border-amber-300/90 dark:border-amber-700/60 bg-[#FEF9E7] dark:bg-amber-950/25 p-6 flex flex-col justify-between gap-5 shadow-xs"
+          >
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-amber-300/70 dark:border-amber-700/50 pb-2.5">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-amber-950 dark:text-amber-200 font-bold">
+                  01 // OBJECT OF INTEREST
+                </span>
+                <span className="font-mono text-[8.5px] uppercase tracking-widest text-amber-800/80 dark:text-amber-300/80">
+                  THE EDIT / WARDROBE
+                </span>
+              </div>
 
-                <div className="space-y-2 pt-2 border-t border-nous-border/70">
-                  {res ? (
+              {plate.object.imageUrl && (
+                <div className="aspect-[4/3] overflow-hidden border border-amber-900/15 bg-white/60">
+                  <img
+                    src={plate.object.imageUrl}
+                    alt={cleanObjectTitle}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <span className="block font-mono text-[8.5px] uppercase tracking-[0.2em] text-amber-900/70 dark:text-amber-300/75">
+                  ITEM TITLE
+                </span>
+                <h4 className="font-serif italic text-2xl text-[#141413] dark:text-[#F9F8F6] leading-snug">
+                  {cleanObjectTitle}
+                </h4>
+              </div>
+
+              <div className="space-y-1">
+                <span className="block font-mono text-[8.5px] uppercase tracking-[0.2em] text-amber-900/70 dark:text-amber-300/75">
+                  MATERIAL / PROVENANCE NOTE
+                </span>
+                <p className="font-serif text-sm text-[#3A352E] dark:text-amber-100/85 leading-relaxed">
+                  {cleanObjectProv || cleanObjectDesc}
+                </p>
+              </div>
+
+              {linkedUrl && (
+                <a
+                  href={linkedUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-mono text-[10px] text-amber-900 dark:text-amber-200 underline underline-offset-4 break-all"
+                >
+                  <ExternalLink size={11} />
+                  <span>Shoppable / Reference Link</span>
+                </a>
+              )}
+
+              {attachedWardrobeLabel && (
+                <p
+                  data-testid="triplicate-wardrobe-bound-badge"
+                  className="font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 flex items-center gap-1.5"
+                >
+                  <Check size={11} />
+                  <span>Bound: {attachedWardrobeLabel}</span>
+                </p>
+              )}
+
+              {actionResults.TO_ACQUIRE && (
+                <p className="font-mono text-[9.5px] text-amber-900/80 dark:text-amber-200/80">
+                  {actionResults.TO_ACQUIRE.summary}
+                </p>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-amber-300/70 dark:border-amber-700/50 space-y-3">
+              {canLinkWardrobeCommerce && (
+                <button
+                  type="button"
+                  data-testid="triplicate-attach-wardrobe-button"
+                  aria-expanded={showWardrobePicker}
+                  onClick={() => setShowWardrobePicker((prev) => !prev)}
+                  className="no-print w-full py-2.5 px-3 bg-[#141413] hover:bg-black text-white font-mono text-[10px] uppercase tracking-[0.16em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {showWardrobePicker ? <X size={12} /> : <Plus size={12} />}
+                  <span>
+                    {showWardrobePicker
+                      ? 'Close Attachment'
+                      : '+ Attach from Wardrobe / Link Item'}
+                  </span>
+                </button>
+              )}
+
+              {showWardrobePicker && (
+                <div
+                  data-testid="triplicate-wardrobe-picker"
+                  className="no-print p-3.5 bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700/60 space-y-3 animate-in fade-in duration-150"
+                >
+                  {wardrobeItems.length > 0 && (
                     <div className="space-y-1.5">
-                      <p className="font-mono text-[10px] text-[#0D7A53] leading-snug">
-                        {res.summary}
-                      </p>
-                      {res.action === 'reused_owned' && (
-                        <button
-                          type="button"
-                          onClick={() => handleApproveSemioticAction('TO_ACQUIRE', true)}
-                          className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text underline cursor-pointer"
-                        >
-                          Still save to Thimble wishlist
-                        </button>
-                      )}
+                      <span className="block font-mono text-[8.5px] uppercase tracking-[0.2em] text-nous-subtle">
+                        YOUR WARDROBE ARCHIVE ({wardrobeItems.length})
+                      </span>
+                      <div className="max-h-36 overflow-y-auto space-y-1.5">
+                        {wardrobeItems.slice(0, 8).map((item) => {
+                          const extItem = item as WardrobeItem & {
+                            purchaseUrl?: string;
+                            sourceUrl?: string;
+                            externalUrl?: string;
+                          };
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() =>
+                                handleBindWardrobeItem({
+                                  id: item.id,
+                                  title: item.title || 'Wardrobe Piece',
+                                  materialNote: [item.brandOrMaker, item.materials, item.color]
+                                    .filter(Boolean)
+                                    .join(' · '),
+                                  imageUrl: item.imageUrl,
+                                  url: extItem.purchaseUrl || extItem.sourceUrl || extItem.externalUrl,
+                                })
+                              }
+                              className="w-full text-left px-2.5 py-2 border border-nous-border hover:border-[#141413] bg-[#F9F8F6] dark:bg-zinc-800 transition-colors cursor-pointer"
+                            >
+                              <span className="block font-serif italic text-sm text-nous-text truncate">
+                                {item.title || 'Untitled Garment'}
+                              </span>
+                              <span className="block font-mono text-[9px] text-nous-subtle truncate">
+                                {[item.brandOrMaker, item.category, item.materials]
+                                  .filter(Boolean)
+                                  .join(' · ') || 'Wardrobe Specimen'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  ) : (
+                  )}
+
+                  <div className="space-y-2 pt-1 border-t border-nous-border/60 first:border-t-0 first:pt-0">
+                    <span className="block font-mono text-[8.5px] uppercase tracking-[0.2em] text-nous-subtle">
+                      LINK GARMENT, OBJECT OR SHOPPABLE URL
+                    </span>
+                    <input
+                      type="text"
+                      aria-label="Wardrobe item title"
+                      value={linkTitleInput}
+                      onChange={(e) => setLinkTitleInput(e.target.value)}
+                      placeholder="Item Title (e.g. Raw Silk Trench Coat)"
+                      className="w-full px-2.5 py-1.5 border border-nous-border bg-[#F9F8F6] dark:bg-zinc-800 font-serif text-sm text-nous-text"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Material or provenance note"
+                      value={linkMaterialInput}
+                      onChange={(e) => setLinkMaterialInput(e.target.value)}
+                      placeholder="Material / Provenance Note"
+                      className="w-full px-2.5 py-1.5 border border-nous-border bg-[#F9F8F6] dark:bg-zinc-800 font-mono text-[10px] text-nous-text"
+                    />
+                    <input
+                      type="url"
+                      aria-label="Shoppable URL"
+                      value={linkUrlInput}
+                      onChange={(e) => setLinkUrlInput(e.target.value)}
+                      placeholder="https://... (optional shoppable link)"
+                      className="w-full px-2.5 py-1.5 border border-nous-border bg-[#F9F8F6] dark:bg-zinc-800 font-mono text-[10px] text-nous-text"
+                    />
                     <button
                       type="button"
-                      onClick={() => handleApproveSemioticAction(proposal.destination)}
-                      className="w-full py-2 rounded-lg border border-nous-border hover:border-[#0D7A53] hover:text-[#0D7A53] font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
+                      data-testid="triplicate-wardrobe-bind-submit"
+                      onClick={() =>
+                        handleBindWardrobeItem({
+                          title: linkTitleInput || cleanObjectTitle,
+                          materialNote: linkMaterialInput || cleanObjectProv,
+                          url: linkUrlInput,
+                        })
+                      }
+                      className="w-full py-2 bg-[#8B1E24] hover:bg-[#6E161B] text-white font-mono text-[9.5px] uppercase tracking-[0.18em] flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      Approve → {meta.chamber}
+                      <Link2 size={11} />
+                      <span>Bind to Yellow Slip</span>
                     </button>
-                  )}
+                  </div>
                 </div>
+              )}
+            </div>
+          </div>
+
+          {/* 02 // PINK SLIP — LEXICON ADDITION */}
+          <div
+            data-testid="triplicate-slip-pink"
+            className="border border-rose-300/90 dark:border-rose-800/60 bg-[#FDF2F4] dark:bg-rose-950/25 p-6 flex flex-col justify-between gap-5 shadow-xs"
+          >
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-rose-300/70 dark:border-rose-800/50 pb-2.5">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-rose-950 dark:text-rose-200 font-bold">
+                  02 // LEXICON ADDITION
+                </span>
+                <span className="font-mono text-[8.5px] uppercase tracking-widest text-rose-800/80 dark:text-rose-300/80">
+                  {plate.lexicon.partOfSpeech || 'ETYMOLOGY'}
+                </span>
               </div>
-            );
-          })}
+
+              <div className="space-y-1.5">
+                <h4 className="font-serif italic text-3xl text-[#141413] dark:text-[#F9F8F6] leading-tight">
+                  {plate.lexicon.term}
+                </h4>
+                {plate.lexicon.etymologyOrCadence && (
+                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-rose-900/75 dark:text-rose-200/75">
+                    {plate.lexicon.etymologyOrCadence}
+                  </p>
+                )}
+              </div>
+
+              <p className="font-serif text-[15px] text-[#3A2E31] dark:text-rose-100/85 leading-relaxed">
+                {cleanLexDef}
+              </p>
+
+              {actionResults.TO_LEXICON && (
+                <p className="font-mono text-[9.5px] text-rose-900/80 dark:text-rose-200/80">
+                  {actionResults.TO_LEXICON.summary}
+                </p>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-rose-300/70 dark:border-rose-800/50">
+              <button
+                type="button"
+                data-testid="triplicate-save-lexicon-button"
+                aria-pressed={savedLex}
+                onClick={handleToggleLexiconSlip}
+                className={`no-print w-full py-2.5 px-3 font-mono text-[10px] uppercase tracking-[0.16em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  savedLex
+                    ? 'bg-[#0D7A53] text-white'
+                    : 'bg-[#141413] hover:bg-black text-white'
+                }`}
+              >
+                {savedLex ? <Check size={12} /> : <Plus size={12} />}
+                <span>{savedLex ? 'Saved to Lexicon' : '+ Save to Lexicon'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 03 // WHITE SLIP — RELATIVE INQUIRY */}
+          <div
+            data-testid="triplicate-slip-white"
+            className="border border-nous-border bg-white dark:bg-zinc-900 p-6 flex flex-col justify-between gap-5 shadow-xs"
+          >
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-nous-border pb-2.5">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-text font-bold">
+                  03 // RELATIVE INQUIRY
+                </span>
+                <span className="font-mono text-[8.5px] uppercase tracking-widest text-nous-subtle">
+                  SCRY CHAMBER
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                <span className="block font-mono text-[9px] uppercase tracking-[0.18em] text-nous-subtle">
+                  {cleanInquiryTopic}
+                </span>
+                <p className="font-serif italic text-xl text-nous-text leading-relaxed">
+                  “{cleanInquiryQuestion}”
+                </p>
+              </div>
+
+              {plate.inquiry.suggestedScryQuery && (
+                <p className="font-mono text-[10px] text-nous-subtle border-l-2 border-nous-text/30 pl-3">
+                  {plate.inquiry.suggestedScryQuery}
+                </p>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-nous-border">
+              <button
+                type="button"
+                data-testid="triplicate-explore-scry-button"
+                onClick={handleLaunchScrySlip}
+                className="no-print w-full py-2.5 px-3 border border-[#141413] bg-transparent hover:bg-[#141413] text-[#141413] dark:text-[#F9F8F6] dark:border-white/50 dark:hover:bg-white dark:hover:text-[#141413] hover:text-white font-mono text-[10px] uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <span>Explore in Scry</span>
+                <ArrowRight size={12} />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
