@@ -10,6 +10,8 @@ import {
   ShieldCheck,
   AlertCircle,
 } from 'lucide-react';
+import { MailingListSignup } from './MailingListSignup';
+import { requestMimiUpdates } from '../services/mailingListClient';
 import { useUser } from '../contexts/UserContext';
 
 export type AccountAuthMode = 'signin' | 'signup' | 'reset';
@@ -50,6 +52,7 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [wantsUpdates, setWantsUpdates] = useState(false);
 
   // Signed-in update state
   const [newEmailInput, setNewEmailInput] = useState('');
@@ -146,9 +149,19 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
         await registerWithEmail(cleanEmail, passwordInput);
         setPasswordInput('');
         setConfirmPasswordInput('');
+        let updatesNotice = '';
+        if (wantsUpdates) {
+          try {
+            updatesNotice = ` ${await requestMimiUpdates(cleanEmail)}`;
+          } catch {
+            // Mailing failures must never turn successful account creation into an auth error.
+            updatesNotice = ' Your account was created, but we couldn’t request updates. Use the Mimi updates form below to try again.';
+          }
+          setWantsUpdates(false);
+        }
         reportNotice(
           'success',
-          `Account created for ${cleanEmail}. Please check your inbox to verify your email and enable cloud sync.`
+          `Account created for ${cleanEmail}. Please check your inbox to verify your email and enable cloud sync.${updatesNotice}`
         );
       }
     } catch (err: any) {
@@ -465,6 +478,15 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
                 </div>
               )}
 
+              {authMode === 'signup' && (
+                <label className="sm:col-span-2 flex items-start gap-3 font-sans text-xs text-nous-subtle cursor-pointer">
+                  <input type="checkbox" checked={wantsUpdates} disabled={isSubmitting}
+                    onChange={event => setWantsUpdates(event.target.checked)} className="mt-0.5 accent-[#109E6C]" />
+                  <span>Email me Mimi news, releases, and occasional updates (optional).
+                    Unsubscribe at any time. We’ll send a separate confirmation email.</span>
+                </label>
+              )}
+
               <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-1">
                 <p className="font-sans text-xs text-nous-subtle">
                   {authMode === 'reset'
@@ -746,6 +768,7 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
           )}
         </div>
       )}
+      <MailingListSignup key={user?.uid || 'guest'} email={!isGhost ? user?.email || '' : ''} />
     </section>
   );
 };

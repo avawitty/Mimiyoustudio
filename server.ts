@@ -1,3 +1,4 @@
+import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
 import { createPublicationControl, PublicationError } from "./src/services/publicationControl";
 import { resolveDistributedAiUsageBackend, createUnconfiguredFailClosedBackend } from "./src/services/distributedAiUsageStore";
 import { validatePocketBatonDispatch, sha256 } from "./src/utils/editorialBaton";
@@ -768,6 +769,7 @@ function generateDeterministicEmbedding(text: string, dimensions = 64): number[]
 
 export async function createMimiServer({
   serveFrontend = false,
+  mailingListOptions,
   publicationStorePath,
   publicationDistributedBackend,
   publicationTokenVerifier,
@@ -783,6 +785,7 @@ export async function createMimiServer({
   aiDistributedBackend,
 }: {
   serveFrontend?: boolean;
+  mailingListOptions?: MailingListOptions;
   publicationStorePath?: string;
   publicationDistributedBackend?: DistributedAiUsageBackend;
   publicationTokenVerifier?: StripeCommerceServiceOptions["tokenVerifier"];
@@ -839,6 +842,8 @@ export async function createMimiServer({
       return res.status(result.httpStatus).json(result.body);
     }
   );
+
+  app.use("/api/mailing-list", createMailingListRouter(mailingListOptions));
 
   app.use(express.json({ limit: "50mb" }));
 
