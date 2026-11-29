@@ -1,0 +1,558 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import net from 'node:net';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import sharp from 'sharp';
+import {
+  SHARE_CARD_DIMENSIONS,
+  type ResolvedEditionShareMetadata,
+  type ShareCardAspect,
+  type ShareCardRenderMode,
+} from '../utils/editorialShareCard';
+
+const MAX_COVER_BYTES = 10 * 1024 * 1024; // 10 MB hard cap
+const FETCH_TIMEOUT_MS = 6000;
+const MAX_REDIRECT_HOPS = 2;
+const MAX_CACHE_ENTRIES = 64;
+
+export interface RenderedShareCard {
+  buffer: Buffer;
+  contentType: 'image/png';
+  width: number;
+  height: number;
+  etag: string;
+  mode: ShareCardRenderMode;
+  aspect: ShareCardAspect;
+  coverVersion: string;
+  cacheHit: boolean;
+}
+
+const renderCache = new Map<string, Omit<RenderedShareCard, 'cacheHit'>>();
+let cachedWordmarkInnerPath: string | null = null;
+
+function getWordmarkPathSvg(publicDir: string): string {
+  if (cachedWordmarkInnerPath !== null) return cachedWordmarkInnerPath;
+  try {
+    const svgPath = path.resolve(publicDir, 'mimi-wordmark-ink.svg');
+    if (svgPath.startsWith(publicDir + path.sep) && fs.existsSync(svgPath)) {
+      const raw = fs.readFileSync(svgPath, 'utf8');
+      const pathMatch = raw.match(/<path\b[^>]*d="([^"]+)"[^>]*\/?>/i);
+      if (pathMatch?.[1]) {
+        cachedWordmarkInnerPath = pathMatch[1];
+        return cachedWordmarkInnerPath;
+      }
+    }
+  } catch {
+    // Fall back to empty vector if wordmark file is unavailable
+  }
+  cachedWordmarkInnerPath = '';
+  return cachedWordmarkInnerPath;
+}
+
+function escapeXml(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function wrapEditorialLines(text: string, maxCharsPerLine: number, maxLines: number): string[] {
+  const words = String(text || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return ['Untitled Edition'];
+
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length <= maxCharsPerLine) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      if (lines.length >= maxLines) {
+        break;
+      }
+      current = word.length > maxCharsPerLine ? `${word.slice(0, maxCharsPerLine - 1)}…` : word;
+    }
+  }
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+
+  // If input had remaining words beyond maxLines, add clean ellipsis on final line
+  const joinedWords = words.join(' ');
+  const joinedLines = lines.join(' ');
+  if (joinedLines.length < joinedWords.length && lines.length > 0) {
+    const lastIdx = lines.length - 1;
+    const trimmed = lines[lastIdx].replace(/[.,;:!?—-]+$/, '').trim();
+    lines[lastIdx] = trimmed.endsWith('…') ? trimmed : `${trimmed.slice(0, maxCharsPerLine - 1)}…`;
+  }
+
+  return lines;
+}
+
+function isPrivateOrReservedIp(ip: string): boolean {
+  const clean = ip.trim().toLowerCase();
+  if (!clean) return true;
+
+  // Handle IPv4-mapped IPv6 addresses like ::ffff:127.0.0.1
+  if (clean.startsWith('::ffff:')) {
+    return isPrivateOrReservedIp(clean.slice(7));
+  }
+
+  const version = net.isIP(clean);
+  if (version === 4) {
+    const parts = clean.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // Multicast & reserved
+    return false;
+  }
+
+  if (version === 6) {
+    if (clean === '::' || clean === '::1') return true;
+    if (clean.startsWith('fc') || clean.startsWith('fd')) return true; // ULA
+    if (clean.startsWith('fe8') || clean.startsWith('fe9') || clean.startsWith('fea') || clean.startsWith('feb')) {
+      return true; // Link-local
+    }
+    if (clean.startsWith('ff')) return true; // Multicast
+    return false;
+  }
+
+  return true;
+}
+
+async function assertSafeExternalUrl(rawUrl: string): Promise<URL> {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Only HTTPS external cover URLs are permitted.');
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (
+    !hostname ||
+    hostname === 'localhost' ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal')
+  ) {
+    throw new Error('Disallowed cover image host.');
+  }
+
+  if (net.isIP(hostname)) {
+    if (isPrivateOrReservedIp(hostname)) {
+      throw new Error('Private network IP addresses are not permitted.');
+    }
+    return parsed;
+  }
+
+  const records = await dnsLookup(hostname, { all: true });
+  if (!records || records.length === 0) {
+    throw new Error('Unable to resolve cover image host.');
+  }
+  for (const rec of records) {
+    if (isPrivateOrReservedIp(rec.address)) {
+      throw new Error('Cover host resolved to a private or reserved network address.');
+    }
+  }
+  return parsed;
+}
+
+async function fetchSafeExternalImage(rawUrl: string): Promise<Buffer> {
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
+    const safeUrl = await assertSafeExternalUrl(currentUrl);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const resp = await fetch(safeUrl.href, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          Accept: 'image/png,image/jpeg,image/webp,image/svg+xml;q=0.8,*/*;q=0.5',
+          'User-Agent': 'MimiEditorialShareRenderer/1.0 (+https://www.mimi.you)',
+        },
+        signal: controller.signal,
+      });
+
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers.get('location');
+        if (!location || hop === MAX_REDIRECT_HOPS) {
+          throw new Error('Cover image redirect limit exceeded.');
+        }
+        currentUrl = new URL(location, safeUrl).href;
+        continue;
+      }
+
+      if (!resp.ok) {
+        throw new Error(`Cover image upstream returned HTTP ${resp.status}.`);
+      }
+
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.startsWith('image/')) {
+        throw new Error(`Unsupported cover content-type: ${contentType || 'unknown'}`);
+      }
+
+      const contentLength = Number(resp.headers.get('content-length') || 0);
+      if (contentLength > MAX_COVER_BYTES) {
+        throw new Error('Cover image exceeds maximum permitted byte size.');
+      }
+
+      const arrayBuffer = await resp.arrayBuffer();
+      if (arrayBuffer.byteLength === 0 || arrayBuffer.byteLength > MAX_COVER_BYTES) {
+        throw new Error('Cover image payload is empty or oversized.');
+      }
+      return Buffer.from(arrayBuffer);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  throw new Error('Cover image fetch failed.');
+}
+
+/**
+ * Loads the approved edition cover artwork from:
+ * - inline base64 data:image/* URI
+ * - local confined public/ asset path (/assets/* or /images/*)
+ * - validated external HTTPS URL (with SSRF private-IP blocking)
+ */
+export async function loadApprovedCoverBuffer(
+  coverUrl: string,
+  publicDir: string = path.resolve(process.cwd(), 'public')
+): Promise<Buffer | null> {
+  const trimmed = String(coverUrl || '').trim();
+  if (!trimmed) return null;
+
+  // 1. Inline data:image/* base64 payload
+  const dataMatch = trimmed.match(
+    /^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,([A-Za-z0-9+/=\s]+)$/i
+  );
+  if (dataMatch) {
+    const buf = Buffer.from(dataMatch[2].replace(/\s+/g, ''), 'base64');
+    if (buf.byteLength === 0 || buf.byteLength > MAX_COVER_BYTES) return null;
+    return buf;
+  }
+
+  // 2. Local project asset confined strictly inside public/ (or dist/ fallback)
+  if (trimmed.startsWith('/assets/') || trimmed.startsWith('/images/')) {
+    const cleanRel = trimmed.replace(/^\/+/, '');
+    const resolvedPublic = path.resolve(publicDir, cleanRel);
+    if (resolvedPublic.startsWith(publicDir + path.sep) && fs.existsSync(resolvedPublic)) {
+      const stat = fs.statSync(resolvedPublic);
+      if (stat.isFile() && stat.size > 0 && stat.size <= MAX_COVER_BYTES) {
+        return fs.readFileSync(resolvedPublic);
+      }
+    }
+    const distDir = path.resolve(process.cwd(), 'dist');
+    const resolvedDist = path.resolve(distDir, cleanRel);
+    if (resolvedDist.startsWith(distDir + path.sep) && fs.existsSync(resolvedDist)) {
+      const stat = fs.statSync(resolvedDist);
+      if (stat.isFile() && stat.size > 0 && stat.size <= MAX_COVER_BYTES) {
+        return fs.readFileSync(resolvedDist);
+      }
+    }
+    // Serverless fallback (e.g. Vercel Lambda where static public/assets live on edge CDN)
+    if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+      try {
+        return await fetchSafeExternalImage(`https://www.mimi.you/${cleanRel}`);
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  // 3. External HTTPS cover artwork
+  if (/^https:\/\//i.test(trimmed)) {
+    return fetchSafeExternalImage(trimmed);
+  }
+
+  return null;
+}
+
+function setCachedRender(key: string, value: Omit<RenderedShareCard, 'cacheHit'>): void {
+  if (renderCache.has(key)) {
+    renderCache.delete(key);
+  }
+  renderCache.set(key, value);
+  if (renderCache.size > MAX_CACHE_ENTRIES) {
+    const oldestKey = renderCache.keys().next().value;
+    if (oldestKey) renderCache.delete(oldestKey);
+  }
+}
+
+export function clearEditorialShareCardCache(): void {
+  renderCache.clear();
+}
+
+/**
+ * Renders the Portrait 3:4 (1200×1600) Mimi Editorial Share Composition:
+ * - Warm alabaster archival paper (#FAF8F5)
+ * - Uncropped, framed approved edition cover artwork preserving original identity
+ * - Editorial serif title, creator attribution, and authentic vector Mimi::you mark
+ */
+async function renderEditorialPortraitComposition(
+  coverBuffer: Buffer,
+  meta: ResolvedEditionShareMetadata,
+  publicDir: string
+): Promise<{ buffer: Buffer; width: number; height: number }> {
+  const { width, height } = SHARE_CARD_DIMENSIONS.portrait; // 1200 x 1600
+  const padX = 64;
+  const frameX = padX;
+  const frameY = 148;
+  const frameW = width - padX * 2; // 1072
+  const frameH = 1044;
+
+  // Fit cover artwork cleanly inside the archival mat without cropping or distorting
+  const innerMaxW = frameW - 44;
+  const innerMaxH = frameH - 44;
+  const resizedCover = await sharp(coverBuffer, { failOn: 'none' })
+    .rotate()
+    .resize(innerMaxW, innerMaxH, {
+      fit: 'inside',
+      withoutEnlargement: false,
+    })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+
+  const coverW = resizedCover.info.width;
+  const coverH = resizedCover.info.height;
+  const coverLeft = Math.round(frameX + (frameW - coverW) / 2);
+  const coverTop = Math.round(frameY + (frameH - coverH) / 2);
+
+  const titleLines = wrapEditorialLines(meta.title, 26, 2);
+  const titleFontSize = titleLines.length > 1 ? 52 : 60;
+  const titleStartY = titleLines.length > 1 ? 1318 : 1344;
+  const titleLineHeight = 64;
+
+  const titleSvg = titleLines
+    .map(
+      (line, idx) =>
+        `<text x="${padX}" y="${titleStartY + idx * titleLineHeight}" font-family="'Liberation Serif', 'DejaVu Serif', Georgia, serif" font-style="italic" font-size="${titleFontSize}" fill="#141413" letter-spacing="-0.4">${escapeXml(line)}</text>`
+    )
+    .join('\n');
+
+  const creatorY = titleStartY + (titleLines.length - 1) * titleLineHeight + 52;
+  const wordmarkPath = getWordmarkPathSvg(publicDir);
+
+  // Authentic Mimi::you wordmark scaled crisply into bottom-right footer corner
+  const wmScale = 1.15;
+  const wmWidth = 114 * wmScale;
+  const wmHeight = 71.38 * wmScale;
+  const wmX = width - padX - wmWidth;
+  const wmY = 1412;
+
+  const svgOverlay = `
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  <rect width="${width}" height="${height}" fill="#FAF8F5" />
+
+  <!-- Outer archival border hairline -->
+  <rect x="24" y="24" width="${width - 48}" height="${height - 48}" fill="none" stroke="#141413" stroke-opacity="0.10" stroke-width="1.5" />
+
+  <!-- Top editorial running head -->
+  <text x="${padX}" y="94" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="18" fill="#57544E" letter-spacing="3.2">${escapeXml(`MIMI STUDIO  ·  ${meta.editionLabel}`)}</text>
+  <text x="${width - padX}" y="94" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="18" fill="#57544E" letter-spacing="2.4">mimi.you</text>
+  <line x1="${padX}" y1="116" x2="${width - padX}" y2="116" stroke="#141413" stroke-opacity="0.22" stroke-width="1.5" />
+
+  <!-- Archival gallery mat behind approved cover -->
+  <rect x="${frameX}" y="${frameY}" width="${frameW}" height="${frameH}" fill="#F2EFE8" stroke="#141413" stroke-opacity="0.12" stroke-width="1.5" />
+
+  <!-- Crisp tight hairline around the fitted cover plate -->
+  <rect x="${coverLeft - 1}" y="${coverTop - 1}" width="${coverW + 2}" height="${coverH + 2}" fill="none" stroke="#141413" stroke-opacity="0.18" stroke-width="1.5" />
+
+  <!-- Footer editorial typography plate -->
+  <line x1="${padX}" y1="1232" x2="${width - padX}" y2="1232" stroke="#141413" stroke-opacity="0.22" stroke-width="1.5" />
+  ${titleSvg}
+  <text x="${padX}" y="${creatorY}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="20" fill="#57544E" letter-spacing="2.4">${escapeXml(meta.creatorAttribution.toUpperCase())}</text>
+  <text x="${padX}" y="1526" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="15" fill="#6E6B64" letter-spacing="2.2">SOVEREIGN EDITION  ·  MIMI STUDIO</text>
+
+  ${
+    wordmarkPath
+      ? `<g transform="translate(${wmX.toFixed(1)}, ${wmY.toFixed(1)}) scale(${wmScale})"><path fill="#141413" d="${wordmarkPath}" /></g>`
+      : `<text x="${width - padX}" y="${wmY + 56}" text-anchor="end" font-family="'Liberation Serif', Georgia, serif" font-style="italic" font-size="42" fill="#141413">Mimi::you</text>`
+  }
+</svg>`.trim();
+
+  const composed = await sharp(Buffer.from(svgOverlay))
+    .composite([
+      {
+        input: resizedCover.data,
+        left: coverLeft,
+        top: coverTop,
+      },
+    ])
+    .png({ compressionLevel: 8 })
+    .toBuffer();
+
+  return { buffer: composed, width, height };
+}
+
+/**
+ * Renders the Landscape (1200×630) Mimi Editorial Share Composition for platforms
+ * that prefer conventional 1.91:1 Open Graph dimensions.
+ */
+async function renderEditorialLandscapeComposition(
+  coverBuffer: Buffer,
+  meta: ResolvedEditionShareMetadata,
+  publicDir: string
+): Promise<{ buffer: Buffer; width: number; height: number }> {
+  const { width, height } = SHARE_CARD_DIMENSIONS.landscape; // 1200 x 630
+  const padX = 56;
+  const frameX = 688;
+  const frameY = 44;
+  const frameW = 456;
+  const frameH = 542;
+
+  const innerMaxW = frameW - 32;
+  const innerMaxH = frameH - 32;
+  const resizedCover = await sharp(coverBuffer, { failOn: 'none' })
+    .rotate()
+    .resize(innerMaxW, innerMaxH, {
+      fit: 'inside',
+      withoutEnlargement: false,
+    })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+
+  const coverW = resizedCover.info.width;
+  const coverH = resizedCover.info.height;
+  const coverLeft = Math.round(frameX + (frameW - coverW) / 2);
+  const coverTop = Math.round(frameY + (frameH - coverH) / 2);
+
+  const titleLines = wrapEditorialLines(meta.title, 22, 3);
+  const titleFontSize = titleLines.length >= 3 ? 44 : 52;
+  const titleLineHeight = titleLines.length >= 3 ? 54 : 62;
+  const titleStartY = titleLines.length >= 3 ? 196 : 226;
+
+  const titleSvg = titleLines
+    .map(
+      (line, idx) =>
+        `<text x="${padX}" y="${titleStartY + idx * titleLineHeight}" font-family="'Liberation Serif', 'DejaVu Serif', Georgia, serif" font-style="italic" font-size="${titleFontSize}" fill="#141413" letter-spacing="-0.4">${escapeXml(line)}</text>`
+    )
+    .join('\n');
+
+  const creatorY = titleStartY + (titleLines.length - 1) * titleLineHeight + 50;
+  const wordmarkPath = getWordmarkPathSvg(publicDir);
+  const wmScale = 0.78;
+  const wmX = padX;
+  const wmY = 514;
+
+  const svgOverlay = `
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  <rect width="${width}" height="${height}" fill="#FAF8F5" />
+  <rect x="20" y="20" width="${width - 40}" height="${height - 40}" fill="none" stroke="#141413" stroke-opacity="0.10" stroke-width="1.5" />
+
+  <!-- Left Editorial Column -->
+  <text x="${padX}" y="82" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="14" fill="#57544E" letter-spacing="2.8">${escapeXml(`MIMI STUDIO  ·  ${meta.editionLabel}`)}</text>
+  <line x1="${padX}" y1="102" x2="640" y2="102" stroke="#141413" stroke-opacity="0.22" stroke-width="1.5" />
+
+  ${titleSvg}
+  <text x="${padX}" y="${creatorY}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="16" fill="#57544E" letter-spacing="2.0">${escapeXml(meta.creatorAttribution.toUpperCase())}</text>
+
+  <line x1="${padX}" y1="494" x2="640" y2="494" stroke="#141413" stroke-opacity="0.18" stroke-width="1.5" />
+  ${
+    wordmarkPath
+      ? `<g transform="translate(${wmX}, ${wmY}) scale(${wmScale})"><path fill="#141413" d="${wordmarkPath}" /></g>`
+      : `<text x="${padX}" y="556" font-family="'Liberation Serif', Georgia, serif" font-style="italic" font-size="34" fill="#141413">Mimi::you</text>`
+  }
+  <text x="640" y="554" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="15" fill="#6E6B64" letter-spacing="2.0">mimi.you</text>
+
+  <!-- Right Archival Cover Mat -->
+  <rect x="${frameX}" y="${frameY}" width="${frameW}" height="${frameH}" fill="#F2EFE8" stroke="#141413" stroke-opacity="0.12" stroke-width="1.5" />
+  <rect x="${coverLeft - 1}" y="${coverTop - 1}" width="${coverW + 2}" height="${coverH + 2}" fill="none" stroke="#141413" stroke-opacity="0.18" stroke-width="1.5" />
+</svg>`.trim();
+
+  const composed = await sharp(Buffer.from(svgOverlay))
+    .composite([
+      {
+        input: resizedCover.data,
+        left: coverLeft,
+        top: coverTop,
+      },
+    ])
+    .png({ compressionLevel: 8 })
+    .toBuffer();
+
+  return { buffer: composed, width, height };
+}
+
+/**
+ * Renders the Native Cover mode: preserves the actual approved edition cover artwork
+ * cleanly without adding graphic overlays, frames, or text.
+ */
+async function renderNativeCover(
+  coverBuffer: Buffer
+): Promise<{ buffer: Buffer; width: number; height: number }> {
+  const rendered = await sharp(coverBuffer, { failOn: 'none' })
+    .rotate()
+    .resize(1600, 1600, {
+      fit: 'inside',
+      withoutEnlargement: true,
+    })
+    .png({ compressionLevel: 8 })
+    .toBuffer({ resolveWithObject: true });
+
+  return {
+    buffer: rendered.data,
+    width: rendered.info.width,
+    height: rendered.info.height,
+  };
+}
+
+/**
+ * Dynamic Editorial Share Card Renderer with deterministic cover-version caching.
+ */
+export async function renderEditorialShareCard(params: {
+  meta: ResolvedEditionShareMetadata;
+  mode?: ShareCardRenderMode;
+  aspect?: ShareCardAspect;
+  publicDir?: string;
+}): Promise<RenderedShareCard | null> {
+  const mode = params.mode || params.meta.renderMode;
+  const aspect = params.aspect || params.meta.aspect;
+  const publicDir = params.publicDir || path.resolve(process.cwd(), 'public');
+
+  if (!params.meta.hasApprovedCover || !params.meta.approvedCoverUrl) {
+    return null;
+  }
+
+  const cacheKey = `${params.meta.editionId}:${params.meta.coverVersion}:${mode}:${aspect}`;
+  const cached = renderCache.get(cacheKey);
+  if (cached) {
+    return { ...cached, cacheHit: true };
+  }
+
+  const coverBuffer = await loadApprovedCoverBuffer(params.meta.approvedCoverUrl, publicDir);
+  if (!coverBuffer) {
+    return null;
+  }
+
+  const rendered =
+    mode === 'native'
+      ? await renderNativeCover(coverBuffer)
+      : aspect === 'landscape'
+      ? await renderEditorialLandscapeComposition(coverBuffer, params.meta, publicDir)
+      : await renderEditorialPortraitComposition(coverBuffer, params.meta, publicDir);
+
+  const etag = `"mimi-og-${params.meta.coverVersion}-${mode}-${aspect}"`;
+  const entry: Omit<RenderedShareCard, 'cacheHit'> = {
+    buffer: rendered.buffer,
+    contentType: 'image/png',
+    width: rendered.width,
+    height: rendered.height,
+    etag,
+    mode,
+    aspect,
+    coverVersion: params.meta.coverVersion,
+  };
+  setCachedRender(cacheKey, entry);
+  return { ...entry, cacheHit: false };
+}

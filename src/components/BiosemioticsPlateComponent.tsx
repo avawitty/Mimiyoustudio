@@ -33,7 +33,7 @@ export const BiosemioticsPlateComponent: React.FC<BiosemioticsPlateComponentProp
       : 'SCIENTIFIC INQUIRY';
 
   return (
-    <div className="w-full my-8 p-6 sm:p-10 rounded-3xl border border-[#109E6C]/40 bg-[#FBF9F5] dark:bg-stone-900/90 shadow-xl space-y-8 text-nous-text transition-all">
+    <div className="w-full my-8 p-6 sm:p-10 rounded-[15px] border border-[#109E6C]/35 bg-white dark:bg-stone-900/90 shadow-[0_1px_3px_rgba(20,20,19,0.05),0_12px_28px_-14px_rgba(16,158,108,0.12)] space-y-8 text-nous-text transition-all">
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-nous-border pb-5">
         <div className="space-y-1">
@@ -67,7 +67,7 @@ export const BiosemioticsPlateComponent: React.FC<BiosemioticsPlateComponentProp
       </div>
 
       {/* Stylized Biological Morphology Diagram (SVG Render) */}
-      <div className="relative rounded-2xl border border-nous-border bg-white dark:bg-stone-950 p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-8 overflow-hidden shadow-inner">
+      <div className="relative rounded-[15px] border border-[#109E6C]/20 bg-[#FAFDFB] dark:bg-stone-950 p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-8 overflow-hidden shadow-inner">
         {/* SVG Diagram Canvas */}
         <div className="w-full md:w-1/2 h-52 sm:h-60 flex items-center justify-center relative">
           <svg viewBox="0 0 320 220" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full">
@@ -150,7 +150,7 @@ export const BiosemioticsPlateComponent: React.FC<BiosemioticsPlateComponentProp
       {/* 4-Part Analysis Matrix */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Block 1 */}
-        <div className="p-4 rounded-2xl bg-white/80 dark:bg-stone-950/80 border border-nous-border space-y-1.5">
+        <div className="p-4 rounded-[15px] bg-white/80 dark:bg-stone-950/80 border border-nous-border space-y-1.5">
           <span className="block font-mono text-[9px] font-bold uppercase tracking-widest text-[#0D7A53]">
             01 · BIOLOGICAL ANALOGY
           </span>
@@ -160,7 +160,7 @@ export const BiosemioticsPlateComponent: React.FC<BiosemioticsPlateComponentProp
         </div>
 
         {/* Block 2 */}
-        <div className="p-4 rounded-2xl bg-white/80 dark:bg-stone-950/80 border border-nous-border space-y-1.5">
+        <div className="p-4 rounded-[15px] bg-white/80 dark:bg-stone-950/80 border border-nous-border space-y-1.5">
           <span className="block font-mono text-[9px] font-bold uppercase tracking-widest text-[#0D7A53]">
             02 · SIGN CLASSIFICATION
           </span>
@@ -173,7 +173,7 @@ export const BiosemioticsPlateComponent: React.FC<BiosemioticsPlateComponentProp
         </div>
 
         {/* Block 3 */}
-        <div className="p-4 rounded-2xl bg-white/80 dark:bg-stone-950/80 border border-nous-border space-y-1.5">
+        <div className="p-4 rounded-[15px] bg-white/80 dark:bg-stone-950/80 border border-nous-border space-y-1.5">
           <span className="block font-mono text-[9px] font-bold uppercase tracking-widest text-[#0D7A53]">
             03 · EDITORIAL TRANSLATION
           </span>
@@ -183,7 +183,7 @@ export const BiosemioticsPlateComponent: React.FC<BiosemioticsPlateComponentProp
         </div>
 
         {/* Block 4 */}
-        <div className="p-4 rounded-2xl bg-[#E6F7F0]/60 dark:bg-emerald-950/40 border border-[#109E6C]/35 space-y-1.5">
+        <div className="p-4 rounded-[15px] bg-[#E6F7F0]/60 dark:bg-emerald-950/40 border border-[#109E6C]/35 space-y-1.5">
           <div className="flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-widest text-[#0D7A53]">
             <ShieldAlert size={11} />
             <span>04 · ETHICAL GUARDRAIL</span>

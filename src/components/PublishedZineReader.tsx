@@ -1190,7 +1190,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               return (
                 <article
                   key={plate.plateCode || plate.plateNumber}
-                  className={`${editionPresentationTokens.spacing.cardPaddingClass} border border-[#D8D3CA] bg-white space-y-6`}
+                  className={`${editionPresentationTokens.spacing.cardPaddingClass} rounded-[15px] border border-[#D8D3CA] bg-white space-y-6`}
                 >
                   <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] border-b border-[#E5E0D8] pb-3">
                     <span className="text-[#0D7A53] font-bold">
@@ -1202,7 +1202,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   </div>
 
                   {plate.customLayout?.elements && plate.customLayout.elements.length > 0 ? (
-                    <div className="relative mx-auto w-full max-w-xl aspect-[3/4] border border-[#E5E0D8] bg-[#FBF9F5] overflow-hidden">
+                    <div className="relative mx-auto w-full max-w-xl aspect-[3/4] rounded-[12px] border border-[#E5E0D8] bg-[#FBF9F5] overflow-hidden">
                       {plate.customLayout.elements.map((el) => (
                         <div
                           key={el.id}
@@ -1253,7 +1253,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           mediaFirst ? 'lg:order-1' : 'lg:order-2'
                         }`}
                       >
-                        <div className="overflow-hidden border border-[#E5E0D8] bg-[#121214] aspect-[4/3]">
+                        <div className="overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] aspect-[4/3]">
                           <img
                             src={plate.imageUrl}
                             alt={plate.headline}
@@ -1298,7 +1298,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
 
                       {plate.imageUrl && (
                         <figure className="space-y-2">
-                          <div className="overflow-hidden border border-[#E5E0D8] bg-[#121214] aspect-[16/10]">
+                          <div className="overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] aspect-[16/10]">
                             <img
                               src={plate.imageUrl}
                               alt={plate.headline}

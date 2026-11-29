@@ -72,8 +72,16 @@ import {
   buildCanonicalPublicationUrl,
   buildPublicPublicationJsonLd,
   buildPublicationScriptTag,
+  CANONICAL_MIMI_ORIGIN,
   evaluateSemanticEditionEligibility,
 } from "./src/utils/semanticGraph";
+import {
+  applyShareMetadataToHtml,
+  normalizeShareCardAspect,
+  normalizeShareCardMode,
+  resolveEditionShareMetadata,
+} from "./src/utils/editorialShareCard";
+import { renderEditorialShareCard } from "./src/services/editorialShareRenderer";
 import {
   AI_ENDPOINT_POLICIES,
   AiAccessAuthorizationResult,
@@ -7262,6 +7270,176 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     }
   });
 
+  const resolveRequestAssetOrigin = (req: express.Request): string => {
+    const rawHost = String(req.headers["x-forwarded-host"] || req.headers.host || "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    if (!rawHost) return CANONICAL_MIMI_ORIGIN;
+    if (/^(www\.)?mimi\.you(?::\d+)?$/.test(rawHost)) {
+      return CANONICAL_MIMI_ORIGIN;
+    }
+    const isTrustedPreviewOrLocal =
+      /^(localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(rawHost) ||
+      /^[a-z0-9-]+\.(?:vercel\.app|run\.app)$/.test(rawHost);
+    if (!isTrustedPreviewOrLocal) {
+      return CANONICAL_MIMI_ORIGIN;
+    }
+    const rawProto = String(req.headers["x-forwarded-proto"] || req.protocol || "https")
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    const proto = rawProto === "http" ? "http" : "https";
+    return `${proto}://${rawHost}`;
+  };
+
+  const sendGlobalFallbackOgImage = (
+    res: express.Response,
+    reason: string,
+    isUnlisted: boolean
+  ) => {
+    const fallbackCandidates = [
+      path.resolve(process.cwd(), "public", "opengraph.png"),
+      path.resolve(process.cwd(), "dist", "opengraph.png"),
+    ];
+    for (const candidate of fallbackCandidates) {
+      if (fs.existsSync(candidate)) {
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
+        res.setHeader("X-Mimi-Share-Fallback", reason);
+        if (isUnlisted) {
+          res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        }
+        return res.status(200).send(fs.readFileSync(candidate));
+      }
+    }
+    return res.redirect(302, `${CANONICAL_MIMI_ORIGIN}/opengraph.png`);
+  };
+
+  app.get("/api/publications/:slugOrToken/share-meta", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const key = String(req.params.slugOrToken || "")
+      .replace(/^\/?(z|s)\//, "")
+      .trim();
+    if (!key) {
+      return res.status(404).json({ error: "Published zine not found." });
+    }
+    let record;
+    try {
+      record = await readPublication(key);
+    } catch (error) {
+      return publicationFailure(res, error);
+    }
+    if (!record) {
+      return res.status(404).json({ error: "Published zine not found." });
+    }
+    const mode = normalizeShareCardMode(req.query.mode);
+    const aspect = normalizeShareCardAspect(req.query.aspect);
+    const assetOrigin = resolveRequestAssetOrigin(req);
+    const meta = resolveEditionShareMetadata({
+      zine: record.zine,
+      publication: record.publication,
+      routeKey: key,
+      assetOrigin,
+      canonicalOrigin: CANONICAL_MIMI_ORIGIN,
+      mode,
+      aspect,
+    });
+    if (!meta) {
+      return res.status(404).json({ error: "Published zine not found." });
+    }
+    if (meta.publicationState === "unlisted") {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    }
+    return res.status(200).json(meta);
+  });
+
+  app.get("/api/publications/:slugOrToken/og-image", async (req, res) => {
+    const key = String(req.params.slugOrToken || "")
+      .replace(/^\/?(z|s)\//, "")
+      .trim();
+    if (!key) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(404).json({ error: "Published zine not found." });
+    }
+    let record;
+    try {
+      record = await readPublication(key);
+    } catch (error) {
+      return publicationFailure(res, error);
+    }
+    if (!record) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(404).json({ error: "Published zine not found." });
+    }
+
+    const mode = normalizeShareCardMode(req.query.mode);
+    const aspect = normalizeShareCardAspect(req.query.aspect);
+    const requestedVersion = String(req.query.v || "").trim();
+    const assetOrigin = resolveRequestAssetOrigin(req);
+    const meta = resolveEditionShareMetadata({
+      zine: record.zine,
+      publication: record.publication,
+      routeKey: key,
+      assetOrigin,
+      canonicalOrigin: CANONICAL_MIMI_ORIGIN,
+      mode,
+      aspect,
+    });
+
+    if (!meta) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(404).json({ error: "Published zine not found." });
+    }
+
+    const isUnlisted = meta.publicationState === "unlisted";
+    if (!meta.hasApprovedCover) {
+      return sendGlobalFallbackOgImage(res, "no-approved-cover", isUnlisted);
+    }
+
+    try {
+      const rendered = await renderEditorialShareCard({
+        meta,
+        mode,
+        aspect,
+        publicDir: path.resolve(process.cwd(), "public"),
+      });
+
+      if (!rendered) {
+        return sendGlobalFallbackOgImage(res, "cover-unavailable", isUnlisted);
+      }
+
+      const versionMatches =
+        requestedVersion.length > 0 && requestedVersion === rendered.coverVersion;
+      const cacheControl = versionMatches
+        ? isUnlisted
+          ? "public, max-age=3600, s-maxage=3600"
+          : "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400, immutable"
+        : "public, max-age=300, must-revalidate";
+
+      res.setHeader("ETag", rendered.etag);
+      res.setHeader("Cache-Control", cacheControl);
+      res.setHeader("X-Mimi-Cover-Version", rendered.coverVersion);
+      res.setHeader("X-Mimi-Share-Mode", rendered.mode);
+      res.setHeader("X-Mimi-Share-Aspect", rendered.aspect);
+      res.setHeader("X-Mimi-Share-Cache", rendered.cacheHit ? "hit" : "miss");
+      if (isUnlisted) {
+        res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      }
+
+      if (req.headers["if-none-match"] === rendered.etag) {
+        return res.status(304).end();
+      }
+
+      res.setHeader("Content-Type", rendered.contentType);
+      res.setHeader("Content-Length", String(rendered.buffer.byteLength));
+      return res.status(200).send(rendered.buffer);
+    } catch (err) {
+      console.warn("[Mimi Editorial Share Card] Render fallback triggered:", err);
+      return sendGlobalFallbackOgImage(res, "render-error", isUnlisted);
+    }
+  });
+
 
 
   // WebSocket Server for Real-time Voice Conversations (gemini-3.8-live)
@@ -7668,10 +7846,19 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     res.status(404).json({ error: "API route not found." });
   });
 
-  const injectPublicPublicationHead = async (html: string, rawSlug: string): Promise<string> => {
+  const injectPublicPublicationHead = async (
+    html: string,
+    rawSlug: string,
+    req?: express.Request
+  ): Promise<string> => {
     const cleanSlug = String(rawSlug || "").trim();
     if (!cleanSlug) return html;
-    const record = await readPublication(cleanSlug);
+    let record;
+    try {
+      record = await readPublication(cleanSlug);
+    } catch {
+      return html;
+    }
     if (!record || record.publication?.visibility !== "public") {
       return html;
     }
@@ -7686,6 +7873,20 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       return html;
     }
     try {
+      const mode = normalizeShareCardMode(req?.query?.og_mode ?? req?.query?.mode);
+      const aspect = normalizeShareCardAspect(req?.query?.og_aspect ?? req?.query?.aspect);
+      const assetOrigin = req ? resolveRequestAssetOrigin(req) : CANONICAL_MIMI_ORIGIN;
+      const shareMeta = resolveEditionShareMetadata({
+        zine: record.zine,
+        publication: record.publication,
+        routeKey: eligibility.canonicalSlug,
+        assetOrigin,
+        canonicalOrigin: CANONICAL_MIMI_ORIGIN,
+        mode,
+        aspect,
+      });
+      if (!shareMeta) return html;
+
       const jsonLd = buildPublicPublicationJsonLd({
         zine: record.zine,
         visibility: "public",
@@ -7694,89 +7895,51 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         slug: eligibility.canonicalSlug,
       });
       const scriptTag = buildPublicationScriptTag(jsonLd);
-      const canonicalUrl = buildCanonicalPublicationUrl(eligibility.canonicalSlug);
-      const escapeAttr = (v: string) =>
-        String(v || "")
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;");
-      const pageTitle = escapeAttr(`${record.zine?.title || "Edition"} — mimi::you`);
-      const pageDesc = escapeAttr(
-        record.zine?.abstract ||
-          record.zine?.content?.expanded_reflection ||
-          record.zine?.content?.oracular_mirror ||
-          "Public editorial monograph published on mimi::you Proscenium."
-      );
-      let nextHtml = html
-        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${pageTitle}</title>`)
-        .replace(
-          /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
-          `<link rel="canonical" href="${escapeAttr(canonicalUrl)}" />`
-        )
-        .replace(
-          /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
-          `<meta property="og:url" content="${escapeAttr(canonicalUrl)}" />`
-        )
-        .replace(
-          /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
-          `<meta property="og:title" content="${pageTitle}" />`
-        )
-        .replace(
-          /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
-          `<meta name="description" content="${pageDesc}" />`
-        )
-        .replace(
-          /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
-          `<meta property="og:description" content="${pageDesc}" />`
-        );
-      nextHtml = nextHtml.replace(
+      const cleanedHtml = html.replace(
         /<script\s+id="mimi-publication-schema"[\s\S]*?<\/script>/i,
         ""
       );
-      return nextHtml.replace(/<\/head>/i, `  ${scriptTag}\n</head>`);
+      return applyShareMetadataToHtml(cleanedHtml, shareMeta, [scriptTag]);
     } catch {
       return html;
     }
   };
 
-  const injectUnlistedPublicationHead = async (html: string, rawToken: string): Promise<string> => {
+  const injectUnlistedPublicationHead = async (
+    html: string,
+    rawToken: string,
+    req?: express.Request
+  ): Promise<string> => {
     const cleanToken = String(rawToken || "").trim();
     const noIndexTag = `<meta name="robots" content="noindex, nofollow" />`;
     if (!cleanToken) {
       return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
     }
-    const record = await readPublication(cleanToken);
+    let record;
+    try {
+      record = await readPublication(cleanToken);
+    } catch {
+      return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
+    }
     if (!record || record.publication?.visibility === "private") {
       return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
     }
-    const escapeAttr = (v: string) =>
-      String(v || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    const pageTitle = escapeAttr(`${record.zine?.title || "Shared Edition"} — mimi::you`);
-    const pageDesc = escapeAttr(
-      record.zine?.abstract ||
-        record.zine?.content?.oracular_mirror ||
-        "Shared editorial monograph on mimi::you."
-    );
-    const nextHtml = html
-      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${pageTitle}</title>`)
-      .replace(
-        /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
-        `<meta property="og:title" content="${pageTitle}" />`
-      )
-      .replace(
-        /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
-        `<meta name="description" content="${pageDesc}" />`
-      )
-      .replace(
-        /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
-        `<meta property="og:description" content="${pageDesc}" />`
-      );
-    return nextHtml.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
+    const mode = normalizeShareCardMode(req?.query?.og_mode ?? req?.query?.mode);
+    const aspect = normalizeShareCardAspect(req?.query?.og_aspect ?? req?.query?.aspect);
+    const assetOrigin = req ? resolveRequestAssetOrigin(req) : CANONICAL_MIMI_ORIGIN;
+    const shareMeta = resolveEditionShareMetadata({
+      zine: record.zine,
+      publication: { ...record.publication, visibility: "unlisted" },
+      routeKey: cleanToken,
+      assetOrigin,
+      canonicalOrigin: assetOrigin,
+      mode,
+      aspect,
+    });
+    if (!shareMeta) {
+      return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
+    }
+    return applyShareMetadataToHtml(html, shareMeta);
   };
 
   if (serveFrontend && process.env.NODE_ENV !== "production") {
@@ -7802,7 +7965,11 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         res.setHeader("Cache-Control", "no-store");
-        const enriched = await injectPublicPublicationHead(transformed, String(req.params.slug || ""));
+        const enriched = await injectPublicPublicationHead(
+          transformed,
+          String(req.params.slug || ""),
+          req
+        );
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
       } catch (err) {
         next(err);
@@ -7814,7 +7981,12 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         res.setHeader("Cache-Control", "no-store");
-        const enriched = await injectUnlistedPublicationHead(transformed, String(req.params.token || ""));
+        res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        const enriched = await injectUnlistedPublicationHead(
+          transformed,
+          String(req.params.token || ""),
+          req
+        );
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
       } catch (err) {
         next(err);
@@ -7884,7 +8056,11 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
       try {
         const html = fs.readFileSync(indexPath, "utf8");
         res.setHeader("Cache-Control", "no-store");
-        const enriched = await injectPublicPublicationHead(html, String(req.params.slug || ""));
+        const enriched = await injectPublicPublicationHead(
+          html,
+          String(req.params.slug || ""),
+          req
+        );
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
       } catch {
         res.sendFile(indexPath);
@@ -7895,7 +8071,12 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
       try {
         const html = fs.readFileSync(indexPath, "utf8");
         res.setHeader("Cache-Control", "no-store");
-        const enriched = await injectUnlistedPublicationHead(html, String(req.params.token || ""));
+        res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        const enriched = await injectUnlistedPublicationHead(
+          html,
+          String(req.params.token || ""),
+          req
+        );
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
       } catch {
         res.sendFile(indexPath);
@@ -7903,6 +8084,44 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
     });
     app.get("*", (_req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
+    });
+  } else {
+    // Serverless / API-only mode (e.g. Vercel /api/server handling /z/:slug and /s/:token crawlers)
+    const resolveTemplateHtml = (): string => {
+      const distIndex = path.join(process.cwd(), "dist", "index.html");
+      if (fs.existsSync(distIndex)) return fs.readFileSync(distIndex, "utf8");
+      const rootIndex = path.join(process.cwd(), "index.html");
+      if (fs.existsSync(rootIndex)) return fs.readFileSync(rootIndex, "utf8");
+      return "<!doctype html><html lang=\"en\"><head><title>Mimi::you</title></head><body><div id=\"root\"></div></body></html>";
+    };
+    app.get("/z/:slug", async (req, res) => {
+      try {
+        const html = resolveTemplateHtml();
+        res.setHeader("Cache-Control", "no-store");
+        const enriched = await injectPublicPublicationHead(
+          html,
+          String(req.params.slug || ""),
+          req
+        );
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+      } catch {
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(resolveTemplateHtml());
+      }
+    });
+    app.get("/s/:token", async (req, res) => {
+      try {
+        const html = resolveTemplateHtml();
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        const enriched = await injectUnlistedPublicationHead(
+          html,
+          String(req.params.token || ""),
+          req
+        );
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+      } catch {
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(resolveTemplateHtml());
+      }
     });
   }
 

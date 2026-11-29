@@ -21,16 +21,27 @@ export function sanitizeEditorialCopy(raw?: string | null): string {
   // Remove complete multi-line bounded context / biosemiotic / anchor / editorial thesis blocks
   text = text
     .replace(/\[MIMI EDITORIAL INTELLIGENCE \/\/ BOUNDED CONTEXT BUNDLE\][\s\S]*?(?=\n\n|$)/gi, '')
-    .replace(/\[EDITORIAL THESIS\s*\/\/[^\]]*\]/gi, '')
-    .replace(/\[BIOSEMIOTIC LENS\s*\/\/[^\]]*\]/gi, '')
-    .replace(/\[CELESTIAL CALIBRATION\s*\/\/[^\]]*\]/gi, '')
-    .replace(/\[SEMIOTIC DIRECTIVE\s*\/\/[^\]]*\]/gi, '')
-    .replace(/\[SYSTEM DIRECTIVE\s*\/\/[^\]]*\]/gi, '')
-    .replace(/\[GROUNDING CONTEXT\s*\/\/[^\]]*\]/gi, '')
+    .replace(/\[EDITORIAL THESIS\s*\/\/[^\]"”\n]*(?:\]|(?=["”\n]|$))/gi, '')
+    .replace(/\[BIOSEMIOTIC LENS\s*\/\/[^\]"”\n]*(?:\]|(?=["”\n]|$))/gi, '')
+    .replace(/\[CELESTIAL CALIBRATION\s*\/\/[^\]"”\n]*(?:\]|(?=["”\n]|$))/gi, '')
+    .replace(/\[SEMIOTIC DIRECTIVE\s*\/\/[^\]"”\n]*(?:\]|(?=["”\n]|$))/gi, '')
+    .replace(/\[SYSTEM DIRECTIVE\s*\/\/[^\]"”\n]*(?:\]|(?=["”\n]|$))/gi, '')
+    .replace(/\[GROUNDING CONTEXT\s*\/\/[^\]"”\n]*(?:\]|(?=["”\n]|$))/gi, '')
     .replace(/\[BOUND\s+[^\]]*NAME-TAG[^\]]*\]/gi, '')
-    .replace(/\[(?:DOMAIN|REGISTER|DEPTH|LENS|ANCHORS|CHAMBER|TONE|FORMAT)\s*:[^\]]*\]/gi, '')
+    .replace(/\[(?:DOMAIN|REGISTER|DEPTH|LENS|ANCHORS|CHAMBER|TONE|FORMAT)\s*:[^\]"”\n]*(?:\]|(?=["”\n]|$))/gi, '')
     // Generic single-line bracketed system prefixes at the start of lines: [UPPERCASE TAG // ...]
     .replace(/(?:^|\n)\s*\[[A-Z0-9_\- ]{3,}(?:\s*\/\/[^\]]*)\]\s*/g, '\n');
+
+  // Clean up empty quotation marks left behind when an entire quoted system prefix was stripped
+  text = text
+    .replace(/\baround\s+["“]\s*["”]/gi, 'around this subject')
+    .replace(/\bregarding\s+["“]\s*["”]/gi, 'regarding this subject')
+    .replace(/["“]\s*["”]/g, '');
+
+  // Strip trailing inline prompt metadata blocks (e.g. "Intended Audience: ... Conceptual Tension: ...")
+  text = text
+    .replace(/\s*(?:Intended Audience|Conceptual Tension|Target Chamber|Editorial Register|Primary Lens)\s*:[\s\S]*$/i, '')
+    .replace(/\s*\.\.\.\s*$/, '…');
 
   // Strip leading "Subject:" / "Editorial Thesis:" / "Prompt:" wrappers that follow system headers
   text = text.replace(/^\s*(?:Subject|Editorial Thesis|User Prompt|Seed Impulse|Thesis)\s*:\s*/i, '');
@@ -44,6 +55,7 @@ export function sanitizeEditorialCopy(raw?: string | null): string {
       /(?:^|\n)\s*(?:Reference these bound materials naturally|Weave the user'?s selected tone|Return valid JSON|Output strictly in JSON)[^\n]*/gi,
       ''
     )
+    .replace(/[ \t]{2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 

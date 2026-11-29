@@ -158,7 +158,16 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try { saveProfileLocally(local); } catch { setSyncStatus('failed'); }
     setUser({ uid: local.uid, isAnonymous: local.uid.startsWith('ghost_') });
 
+    let authCallbackFired = false;
+    const authBootFallbackTimer = window.setTimeout(() => {
+      if (!disposed && !authCallbackFired) {
+        setLoading(false);
+      }
+    }, 4000);
+
     const unsubscribe = onAuthStateChanged(auth, async fbUser => {
+      authCallbackFired = true;
+      window.clearTimeout(authBootFallbackTimer);
       const epoch = ++identityEpoch.current;
       setLoading(true);
       hydrationFailed.current = false;
@@ -234,7 +243,12 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (current()) setLoading(false);
       }
     });
-    return () => { disposed = true; ++identityEpoch.current; unsubscribe(); };
+    return () => {
+      disposed = true;
+      window.clearTimeout(authBootFallbackTimer);
+      ++identityEpoch.current;
+      unsubscribe();
+    };
   }, []);
 
   const updateProfile = useCallback(async (patch: Partial<UserProfile>) => {

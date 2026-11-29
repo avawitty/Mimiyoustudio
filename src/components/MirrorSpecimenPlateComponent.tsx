@@ -26,7 +26,7 @@ export const MirrorSpecimenPlateComponent: React.FC<MirrorSpecimenPlateComponent
   };
 
   return (
-    <div className="w-full my-8 p-6 sm:p-10 rounded-3xl border border-neutral-700 bg-neutral-950 text-white shadow-2xl space-y-8 relative overflow-hidden">
+    <div className="w-full my-8 p-6 sm:p-10 rounded-[15px] border border-neutral-700 bg-neutral-950 text-white shadow-2xl space-y-8 relative overflow-hidden">
       {/* Background Subtle Glow */}
       <div className="pointer-events-none absolute inset-0 opacity-15 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-neutral-600 via-black to-black" />
 
@@ -66,7 +66,7 @@ export const MirrorSpecimenPlateComponent: React.FC<MirrorSpecimenPlateComponent
       </div>
 
       {/* Main Reflective Interpretation */}
-      <div className="relative z-10 bg-neutral-900/80 border border-neutral-800 rounded-2xl p-6 sm:p-8 space-y-4">
+      <div className="relative z-10 bg-neutral-900/80 border border-neutral-800 rounded-[15px] p-6 sm:p-8 space-y-4">
         <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-neutral-400 block">
           REFLECTIVE ESSAY & INTERPRETATION
         </span>
@@ -107,7 +107,7 @@ export const MirrorSpecimenPlateComponent: React.FC<MirrorSpecimenPlateComponent
       {/* Bottom Grid: Citation Trail & Audio Frequency Note */}
       <div className="relative z-10 grid md:grid-cols-2 gap-6 pt-2">
         {Array.isArray(plate.citationTrail) && plate.citationTrail.length > 0 && (
-          <div className="bg-neutral-900/60 border border-neutral-800 rounded-2xl p-6 space-y-3">
+          <div className="bg-neutral-900/60 border border-neutral-800 rounded-[15px] p-6 space-y-3">
             <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400">
               <BookOpen size={13} className="text-[#109E6C]" />
               <span>ART-HISTORICAL & CULTURAL CITATIONS</span>
@@ -124,7 +124,7 @@ export const MirrorSpecimenPlateComponent: React.FC<MirrorSpecimenPlateComponent
         )}
 
         {plate.audioFrequencyNote && (
-          <div className="bg-neutral-900/60 border border-neutral-800 rounded-2xl p-6 space-y-3">
+          <div className="bg-neutral-900/60 border border-neutral-800 rounded-[15px] p-6 space-y-3">
             <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400">
               <Volume2 size={13} className="text-[#109E6C]" />
               <span>SONIC FREQUENCY & AMBIENT NOTE</span>

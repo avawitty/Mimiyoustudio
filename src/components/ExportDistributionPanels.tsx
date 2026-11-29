@@ -76,6 +76,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
     manifest.allowDownload ?? true
   );
   const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
+  const [shareCardPreset, setShareCardPreset] = useState<'editorial_portrait' | 'editorial_landscape' | 'native'>('editorial_portrait');
 
   const canonicalSlug = manifest.slug || manifest.zineId || manifest.editionId || 'edition';
   const shareToken = manifest.shareToken || '';
@@ -293,6 +294,72 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
         {publishError && (
           <div className="font-sans text-xs text-amber-700 dark:text-amber-300 pt-1">
             {publishError}
+          </div>
+        )}
+
+        {isActiveVisibilityPublished && (visibility === 'public' || visibility === 'unlisted') && (
+          <div className="pt-3 mt-2 border-t border-nous-border space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle font-bold">
+                OPEN GRAPH SHARE CARD PREVIEW
+              </span>
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { id: 'editorial_portrait', label: 'Editorial 3:4' },
+                    { id: 'editorial_landscape', label: 'Wide OG' },
+                    { id: 'native', label: 'Native Cover' },
+                  ] as const
+                ).map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setShareCardPreset(preset.id)}
+                    className={`px-2 py-1 rounded-md font-mono text-[9px] uppercase tracking-wider border transition-colors cursor-pointer ${
+                      shareCardPreset === preset.id
+                        ? 'bg-nous-text text-nous-base border-nous-text'
+                        : 'border-nous-border text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {(() => {
+              const routeKey = visibility === 'public' ? canonicalSlug : shareToken;
+              if (!routeKey) return null;
+              const modeParam = shareCardPreset === 'native' ? 'native' : 'editorial';
+              const aspectParam = shareCardPreset === 'editorial_landscape' ? 'landscape' : 'portrait';
+              const previewSrc = `${runtimeOrigin}/api/publications/${encodeURIComponent(
+                routeKey
+              )}/og-image?mode=${modeParam}&aspect=${aspectParam}`;
+              return (
+                <div className="flex flex-col sm:flex-row items-start gap-3">
+                  <div
+                    className={`overflow-hidden rounded-lg border border-nous-border bg-[#FAF8F5] shrink-0 ${
+                      shareCardPreset === 'editorial_landscape'
+                        ? 'w-full sm:w-56 aspect-[1200/630]'
+                        : 'w-32 aspect-[3/4]'
+                    }`}
+                  >
+                    <img
+                      src={previewSrc}
+                      alt={`${manifest.title || 'Edition'} Open Graph preview`}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="font-serif italic text-sm text-nous-text truncate">
+                      {manifest.title || 'Published Edition'}
+                    </div>
+                    <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                      Shared links on Messages, WhatsApp, and social platforms render this edition&apos;s approved cover with automatic cover-version cache busting.
+                    </p>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>

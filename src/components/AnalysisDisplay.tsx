@@ -267,7 +267,7 @@ const ActSpread: React.FC<{
       <div className="grid md:grid-cols-12 gap-8 lg:gap-12 items-start">
         {/* Framed Editorial Visual Plate */}
         <div className={`${mediaColClass} space-y-3`}>
-          <div className="w-full overflow-hidden border border-nous-border bg-white dark:bg-zinc-900 shadow-xs">
+          <div className="w-full overflow-hidden rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 shadow-xs">
             <Visualizer
               prompt={page.imagePrompt}
               initialImageUrl={page.originalMediaUrl}
@@ -3128,7 +3128,7 @@ export const AnalysisDisplay: React.FC<{
 
               <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-center">
                 <div className="lg:col-span-5 space-y-2">
-                  <div className="overflow-hidden border border-nous-border bg-white dark:bg-zinc-900 shadow-sm">
+                  <div className="overflow-hidden rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 shadow-sm">
                     <Visualizer
                       prompt={metadata.coverImagePrompt || metadata.content.pages[0]?.imagePrompt || metadata.title}
                       initialImageUrl={metadata.coverImageUrl || metadata.content.pages[0]?.originalMediaUrl}
@@ -3218,7 +3218,7 @@ export const AnalysisDisplay: React.FC<{
                   {/* 01 · METADATA TOMBSTONE (ACCESSION LEDGER) */}
                   <article
                     data-testid="metadata-tombstone-card"
-                    className="lg:col-span-6 min-w-0 overflow-hidden p-5 sm:p-7 rounded-2xl border border-nous-border bg-nous-surface/70 flex flex-col justify-between gap-5"
+                    className="lg:col-span-6 min-w-0 overflow-hidden p-5 sm:p-7 rounded-[15px] border border-nous-border bg-nous-surface/70 flex flex-col justify-between gap-5"
                   >
                     <div className="space-y-4 min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-nous-border/70">
@@ -3292,7 +3292,7 @@ export const AnalysisDisplay: React.FC<{
                   {/* 02 · ARCHETYPE & ANCHOR INDEX */}
                   <article
                     data-testid="archetype-anchor-card"
-                    className="lg:col-span-6 min-w-0 overflow-hidden p-5 sm:p-7 rounded-2xl border border-nous-border bg-nous-surface/70 flex flex-col justify-between gap-5"
+                    className="lg:col-span-6 min-w-0 overflow-hidden p-5 sm:p-7 rounded-[15px] border border-nous-border bg-nous-surface/70 flex flex-col justify-between gap-5"
                   >
                     <div className="space-y-4 min-w-0">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pb-3 border-b border-nous-border/70">
@@ -3441,7 +3441,7 @@ export const AnalysisDisplay: React.FC<{
             </div>
 
             <div className="grid lg:grid-cols-12 gap-8 items-start">
-              <div className="lg:col-span-5 overflow-hidden border border-nous-border bg-white dark:bg-zinc-900 shadow-xs">
+              <div className="lg:col-span-5 overflow-hidden rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 shadow-xs">
                 <Visualizer
                   prompt={screenwritePlate.visualPrompt || screenwritePlate.sceneHeading}
                   initialImageUrl={screenwritePlate.imageUrl}
@@ -3465,7 +3465,7 @@ export const AnalysisDisplay: React.FC<{
                 />
               </div>
 
-              <div className="lg:col-span-7 p-6 sm:p-8 rounded-3xl border border-nous-border bg-[#F4F0E8]/80 dark:bg-white/[0.02] space-y-6 font-mono">
+              <div className="lg:col-span-7 p-6 sm:p-8 rounded-[15px] border border-nous-border bg-[#F4F0E8]/80 dark:bg-white/[0.02] space-y-6 font-mono">
                 <div className="space-y-2">
                   <span className="text-[9px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold block">
                     STAGE ACTION & BLOCKING
@@ -3517,7 +3517,7 @@ export const AnalysisDisplay: React.FC<{
         {activePresentation.readingMode === 'spread' && readerTab === 'continuum' ? (
           <section
             data-testid="analysis-spread-reader"
-            className="border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900/50 p-4 sm:p-6 space-y-6"
+            className="rounded-[15px] border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900/50 p-4 sm:p-6 space-y-6"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-nous-border pb-3">
               <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
@@ -3688,7 +3688,7 @@ export const AnalysisDisplay: React.FC<{
           />
         )}
 
-        {/* ARCHITECTURAL BLUEPRINT — Dark Technical Grid Chamber (matches video_1.mov) */}
+        {/* ARCHITECTURAL BLUEPRINT — Luminous White Surface with Botanical Ink (#109E6C) Grid */}
         {(readerTab === 'continuum' || readerTab === 'conclusion') && (() => {
           const cleanConclusion = sanitizeEditorialCopy(
             metadata.content.structuralConclusion ||
@@ -3712,33 +3712,31 @@ export const AnalysisDisplay: React.FC<{
             metadata,
             activeLensBadges.join(' · ')
           );
+          const cleanDebrisExcerpt = sanitizeEditorialCopy(debrisModel.rawInput).slice(0, 220);
 
           return (
             <section
               data-testid="architectural-blueprint-chamber"
-              className="py-12 md:py-16 break-inside-avoid"
+              className="py-10 md:py-14 break-inside-avoid"
             >
               <div
-                className="relative border border-white/15 bg-[#0A0A0A] text-[#F9F8F6] p-6 sm:p-10 space-y-8 shadow-2xl"
+                className="relative rounded-[15px] border border-[#109E6C]/35 dark:border-[#109E6C]/40 bg-white dark:bg-[#0F1714] text-[#171413] dark:text-[#F2F7F5] p-5 sm:p-9 space-y-6 overflow-hidden shadow-[0_1px_3px_rgba(20,20,19,0.04),0_14px_32px_-16px_rgba(16,158,108,0.16)]"
                 style={{
                   backgroundImage:
-                    'linear-gradient(to right, rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.04) 1px, transparent 1px)',
+                    'linear-gradient(to right, rgba(16,158,108,0.14) 1px, transparent 1px), linear-gradient(to bottom, rgba(16,158,108,0.14) 1px, transparent 1px)',
                   backgroundSize: '28px 28px',
                 }}
               >
-                <span className="pointer-events-none absolute top-3 left-4 font-mono text-[8.5px] uppercase tracking-[0.22em] text-white/35">
-                  TL_REF_01
-                </span>
-                <span className="pointer-events-none absolute bottom-3 right-4 font-mono text-[8.5px] uppercase tracking-[0.22em] text-white/35">
-                  BR_REF_04
-                </span>
-
-                <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/12 pt-3 pb-5">
-                  <div className="space-y-1.5">
-                    <span className="block font-mono text-[10px] uppercase tracking-[0.28em] text-[#DC2626] font-semibold">
-                      ARCHITECTURAL BLUEPRINT // PRODUCTION SPEC
-                    </span>
-                    <h3 className="font-serif italic text-3xl sm:text-5xl text-[#F9F8F6] leading-none">
+                <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#109E6C]/22 dark:border-[#109E6C]/25 pb-5">
+                  <div className="space-y-2 min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] dark:text-[#34D399] font-semibold">
+                      <span>ARCHITECTURAL BLUEPRINT // PRODUCTION SPEC</span>
+                      <span className="hidden sm:inline text-[#109E6C]/40">·</span>
+                      <span className="hidden sm:inline text-[9px] tracking-[0.2em] text-[#0D7A53]/70 dark:text-[#6EE7B7]/65 font-normal">
+                        TL_REF_01
+                      </span>
+                    </div>
+                    <h3 className="font-serif italic text-3xl sm:text-5xl text-[#171413] dark:text-[#F2F7F5] leading-[1.08]">
                       {toEditorialTitleCase(sanitizeEditorialCopy(conclusionPlate.title))}
                     </h3>
                   </div>
@@ -3746,7 +3744,7 @@ export const AnalysisDisplay: React.FC<{
                     <button
                       type="button"
                       onClick={() => handleSelectiveInstrumentRefresh('conclusion')}
-                      className="no-print px-3 py-1.5 border border-white/20 bg-white/5 hover:border-white/50 font-mono text-[9.5px] uppercase tracking-[0.16em] text-white/80 cursor-pointer"
+                      className="no-print px-3.5 py-1.5 rounded-[10px] border border-[#109E6C]/40 bg-white/95 dark:bg-[#109E6C]/15 hover:bg-[#E6F7F0] dark:hover:bg-[#109E6C]/25 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-[#6EE7B7] font-semibold transition-colors cursor-pointer"
                     >
                       Refresh Spec
                     </button>
@@ -3754,41 +3752,47 @@ export const AnalysisDisplay: React.FC<{
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="border border-white/15 bg-white/[0.03] p-5 space-y-2">
-                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#DC2626]">
+                  <article className="rounded-[15px] border border-[#109E6C]/28 dark:border-[#109E6C]/30 bg-white/94 dark:bg-[#131F1A]/94 backdrop-blur-[1px] p-5 sm:p-6 space-y-2.5 shadow-[0_1px_2px_rgba(16,158,108,0.06)]">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#34D399] font-semibold">
                       01 // CLIMAX MANIFEST
                     </span>
-                    <p className="font-serif italic text-lg text-[#F9F8F6] leading-relaxed">
+                    <p className="font-serif italic text-lg text-[#171413] dark:text-[#F2F7F5] leading-relaxed">
                       {normalizeEditorialSentenceCase(cleanConclusion)}
                     </p>
-                  </div>
+                  </article>
 
-                  <div className="border border-white/15 bg-white/[0.03] p-5 space-y-2">
-                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-white/60">
+                  <article className="rounded-[15px] border border-[#109E6C]/28 dark:border-[#109E6C]/30 bg-white/94 dark:bg-[#131F1A]/94 backdrop-blur-[1px] p-5 sm:p-6 space-y-2.5 shadow-[0_1px_2px_rgba(16,158,108,0.06)]">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#34D399] font-semibold">
                       02 // END PROJECT_SPEC
                     </span>
-                    <p className="font-serif text-[15px] text-white/85 leading-relaxed">
+                    <p className="font-serif text-[15px] text-[#2B302E] dark:text-[#DFEBE6] leading-relaxed">
                       {normalizeEditorialSentenceCase(cleanQuestion)}
                     </p>
-                  </div>
+                  </article>
 
-                  <div className="border border-white/15 bg-white/[0.03] p-5 space-y-2">
-                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-white/60">
+                  <article className="rounded-[15px] border border-[#109E6C]/28 dark:border-[#109E6C]/30 bg-white/94 dark:bg-[#131F1A]/94 backdrop-blur-[1px] p-5 sm:p-6 space-y-2.5 shadow-[0_1px_2px_rgba(16,158,108,0.06)]">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#34D399] font-semibold">
                       03 // INCITING DEBRIS
                     </span>
-                    <p className="font-serif italic text-base text-white/85 leading-relaxed">
-                      “{debrisModel.rawInput.slice(0, 220)}”
+                    <p className="font-serif italic text-base text-[#2B302E] dark:text-[#DFEBE6] leading-relaxed">
+                      “{cleanDebrisExcerpt}”
                     </p>
-                  </div>
+                  </article>
 
-                  <div className="border border-white/15 bg-white/[0.03] p-5 space-y-2">
-                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#DC2626]">
+                  <article className="rounded-[15px] border border-[#109E6C]/28 dark:border-[#109E6C]/30 bg-white/94 dark:bg-[#131F1A]/94 backdrop-blur-[1px] p-5 sm:p-6 space-y-2.5 shadow-[0_1px_2px_rgba(16,158,108,0.06)]">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#34D399] font-semibold">
                       04 // STRUCTURAL PIVOT
                     </span>
-                    <p className="font-serif text-[15px] text-white/85 leading-relaxed">
+                    <p className="font-serif text-[15px] text-[#2B302E] dark:text-[#DFEBE6] leading-relaxed">
                       {firstDiscovery} — {firstTension}
                     </p>
-                  </div>
+                  </article>
+                </div>
+
+                {/* Quiet Archival Registration Footer */}
+                <div className="flex items-center justify-between pt-1 font-mono text-[8.5px] uppercase tracking-[0.22em] text-[#0D7A53]/65 dark:text-[#6EE7B7]/55">
+                  <span>TL_REF_01</span>
+                  <span>BR_REF_04</span>
                 </div>
               </div>
             </section>
@@ -3865,7 +3869,7 @@ export const AnalysisDisplay: React.FC<{
                   data-testid="access-raw-debris-toggle"
                   aria-expanded={showRawDebrisDrawer}
                   onClick={() => setShowRawDebrisDrawer((prev) => !prev)}
-                  className="px-6 py-2.5 border border-nous-text/40 hover:border-nous-text bg-white/80 dark:bg-zinc-900 font-mono text-[10.5px] font-semibold uppercase tracking-[0.24em] text-nous-text transition-colors cursor-pointer"
+                  className="px-6 py-2.5 rounded-[10px] border border-nous-text/40 hover:border-nous-text bg-white/80 dark:bg-zinc-900 font-mono text-[10.5px] font-semibold uppercase tracking-[0.24em] text-nous-text transition-colors cursor-pointer"
                 >
                   {showRawDebrisDrawer ? 'CLOSE_RAW_DEBRIS' : 'ACCESS_RAW_DEBRIS'}
                 </button>
@@ -3873,7 +3877,7 @@ export const AnalysisDisplay: React.FC<{
                 {showRawDebrisDrawer && (
                   <div
                     data-testid="raw-debris-drawer-panel"
-                    className="text-left border border-nous-border bg-white dark:bg-zinc-900/90 p-6 sm:p-8 space-y-6 shadow-sm animate-in fade-in duration-150"
+                    className="text-left rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900/90 p-6 sm:p-8 space-y-6 shadow-sm animate-in fade-in duration-150"
                   >
                     {/* 1. SOURCE INPUT (THE IMPULSE) — Cormorant Garamond italic 15px inside clean bordered slip */}
                     <div className="space-y-2.5">
@@ -3887,7 +3891,7 @@ export const AnalysisDisplay: React.FC<{
                       </div>
                       <div
                         data-testid="raw-debris-user-input-slip"
-                        className="p-4 sm:p-5 border border-nous-border bg-[#F9F8F6] dark:bg-black/30"
+                        className="p-4 sm:p-5 rounded-[12px] border border-nous-border bg-[#F9F8F6] dark:bg-black/30"
                       >
                         <p className="font-serif italic text-[15px] leading-relaxed text-nous-text">
                           {debrisModel.rawInput}

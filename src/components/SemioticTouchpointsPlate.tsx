@@ -568,7 +568,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
         {/* SIGN_01: Primary Tactile Object / Wardrobe Signal */}
         <article
           id="touchpoint_card_01"
-          className="border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-6 sm:p-7 flex flex-col justify-between gap-5"
+          className="rounded-[15px] border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-6 sm:p-7 flex flex-col justify-between gap-5"
         >
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 border-b border-nous-border/70 pb-2.5 font-mono text-[9.5px] uppercase tracking-[0.2em]">
@@ -587,7 +587,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               </p>
             </div>
 
-            <div className="p-3.5 bg-[#F4F2EE] dark:bg-black/30 border border-nous-border/70 space-y-1">
+            <div className="p-3.5 rounded-[10px] bg-[#F4F2EE] dark:bg-black/30 border border-nous-border/70 space-y-1">
               <span className="block font-mono text-[8.5px] uppercase tracking-[0.22em] text-nous-subtle">
                 DIRECTIVE // MATERIAL PROVENANCE
               </span>
@@ -620,7 +620,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
         {/* SIGN_02: Lexicon & Critical Inquiry Signal */}
         <article
           id="touchpoint_card_02"
-          className="border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-6 sm:p-7 flex flex-col justify-between gap-5"
+          className="rounded-[15px] border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-6 sm:p-7 flex flex-col justify-between gap-5"
         >
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 border-b border-nous-border/70 pb-2.5 font-mono text-[9.5px] uppercase tracking-[0.2em]">
@@ -639,7 +639,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               </p>
             </div>
 
-            <div className="p-3.5 bg-[#F4F2EE] dark:bg-black/30 border border-nous-border/70 space-y-1">
+            <div className="p-3.5 rounded-[10px] bg-[#F4F2EE] dark:bg-black/30 border border-nous-border/70 space-y-1">
               <span className="block font-mono text-[8.5px] uppercase tracking-[0.22em] text-nous-subtle">
                 DIRECTIVE // {cleanInquiryTopic.toUpperCase()}
               </span>
@@ -691,7 +691,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
           {/* 01 // YELLOW SLIP — OBJECT OF INTEREST (THE EDIT / WARDROBE COMMERCE PORTAL) */}
           <div
             data-testid="triplicate-slip-yellow"
-            className="border border-amber-300/90 dark:border-amber-700/60 bg-[#FEF9E7] dark:bg-amber-950/25 p-6 flex flex-col justify-between gap-5 shadow-xs"
+            className="rounded-[15px] border border-amber-300/90 dark:border-amber-700/60 bg-[#FEF9E7] dark:bg-amber-950/25 p-6 flex flex-col justify-between gap-5 shadow-xs"
           >
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-amber-300/70 dark:border-amber-700/50 pb-2.5">
@@ -704,7 +704,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               </div>
 
               {plate.object.imageUrl && (
-                <div className="aspect-[4/3] overflow-hidden border border-amber-900/15 bg-white/60">
+                <div className="aspect-[4/3] overflow-hidden rounded-[10px] border border-amber-900/15 bg-white/60">
                   <img
                     src={plate.object.imageUrl}
                     alt={cleanObjectTitle}
@@ -768,7 +768,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
                   data-testid="triplicate-attach-wardrobe-button"
                   aria-expanded={showWardrobePicker}
                   onClick={() => setShowWardrobePicker((prev) => !prev)}
-                  className="no-print w-full py-2.5 px-3 bg-[#141413] hover:bg-black text-white font-mono text-[10px] uppercase tracking-[0.16em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="no-print w-full py-2.5 px-3 rounded-[10px] bg-[#141413] hover:bg-black text-white font-mono text-[10px] uppercase tracking-[0.16em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   {showWardrobePicker ? <X size={12} /> : <Plus size={12} />}
                   <span>
@@ -782,7 +782,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               {showWardrobePicker && (
                 <div
                   data-testid="triplicate-wardrobe-picker"
-                  className="no-print p-3.5 bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700/60 space-y-3 animate-in fade-in duration-150"
+                  className="no-print p-3.5 rounded-[12px] bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700/60 space-y-3 animate-in fade-in duration-150"
                 >
                   {wardrobeItems.length > 0 && (
                     <div className="space-y-1.5">
@@ -880,7 +880,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
           {/* 02 // PINK SLIP — LEXICON ADDITION */}
           <div
             data-testid="triplicate-slip-pink"
-            className="border border-rose-300/90 dark:border-rose-800/60 bg-[#FDF2F4] dark:bg-rose-950/25 p-6 flex flex-col justify-between gap-5 shadow-xs"
+            className="rounded-[15px] border border-rose-300/90 dark:border-rose-800/60 bg-[#FDF2F4] dark:bg-rose-950/25 p-6 flex flex-col justify-between gap-5 shadow-xs"
           >
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-rose-300/70 dark:border-rose-800/50 pb-2.5">
@@ -920,7 +920,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
                 data-testid="triplicate-save-lexicon-button"
                 aria-pressed={savedLex}
                 onClick={handleToggleLexiconSlip}
-                className={`no-print w-full py-2.5 px-3 font-mono text-[10px] uppercase tracking-[0.16em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`no-print w-full py-2.5 px-3 rounded-[10px] font-mono text-[10px] uppercase tracking-[0.16em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   savedLex
                     ? 'bg-[#0D7A53] text-white'
                     : 'bg-[#141413] hover:bg-black text-white'
@@ -935,7 +935,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
           {/* 03 // WHITE SLIP — RELATIVE INQUIRY */}
           <div
             data-testid="triplicate-slip-white"
-            className="border border-nous-border bg-white dark:bg-zinc-900 p-6 flex flex-col justify-between gap-5 shadow-xs"
+            className="rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 p-6 flex flex-col justify-between gap-5 shadow-xs"
           >
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-nous-border pb-2.5">
@@ -968,7 +968,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
                 type="button"
                 data-testid="triplicate-explore-scry-button"
                 onClick={handleLaunchScrySlip}
-                className="no-print w-full py-2.5 px-3 border border-[#141413] bg-transparent hover:bg-[#141413] text-[#141413] dark:text-[#F9F8F6] dark:border-white/50 dark:hover:bg-white dark:hover:text-[#141413] hover:text-white font-mono text-[10px] uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="no-print w-full py-2.5 px-3 rounded-[10px] border border-[#141413] bg-transparent hover:bg-[#141413] text-[#141413] dark:text-[#F9F8F6] dark:border-white/50 dark:hover:bg-white dark:hover:text-[#141413] hover:text-white font-mono text-[10px] uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <span>Explore in Scry</span>
                 <ArrowRight size={12} />
