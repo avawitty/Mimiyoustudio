@@ -531,7 +531,7 @@ These interaction details are acceptance requirements beyond the already observe
 
 **PROPOSED:** Support a limited no-account generation path without treating a guest as an authenticated owner. Define temporary session identity, short retention/expiry, provider and cost limits, rate limiting, abuse prevention, media-size limits, clear provider disclosure, and a strict separation from private account archives. Guest generation must not create personal MIO, Idiolect, Taste Graph approvals or account-owned Wardrobe records by default.
 
-A guest-to-account transition should be an explicit transfer preview: show which temporary artifacts and source assets will move, preserve their original provenance, require creator confirmation, and bind selected records to the authenticated owner. Do not silently merge guest history into a personal profile or assign legacy ghost_user data to a newly authenticated account. No implementation or production entitlement is claimed.
+A guest session may route its own temporary outputs into a bounded temporary Pocket/Studio workspace without claiming durable account ownership. A guest-to-account transition should be an explicit transfer preview: show which temporary artifacts and source assets will move, preserve their original provenance, require creator confirmation, and bind selected records to the authenticated owner. Do not silently merge guest history into a personal profile or assign legacy ghost_user data to a newly authenticated account. No implementation or production entitlement is claimed.
 
 ### 114.6 Product Thesis Audit — Evidence-Based Flywheel Review
 
@@ -539,7 +539,7 @@ A guest-to-account transition should be an explicit transfer preview: show which
 
 Required audit questions: Does capture preserve canonical identity? Does Map create durable owner-scoped relationships rather than isolated labels? Does Generate consume approved context and return per-source receipts? Does Discover use authorized references without contaminating personal identity? Does Evolve preserve temporal versions and creator-approved change? Can the system distinguish a retrieved reference from a reference actually used in a plate and later reused by the creator?
 
-Audit Thought Query contamination, Tailor parameter/token coverage, Taste Graph connectivity, flywheel transitions, chamber reconciliation, guest identity and blank-account behavior. The audit is read-only until an evidence-backed implementation brief is separately approved.
+Audit Thought Query contamination, Tailor parameter/token coverage, Taste Graph connectivity, flywheel transitions, chamber reconciliation, guest identity and blank-account behavior. The audit is read-only until an evidence-backed implementation brief is separately approved. Use a Proof Specimen lifecycle for implementation claims: Requested → Specified → Implemented → Verified → Released, with evidence attached at each transition.
 
 ### 114.7 Decisions
 
@@ -572,14 +572,16 @@ Audit Thought Query contamination, Tailor parameter/token coverage, Taste Graph 
 12. Define and test the Inquiry schema, immutable original input, revisions, evidence links, Inquiry Dossier and explicit save/approval transitions.
 13. Verify Pocket → Taste Graph focus and Pocket → Tailor axis navigation on desktop/mobile without implicit approval.
 14. Specify guest quotas, provider cost controls, retention, abuse prevention and explicit guest-to-account transfer.
-15. Complete the Capture/Map/Generate/Discover/Evolve evidence matrix and compare historical/current zine output against one approved editorial manifest.
+15. Complete the Capture/Map/Generate/Discover/Evolve evidence matrix and compare historical/current zine output against one approved editorial manifest; the specific exemplar-based zine review remains pending the referenced source artifact.
+16. Audit Tailor expansion/layout cleanup: keep the established axis navigation, organize chromatic/theme controls coherently, and avoid duplicate or competing palette controls.
+17. Adopt a Proof Specimen lifecycle for implementation claims: Requested → Specified → Implemented → Verified → Released, with evidence attached at each transition.
 
 **P2**
 16. Add guided palette compatibility checks for light/dark, semantic token roles, materials, typography, layouts and system states.
 17. Allow compatible theme previews in Studio and Edition Lightbox while keeping viewer modes and approved edition identity independent.
 18. Define Inquiry export/interchange and optional JSON-LD only after the durable Inquiry schema and privacy projection are settled.
 
-**Open questions:** Should a custom theme be global to the application, owner-specific, project-specific, edition-specific, or support explicit scopes for all four? Which token roles may be overridden, and which require computed companion tokens? Are theme edits immediately previewable but only saved after confirmation? Should swatch identity survive when a color is renamed or its source palette is retired? Does a query become an Inquiry only after an explicit save? What minimum evidence is needed before a query-derived interpretation may be proposed to Taste Graph? Should private-source inclusion be a per-query control or a policy derived from the active chamber/owner? Which guest artifacts may be transferred to an account, and how long do unclaimed artifacts remain? What constitutes actual provider use and a completed Studio dispatch receipt?
+**Open questions:** Should a custom theme be global to the application, owner-specific, project-specific, edition-specific, or support explicit scopes for all four? Which token roles may be overridden, and which require computed companion tokens? Are theme edits immediately previewable but only saved after confirmation? Should swatch identity survive when a color is renamed or its source palette is retired? Does a query become an Inquiry only after an explicit save? What minimum evidence is needed before a query-derived interpretation may be proposed to Taste Graph? Should private-source inclusion be a per-query control or a policy derived from the active chamber/owner? Which guest artifacts may be transferred to an account, and how long do unclaimed artifacts remain? What constitutes actual provider use and a completed Studio dispatch receipt? Which referenced zine exemplar should govern the pending historical/current output comparison, and what Tailor layout changes preserve the established axis-navigation model?
 
 **Next priority:** close the Query engine's fail-open permission defaults and stable swatch identity first; then specify the Theme Contract and durable Inquiry lifecycle. Preserve the current nine predefined palettes and existing ThemeProvider compatibility during migration. No application code, billing, provider configuration or production deployment was modified in this documentation update.
 
