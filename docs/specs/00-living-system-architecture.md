@@ -1,7 +1,7 @@
 # Mimi::you — Living System Architecture
 
 - **Repository**: `avawitty/mimiyoustudio` (private, canonical repository since 24 November 2026; branch `main`)
-- **Document Version**: `v1.6` · **29 November 2026** *(reconciled to application-source baseline `ab15eec` on canonical `main`; includes PRs #11/#12 and 29 November query/share-card work)*
+- **Document Version**: `v1.7` · **30 November 2026** *(Update 114; preserves application-source baseline `ab15eec` and reconciles the November 29 query/theme implementation with November 28–30 product decisions)*
 - **Cross-Repository Authority**: `avawitty/mimiyoustudio` source code and test suites govern current implementation claims. `avawitty/mimiyou` is preserved as prior repository/code lineage; `avawitty/Nousmimi` (`v0.97`) remains historical product-context lineage only.
 - **Evidence & Truth Vocabulary**:
   - `WORKSPACE-VERIFIED`: Observed in canonical `mimiyoustudio` workspace source and exercised by automated unit/integration/HTTP tests (and, where noted, headless browser smoke checks).
@@ -23,7 +23,7 @@ That prior-repository merge combined its historical lineage with distributed AI/
 
 See also: [generated Sovereign build brief](../architecture/sovereign-build-brief.md), [Sovereign handoff](../architecture/sovereign-handoff.jsonld), [Sovereign observations](../architecture/sovereign-observations.json), and [2026-11-21 handoff reconciliation](../reviews/2026-11-21-handoff-reconciliation.md).
 
-**Current application-source baseline (29 November 2026):** private canonical repository `avawitty/mimiyoustudio`, branch `main`, was inspected at [application commit `ab15eec6be3f1c0df069853086965050f08e739d`](https://github.com/avawitty/Mimiyoustudio/commit/ab15eec6be3f1c0df069853086965050f08e739d), dated 29 November 2026 UTC. The living architecture specification has since been reconciled on `main` in a documentation-only commit. Its Vercel commit status is `success`; this is a commit check, not a live production smoke test. Since the 28 November `8f5251c` baseline, main adds: PR [#11](https://github.com/avawitty/Mimiyoustudio/pull/11) for explicit direct Resend mailing-list opt-in; PR [#12](https://github.com/avawitty/Mimiyoustudio/pull/12) for updated site/PWA icons; [`72f6a4d`](https://github.com/avawitty/Mimiyoustudio/commit/72f6a4de11e4d779a09fa654e5b58c4966ae852e) for an export/dependency cleanup; [`21e1816`](https://github.com/avawitty/Mimiyoustudio/commit/21e1816341e7e35b453158f9c1841b788f4bccfc) for Mimi Query Intelligence; and [`ab15eec`](https://github.com/avawitty/Mimiyoustudio/commit/ab15eec6be3f1c0df069853086965050f08e739d) for server-rendered editorial share cards, Sharp, and Vercel Analytics. The canonical architecture specification was still v1.5 at the start of this reconciliation; this commit advances it to v1.6.
+**Current application-source baseline (29 November 2026):** private canonical repository `avawitty/mimiyoustudio`, branch `main`, was inspected at [application commit `ab15eec6be3f1c0df069853086965050f08e739d`](https://github.com/avawitty/Mimiyoustudio/commit/ab15eec6be3f1c0df069853086965050f08e739d), dated 29 November 2026 UTC. The living architecture specification has since been reconciled on `main` in a documentation-only commit. Its Vercel commit status is `success`; this is a commit check, not a live production smoke test. Since the 28 November `8f5251c` baseline, main adds: PR [#11](https://github.com/avawitty/Mimiyoustudio/pull/11) for explicit direct Resend mailing-list opt-in; PR [#12](https://github.com/avawitty/Mimiyoustudio/pull/12) for updated site/PWA icons; [`72f6a4d`](https://github.com/avawitty/Mimiyoustudio/commit/72f6a4de11e4d779a09fa654e5b58c4966ae852e) for an export/dependency cleanup; [`21e1816`](https://github.com/avawitty/Mimiyoustudio/commit/21e1816341e7e35b453158f9c1841b788f4bccfc) for Mimi Query Intelligence; and [`ab15eec`](https://github.com/avawitty/Mimiyoustudio/commit/ab15eec6be3f1c0df069853086965050f08e739d) for server-rendered editorial share cards, Sharp, and Vercel Analytics. The canonical architecture specification was v1.6 after Update 113; this documentation-only Update 114 reconciliation advances it to v1.7. The application-source baseline remains `ab15eec`; no application-source commit is added by this update.
 
 The most important new product-level capability is **Mimi Query Intelligence**: a global Cmd+K query surface, a typed `MimiQuery` contract, deterministic local cross-chamber retrieval under Concordance permissions, addressable swatches, confirmation-gated actions, and selected-reference routing into Studio. Optional Gemini semantic enrichment receives the query, allowed chamber names and active palette—not private chamber records—and returns facets that enrich local retrieval rather than granting access.
 
@@ -441,6 +441,149 @@ The Vercel commit status for `ab15eec` is `success`, but it does not establish t
 **Next priority:** close the blank-guest/legacy MIO and synthetic Idiolect gaps; restore package/lock determinism; then validate Mimi Query → Studio dispatch and Public Aperture → dynamic share-card behavior. Preserve Soundcheck/Scribe and `MediaSynthesisExport` as Update 105 workstreams; no new evidence in this pass justifies promoting `MediaSynthesisExport` from `PROPOSED`.
 
 ---
+## Update 114 — 30 November 2026: Theme Contracts, Typed Inquiries, Query Authority & Object Continuity
+
+**Evidence boundary:** Read-only inspection of canonical avawitty/mimiyoustudio main. The latest application-source baseline remains [ab15eec](https://github.com/avawitty/Mimiyoustudio/commit/ab15eec6be3f1c0df069853086965050f08e739d); the latest pre-update repository documentation commit is [08f6fa1](https://github.com/avawitty/Mimiyoustudio/commit/08f6fa1720e7e4ca003634b8a82dcf06f1200b91). No newer application-source commit was found in the inspected recent history. Relevant source files were fetched from main; no tests were executed and no application code, provider configuration, account data, billing state or production deployment was changed. User requirements from 28–30 November are recorded as requirements/proposals unless source evidence below establishes an existing implementation.
+
+### 114.1 Theme System — Existing Palette Infrastructure vs. Proposed Theme Composer
+
+**SOURCE-OBSERVED existing infrastructure:**
+
+- src/design-system/theme/types.ts defines ColorRoles (canvas, surface, surfaceRaised, foreground, foregroundMuted, border, accent, onAccent, selection, focus), PaletteDefinition (stable palette ID, name, group, five swatches, light/dark mode definitions), MaterialPreset, ThemeSwatchProvenance, and UserAppearance.
+- src/design-system/palettes/index.ts exports four core and five extended palettes through ALL_PALETTES.
+- src/design-system/components/PalettePicker.tsx allows direct selection of predefined palettes through setPaletteById, offers a palette study/preview surface, and copies hex values.
+- src/design-system/theme/ThemeProvider.tsx stores the active UserAppearance under browser-local key mimi_chromatic_appearance_v2; it supports palette selection, light/dark/system mode, material overrides and one active swatch accent override.
+- applySwatchAccent records swatch ID, name, hex, computed readable-on-accent value, family, source and application timestamp. applyTheme.ts applies the accent override to --color-accent, --color-on-accent and --color-focus, and exposes the swatch ID/name in root dataset attributes.
+- src/components/MimiQueryModal.tsx displays an addressable swatch's ID, hex, family and role label; offers a preview; and applies the selected swatch only after explicit confirmation. The active theme records the applied swatch provenance.
+
+**PARTIAL / NOT SOURCE-OBSERVED in the inspected paths:** The existing system supports direct selection of nine predefined palettes and local persistence of the active appearance. It does not establish a creator-owned, named, versioned custom-theme library with save, revisit, edit, rename and reapply operations. The current query action targets the active theme accent; it is not a general semantic-token editor. The Query swatch row displays the ID and hex, but no copy-ID control was found in the inspected modal; PalettePicker's existing copy action copies hex.
+
+**USER-REQUIRED / PROPOSED — Tailor Theme Composer:** Tailor should expose a guided Theme Composer that lets the creator select an existing Mimi theme or compose a compatible palette; preview it live; save it; revisit, edit, rename, version and reapply it. The composer must preserve the existing design-token system, light/dark/system behavior, material presets, typography/layout compatibility and component/system states. It must avoid incompatible token combinations and retain the creator's chosen values rather than silently normalizing them into an unrelated palette.
+
+**PROPOSED Theme Contract:** Use one versioned contract shared by Tailor, Studio and Edition Lightbox, with explicit scope boundaries. A candidate contract includes themeId, version, name, scope, basePaletteId, modePreference, materialId, semantic tokenBindings, compatibility constraints, provenance, owner, status and timestamps. Each token binding identifies its semantic role and canonical swatch ID, with resolved color and contrast derivation. The contract must distinguish:
+1. **Application theme** — the Mimi interface/chamber shell.
+2. **Studio composition theme** — an authoring preview or project-specific direction.
+3. **Edition presentation** — the approved artifact's own visual system.
+4. **Edition Lightbox viewer mode** — sequential, page-turn, continuous or spread presentation; viewer mode is not a theme and must not rewrite edition content or identity.
+
+A Tailor theme preview may be consumed by Studio or an Edition Lightbox only through an explicit scope-compatible binding. Applying an application theme must not silently restyle an already approved/public edition.
+
+**Swatch identity integrity:** Current personal Tailor swatch IDs are generated as swatch_tailor_01, swatch_tailor_02, etc. from array position in buildQueryableSwatchCatalog. Reordering a creator's favorite-color array can therefore change which color an index-based ID denotes. Brand IDs, curated IDs (swatch_0042, swatch_0043) and palette-accent IDs use different naming strategies. Replace positional identity with a persisted, stable, owner-scoped swatch ID; preserve the mapping among ID, hex, source, role, palette/theme version and provenance across edits, reorder, migration and device changes. A swatch ID is not merely a display label.
+
+**Persistence boundary:** UserAppearance currently persists in browser localStorage, not a demonstrated owner-scoped multi-device theme library. The proposed saved-theme registry needs owner-scoped durable persistence, version history, explicit save acknowledgment, recovery and conflict handling. Keep local preview distinct from saved/cloud-confirmed theme state.
+
+### 114.2 Mimi Query — Typed Request Envelope, Execution Trace & Authority
+
+**SOURCE-OBSERVED:** src/types/mimiQuery.ts defines a normalized MimiQuery contract containing query, intent, queryType, sources, filters, destination, reference_ids, permissions and action. The engine accepts natural-language text, a structured JSON string, or a partial typed object. compileMimiQuery extracts reference IDs, requested sources, filters, destination and proposed actions; requested sources are intersected with the runtime-provided allowed-source set. The JSON payload is not the authority source for owner identity or permission escalation: the compiler constructs its final permission object from CompileQueryOptions.permissions.
+
+The UI exposes the compiled JSON contract for inspection. Current actions include confirmation-gated apply_to_theme and send_to_studio; the former applies a selected swatch as the active accent, and the latter builds canonical Studio bindings. The type union also declares save_to_pocket and open_chamber, but the inspected modal's pending-action UI only handles swatch application and Studio routing. Treat those additional action types as declared/incomplete until a complete preview, confirmation and dispatch path is verified.
+
+**Example structured request:**
+
+~~~json
+{
+  "query": "swatch_0042",
+  "action": "apply_to_theme",
+  "target": "accent"
+}
+~~~
+
+This is a request to resolve the addressable swatch and propose an accent change. It does not itself grant permission or mutate state. The runtime supplies owner and source permissions; the UI displays a preview; the creator confirms; the ThemeProvider applies the selected swatch and records its provenance.
+
+**Important P0 fail-open default:** executeMimiQuery currently allows permissions to be omitted. In that case it defaults to ALL_MIMI_QUERY_SOURCES, includePrivate: true and allowMutation: true, and falls back to ghost_user if no UID is supplied. The inspected MimiQueryModal and Tailor call sites pass explicit context, but a future caller can accidentally receive broad private/mutation access by omitting the permission object. Make owner identity and permissions required; reject missing/guest owner context for private retrieval and mutation; default to no sources, no private access and no mutation. This must be enforced in the execution engine, not only in UI controls.
+
+The modal itself initializes all seven sources as selected and supplies includePrivate: true and allowMutation: true. Verify these defaults against the active authenticated owner and a deliberate user policy; a scope chip is not a substitute for authorization.
+
+**Relevance is not trust:** MimiQueryResultItem.relevanceScore is a retrieval-ranking value, and relevanceReason explains the match. Neither is an execution-validity score, evidence-confidence score, authorization decision or proof of actual use.
+
+**PROPOSED Query Execution Receipt / Scorecard:** Add a typed per-query trace containing immutable original input, normalized query, intent/type, requested/allowed/blocked sources, owner and permission snapshot, canonical reference IDs and versions, filters, destination, proposed action, validation outcomes, preview/confirmation actor and timestamp, dispatch result, and—where applicable—actual consumed-context receipt. Keep retrieval relevance separate from validation/authorization status. A route placed in sessionStorage or a dispatched browser event is a pending handoff, not proof that Studio consumed or persisted it.
+
+**Query contamination audit:** Query text, model interpretation, retrieved references and creator-endorsed taste are different data classes. No query or interpretation should automatically become MIO memory, Linguistic Signature/Idiolect evidence, an approved Taste Graph signal, or a durable personal preference. Only a separate, explicit creator decision may promote a candidate into the relevant approval workflow. Optional Gemini interpretation is user-triggered and sends bounded query text, allowed source labels and active palette name; the inspected request does not send private chamber records. Record provider processing separately from source retrieval.
+
+### 114.3 Inquiry Lifecycle — Durable Question Objects
+
+**PROPOSED / NOT IMPLEMENTED AS A VERIFIED DURABLE ENTITY:** Introduce inquiries as a first-class schema in the governing architecture. An Inquiry is not the same object as a transient MimiQuery request:
+
+- **MimiQuery:** a normalized execution request for retrieval, discovery, interpretation or a proposed action.
+- **Inquiry:** a durable, creator-owned question or research trajectory with a stable ID and versioned lifecycle.
+- **Inquiry Dossier:** a derived, inspectable projection of the Inquiry's source set, evidence, interpretations, corrections, decisions and outputs.
+
+Candidate Inquiry fields include stable ID, owner, immutable original input, subsequent query revisions, declared intent, source/permission snapshots, canonical reference IDs and versions, evidence observations/citations, interpretation provenance, exclusions, corrections, approval decisions, UsedContext receipts and linked editorial outputs. Original wording is preserved even when normalized query text or research scope evolves.
+
+Conceptual system grouping: **Shared Intelligence** (canonical records, MIO, Taste Graph, Dossier, Concordance); **Inquiry Lifecycle** (Scry, Mimi Query, inquiry records, selection, Context Receipt, checkpoints and approvals); **Editorial Output** (Studio, plates, editions, export, Public Aperture and Proscenium). These are organizing layers, not additional Chambers.
+
+An Inquiry may travel from Scry into Pocket, Tailor or Studio without duplicating canonical sources. Its evidence and interpretation remain distinguishable from creator approval. Saving a query as an Inquiry should be an explicit action, not an automatic consequence of searching.
+
+### 114.4 Pocket Object Handoffs — Exact Object Continuity
+
+**EXISTING SOURCE-OBSERVED BASE:** Update 112's PocketObjectHandoff carries owner, source Pocket ID/type, source metadata, actual image URL where present, provenance/media status, anchors and target chamber; receiving surfaces check owner validity and do not auto-approve the source.
+
+**USER-REQUIRED ACCEPTANCE CONTRACT:** Preserve exact object identity and behavior across desktop and mobile:
+- Pocket → Darkroom opens the exact selected image/media object with its canonical source ID and version. Saving a treatment creates a linked derivative with its own ID and a parent/source relationship; it never overwrites the original.
+- Pocket → Taste Graph focuses the corresponding reference node. It does not create or approve a new taste signal merely because the node was opened.
+- Pocket → Tailor opens the relevant aesthetic axis/plate with the source attached as a proposal, not an automatic approval.
+- Every handoff preserves owner, source ID/version, media bytes or honest media-unavailable state, permission scope and lineage. A text-only source must never acquire a substitute image.
+- The receiver returns a clear outcome: opened, unavailable, rejected by owner/permission, or derivative saved. Focus/selection is not endorsement; derivative creation is not publication.
+
+These interaction details are acceptance requirements beyond the already observed handoff helper; verify them in running desktop/mobile sessions before marking complete.
+
+### 114.5 Guest / Temporary Generation — Bounded Ephemeral Entry
+
+**PROPOSED:** Support a limited no-account generation path without treating a guest as an authenticated owner. Define temporary session identity, short retention/expiry, provider and cost limits, rate limiting, abuse prevention, media-size limits, clear provider disclosure, and a strict separation from private account archives. Guest generation must not create personal MIO, Idiolect, Taste Graph approvals or account-owned Wardrobe records by default.
+
+A guest-to-account transition should be an explicit transfer preview: show which temporary artifacts and source assets will move, preserve their original provenance, require creator confirmation, and bind selected records to the authenticated owner. Do not silently merge guest history into a personal profile or assign legacy ghost_user data to a newly authenticated account. No implementation or production entitlement is claimed.
+
+### 114.6 Product Thesis Audit — Evidence-Based Flywheel Review
+
+**AUDIT FRAME / NO IMPLEMENTATION CLAIM:** Reassess the original Taste Graph for Culture proposition across **Capture → Map → Generate → Discover → Evolve**. Classify every capability as IMPLEMENTED, PARTIAL, CONCEPTUAL or ABSENT, and attach evidence across six dimensions: UI, code, durable data, provider execution, persistence/recovery and lineage/actual reuse.
+
+Required audit questions: Does capture preserve canonical identity? Does Map create durable owner-scoped relationships rather than isolated labels? Does Generate consume approved context and return per-source receipts? Does Discover use authorized references without contaminating personal identity? Does Evolve preserve temporal versions and creator-approved change? Can the system distinguish a retrieved reference from a reference actually used in a plate and later reused by the creator?
+
+Audit Thought Query contamination, Tailor parameter/token coverage, Taste Graph connectivity, flywheel transitions, chamber reconciliation, guest identity and blank-account behavior. The audit is read-only until an evidence-backed implementation brief is separately approved.
+
+### 114.7 Decisions
+
+- **D114.1 [SOURCE-OBSERVED + PROPOSED]** Existing palette selection and accent override remain the implementation base; the versioned Theme Contract / creator-owned Theme Composer is a proposed extension, not a shipped module.
+- **D114.2 [USER-REQUIRED / PROPOSED]** Swatch ID must be stable and preserve ID–color–source–role–theme-version linkage; positional Tailor swatch IDs are insufficient for durable identity.
+- **D114.3 [SOURCE-OBSERVED]** MimiQuery is a typed request envelope; user JSON cannot supply its own trusted owner or escalate the runtime permission object.
+- **D114.4 [AUDIT FINDING / P0]** Query execution must fail closed when owner or permissions are missing; current engine defaults to all sources/private/mutation and ghost_user when omitted.
+- **D114.5 [PROPOSED]** Query relevance ranking is not an authorization/trust score; a separate typed Query Execution Receipt records validation, confirmation, dispatch and actual use.
+- **D114.6 [PROPOSED]** Durable Inquiry is distinct from transient MimiQuery; original input and source lineage are preserved, and saving an Inquiry is explicit.
+- **D114.7 [USER-REQUIRED]** Pocket handoffs preserve exact object/version and create linked derivatives rather than replacing originals; receiver focus does not imply endorsement.
+- **D114.8 [PROPOSED]** Guest generation is ephemeral and bounded; guest-to-account transfer requires preview and explicit owner binding.
+- **D114.9 [AUDIT-ONLY]** Capture/Map/Generate/Discover/Evolve remains the product-thesis evaluation frame; no compounding Taste Graph/data moat is assumed without durable relation and reuse evidence.
+
+### 114.8 Acceptance Gates & Open Questions
+
+**P0**
+1. Make executeMimiQuery require a validated owner and explicit permissions; remove broad defaults and privileged ghost_user fallback. Test missing UID, guest, anonymous user, signed-in owner and account switch.
+2. Prove a structured query cannot change ownerId, allowedSources, includePrivate or allowMutation; blocked sources must be surfaced and excluded.
+3. Replace index-derived personal swatch IDs with persistent canonical IDs. Test color reorder, duplicate hex, rename, deletion/recovery and cross-device restoration.
+4. Apply a selected swatch by canonical ID and explicit semantic token role; verify the exact CSS/design token changes, computed contrast is valid, and ID/color/provenance remain linked after reload.
+5. Ensure query input and Gemini interpretation do not auto-write to MIO, Idiolect, Signature or approved Taste Graph records.
+6. Test exact Pocket → Darkroom image resolution, source-version preservation and linked derivative creation; test owner mismatch and unavailable media.
+7. Reconcile public visibility with explicit publication authority in all query result and Studio-binding paths.
+
+**P1**
+8. Implement a versioned owner-scoped Theme Registry and Tailor Theme Composer: select, preview, save, revisit, edit, rename, version, reapply and recover; preserve local/cloud save states.
+9. Add copy-ID and copy-hex affordances for addressable swatches; show source, role, palette/theme version and current token binding.
+10. Extend action preview/confirmation/dispatch or remove unsupported declarations for save_to_pocket and open_chamber.
+11. Define a durable Query Execution Receipt and prove Studio dispatch, actual consumption and persistence rather than treating a session event as completion.
+12. Define and test the Inquiry schema, immutable original input, revisions, evidence links, Inquiry Dossier and explicit save/approval transitions.
+13. Verify Pocket → Taste Graph focus and Pocket → Tailor axis navigation on desktop/mobile without implicit approval.
+14. Specify guest quotas, provider cost controls, retention, abuse prevention and explicit guest-to-account transfer.
+15. Complete the Capture/Map/Generate/Discover/Evolve evidence matrix and compare historical/current zine output against one approved editorial manifest.
+
+**P2**
+16. Add guided palette compatibility checks for light/dark, semantic token roles, materials, typography, layouts and system states.
+17. Allow compatible theme previews in Studio and Edition Lightbox while keeping viewer modes and approved edition identity independent.
+18. Define Inquiry export/interchange and optional JSON-LD only after the durable Inquiry schema and privacy projection are settled.
+
+**Open questions:** Should a custom theme be global to the application, owner-specific, project-specific, edition-specific, or support explicit scopes for all four? Which token roles may be overridden, and which require computed companion tokens? Are theme edits immediately previewable but only saved after confirmation? Should swatch identity survive when a color is renamed or its source palette is retired? Does a query become an Inquiry only after an explicit save? What minimum evidence is needed before a query-derived interpretation may be proposed to Taste Graph? Should private-source inclusion be a per-query control or a policy derived from the active chamber/owner? Which guest artifacts may be transferred to an account, and how long do unclaimed artifacts remain? What constitutes actual provider use and a completed Studio dispatch receipt?
+
+**Next priority:** close the Query engine's fail-open permission defaults and stable swatch identity first; then specify the Theme Contract and durable Inquiry lifecycle. Preserve the current nine predefined palettes and existing ThemeProvider compatibility during migration. No application code, billing, provider configuration or production deployment was modified in this documentation update.
+
+
 ## 6. Dated Architecture Changelog & Append-Only Reconciliation Ledger
 
 | Date | Version | Summary of Reconciled Changes & Verification Boundary |
@@ -459,3 +602,4 @@ The Vercel commit status for `ab15eec` is `success`, but it does not establish t
 | **21–26 Nov 2026** | `v1.4` | **Updates 107–111**: Recorded sovereign source custody and publication authority; reconciled Silvered Schema, Continuum restoration, Editorial Invariant, Concordance and Context Receipt, six-dimensional Aesthetic Signature, seasonal intelligence, provider-native visual translation modes, independent Tailor/Brand calibration, and six spatial typologies. These remain source/spec observations with explicit production and authorization gates. |
 | **28 Nov 2026** | `v1.5` | **Update 112**: Added universal Pocket/Open Desk destination relationships, object-aware Pocket handoffs, a versioned five-item Wardrobe Curatorial Seed migration and truthful Wardrobe→Edit/Proscenium bridges, Colophon Grammar & Vocabulary and Compose terminology, six Edit embed archetypes, optional Cloudflare Flux image routing, Lyria 3 soundtrack generation, and PR #7/#8 npm lockfile repair. Recorded local-first persistence, publication-authority, migration/rights, Cloudflare cost/testing, Proscenium staging and Lyria silent-fallback gaps. |
 | **29 Nov 2026** | `v1.6` | **Update 113**: Added Mimi Query Intelligence (global Cmd+K, Concordance-scoped cross-chamber retrieval, addressable swatches and text-only Gemini enrichment), dynamic Public Aperture-backed editorial share cards (portrait/landscape/native, public vs unlisted token/noindex), direct Resend mailing-list opt-in, Vercel Analytics and refreshed PWA icons. Reconciled the original Taste Graph for Culture thesis across Capture/Map/Generate/Discover/Evolve; reopened whole-account blank-state validation for the `ghost_user` legacy migration and synthetic Idiolect fallback; confirmed derived/placeholder URL truth labels; identified new npm manifest/lock drift despite a successful Vercel commit status. Tests and production flows were not run.
+| **30 Nov 2026** | `v1.7` | **Update 114**: Reconciled existing Chromatic System/ThemeProvider and Mimi Query implementation with user requirements for a versioned Tailor Theme Composer, stable swatch IDs and semantic token bindings; identified the query engine's fail-open defaults when permissions/UID are omitted; separated transient MimiQuery from proposed durable Inquiry/Inquiry Dossier; specified Query Execution Receipts, query-contamination safeguards, exact object-aware Pocket handoffs, bounded guest generation, and an evidence-based Capture/Map/Generate/Discover/Evolve thesis audit. Theme Composer, durable Inquiry and guest generation remain proposals. |
