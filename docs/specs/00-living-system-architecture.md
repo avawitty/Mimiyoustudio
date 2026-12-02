@@ -1,7 +1,7 @@
 # Mimi::you — Living System Architecture
 
 - **Repository**: `avawitty/mimiyoustudio` (private, canonical repository since 24 November 2026; branch `main`)
-- **Document Version**: `v1.8` · **2 December 2026** *(Update 114; preserves application-source baseline `ab15eec` and reconciles the November 29 query/theme implementation with November 28–30 product decisions)*
+- **Document Version**: `v1.8` · **2 December 2026** *(Update 115; preserves application-source baseline `ab15eec` and reconciles the November 29 query/theme implementation with November 28–30 product decisions)*
 - **Cross-Repository Authority**: `avawitty/mimiyoustudio` source code and test suites govern current implementation claims. `avawitty/mimiyou` is preserved as prior repository/code lineage; `avawitty/Nousmimi` (`v0.97`) remains historical product-context lineage only.
 - **Evidence & Truth Vocabulary**:
   - `WORKSPACE-VERIFIED`: Observed in canonical `mimiyoustudio` workspace source and exercised by automated unit/integration/HTTP tests (and, where noted, headless browser smoke checks).
@@ -722,3 +722,5 @@ These are conceptual contracts, not approved final schemas. Prefer references to
 
 **Next priority:** close Update 114's Query authorization and stable swatch-ID P0 issues; then specify the two ledger contracts and Context Colophon as a single evidence-to-edition vertical slice. Theme Composer, durable Inquiry, both ledgers and Context Colophon remain proposed until source and runtime evidence demonstrate implementation. No application code, provider configuration, billing state or production deployment was changed in this update.
 
+
+| **2 Dec 2026** | `v1.8` | **Update 115**: Added proposed Context Colophon with distinct public/private projections; separated Knowledge Ledger (Inquiry/evidence/interpretation/approval/provenance) from Edition Ledger (Studio/plates/editions/export/publication), linked by canonical IDs and versioned relationship records; defined evidence-to-edition lifecycle and explicit states for considered/selected/dispatched/consumed/approved/saved/published. Added privacy, authorization, partial-failure, reproducibility and acceptance gates. All Update 115 structures remain proposed; application-source baseline remains `ab15eec`, and no application implementation is claimed. |
