@@ -1,7 +1,7 @@
 # Mimi::you — Living System Architecture
 
 - **Repository**: `avawitty/mimiyoustudio` (private, canonical repository since 24 November 2026; branch `main`)
-- **Document Version**: `v1.7` · **30 November 2026** *(Update 114; preserves application-source baseline `ab15eec` and reconciles the November 29 query/theme implementation with November 28–30 product decisions)*
+- **Document Version**: `v1.8` · **2 December 2026** *(Update 114; preserves application-source baseline `ab15eec` and reconciles the November 29 query/theme implementation with November 28–30 product decisions)*
 - **Cross-Repository Authority**: `avawitty/mimiyoustudio` source code and test suites govern current implementation claims. `avawitty/mimiyou` is preserved as prior repository/code lineage; `avawitty/Nousmimi` (`v0.97`) remains historical product-context lineage only.
 - **Evidence & Truth Vocabulary**:
   - `WORKSPACE-VERIFIED`: Observed in canonical `mimiyoustudio` workspace source and exercised by automated unit/integration/HTTP tests (and, where noted, headless browser smoke checks).
@@ -605,3 +605,120 @@ Audit Thought Query contamination, Tailor parameter/token coverage, Taste Graph 
 | **28 Nov 2026** | `v1.5` | **Update 112**: Added universal Pocket/Open Desk destination relationships, object-aware Pocket handoffs, a versioned five-item Wardrobe Curatorial Seed migration and truthful Wardrobe→Edit/Proscenium bridges, Colophon Grammar & Vocabulary and Compose terminology, six Edit embed archetypes, optional Cloudflare Flux image routing, Lyria 3 soundtrack generation, and PR #7/#8 npm lockfile repair. Recorded local-first persistence, publication-authority, migration/rights, Cloudflare cost/testing, Proscenium staging and Lyria silent-fallback gaps. |
 | **29 Nov 2026** | `v1.6` | **Update 113**: Added Mimi Query Intelligence (global Cmd+K, Concordance-scoped cross-chamber retrieval, addressable swatches and text-only Gemini enrichment), dynamic Public Aperture-backed editorial share cards (portrait/landscape/native, public vs unlisted token/noindex), direct Resend mailing-list opt-in, Vercel Analytics and refreshed PWA icons. Reconciled the original Taste Graph for Culture thesis across Capture/Map/Generate/Discover/Evolve; reopened whole-account blank-state validation for the `ghost_user` legacy migration and synthetic Idiolect fallback; confirmed derived/placeholder URL truth labels; identified new npm manifest/lock drift despite a successful Vercel commit status. Tests and production flows were not run.
 | **30 Nov 2026** | `v1.7` | **Update 114**: Reconciled existing Chromatic System/ThemeProvider and Mimi Query implementation with user requirements for a versioned Tailor Theme Composer, stable swatch IDs and semantic token bindings; identified the query engine's fail-open defaults when permissions/UID are omitted; separated transient MimiQuery from proposed durable Inquiry/Inquiry Dossier; specified Query Execution Receipts, query-contamination safeguards, exact object-aware Pocket handoffs, bounded guest generation, and an evidence-based Capture/Map/Generate/Discover/Evolve thesis audit. Theme Composer, durable Inquiry and guest generation remain proposals. |
+
+
+## Update 115 — Context Colophon, Dual Ledgers & Evidence-to-Edition Continuity
+**Date:** 2 December 2026  
+**Status:** PROPOSED ARCHITECTURE / NOT VERIFIED IMPLEMENTED  
+**Repository baseline:** application source remains `ab15eec6be3f1c0df069853086965050f08e739d`; latest main commits after it are documentation-only. This update records the 2 December architecture discussion and does not claim new application implementation.
+
+### 115.1 Context Colophon — Edition-Level Provenance
+Introduce a proposed **Context Colophon** as an edition-level provenance projection connecting the knowledge/research lifecycle to the editorial production lifecycle. It answers: *what informed this edition, what was actually used, who approved it, and which parts of that context are safe to disclose?*
+
+Candidate relationships:
+- canonical `inquiry_id` and selected Inquiry revision;
+- selected `evidence_ids` with source/version/citation and evidence status;
+- approved interpretation or correction references, kept distinct from raw evidence;
+- Tailor visual-direction / calibration version actually applied;
+- Studio composition or generation run identifier;
+- Query Execution Receipt / UsedContext receipt proving which references were dispatched and actually consumed;
+- creator approval decision and timestamp;
+- resulting `edition_id`, edition revision and publication projection.
+
+The Context Colophon is a derived provenance view, not a new source of truth and not a mechanism for granting access. It must not imply that all Inquiry evidence was used merely because it was available. Distinguish at minimum: considered, selected, dispatched, consumed, excluded, and creator-approved.
+
+**Two disclosure projections are proposed:**
+1. **Public Colophon:** concise, allowlisted account of disclosed sources, attribution, selected methods/creative direction and creator-approved provenance. It must pass Public Aperture redaction and publication authorization.
+2. **Private Colophon:** richer owner-visible production record, potentially including private source references, query revisions, internal receipts, corrections, exclusions and generation context. It remains account-scoped and is never embedded in public output by default.
+
+Private queries, sensitive notes, unapproved interpretations, hidden Tailor directives, provider credentials/configuration, private source URLs and owner-identifying operational metadata must not leak into the public projection. Public disclosure is a separate creator decision; source availability, source use and source-publication permission are separate states.
+
+### 115.2 Knowledge Ledger and Edition Ledger — Separate Domains, Linked Identity
+Formalize two logically separate ledgers; these are proposed data domains, not necessarily separate databases or services.
+
+**Knowledge Ledger** records the research/epistemic lifecycle:
+- Inquiry identity and immutable original question;
+- query revisions and declared scope;
+- canonical source and evidence references;
+- observations, citations, source versions and provenance;
+- interpretations, uncertainty, corrections and exclusions;
+- creator review/approval decisions;
+- retrieval, dispatch and actual-use receipts.
+
+**Edition Ledger** records the editorial/artifact lifecycle:
+- Studio composition and generation runs;
+- selected context bindings and Tailor direction;
+- plates, treatments and derivative lineage;
+- edition manifests, revisions and export renditions;
+- creator editorial checkpoints and approval;
+- Public Aperture projection, publication state and circulation history.
+
+The ledgers connect through stable canonical `inquiry_id`, `edition_id`, and explicit many-to-many relationship records. One Inquiry may inform multiple editions; one edition may synthesize multiple inquiries. Neither ledger owns or duplicates the other's canonical records. A link records the relationship and the specific revisions used.
+
+Do not require a single transaction across both domains. Use explicit link states and receipts so partial workflows remain truthful: inquiry exists, evidence is approved, context is selected, generation is dispatched, edition is saved, publication is approved, and publication is confirmed are separate events.
+
+### 115.3 Evidence-to-Edition Lifecycle
+Proposed end-to-end flow:
+
+`Question → Inquiry → Evidence → Interpretation/Correction → Creator Review → Context Selection → UsedContext Receipt → Studio Composition → Plates → Edition → Context Colophon → Export → Public Aperture → Circulation`
+
+Key distinctions:
+- Evidence is not interpretation.
+- Interpretation is not creator approval.
+- Retrieved context is not selected context.
+- Selected context is not necessarily dispatched context.
+- Dispatch is not proof of provider consumption.
+- A generation run is not a saved edition.
+- A saved edition is not a published edition.
+- A public Colophon is not a copy of the private production record.
+
+Each transition should produce a typed event or receipt with actor/owner, object IDs and versions, timestamp, outcome, and relevant permission scope. Failed, partial, retried and cancelled operations must remain distinguishable rather than being overwritten by a later success.
+
+### 115.4 Canonical Relationships & Candidate Contracts
+Candidate relationship records:
+- `InquiryEvidenceLink(inquiry_id, evidence_id, evidence_version, relation, status)`
+- `InquiryEditionLink(inquiry_id, inquiry_revision, edition_id, edition_revision, role)`
+- `EditionContextBinding(edition_id, edition_revision, source_id, source_version, binding_role, disposition)`
+- `ContextColophon(edition_id, edition_revision, inquiry_links, evidence_links, used_context_receipt_ids, tailor_revision, studio_run_id, approval_id, disclosure_projection)`
+
+These are conceptual contracts, not approved final schemas. Prefer references to canonical objects over embedded duplicate copies. Any immutable snapshot needed for reproducibility should record the source ID and exact version, plus a minimal content/hash snapshot where policy and rights permit.
+
+### 115.5 Privacy, Authorization & Provenance Boundaries
+- The Knowledge Ledger is owner-scoped; the Edition Ledger has its own owner and publication lifecycle.
+- A cross-ledger link does not transfer ownership or broaden permissions.
+- Public Colophon generation must use an explicit allowlist and Public Aperture, never serialize the private Colophon and redact afterward.
+- Evidence attribution does not grant reuse rights; analysis permission, generation permission and publication permission remain independent.
+- Creator approval is scoped to the exact inquiry/evidence/context/edition revision reviewed. Later edits or new evidence require a new review where materially relevant.
+- A receipt must distinguish what was available, selected, dispatched, consumed, rejected or excluded.
+- Public editions must remain reproducible from their approved manifest without exposing private query history or unrelated account context.
+
+### 115.6 Decisions
+- **D115.1 [PROPOSED]** Context Colophon is an edition-level provenance projection connecting Inquiry, Evidence, Tailor, Studio, actual-use receipts, approval and Edition.
+- **D115.2 [PROPOSED]** Maintain separate Knowledge Ledger and Edition Ledger domains, linked by canonical IDs and explicit versioned relationship records.
+- **D115.3 [PROPOSED]** Support one-to-many and many-to-many Inquiry–Edition relationships without duplicating canonical evidence or edition records.
+- **D115.4 [PROPOSED]** Public and private Colophons are separate projections; public output is allowlisted through Public Aperture.
+- **D115.5 [REQUIRED INVARIANT]** Availability, selection, dispatch, consumption, approval, saving and publication are distinct lifecycle states.
+- **D115.6 [REQUIRED INVARIANT]** Cross-ledger references never imply ownership transfer, permission inheritance or publication consent.
+- **D115.7 [PROPOSED]** Preserve partial/failure/retry states through typed receipts rather than collapsing them into a generic completed state.
+
+### 115.7 Acceptance Gates & Open Questions
+**P0**
+1. Define owner-scoped authorization for both ledgers and every cross-ledger read/write.
+2. Prove public Colophon is constructed from an allowlist; test private query text, private URLs, Tailor directives, unapproved interpretations, provider metadata and owner identifiers for leakage.
+3. Ensure a Colophon lists only context with an evidence-backed selection/dispatch/consumption state; never infer use from retrieval alone.
+4. Bind creator approval to exact Inquiry, Evidence, context and Edition revisions; invalidate or require renewed approval after material changes.
+5. Test one Inquiry informing multiple Editions and one Edition combining multiple Inquiries without duplicating canonical records.
+6. Preserve separate saved-local, saved-cloud, generation, export and published states in the Edition Ledger.
+
+**P1**
+7. Finalize the Knowledge Ledger event vocabulary and evidence/interpretation/correction model.
+8. Finalize the Edition Ledger manifest, plate/derivative lineage and export rendition model.
+9. Define Query Execution Receipt versus UsedContext receipt responsibilities; avoid two receipts claiming the same event without a clear relationship.
+10. Define Context Colophon public/private schemas and versioning.
+11. Add a provenance inspector that explains why each disclosed source appears and which exact edition component it informed.
+12. Specify retention, deletion and tombstone behavior when a source is removed or permission is revoked after an edition was created.
+
+**Open questions:** Should the Knowledge Ledger and Edition Ledger be separate collections/services or logical domains within existing persistence? Which events must be immutable and which can be corrected by superseding records? What is the minimum evidence needed to call a source “consumed” by a provider? Should a Colophon disclose source titles, canonical links, citations, methods, or only creator-selected subsets? How should public editions behave when a cited source later becomes unavailable or its reuse permission changes? Can an edition be republished with a new Colophon projection without changing its creative content, and how is that revision represented? Which existing Public Aperture allowlist can be reused without exposing internal ledger structure?
+
+**Next priority:** close Update 114's Query authorization and stable swatch-ID P0 issues; then specify the two ledger contracts and Context Colophon as a single evidence-to-edition vertical slice. Theme Composer, durable Inquiry, both ledgers and Context Colophon remain proposed until source and runtime evidence demonstrate implementation. No application code, provider configuration, billing state or production deployment was changed in this update.
+
