@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Bookmark,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -24,8 +26,12 @@ interface CelestialCalibrationPlateProps {
   plate: CelestialPlateType;
   onToggleInclude?: (included: boolean) => void;
   onUpdatePlate?: (updatedPlate: CelestialPlateType) => void;
+  onSavePlate?: () => void;
+  isPlateSaved?: boolean;
   zineTitle?: string;
   zineArchetype?: string;
+  zineTone?: string;
+  seedPrompt?: string;
   createdAtMs?: number;
   defaultExpanded?: boolean;
   isReadingMode?: boolean;
@@ -78,8 +84,12 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
   plate,
   onToggleInclude,
   onUpdatePlate,
+  onSavePlate,
+  isPlateSaved = false,
   zineTitle,
   zineArchetype,
+  zineTone,
+  seedPrompt,
   createdAtMs,
   defaultExpanded = false,
   isReadingMode = false,
@@ -98,18 +108,37 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
   }
 
   const synthesis = useMemo(() => {
-    if (plate.bigThreeSynthesis) return plate.bigThreeSynthesis;
-    return synthesizeInformedCosmicReading({
+    const computed = synthesizeInformedCosmicReading({
       sunSign: plate.sunSign,
       moonSign: plate.moonSign,
       risingSign: plate.risingSign,
       lunarPhaseLabel: plate.astronomical?.lunarPhaseLabel,
       zineTitle,
       zineArchetype,
+      zineTone,
+      seedPrompt,
       activeScryTags: plate.activeScryTags,
       sourceKind: plate.sourceKind,
     });
-  }, [plate, zineTitle, zineArchetype]);
+    if (plate.bigThreeSynthesis) {
+      return {
+        ...computed,
+        ...plate.bigThreeSynthesis,
+        planetaryRulershipNote:
+          plate.bigThreeSynthesis.planetaryRulershipNote || computed.planetaryRulershipNote,
+        aspectualTension: plate.bigThreeSynthesis.aspectualTension || computed.aspectualTension,
+        modalityDynamics: plate.bigThreeSynthesis.modalityDynamics || computed.modalityDynamics,
+        elementalBreakdown:
+          plate.bigThreeSynthesis.elementalBreakdown || computed.elementalBreakdown,
+        missingElementInvitation:
+          plate.bigThreeSynthesis.missingElementInvitation || computed.missingElementInvitation,
+        editorialResonance:
+          plate.bigThreeSynthesis.editorialResonance || computed.editorialResonance,
+        ritualPrompt: plate.bigThreeSynthesis.ritualPrompt || computed.ritualPrompt,
+      };
+    }
+    return computed;
+  }, [plate, zineTitle, zineArchetype, zineTone, seedPrompt]);
 
   const swatches = useMemo(() => {
     if (plate.chromaticCalibration && plate.chromaticCalibration.length > 0) {
@@ -133,8 +162,8 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
     (plate.sourceKind === 'issue_creation_chart'
       ? 'Issue Creation Chart'
       : plate.sourceKind === 'personal_manual'
-      ? 'Personal Big Three (Manual)'
-      : 'Personal Natal Chart');
+      ? 'Profile Big Three'
+      : 'Profile Natal Chart');
 
   const triadSlots = [
     {
@@ -166,8 +195,11 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
       createdAtMs,
       zineTitle,
       zineArchetype,
+      zineTone,
+      seedPrompt,
       activeScryTags: plate.activeScryTags,
       includedInPublication: includedOnShare,
+      userExplicitOverride: true,
     });
     onUpdatePlate(creationPlate);
   };
@@ -177,6 +209,8 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
     const nextPlate = buildZinePlateFromPersonalProfile(savedProfileCelestial, {
       zineTitle,
       zineArchetype,
+      zineTone,
+      seedPrompt,
       activeScryTags: plate.activeScryTags,
       includedInPublication: includedOnShare,
     });
@@ -192,10 +226,12 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
     const nextPlate = buildZinePlateFromPersonalProfile(nextProfile, {
       zineTitle,
       zineArchetype,
+      zineTone,
+      seedPrompt,
       activeScryTags: plate.activeScryTags,
       includedInPublication: includedOnShare,
     });
-    onUpdatePlate(nextPlate);
+    onUpdatePlate({ ...nextPlate, userExplicitOverride: true });
   };
 
   return (
@@ -203,50 +239,60 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
       data-testid="celestial-calibration-plate"
       className="py-10 md:py-14"
     >
-      <div
-        className="relative rounded-[15px] border border-[#6D3FA6]/25 dark:border-[#A78BFA]/25 bg-white dark:bg-[#17151D] text-[#171413] dark:text-[#F5F3F8] overflow-hidden shadow-[0_1px_3px_rgba(23,20,19,0.04),0_14px_32px_-16px_rgba(109,63,166,0.14)]"
-        style={{
-          backgroundImage:
-            'linear-gradient(to right, rgba(109,63,166,0.055) 1px, transparent 1px), linear-gradient(to bottom, rgba(109,63,166,0.055) 1px, transparent 1px)',
-          backgroundSize: '28px 28px',
-        }}
-      >
-        {/* Modular Chamber Header */}
-        <div className="px-5 sm:px-9 pt-7 pb-6 border-b border-[#6D3FA6]/15 dark:border-[#A78BFA]/15 bg-white/85 dark:bg-[#17151D]/85 backdrop-blur-[1px] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-2.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10px] uppercase tracking-[0.22em] text-[#5B5565] dark:text-[#B8B0C8]">
+      <div className="relative rounded-2xl border border-[#6D3FA6]/22 dark:border-[#A78BFA]/22 bg-[#FCFBFD] dark:bg-[#17151D] text-[#171413] dark:text-[#F5F3F8] overflow-hidden shadow-xs">
+        {/* Editorial Plate Header */}
+        <div className="px-6 sm:px-9 pt-7 pb-6 border-b border-[#6D3FA6]/15 dark:border-[#A78BFA]/15 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="space-y-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10px] uppercase tracking-[0.2em] text-[#5B5565] dark:text-[#B8B0C8]">
               <span className="inline-flex items-center gap-1.5 text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
                 <Compass size={12} className="text-[#6D3FA6] dark:text-[#A78BFA]" />
-                CELESTIAL CALIBRATION
+                Celestial Calibration
               </span>
-              <span className="text-[#6D3FA6]/35 dark:text-[#A78BFA]/35">//</span>
+              <span aria-hidden="true" className="opacity-45">·</span>
               <span className="truncate">{sourceLabel}</span>
               {plate.astronomical?.lunarPhaseLabel && (
                 <>
-                  <span className="text-[#6D3FA6]/35 dark:text-[#A78BFA]/35">·</span>
+                  <span aria-hidden="true" className="opacity-45">·</span>
                   <span>{plate.astronomical.lunarPhaseLabel}</span>
                 </>
               )}
-              <span className="hidden sm:inline text-[#6D3FA6]/35 dark:text-[#A78BFA]/35">·</span>
-              <span className="hidden sm:inline text-[9px] tracking-[0.2em] text-[#6D3FA6]/70 dark:text-[#C4B5FD]/60">
-                CEL_REF_01
-              </span>
             </div>
 
             <h3 className="font-serif italic text-3xl sm:text-4xl text-[#171413] dark:text-[#F5F3F8] tracking-tight leading-snug">
               {synthesis.headline}
             </h3>
+
+            {synthesis.planetaryRulershipNote && (
+              <p className="font-serif text-sm text-[#4A4454] dark:text-[#C8C1D6] max-w-3xl leading-relaxed">
+                {synthesis.planetaryRulershipNote}
+              </p>
+            )}
           </div>
 
-          {/* Purple-Accented Modular Controls */}
           {!isReadingMode && (
             <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+              {onSavePlate && (
+                <button
+                  type="button"
+                  data-testid="save-celestial-plate-btn"
+                  onClick={onSavePlate}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+                    isPlateSaved
+                      ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                      : 'border-[#6D3FA6]/25 bg-white dark:bg-white/5 text-[#171413] dark:text-[#F5F3F8] hover:border-[#6D3FA6]'
+                  }`}
+                >
+                  {isPlateSaved ? <Check size={12} /> : <Bookmark size={12} />}
+                  <span>{isPlateSaved ? 'Saved' : 'Save Plate'}</span>
+                </button>
+              )}
+
               {onToggleInclude && (
                 <button
                   type="button"
                   data-testid="celestial-share-toggle"
                   onClick={() => onToggleInclude(!includedOnShare)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
                     includedOnShare
                       ? 'border-[#6D3FA6]/35 bg-[#F4EEFB] text-[#5B2D90] dark:border-[#A78BFA]/40 dark:bg-[#6D3FA6]/25 dark:text-[#DDD6FE]'
                       : 'border-[#6D3FA6]/20 bg-white dark:bg-white/5 text-[#5B5565] dark:text-[#B8B0C8] hover:border-[#6D3FA6]/45 hover:text-[#5B2D90]'
@@ -264,7 +310,7 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                     if (isCollapsed) setIsCollapsed(false);
                     setIsCustomizing((prev) => !prev);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
                     isCustomizing
                       ? 'border-[#5B2D90] bg-[#5B2D90] text-white dark:border-[#A78BFA] dark:bg-[#A78BFA] dark:text-[#14101C]'
                       : 'border-[#6D3FA6]/22 bg-white dark:bg-white/5 text-[#171413] dark:text-[#F5F3F8] hover:border-[#6D3FA6]/55 hover:text-[#5B2D90]'
@@ -279,7 +325,7 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                 type="button"
                 onClick={() => setIsCollapsed((prev) => !prev)}
                 aria-label={isCollapsed ? 'Expand Celestial Calibration' : 'Collapse Celestial Calibration'}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[10px] border border-[#6D3FA6]/20 bg-white dark:bg-white/5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5B5565] dark:text-[#B8B0C8] hover:border-[#6D3FA6]/45 hover:text-[#5B2D90] dark:hover:text-[#DDD6FE] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#6D3FA6]/20 bg-white dark:bg-white/5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5B5565] dark:text-[#B8B0C8] hover:border-[#6D3FA6]/45 hover:text-[#5B2D90] dark:hover:text-[#DDD6FE] transition-colors cursor-pointer"
               >
                 {isCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
                 <span>{isCollapsed ? 'Show' : 'Hide'}</span>
@@ -288,12 +334,12 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
           )}
         </div>
 
-        {/* Collapsible Modular Body */}
+        {/* Collapsible Body */}
         {!isCollapsed && (
-          <div className="p-5 sm:p-9 space-y-6">
+          <div className="p-6 sm:p-9 space-y-7">
             {/* Inline Customize Drawer */}
             {isCustomizing && !isReadingMode && onUpdatePlate && (
-              <div className="no-print rounded-[15px] border border-[#6D3FA6]/25 bg-[#FAF8FD] dark:bg-[#1E1B26] text-[#171413] dark:text-[#F5F3F8] p-5 space-y-4">
+              <div className="no-print rounded-xl border border-[#6D3FA6]/25 bg-[#FAF8FD] dark:bg-[#1E1B26] text-[#171413] dark:text-[#F5F3F8] p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#6D3FA6]/15">
                   <div className="space-y-0.5">
                     <p className="font-mono text-[10px] uppercase tracking-[0.18em] font-semibold text-[#5B2D90] dark:text-[#C4B5FD]">
@@ -309,7 +355,7 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                       <button
                         type="button"
                         onClick={handleApplyPersonalProfile}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] border border-[#6D3FA6]/35 bg-[#F4EEFB] text-[#5B2D90] dark:border-[#A78BFA]/40 dark:bg-[#6D3FA6]/25 dark:text-[#DDD6FE] font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#6D3FA6]/35 bg-[#F4EEFB] text-[#5B2D90] dark:border-[#A78BFA]/40 dark:bg-[#6D3FA6]/25 dark:text-[#DDD6FE] font-mono text-[10px] uppercase tracking-wider cursor-pointer"
                       >
                         <UserCheck size={12} />
                         <span>Use My Profile</span>
@@ -319,7 +365,7 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                     <button
                       type="button"
                       onClick={handleApplyCreationChart}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] border border-[#6D3FA6]/20 bg-white dark:bg-white/5 text-[#171413] dark:text-[#F5F3F8] font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#6D3FA6]/20 bg-white dark:bg-white/5 text-[#171413] dark:text-[#F5F3F8] font-mono text-[10px] uppercase tracking-wider cursor-pointer"
                     >
                       <Clock size={12} />
                       <span>Creation Chart</span>
@@ -338,44 +384,51 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
               </div>
             )}
 
-            {/* Big Three Modular Triad Cards: Sun · Moon · Rising */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Big Three Triad: Sun · Moon · Rising */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
               {triadSlots.map((slot) => {
                 const meta = getZodiacMeta(slot.sign);
                 return (
                   <article
                     key={slot.key}
-                    className="rounded-[15px] border border-[#6D3FA6]/20 dark:border-[#A78BFA]/20 bg-white/95 dark:bg-[#1E1B27]/95 p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-[0_1px_2px_rgba(109,63,166,0.06)] transition-colors hover:border-[#6D3FA6]/40"
+                    className="rounded-xl border border-[#6D3FA6]/18 dark:border-[#A78BFA]/18 bg-white dark:bg-[#1E1B27] p-5 sm:p-6 flex flex-col justify-between gap-4"
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2 border-b border-[#6D3FA6]/12 dark:border-[#A78BFA]/15 pb-3">
-                        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
-                          {slot.label} // {slot.role}
+                        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
+                          {slot.label} · {slot.role}
                         </span>
                         {meta && (
                           <span
                             aria-hidden="true"
-                            className="unicode-glyph inline-flex items-center justify-center w-8 h-8 rounded-[10px] border border-[#6D3FA6]/20 bg-[#F5F0FC] dark:bg-[#6D3FA6]/25 text-[#5B2D90] dark:text-[#DDD6FE] text-base leading-none shrink-0"
+                            className="unicode-glyph text-lg leading-none text-[#5B2D90] dark:text-[#DDD6FE]"
                           >
                             {meta.glyph}
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-baseline justify-between gap-2 pt-0.5">
-                        <h4
-                          className={`font-serif italic text-2xl sm:text-3xl leading-tight ${
-                            meta
-                              ? 'text-[#171413] dark:text-[#F5F3F8]'
-                              : 'text-[#171413]/35 dark:text-white/35'
-                          }`}
-                        >
-                          {meta ? meta.sign : 'Unset'}
-                        </h4>
+                      <div className="space-y-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <h4
+                            className={`font-serif italic text-2xl sm:text-3xl leading-tight ${
+                              meta
+                                ? 'text-[#171413] dark:text-[#F5F3F8]'
+                                : 'text-[#171413]/35 dark:text-white/35'
+                            }`}
+                          >
+                            {meta ? meta.sign : 'Unset'}
+                          </h4>
+                          {meta && (
+                            <span className="font-mono text-[9.5px] uppercase tracking-wider text-[#6D3FA6] dark:text-[#C4B5FD]/85">
+                              {meta.element} · {meta.modality}
+                            </span>
+                          )}
+                        </div>
                         {meta && (
-                          <span className="font-mono text-[9.5px] uppercase tracking-wider text-[#6D3FA6] dark:text-[#C4B5FD]/85">
-                            {meta.element} · {meta.modality}
-                          </span>
+                          <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#5B5565] dark:text-[#B8B0C8]">
+                            {meta.archetype} · Ruled by {meta.ruler}
+                          </p>
                         )}
                       </div>
                     </div>
@@ -388,12 +441,12 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
               })}
             </div>
 
-            {/* Informed Synthesis & Chromatic Frequency Modules */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-7 rounded-[15px] border border-[#6D3FA6]/20 dark:border-[#A78BFA]/20 bg-[#FAF8FD]/90 dark:bg-[#1E1B27]/90 p-5 sm:p-6 space-y-3.5 shadow-[0_1px_2px_rgba(109,63,166,0.05)]">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#6D3FA6]/12 dark:border-[#A78BFA]/15 pb-2.5">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
-                    TRANSIT SYNTHESIS
+            {/* Deep Reading Synthesis & Compositional Resonance */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className="lg:col-span-7 rounded-xl border border-[#6D3FA6]/18 dark:border-[#A78BFA]/18 bg-[#FAF8FD] dark:bg-[#1E1B27] p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#6D3FA6]/12 dark:border-[#A78BFA]/15 pb-3">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
+                    Chart Synthesis &amp; Edition Reading
                   </span>
                   <span className="font-mono text-[10px] uppercase tracking-wider text-[#5B5565] dark:text-[#B8B0C8]">
                     {synthesis.elementalSummary}
@@ -404,17 +457,96 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                   {synthesis.interplay}
                 </p>
 
-                <p className="font-mono text-[11px] text-[#4A4454] dark:text-[#C8C1D6] leading-relaxed pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
-                  {synthesis.creativeDirective}
-                </p>
+                {synthesis.aspectualTension && (
+                  <div className="space-y-1.5 pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
+                      Aspect Geometry
+                    </span>
+                    <p className="font-serif text-[15px] text-[#2B2730] dark:text-[#E5E0EE] leading-relaxed">
+                      {synthesis.aspectualTension}
+                    </p>
+                  </div>
+                )}
+
+                {synthesis.editorialResonance && (
+                  <div className="space-y-1.5 pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
+                      Edition Resonance
+                    </span>
+                    <p className="font-serif text-[15px] text-[#2B2730] dark:text-[#E5E0EE] leading-relaxed">
+                      {synthesis.editorialResonance}
+                    </p>
+                  </div>
+                )}
+
+                <div className="space-y-1.5 pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
+                  <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
+                    Creative Direction
+                  </span>
+                  <p className="font-serif text-sm text-[#35303A] dark:text-[#D9D4E3] leading-relaxed">
+                    {synthesis.creativeDirective}
+                  </p>
+                  {synthesis.ritualPrompt && (
+                    <p className="font-mono text-[10.5px] text-[#5B5565] dark:text-[#B8B0C8] leading-relaxed pt-1.5">
+                      {synthesis.ritualPrompt}
+                    </p>
+                  )}
+                </div>
               </div>
 
-              <div className="lg:col-span-5 flex flex-col justify-between gap-4 rounded-[15px] border border-[#6D3FA6]/20 dark:border-[#A78BFA]/20 bg-white/95 dark:bg-[#1E1B27]/95 p-5 sm:p-6 shadow-[0_1px_2px_rgba(109,63,166,0.05)]">
-                <div className="space-y-3.5">
+              <div className="lg:col-span-5 flex flex-col justify-between gap-5 rounded-xl border border-[#6D3FA6]/18 dark:border-[#A78BFA]/18 bg-white dark:bg-[#1E1B27] p-6">
+                <div className="space-y-4">
+                  {/* Elemental Balance Distribution */}
+                  {synthesis.elementalBreakdown && synthesis.elementalBreakdown.length > 0 && (
+                    <div className="space-y-2.5">
+                      <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
+                        Elemental Balance
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        {synthesis.elementalBreakdown.map((entry) => (
+                          <div
+                            key={entry.element}
+                            className="p-2.5 rounded-lg border border-[#6D3FA6]/12 dark:border-[#A78BFA]/15 bg-[#FAF8FD]/70 dark:bg-white/[0.03] space-y-1"
+                          >
+                            <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider">
+                              <span className="font-semibold text-[#171413] dark:text-[#F5F3F8]">
+                                {entry.element}
+                              </span>
+                              <span className="text-[#6D3FA6] dark:text-[#C4B5FD] tabular-nums">
+                                {entry.count}/3
+                              </span>
+                            </div>
+                            <p className="font-serif text-xs text-[#5B5565] dark:text-[#B8B0C8] leading-snug">
+                              {entry.placements.length > 0
+                                ? entry.placements.join(' · ')
+                                : 'Quiet in triad'}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                      {synthesis.missingElementInvitation && (
+                        <p className="font-serif italic text-xs text-[#4A4454] dark:text-[#C8C1D6] leading-relaxed">
+                          {synthesis.missingElementInvitation}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {synthesis.modalityDynamics && (
+                    <div className="space-y-1 pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
+                      <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
+                        Modality Pacing
+                      </span>
+                      <p className="font-serif text-sm text-[#35303A] dark:text-[#D9D4E3] leading-relaxed">
+                        {synthesis.modalityDynamics}
+                      </p>
+                    </div>
+                  )}
+
                   {synthesis.lunarPhaseNote && (
-                    <div className="space-y-1">
-                      <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6D3FA6] dark:text-[#C4B5FD] font-semibold">
-                        LUNAR CADENCE
+                    <div className="space-y-1 pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
+                      <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#6D3FA6] dark:text-[#C4B5FD] font-semibold">
+                        Lunar Cadence
                       </span>
                       <p className="font-serif text-sm text-[#2B2730] dark:text-[#E5E0EE] leading-relaxed">
                         {synthesis.lunarPhaseNote}
@@ -422,9 +554,9 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                     </div>
                   )}
 
-                  <div className="space-y-1">
-                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
-                      HOUSE WATCHPOINT
+                  <div className="space-y-1 pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
+                      Watchpoint
                     </span>
                     <p className="font-serif text-sm text-[#35303A] dark:text-[#D9D4E3] leading-relaxed">
                       {synthesis.shadowTension}
@@ -432,12 +564,12 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                   </div>
                 </div>
 
-                <div className="pt-3.5 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15 space-y-2.5">
+                <div className="pt-4 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15 space-y-2.5">
                   <div className="grid grid-cols-4 gap-2">
                     {swatches.slice(0, 4).map((sw) => (
                       <div key={`${sw.name}-${sw.hex}`} className="space-y-1">
                         <div
-                          className="h-6 rounded-[7px] border border-[#171413]/12 dark:border-white/15"
+                          className="h-6 rounded-md border border-[#171413]/12 dark:border-white/15"
                           style={{ backgroundColor: sw.hex }}
                           title={`${sw.name} (${sw.hex})`}
                         />
@@ -450,17 +582,11 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
 
                   {materials.length > 0 && (
                     <p className="font-mono text-[9.5px] uppercase tracking-wider text-[#5B5565] dark:text-[#B8B0C8]">
-                      MATERIAL AFFINITY: {materials.join(' · ')}
+                      Materials: {materials.join(' · ')}
                     </p>
                   )}
                 </div>
               </div>
-            </div>
-
-            {/* Quiet Archival Registration Footer */}
-            <div className="flex items-center justify-between pt-1 font-mono text-[8.5px] uppercase tracking-[0.22em] text-[#6D3FA6]/55 dark:text-[#C4B5FD]/50">
-              <span>CEL_REF_01</span>
-              <span>TRANSIT_LOCK</span>
             </div>
           </div>
         )}

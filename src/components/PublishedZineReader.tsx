@@ -14,6 +14,7 @@ import {
   toEditorialTitleCase,
 } from '../utils/zineLogic';
 import { sanitizeEditorialCopy } from '../utils/zineReaderHelpers';
+import { resolveEditionProvocation } from '../utils/zineCompositionDirectives';
 import { PressProofLightbox } from './PressProofLightbox';
 import { CoverCompositeMonograph } from './CoverCompositeMonograph';
 import { EditorialZineMasthead } from './EditorialZineMasthead';
@@ -477,6 +478,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         createdAtMs: zine.timestamp,
         zineTitle: zine.title,
         zineArchetype: zine.content.archetype_identity,
+        zineTone: zine.tone,
+        seedPrompt: zine.content.seedPrompt,
         includedInPublication: true,
       });
   const screenwritePlate =
@@ -486,12 +489,16 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
       zine.content.seedPrompt || '',
       zine.tone
     );
+  const resolvedProvocation = resolveEditionProvocation({
+    ...zine.content,
+    title: zine.title,
+  });
   const conclusionPlate =
     zine.content.conclusionPlate ||
     buildDefaultConclusionPlate(
       zine.title,
       zine.content.structuralConclusion,
-      zine.content.provocation,
+      resolvedProvocation,
       zine.content.seedPrompt || ''
     );
 
@@ -1623,6 +1630,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               plate={celestialCalibration}
               zineTitle={zine.title}
               zineArchetype={zine.content.archetype_identity}
+              zineTone={zine.tone}
+              seedPrompt={zine.content.seedPrompt}
               createdAtMs={zine.timestamp}
               defaultExpanded={false}
               isReadingMode={true}

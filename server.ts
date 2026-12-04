@@ -41,7 +41,16 @@ import {
   defaultCelestialProvider,
   sanitizeCelestialPlateForPublication,
 } from "./src/utils/celestialProvider";
-import { buildIssueCreationCelestialPlate } from "./src/utils/celestialReadingEngine";
+import {
+  buildIssueCreationCelestialPlate,
+  buildZinePlateFromPersonalProfile,
+  hasConfiguredCelestialProfile,
+} from "./src/utils/celestialReadingEngine";
+import {
+  buildZineCompositionDirective,
+  normalizeCreativeDirectionMode,
+  resolveEditionProvocation,
+} from "./src/utils/zineCompositionDirectives";
 import { enrichSemioticTouchpointsWithGroundingLinks } from "./src/utils/semioticGrounding";
 import {
   createEditorialSvgDataUri,
@@ -504,9 +513,11 @@ const zineResponseSchema = {
   type: Type.OBJECT,
   properties: {
     title: { type: Type.STRING },
+    coverImagePrompt: { type: Type.STRING },
     archetype_identity: { type: Type.STRING },
     culturalContext: { type: Type.STRING },
     structuralConclusion: { type: Type.STRING },
+    provocation: { type: Type.STRING },
     tombstone: {
       type: Type.OBJECT,
       properties: {
@@ -630,6 +641,7 @@ const zineResponseSchema = {
             required: ["character", "line"],
           },
         },
+        visualPrompt: { type: Type.STRING },
       },
       required: ["sceneHeading", "setting", "action", "sensoryAtmosphere", "dialogue"],
     },
@@ -697,8 +709,10 @@ const zineResponseSchema = {
   },
   required: [
     "title",
+    "coverImagePrompt",
     "archetype_identity",
     "structuralConclusion",
+    "provocation",
     "tombstone",
     "oracular_mirror",
     "expanded_reflection",
@@ -2225,17 +2239,24 @@ Return JSON with:
           : "morphological";
       const guestObsidianEnabled = Boolean(body.obsidianMirror?.enabled);
 
+      const guestCreativeMode = normalizeCreativeDirectionMode(body.creativeMode);
+      const guestCompositionDirective = buildZineCompositionDirective({
+        userQuery: cleanPrompt,
+        tone: safeTone,
+        creativeMode: guestCreativeMode,
+      });
+
       const { response, modelUsed } = await callGuestTextModel(
-        `Compose a concise, sharp, text-only 3-act Mimi editorial zine monograph (Lite Guest Preview) in a "${safeTone}" tone exploring this prompt:
+        `${guestCompositionDirective}${langLine}
 
-"${cleanPrompt}"${langLine}
-
+FORMAT: Concise, sharp 3-act zine monograph (Lite Guest Preview).
 Requirements:
 - Return strictly valid JSON matching the schema.
-- Produce 3 rich, distinct acts in "pages" (pageNumber 1, 2, 3) with original editorial headlines, subheads, substantive bodyCopy, and concrete art-direction imagePrompts.
-- Keep claims honest: distinguish observable references from interpretive commentary, and never fabricate citations or URLs.
-- For semioticTouchpoints, always provide: (1) object: 1 real item to buy or observe, (2) lexicon: 1 word to learn, (3) inquiry: 1 concept to learn.
-${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a descriptive living-sign reading.\n` : ""}${guestObsidianEnabled ? `- Populate mirrorSpecimenPlate with an Obsidian Mirror reflective specimen reading.\n` : ""}- Provide cohesive analysis, semioticTouchpoints, screenwritePlate, conclusionPlate, voiceoverScript, and ambientDirection.`,
+- Provide a vivid, specific "coverImagePrompt" depicting the zine's cover composition.
+- Produce 3 rich, distinct acts in "pages" (pageNumber 1, 2, 3) with original headlines, subheads, substantive bodyCopy, and concrete, query-faithful art-direction imagePrompts.
+- Provide a unique, Continuum-ready "provocation" tied directly to THIS edition's specific subject and tension so a reader can launch a sequel piece from it.
+- For semioticTouchpoints, always provide: (1) object: 1 concrete item to buy or observe, (2) lexicon: 1 word to learn, (3) inquiry: 1 concept to learn.
+${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a descriptive living-sign reading.\n` : ""}${guestObsidianEnabled ? `- Populate mirrorSpecimenPlate with an Obsidian Mirror reflective specimen reading.\n` : ""}- Provide cohesive analysis, semioticTouchpoints, screenwritePlate (with visualPrompt), conclusionPlate, voiceoverScript, and ambientDirection.`,
         {
           systemInstruction: BASE_MIMI_PERSONA,
           responseMimeType: "application/json",
@@ -2258,10 +2279,16 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
         delete parsedZine.mirrorSpecimenPlate;
       }
 
+      parsedZine.creativeDirectionMode = guestCreativeMode;
+      parsedZine.seedPrompt = cleanPrompt;
+      parsedZine.provocation = resolveEditionProvocation(parsedZine);
+
       parsedZine.celestialCalibration = buildIssueCreationCelestialPlate({
         createdAtMs: nowMs,
         zineTitle: parsedZine.title,
         zineArchetype: parsedZine.archetype_identity,
+        zineTone: safeTone,
+        seedPrompt: cleanPrompt,
         includedInPublication: true,
       });
 
@@ -3096,14 +3123,24 @@ Summarize documented facts, dates, named actors/institutions, and points of scho
       // =========================================================================
       // STAGE 2: ZINE INSTRUMENT COMPOSITION FROM SHARED INTELLIGENCE PACKET
       // =========================================================================
+      const creativeMode = normalizeCreativeDirectionMode(
+        options.creativeMode || req.body?.creativeMode || studioConfig?.studio?.generation?.creativeMode
+      );
+      const isFictionalConceptual = creativeMode === "fictional_conceptual";
+      const compositionDirectiveBlock = buildZineCompositionDirective({
+        userQuery: fullAgenda.cleanInquiry,
+        tone,
+        creativeMode,
+      });
       const targetActCount = researchIntelligence.blueprint.actCount;
       const intelligenceCompositionBlock = compileIntelligenceToCompositionPrompt(researchIntelligence);
 
       const parts: any[] = [
         {
-          text: `User Inquiry / Raw Fragment: "${fullAgenda.cleanInquiry}"
-Tone Calibration: ${tone}
-Analytical Latitude: ${driftLevel}% (${driftLevel > 65 ? "Interpretive & Essayistic" : "Empirical & Documentary"})
+          text: `${compositionDirectiveBlock}
+
+Tone Vibe Tag: ${tone}
+Analytical Latitude: ${driftLevel}% (${isFictionalConceptual ? "Fictional, Speculative & Conceptual" : driftLevel > 65 ? "Interpretive & Essayistic" : "Empirical & Documentary"})
 Edition Entropy Seed: ${entropySeed}
 ${calibrationDirective}
 ${anchorContext}
@@ -3118,17 +3155,19 @@ ${outputTypeDirective}
 ${languageDirective}
 
 ${proseDirective}
-${intelligenceCompositionBlock}
+${isFictionalConceptual ? `SECONDARY THEMATIC NOTES (Use only as loose inspiration; prioritize the user's literal creative query and imaginative world-building above documentary taxonomy):\n${intelligenceCompositionBlock}` : intelligenceCompositionBlock}
 ${groundedSummaryText ? `\nVERIFIED EXTERNAL GROUNDING SUMMARY:\n${groundedSummaryText}\n` : ""}${groundingSources.length > 0 ? `\nVERIFIED GROUNDING SOURCES (assign exact URLs to semioticTouchpoints.object.sourceUri, lexicon.sourceUri, or inquiry.sourceUri/searchGroundingSources ONLY when directly relevant—never invent URLs):\n${groundingSources.slice(0, 8).map((s, idx) => `[${idx + 1}] ${s.title} — ${s.uri}`).join("\n")}\n` : ""}
 
-ARCHITECTURAL MANDATE // TWO-STAGE RESEARCH-TO-COMPOSITION WORKFLOW:
-- EVIDENCE vs. INTERPRETATION: Treat supplied materials, media files, bound specimens, and Stage 1 Information Stacks as your shared evidentiary foundation. Clearly distinguish documented facts from analytical inference and speculative interpretation in your prose.
-- INSTRUMENT SEPARATION: Compose each zine surface according to its distinct role in the Stage 1 Editorial Blueprint—Acts develop the progressive argument (${targetActCount} substantive movements, NEVER padded artificially to 5), Semiotic Touchpoints unpack exactly 3 concrete touchpoints from ${researchIntelligence.knowledgeDomains[0]}: (1) object = 1 real item to buy or observe (include real maker/edition/sourceUri from verified grounding when available), (2) lexicon = 1 precise word to learn with etymology and contextual usage, (3) inquiry = 1 concept to learn with guiding question and scry query. Screenwriter dramatizes the core conceptual friction, and Conclusion revisits the central inquiry alongside open questions.
+COMPOSITIONAL MANDATES:
+- QUERY FIDELITY FIRST: Every plate, headline, imagePrompt, coverImagePrompt, screenwrite scene, and closing provocation must clearly and directly follow the user's query ("${fullAgenda.cleanInquiry}"). Use the "${tone}" tone tag to guide the mood, voice, and texture—not to change the subject.
+- ${isFictionalConceptual ? "FICTIONAL & CONCEPTUAL DEPTH: Embrace imaginative storytelling, invented settings, speculative objects, surreal visual art direction, and poetic prose across both text and image prompts." : "EVIDENCE vs. INTERPRETATION: Treat supplied materials, media files, bound specimens, and Stage 1 Information Stacks as your shared evidentiary foundation. Clearly distinguish documented facts from analytical inference."}
+- INSTRUMENT SEPARATION: Compose ${targetActCount} substantive Acts in pages (NEVER padded artificially), Semiotic Touchpoints with 3 concrete touchpoints tied directly to this zine: (1) object = 1 item to buy or observe, (2) lexicon = 1 precise word to learn with etymology and contextual usage, (3) inquiry = 1 concept to learn with guiding question and scry query. Screenwriter dramatizes the core tension with a concrete visualPrompt, and Conclusion revisits the central inquiry alongside open questions.
+- UNIQUE CONTINUUM PROVOCATION: Write a bespoke "provocation" tailored exclusively to this zine's exact thesis, world, or unresolved tension—explicitly crafted to inspire writing a brand-new Continuum sequel piece.
 ${biosemioticsBlock}
 ${obsidianMirrorBlock}
-- ZERO TEMPLATE REPETITION: Never echo internal metadata markers ("--- [MIMI EDITORIAL INTELLIGENCE // BOUNDED CONTEXT BUNDLE] ---", "WORKTABLE DRAFT:", "EDITORIAL POSITION:"). Never reuse stock titles or stock architectural/fashion clichés ("The Velvet Gag", "The Taxonomy of Static", "travertine", "silver halide", "Soft Brutalism", "Quiet Luxury") unless directly grounded in the user's subject.
-- TYPOGRAPHIC & EDITORIAL MATURITY: Formulate an original, culturally and historically resonant Title-Case title (never ALL-CAPS, never a raw slice of the user prompt). Write all bodyCopy, expanded_reflection, oracular_mirror, and structuralConclusion in lucid, authoritative sentence case.
-- REQUIRED FIELDS: Include tombstone metadata with accession_note ("ISSUE_ID // ${String(entropySeed).slice(-8)}") and domain-accurate materials, 1-2 sentence epigraph in oracular_mirror, expanded_reflection, ${targetActCount} Acts in pages, a 2-sentence structuralConclusion, semioticTouchpoints, screenwritePlate, conclusionPlate, voiceoverScript, and ambientDirection${obsidianMirrorEnabled ? ", plus mirrorSpecimenPlate" : ""}${biosemioticsEnabled ? ", plus biosemioticsPlate" : ""}.`,
+- ZERO TEMPLATE REPETITION: Never echo internal metadata markers ("--- [MIMI EDITORIAL INTELLIGENCE // BOUNDED CONTEXT BUNDLE] ---", "WORKTABLE DRAFT:", "EDITORIAL POSITION:"). Never reuse stock clichés ("The Velvet Gag", "The Taxonomy of Static", "travertine", "silver halide", "Soft Brutalism", "Quiet Luxury") unless directly grounded in the user's query.
+- TYPOGRAPHIC & EDITORIAL MATURITY: Formulate an original, evocative Title-Case title (never ALL-CAPS, never a raw copy-paste of the user prompt). Write all bodyCopy, expanded_reflection, oracular_mirror, provocation, and structuralConclusion in lucid sentence case.
+- REQUIRED FIELDS: Include title, coverImagePrompt, provocation, tombstone metadata with accession_note ("ISSUE_ID // ${String(entropySeed).slice(-8)}") and domain-accurate materials, 1-2 sentence epigraph in oracular_mirror, expanded_reflection, ${targetActCount} Acts in pages (each with concrete imagePrompt), a 2-sentence structuralConclusion, semioticTouchpoints, screenwritePlate (with visualPrompt), conclusionPlate, voiceoverScript, and ambientDirection${obsidianMirrorEnabled ? ", plus mirrorSpecimenPlate" : ""}${biosemioticsEnabled ? ", plus biosemioticsPlate" : ""}.`,
         },
         ...sanitizedMedia.inlineParts,
       ];
@@ -3295,6 +3334,8 @@ ${obsidianMirrorBlock}
         };
       }
       parsed.seedPrompt = fullAgenda.cleanInquiry;
+      parsed.creativeDirectionMode = creativeMode;
+      parsed.provocation = resolveEditionProvocation(parsed);
       parsed.researchIntelligence = researchIntelligence;
       parsed.editorialBlueprint = researchIntelligence.blueprint;
       if (options.activeTreatment) {
@@ -3386,9 +3427,9 @@ ${obsidianMirrorBlock}
         delete parsed.biosemioticsPlate;
       }
 
-      // Celestial Calibration is automatic on every zine:
-      // Use user's explicit personal celestial authorization when provided,
-      // otherwise automatically compute the astronomical Issue Creation Chart (zero invented personal birth PII).
+      // Celestial Calibration is pre-rendered ahead of time:
+      // 1. Prefer explicit personal celestial authorization or the user's configured profile celestial calibration.
+      // 2. Otherwise automatically compute the Issue Creation Chart (zero invented personal birth PII).
       const explicitCelestialAuth =
         options?.celestialAuthorization || req.body?.celestialAuthorization || null;
       if (
@@ -3407,14 +3448,29 @@ ${obsidianMirrorBlock}
             createdAtMs: Date.now(),
             zineTitle: parsed.title,
             zineArchetype: parsed.archetype_identity,
+            zineTone: tone,
+            seedPrompt: fullAgenda.cleanInquiry,
             includedInPublication: true,
           });
         }
+      } else if (hasConfiguredCelestialProfile(userProfile?.celestialProfile)) {
+        parsed.celestialCalibration = buildZinePlateFromPersonalProfile(
+          userProfile.celestialProfile,
+          {
+            zineTitle: parsed.title,
+            zineArchetype: parsed.archetype_identity,
+            zineTone: tone,
+            seedPrompt: fullAgenda.cleanInquiry,
+            activeScryTags: researchIntelligence.knowledgeDomains?.slice(0, 3),
+          }
+        );
       } else {
         parsed.celestialCalibration = buildIssueCreationCelestialPlate({
           createdAtMs: Date.now(),
           zineTitle: parsed.title,
           zineArchetype: parsed.archetype_identity,
+          zineTone: tone,
+          seedPrompt: fullAgenda.cleanInquiry,
           includedInPublication: true,
         });
       }

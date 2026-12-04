@@ -32,6 +32,7 @@ import {
   TasteEdge,
   TasteNode,
   ToneTag,
+  CreativeDirectionMode,
   TreatmentRecipe,
   UserProfile,
   VisualDirective,
@@ -63,6 +64,10 @@ import {
   defaultCelestialProvider,
 } from './celestialProvider';
 import { computeCryptographicLedger, formatStarTag } from './starTagLedger';
+import {
+  buildUniqueContinuumProvocation,
+  normalizeCreativeDirectionMode,
+} from './zineCompositionDirectives';
 
 export const VALID_ID_REGEX = /^[a-zA-Z0-9_\-]+$/;
 export const MAX_ID_LENGTH = 128;
@@ -209,14 +214,20 @@ export function validateEchoPayload(payload: {
 export function buildContinuumFollowUpPrompt(
   prevTitle: string,
   prevConclusion?: string,
-  prevSeed?: string
+  prevSeed?: string,
+  prevProvocation?: string
 ): string {
-  const titleClean = (prevTitle || 'UNTITLED MANIFEST').toUpperCase();
-  const conclusionClean =
-    prevConclusion || 'The audience is always in the room, even when the room is empty.';
-  const seedClean = prevSeed || '';
-  return `Volume 2 Follow-up to: ${titleClean}. Basic Logic: ${conclusionClean}${
-    seedClean ? ` // Prior Seed: ${seedClean}` : ''
+  const titleClean = (prevTitle || 'Untitled Edition').trim();
+  const provocationClean = (prevProvocation || '').trim();
+  const conclusionClean = (prevConclusion || '').trim();
+  const seedClean = (prevSeed || '').trim();
+  if (provocationClean) {
+    return `Continuum sequel to "${titleClean}" — ${provocationClean}${
+      conclusionClean ? ` (Building from: ${conclusionClean})` : ''
+    }`;
+  }
+  return `Continuum sequel to "${titleClean}": ${
+    conclusionClean || `Expand the unresolved tension seeded by "${seedClean || titleClean}".`
   }`;
 }
 
@@ -1916,6 +1927,7 @@ export function buildFallbackZine(
     sessionProvenance?: StudioSessionProvenance;
     outputType?: StudioOutputType;
     compositionMode?: string;
+    creativeMode?: CreativeDirectionMode;
     useSearch?: boolean;
     precomputedIntelligence?: ZineResearchIntelligence;
   }
@@ -2039,12 +2051,15 @@ export function buildFallbackZine(
   const structuralConclusion =
     CONCLUSION_THESES[hash % CONCLUSION_THESES.length];
 
-  const PROVOCATIONS = [
-    `If we set aside inherited assumptions around "${truncateText(clean, 60)}", what primary material or historical evidence remains decisive?`,
-    `Where do formal classifications of ${primarySubject.toLowerCase()} diverge from situated field or archival realities?`,
-    `What empirical or archival record would test our prevailing interpretation of ${primarySubject.toLowerCase()}?`,
-  ];
-  const provocation = PROVOCATIONS[hash % PROVOCATIONS.length];
+  const resolvedCreativeMode = normalizeCreativeDirectionMode(options?.creativeMode);
+  const provocation = buildUniqueContinuumProvocation({
+    title,
+    seedPrompt: clean,
+    structuralConclusion,
+    firstActHeadline: `${primarySubject} at the Threshold`,
+    lastActHeadline: `Permanence of ${tertiarySubject}`,
+    creativeMode: resolvedCreativeMode,
+  });
 
   const coverSvg = createEditorialSvgDataUri(
     title,
@@ -2151,6 +2166,7 @@ export function buildFallbackZine(
       : `${tone} curatorial synthesis anchored in ${anchorSummary}.`,
     seedPrompt: clean,
     provocation,
+    creativeDirectionMode: resolvedCreativeMode,
     structuralConclusion,
     screenwritePlate,
     conclusionPlate,

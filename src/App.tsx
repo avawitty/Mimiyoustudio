@@ -383,6 +383,7 @@ const MainApp: React.FC = () => {
         liteMode?: boolean;
         driftLevel?: number;
         compositionMode?: string;
+        creativeMode?: import('./types').CreativeDirectionMode;
         activeAnchors?: any[];
         linkedContinuumTitles?: string[];
         activeReferenceBindings?: any[];
@@ -485,6 +486,7 @@ const MainApp: React.FC = () => {
           ...(explicitSubtitle ? { subtitle: explicitSubtitle } : {}),
           tone,
           coverImageUrl: content.coverMediaUrl || content.pages?.[0]?.originalMediaUrl || null,
+          coverImagePrompt: content.coverImagePrompt || content.pages?.[0]?.imagePrompt,
           timestamp: Date.now(),
           likes: 0,
           lifecycleState: 'composing',
@@ -587,6 +589,7 @@ const MainApp: React.FC = () => {
           tone,
           coverImageUrl:
             content.coverMediaUrl || content.pages?.[0]?.originalMediaUrl || null,
+          coverImagePrompt: content.coverImagePrompt || content.pages?.[0]?.imagePrompt,
           timestamp: Date.now(),
           likes: 0,
           lifecycleState: 'composing',

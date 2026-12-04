@@ -88,6 +88,7 @@ interface VisualizerProps {
   onEditPlateText?: () => void;
   onSavePlate?: () => void;
   isPlateSaved?: boolean;
+  isBatchGenerating?: boolean;
   plateCaptionFooter?: string;
   onProvenanceRecorded?: (
     record: ProcessedAssetProvenance,
@@ -127,6 +128,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   onEditPlateText,
   onSavePlate,
   isPlateSaved = false,
+  isBatchGenerating = false,
   plateCaptionFooter,
   onProvenanceRecorded,
 }) => {
@@ -573,21 +575,21 @@ export const Visualizer: React.FC<VisualizerProps> = ({
             </span>
           )}
 
-          {isLoading ? (
+          {isLoading || isBatchGenerating ? (
             <div className="flex flex-col items-center gap-3 pt-2">
               <Loader2 size={22} className="animate-spin text-zinc-500" />
-              <span className="font-mono text-[10px] uppercase tracking-[0.28em] text-zinc-400">
-                ARCHIVING VISUALS...
+              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400">
+                {isBatchGenerating ? 'Generating image...' : 'Developing plate...'}
               </span>
             </div>
           ) : (
             <button
               type="button"
               onClick={handleDevelop}
-              className="px-7 py-3 rounded-full border border-zinc-400 dark:border-zinc-600 hover:border-black dark:hover:border-white text-zinc-900 dark:text-white font-sans text-[10px] font-semibold uppercase tracking-[0.24em] flex items-center gap-2.5 transition-all hover:shadow-md cursor-pointer"
+              className="px-6 py-2.5 rounded-lg border border-zinc-400 dark:border-zinc-600 hover:border-black dark:hover:border-white text-zinc-900 dark:text-white font-sans text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer"
             >
               <Sparkles size={13} />
-              <span>GENERATE PLATE</span>
+              <span>Generate Plate</span>
             </button>
           )}
         </div>
@@ -719,11 +721,15 @@ export const Visualizer: React.FC<VisualizerProps> = ({
               </button>
             )}
 
-            {(isLoading || isVideoLoading) && (
+            {(isLoading || isVideoLoading || isBatchGenerating) && (
               <div className="no-print absolute inset-0 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center gap-3 text-white z-20">
                 <Loader2 size={24} className="animate-spin" />
-                <span className="font-mono text-[10px] uppercase tracking-[0.26em]">
-                  {isVideoLoading ? 'ANIMATING OMNI FLASH...' : 'DEVELOPING PLATE...'}
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em]">
+                  {isVideoLoading
+                    ? 'Animating cinema loop...'
+                    : isBatchGenerating
+                    ? 'Generating image...'
+                    : 'Developing plate...'}
                 </span>
               </div>
             )}
@@ -809,13 +815,43 @@ export const Visualizer: React.FC<VisualizerProps> = ({
         </div>
       )}
 
-      {plateCaptionFooter && (
-        <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
-          <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle">
-            {plateCaptionFooter}
-          </span>
+      {/* Always-visible Plate Caption & Save Plate Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-nous-border/60 bg-nous-surface/40">
+        <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle truncate min-w-0">
+          {plateCaptionFooter ||
+            (plateNumber !== undefined
+              ? `Plate ${String(plateNumber).padStart(2, '0')}`
+              : 'Visual Plate')}
+        </span>
+        <div className="no-print flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid={`visualizer-save-plate-${plateNumber || 'cover'}`}
+            onClick={() => {
+              if (onSavePlate) {
+                onSavePlate();
+              } else {
+                void handleSaveToPocket();
+              }
+            }}
+            disabled={isSaving || (!onSavePlate && !imageSrc)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer disabled:opacity-45 ${
+              isPlateSaved || isSaved
+                ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                : 'border-nous-border bg-white dark:bg-zinc-900 hover:border-[#0D7A53] text-nous-text'
+            }`}
+          >
+            {isSaving ? (
+              <Loader2 size={11} className="animate-spin" />
+            ) : isPlateSaved || isSaved ? (
+              <Check size={11} />
+            ) : (
+              <Bookmark size={11} />
+            )}
+            <span>{isPlateSaved || isSaved ? 'Saved' : 'Save Plate'}</span>
+          </button>
         </div>
-      )}
+      </div>
 
       {/* Resolution (1K / 2K / 4K), Aspect Ratio & Per-Image Treatment Override Strip */}
       {showStudioControls && (
@@ -992,9 +1028,9 @@ export const Visualizer: React.FC<VisualizerProps> = ({
       )}
 
       {isEditing && (
-        <div className="p-4 rounded-2xl border border-nous-border bg-white/80 dark:bg-zinc-900 space-y-3">
-          <label className="block font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
-            REFRACT PLATE // GEMINI NANO BANANA 2.1
+        <div className="p-4 rounded-xl border border-nous-border bg-white/80 dark:bg-zinc-900 space-y-3">
+          <label className="block font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
+            Refract Plate
           </label>
           <div className="flex gap-2">
             <input

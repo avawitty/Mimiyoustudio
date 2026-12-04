@@ -302,6 +302,7 @@ interface InputStudioProps {
       liteMode?: boolean;
       driftLevel?: number;
       compositionMode?: CompositionMode;
+      creativeMode?: import('../types').CreativeDirectionMode;
       activeAnchors?: any[];
       linkedContinuumTitles?: string[];
       activeReferenceBindings?: ReferenceBinding[];
@@ -629,6 +630,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   };
   const deepThinking = effortMode === 'deep';
   const liteMode = effortMode === 'lite';
+  const [creativeMode, setCreativeMode] = useState<import('../types').CreativeDirectionMode>('editorial');
   const [useSearch, setUseSearch] = useState(false);
   const [groundingSources, setGroundingSources] = useState<StudioGroundingSource[]>(['library']);
   const [researchDepth, setResearchDepth] = useState<StudioResearchDepth>('quick');
@@ -3021,6 +3023,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         liteMode,
         driftLevel,
         compositionMode,
+        creativeMode,
         activeAnchors,
         linkedContinuumTitles,
         activeReferenceBindings: referenceAuthResult.authorizedBindings,
@@ -4336,12 +4339,44 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   ))}
                 </div>
 
-                {/* Narrative Tone Register */}
-                <div className="relative shrink-0" title="Narrative tone">
+                {/* Creative Direction Mode: Editorial | Fiction & Concept */}
+                <div
+                  role="group"
+                  aria-label="Creative Direction Mode"
+                  data-testid="studio-creative-mode-selector"
+                  title="Editorial follows grounded essay/curation; Fiction & Concept unlocks imaginative storytelling, invented worlds, and conceptual/surreal art direction for text and images."
+                  className="grid grid-cols-2 sm:inline-flex items-center rounded-xl sm:rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 p-0.5 shrink-0"
+                >
+                  {(
+                    [
+                      { key: 'editorial', label: 'Editorial' },
+                      { key: 'fictional_conceptual', label: 'Fiction & Concept' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      aria-pressed={creativeMode === item.key}
+                      onClick={() => setCreativeMode(item.key)}
+                      className={`min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-lg sm:rounded-md font-mono text-[10px] font-medium uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap text-center ${
+                        creativeMode === item.key
+                          ? item.key === 'fictional_conceptual'
+                            ? 'bg-[#6D3FA6] text-white font-semibold'
+                            : 'bg-[#141413] text-white dark:bg-white dark:text-black font-semibold'
+                          : 'text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Narrative Tone Vibe */}
+                <div className="relative shrink-0" title="Tone tag sets the writing mood and visual vibe without overriding your query">
                   <select
                     value={selectedTone}
                     onChange={(e) => setSelectedTone(e.target.value as ToneTag)}
-                    aria-label="Select Narrative Tone"
+                    aria-label="Select Tone Vibe"
                     className="h-[38px] sm:h-8 px-3 sm:px-2.5 pr-7 sm:pr-6 rounded-xl sm:rounded-lg bg-[#FAF8F5] dark:bg-stone-800 border border-nous-border/80 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text appearance-none cursor-pointer hover:border-[#109E6C] whitespace-nowrap"
                   >
                     {availableToneTags.map((t) => (

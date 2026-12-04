@@ -29,6 +29,8 @@ import { useUser } from '../contexts/UserContext';
 import {
   generateSpeechAudioUrl,
   generateAmbientMusic,
+  generateZineImage,
+  generateAndTreatZineImage,
 } from '../services/geminiService';
 import {
   addToPocket,
@@ -164,6 +166,11 @@ import {
   shouldRenderCelestialModule,
 } from '../utils/zineReaderHelpers';
 import {
+  collectZineBatchImageTargets,
+  runWithConcurrency,
+} from '../utils/zineBatchImages';
+import { resolveEditionProvocation } from '../utils/zineCompositionDirectives';
+import {
   CelestialCalibrationPlate as CelestialPlateType,
   PlateVoiceComment,
   ZineAnnotation,
@@ -197,6 +204,9 @@ const ActSpread: React.FC<{
   onEdit: (idx: number) => void;
   onSavePlateToPocket?: (page: ZinePage, index: number) => void;
   isPlateSaved?: boolean;
+  onSaveTextPlate?: (page: ZinePage, index: number) => void;
+  isTextPlateSaved?: boolean;
+  isBatchGenerating?: boolean;
   canUpscale4K?: boolean;
   fontSizeScale: 'normal' | 'large';
   isReadingMode: boolean;
@@ -232,6 +242,9 @@ const ActSpread: React.FC<{
   onEdit,
   onSavePlateToPocket,
   isPlateSaved,
+  onSaveTextPlate,
+  isTextPlateSaved,
+  isBatchGenerating = false,
   canUpscale4K = true,
   fontSizeScale,
   isReadingMode,
@@ -261,9 +274,7 @@ const ActSpread: React.FC<{
   const cleanHeadline = sanitizeEditorialCopy(page.headline);
   const cleanSubhead = sanitizeEditorialCopy(page.subhead);
   const cleanBodyCopy = sanitizeEditorialCopy(page.bodyCopy);
-  const plateCaptionFooter = `GENERATIVE OUTPUT // ${String(zineTone || 'EDITORIAL').toUpperCase()} // PLATE ${
-    index + 1
-  } OF ${totalPlates}`;
+  const plateCaptionFooter = `Plate ${index + 1} of ${totalPlates} · ${String(zineTone || 'Editorial')}`;
 
   return (
     <section
@@ -298,6 +309,7 @@ const ActSpread: React.FC<{
               canUpscale4K={canUpscale4K}
               onSavePlate={onSavePlateToPocket ? () => onSavePlateToPocket(page, index) : undefined}
               isPlateSaved={isPlateSaved}
+              isBatchGenerating={isBatchGenerating}
               onEditPlateText={!isReadingMode ? () => onEdit(index) : undefined}
               plateCaptionFooter={plateCaptionFooter}
               treatmentPresentation={treatmentPresentation}
@@ -348,17 +360,35 @@ const ActSpread: React.FC<{
         <div className={`${proseColClass} space-y-6 flex flex-col ${plateGrid.proseAlignClass}`}>
           <div className={`border-b border-nous-border/60 pb-5 space-y-2.5 w-full ${plateGrid.proseAlignClass}`}>
             <div
-              className={`flex flex-wrap items-center gap-2.5 ${
-                plateGrid.proseAlignClass.includes('center') ? 'justify-center' : 'justify-start'
+              className={`flex flex-wrap items-center justify-between gap-2.5 w-full ${
+                plateGrid.proseAlignClass.includes('center') ? 'justify-center' : ''
               }`}
             >
-              <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-[#8B1E24] dark:text-red-400 font-semibold tabular-nums">
-                PLATE_0{index + 1} // ACT {actRoman}
-              </span>
-              {page.carouselRole && (
-                <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                  · {page.carouselRole.replace(/^\d+_/, '')}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#8B1E24] dark:text-red-400 font-semibold tabular-nums">
+                  Plate 0{index + 1} · Act {actRoman}
                 </span>
+                {page.carouselRole && (
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                    · {page.carouselRole.replace(/^\d+_/, '').replace(/_/g, ' ')}
+                  </span>
+                )}
+              </div>
+              {onSaveTextPlate && (
+                <button
+                  type="button"
+                  data-testid={`save-act-text-plate-${index + 1}`}
+                  onClick={() => onSaveTextPlate(page, index)}
+                  disabled={isTextPlateSaved}
+                  className={`no-print px-2.5 py-1 rounded-full border font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                    isTextPlateSaved
+                      ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                      : 'border-nous-border bg-white/80 dark:bg-zinc-900 text-nous-subtle hover:border-[#109E6C] hover:text-[#0D7A53]'
+                  }`}
+                >
+                  {isTextPlateSaved ? <Check size={10} /> : <Bookmark size={10} />}
+                  <span>{isTextPlateSaved ? 'Plate Saved' : 'Save Plate'}</span>
+                </button>
               )}
             </div>
             {cleanHeadline && (
@@ -1073,27 +1103,46 @@ export const AnalysisDisplay: React.FC<{
 
   const celestialCalibration = useMemo(() => {
     const savedPlate = metadata.content.celestialCalibration;
-    if (isAuthorizedCelestialPlate(savedPlate)) {
-      return savedPlate!;
-    }
-    if (hasConfiguredCelestialProfile(profile?.celestialProfile)) {
+    const hasProfileChart = hasConfiguredCelestialProfile(profile?.celestialProfile);
+
+    // Pre-render the user's saved profile celestial calibration ahead of time
+    // unless the user explicitly switched this zine to its Creation Chart.
+    if (hasProfileChart) {
+      const userChoseCreationChart =
+        savedPlate?.sourceKind === 'issue_creation_chart' && savedPlate.userExplicitOverride === true;
+      const isSavedPersonal =
+        savedPlate?.sourceKind === 'personal_natal' || savedPlate?.sourceKind === 'personal_manual';
+      if (isAuthorizedCelestialPlate(savedPlate) && (isSavedPersonal || userChoseCreationChart)) {
+        return savedPlate!;
+      }
       return buildZinePlateFromPersonalProfile(profile!.celestialProfile!, {
         zineTitle: metadata.title,
         zineArchetype: metadata.content.archetype_identity,
-        activeScryTags: savedPlate?.activeScryTags,
+        zineTone: metadata.tone,
+        seedPrompt: metadata.content.seedPrompt,
+        activeScryTags: savedPlate?.activeScryTags || metadata.content.analysis?.recurringThemes?.slice(0, 3),
       });
+    }
+
+    if (isAuthorizedCelestialPlate(savedPlate)) {
+      return savedPlate!;
     }
     return buildIssueCreationCelestialPlate({
       createdAtMs: metadata.timestamp,
       zineTitle: metadata.title,
       zineArchetype: metadata.content.archetype_identity,
-      activeScryTags: savedPlate?.activeScryTags,
+      zineTone: metadata.tone,
+      seedPrompt: metadata.content.seedPrompt,
+      activeScryTags: savedPlate?.activeScryTags || metadata.content.analysis?.recurringThemes?.slice(0, 3),
       includedInPublication: true,
     });
   }, [
     metadata.content.celestialCalibration,
     metadata.content.archetype_identity,
+    metadata.content.seedPrompt,
+    metadata.content.analysis?.recurringThemes,
     metadata.title,
+    metadata.tone,
     metadata.timestamp,
     profile?.celestialProfile,
   ]);
@@ -1263,6 +1312,206 @@ export const AnalysisDisplay: React.FC<{
   };
 
   const [savedPlateIndices, setSavedPlateIndices] = useState<Set<number>>(new Set());
+  const [savedPlateKeys, setSavedPlateKeys] = useState<Set<string>>(new Set());
+  const [isBatchGeneratingImages, setIsBatchGeneratingImages] = useState(false);
+  const [batchImageProgress, setBatchImageProgress] = useState<{ completed: number; total: number; failed: number }>({
+    completed: 0,
+    total: 0,
+    failed: 0,
+  });
+  const [batchActiveKeys, setBatchActiveKeys] = useState<Set<string>>(new Set());
+  const batchCancelRef = useRef(false);
+
+  const handleSaveAnyPlate = async (
+    key: string,
+    payload: {
+      type: 'saved_plate' | 'script' | 'zine_card' | 'image';
+      data: Record<string, any>;
+      label: string;
+    }
+  ) => {
+    if (savedPlateKeys.has(key)) return;
+    await addToPocket(uid, payload.type, {
+      zineId: metadata.id,
+      zineTitle: metadata.title,
+      zineTone: metadata.tone,
+      ...payload.data,
+    });
+    setSavedPlateKeys((prev) => {
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+    setRevisionNotice(`Saved ${payload.label} to The Pocket`);
+  };
+
+  const handleSaveActTextPlate = async (page: ZinePage, index: number) => {
+    const key = `act_text_${index}`;
+    const headline = sanitizeEditorialCopy(page.headline) || `Plate 0${index + 1}`;
+    const body = [
+      sanitizeEditorialCopy(page.subhead),
+      sanitizeEditorialCopy(page.bodyCopy),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    await handleSaveAnyPlate(key, {
+      type: 'script',
+      label: `Plate 0${index + 1} Text (“${headline}”)`,
+      data: {
+        plateNumber: page.pageNumber || index + 1,
+        scriptHeadline: headline,
+        scriptBody: body || headline,
+        prompt: page.imagePrompt || headline,
+        imageUrl: page.originalMediaUrl,
+      },
+    });
+  };
+
+  const handleStopBatchImages = () => {
+    batchCancelRef.current = true;
+    setRevisionNotice('Stopping remaining image generations…');
+  };
+
+  const handleGenerateAllImages = async () => {
+    if (isBatchGeneratingImages) return;
+    const currentMeta = latestMetadata.current;
+    const defaultActAspectRatios = (currentMeta.content.pages || []).map(
+      (_, idx) => activePresentationTokens.getPlateGridSpans(idx).mediaAspectRatio
+    );
+    const targets = collectZineBatchImageTargets(currentMeta, {
+      defaultActAspectRatios,
+    });
+    if (targets.length === 0) return;
+
+    batchCancelRef.current = false;
+    setIsBatchGeneratingImages(true);
+    setBatchImageProgress({ completed: 0, total: targets.length, failed: 0 });
+    setRevisionNotice(`Generating ${targets.length} zine images simultaneously…`);
+
+    let completedCount = 0;
+    let failedCount = 0;
+
+    try {
+      await runWithConcurrency(
+        targets,
+        3,
+        async (target) => {
+          setBatchActiveKeys((prev) => {
+            const next = new Set(prev);
+            next.add(target.key);
+            return next;
+          });
+          try {
+            let generatedUrl = '';
+            if (zineTreatmentObject) {
+              const res = await generateAndTreatZineImage({
+                prompt: target.prompt,
+                aspectRatio: target.aspectRatio,
+                size: '1K',
+                studioQuality: false,
+                treatment: zineTreatmentObject,
+                intensity: currentMeta.content.treatmentIntensity ?? 80,
+                executionMode: currentMeta.content.treatmentExecutionMode,
+              });
+              generatedUrl = res.imageUrl;
+            } else {
+              generatedUrl = await generateZineImage(target.prompt, target.aspectRatio, '1K', false);
+            }
+
+            if (generatedUrl) {
+              setMetadata((prev) => {
+                if (target.target === 'cover') {
+                  return {
+                    ...prev,
+                    coverImageUrl: generatedUrl,
+                    content: {
+                      ...prev.content,
+                      coverMediaUrl: generatedUrl,
+                    },
+                  };
+                }
+                if (target.target === 'screenwrite') {
+                  const sw = prev.content.screenwritePlate || screenwritePlate;
+                  return {
+                    ...prev,
+                    content: {
+                      ...prev.content,
+                      screenwritePlate: {
+                        ...sw,
+                        imageUrl: generatedUrl,
+                      },
+                    },
+                  };
+                }
+                const nextPages = [...prev.content.pages];
+                if (nextPages[target.target]) {
+                  nextPages[target.target] = {
+                    ...nextPages[target.target],
+                    originalMediaUrl: generatedUrl,
+                  };
+                }
+                return {
+                  ...prev,
+                  content: {
+                    ...prev.content,
+                    pages: nextPages,
+                  },
+                };
+              });
+              completedCount += 1;
+              setBatchImageProgress({ completed: completedCount, total: targets.length, failed: failedCount });
+            } else {
+              failedCount += 1;
+              setBatchImageProgress({ completed: completedCount, total: targets.length, failed: failedCount });
+            }
+          } catch (err) {
+            console.warn(`Batch image generation failed for ${target.label}:`, err);
+            failedCount += 1;
+            setBatchImageProgress({ completed: completedCount, total: targets.length, failed: failedCount });
+          } finally {
+            setBatchActiveKeys((prev) => {
+              const next = new Set(prev);
+              next.delete(target.key);
+              return next;
+            });
+          }
+        },
+        () => batchCancelRef.current
+      );
+
+      // Persist the updated images to local + cloud storage
+      const finalMeta = latestMetadata.current;
+      saveZineLocally(finalMeta, uid);
+      if (user && finalMeta.userId === uid) {
+        issuePersistence.saveNow(finalMeta).catch(() => {});
+        saveZineToProfile(
+          uid,
+          finalMeta.userHandle || profile?.handle || 'subject_01',
+          finalMeta.userAvatar || profile?.photoURL,
+          finalMeta.content,
+          finalMeta.tone,
+          finalMeta.coverImageUrl || undefined,
+          finalMeta.isDeepThinking,
+          {
+            existing: finalMeta,
+            existingId: finalMeta.id,
+            lifecycleState: finalMeta.lifecycleState,
+          }
+        ).catch(() => {});
+      }
+
+      setRevisionNotice(
+        batchCancelRef.current
+          ? `Stopped batch generation (${completedCount} of ${targets.length} images rendered).`
+          : failedCount > 0
+          ? `Generated ${completedCount} of ${targets.length} images (${failedCount} skipped).`
+          : `Generated all ${completedCount} zine images.`
+      );
+    } finally {
+      setIsBatchGeneratingImages(false);
+      setBatchActiveKeys(new Set());
+    }
+  };
 
   const handleBookmarkIssue = async () => {
     if (isSavedToPocket) return;
@@ -1351,10 +1600,10 @@ export const AnalysisDisplay: React.FC<{
 
   const handleAnchorProvocation = () => {
     const now = Date.now();
-    const provocationText =
-      metadata.content.provocation ||
-      metadata.content.structuralConclusion ||
-      metadata.content.oracular_mirror;
+    const provocationText = resolveEditionProvocation({
+      ...metadata.content,
+      title: metadata.title,
+    });
     saveLocalAnchor(uid, {
       id: `anchor_provocation_${now}`,
       ownerId: uid,
@@ -1365,7 +1614,7 @@ export const AnalysisDisplay: React.FC<{
       approvalState: 'approved',
       visibility: 'private',
       anchorType: 'mood',
-      label: `Provocation // ${metadata.title}`,
+      label: `Provocation · ${metadata.title}`,
       description: provocationText,
       linkedZineIds: [metadata.id],
       linkedAssetIds: [],
@@ -1681,10 +1930,15 @@ export const AnalysisDisplay: React.FC<{
   };
 
   const handleTriggerContinuum = () => {
+    const uniqueProvocation = resolveEditionProvocation({
+      ...metadata.content,
+      title: metadata.title,
+    });
     const followUp = buildContinuumFollowUpPrompt(
       metadata.title,
       metadata.content.structuralConclusion || metadata.content.oracular_mirror,
-      metadata.content.seedPrompt
+      metadata.content.seedPrompt,
+      uniqueProvocation
     );
     if (onBeginContinuum) {
       onBeginContinuum(followUp, metadata.tone);
@@ -2156,6 +2410,37 @@ export const AnalysisDisplay: React.FC<{
           <div className="flex flex-wrap items-center gap-1.5 relative">
             <button
               type="button"
+              data-testid="zine-generate-all-images-btn"
+              onClick={handleGenerateAllImages}
+              disabled={isBatchGeneratingImages}
+              className="px-3 py-1.5 border border-[#141413] bg-[#141413] dark:bg-[#F5F5F7] text-white dark:text-[#141413] hover:opacity-90 font-mono text-[9.5px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-opacity cursor-pointer disabled:opacity-70 whitespace-nowrap"
+            >
+              {isBatchGeneratingImages ? (
+                <Loader2 size={11} className="animate-spin" />
+              ) : (
+                <Sparkles size={11} />
+              )}
+              <span>
+                {isBatchGeneratingImages
+                  ? `Generating Images (${batchImageProgress.completed}/${batchImageProgress.total})…`
+                  : 'Generate Images'}
+              </span>
+            </button>
+
+            {isBatchGeneratingImages && (
+              <button
+                type="button"
+                data-testid="zine-stop-batch-images-btn"
+                onClick={handleStopBatchImages}
+                className="px-2.5 py-1.5 border border-red-400/60 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 font-mono text-[9.5px] uppercase tracking-[0.14em] flex items-center gap-1 cursor-pointer"
+              >
+                <Square size={9} />
+                <span>Stop</span>
+              </button>
+            )}
+
+            <button
+              type="button"
               data-testid="revealed-action-refine"
               onClick={() => {
                 if (onRefineInStudio) {
@@ -2283,10 +2568,7 @@ export const AnalysisDisplay: React.FC<{
                       type="button"
                       onClick={() => {
                         setShowSaveMenu(false);
-                        onBeginContinuum(
-                          `Continue in Continuum from "${metadata.title}": ${metadata.content.provocation || metadata.content.oracular_mirror}`,
-                          metadata.tone
-                        );
+                        handleTriggerContinuum();
                       }}
                       className="w-full text-left px-3 py-2 text-[10px] font-mono uppercase tracking-[0.14em] hover:bg-black/5 dark:hover:bg-white/10 text-nous-text flex items-center justify-between"
                     >
@@ -3007,6 +3289,14 @@ export const AnalysisDisplay: React.FC<{
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
                     · {metadata.tone}
                   </span>
+                  {metadata.content.creativeDirectionMode === 'fictional_conceptual' && (
+                    <span
+                      data-testid="reader-creative-mode-label"
+                      className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8B1E24] dark:text-red-400 font-semibold"
+                    >
+                      · Fiction &amp; Concept
+                    </span>
+                  )}
                   {activeTreatmentPresentation && (
                     <span
                       data-testid="reader-active-treatment-badge"
@@ -3026,6 +3316,25 @@ export const AnalysisDisplay: React.FC<{
                 </div>
 
                 <div className="no-print flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    data-testid="zine-masthead-generate-images-btn"
+                    onClick={handleGenerateAllImages}
+                    disabled={isBatchGeneratingImages}
+                    className="flex md:hidden px-4 py-2.5 rounded-full bg-[#141413] dark:bg-[#F5F5F7] text-white dark:text-[#141413] font-sans text-[10px] font-semibold uppercase tracking-[0.18em] items-center justify-center gap-1.5 transition-opacity cursor-pointer disabled:opacity-70"
+                  >
+                    {isBatchGeneratingImages ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Sparkles size={13} />
+                    )}
+                    <span>
+                      {isBatchGeneratingImages
+                        ? `Generating (${batchImageProgress.completed}/${batchImageProgress.total})…`
+                        : 'Generate Images'}
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     data-testid="zine-read-aloud-btn"
@@ -3230,15 +3539,40 @@ export const AnalysisDisplay: React.FC<{
                 <div className="lg:col-span-5 space-y-2">
                   <div className="overflow-hidden rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 shadow-sm">
                     <Visualizer
-                      prompt={metadata.coverImagePrompt || metadata.content.pages[0]?.imagePrompt || metadata.title}
-                      initialImageUrl={metadata.coverImageUrl || metadata.content.pages[0]?.originalMediaUrl}
+                      prompt={metadata.coverImagePrompt || metadata.content.coverImagePrompt || metadata.content.pages[0]?.imagePrompt || metadata.title}
+                      initialImageUrl={metadata.coverImageUrl || metadata.content.coverMediaUrl || metadata.content.pages[0]?.originalMediaUrl}
                       defaultAspectRatio="3:4"
                       zineId={metadata.id}
                       zineTitle={sanitizeEditorialCopy(metadata.title)}
                       zineTone={metadata.tone}
+                      plateHeadline={`${sanitizeEditorialCopy(metadata.title)} · Cover Plate`}
+                      saveAsType="saved_plate"
                       readerModeCollapsed={true}
                       canUpscale4K={entitlements.canUpscale4K}
-                      plateCaptionFooter={`COVER PLATE // ${String(metadata.tone || 'EDITORIAL').toUpperCase()}`}
+                      isBatchGenerating={batchActiveKeys.has('cover')}
+                      isPlateSaved={savedPlateKeys.has('cover_image')}
+                      onSavePlate={() =>
+                        handleSaveAnyPlate('cover_image', {
+                          type: 'saved_plate',
+                          label: 'Cover Plate',
+                          data: {
+                            plateNumber: 0,
+                            plateHeadline: `${sanitizeEditorialCopy(metadata.title)} · Cover`,
+                            aspectRatio: '3:4',
+                            imageUrl:
+                              metadata.coverImageUrl ||
+                              metadata.content.coverMediaUrl ||
+                              metadata.content.pages[0]?.originalMediaUrl,
+                            prompt:
+                              metadata.coverImagePrompt ||
+                              metadata.content.coverImagePrompt ||
+                              metadata.content.pages[0]?.imagePrompt ||
+                              metadata.title,
+                            colors: metadata.content.analysis?.visualPalette || [],
+                          },
+                        })
+                      }
+                      plateCaptionFooter={`Cover Plate · ${String(metadata.tone || 'Editorial')}`}
                       treatmentPresentation={activeTreatmentPresentation}
                       treatment={metadata.content.activeTreatment}
                       accountDefaultTreatment={accountDefaultTreatment}
@@ -3255,11 +3589,37 @@ export const AnalysisDisplay: React.FC<{
 
                 {/* ELEVATED THE REFRACTION (ZINE SUMMARY) IMMEDIATELY ALONGSIDE HERO COVER */}
                 <div className="lg:col-span-7 space-y-6">
-                  <div className="space-y-2">
-                    <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.28em] text-[#8B1E24] dark:text-red-400">
-                      EXECUTIVE SUMMARY // THE REFRACTION
-                    </span>
-                    <div className="w-16 h-0.5 bg-nous-text" />
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-2">
+                      <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.26em] text-[#8B1E24] dark:text-red-400">
+                        The Refraction · Opening Note
+                      </span>
+                      <div className="w-16 h-0.5 bg-nous-text" />
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="save-refraction-text-plate-btn"
+                      onClick={() =>
+                        handleSaveAnyPlate('refraction_text', {
+                          type: 'script',
+                          label: 'The Refraction Text Plate',
+                          data: {
+                            scriptHeadline: `${sanitizeEditorialCopy(metadata.title)} · The Refraction`,
+                            scriptBody: sanitizeEditorialCopy(metadata.content.expanded_reflection),
+                            prompt: metadata.content.seedPrompt || metadata.title,
+                          },
+                        })
+                      }
+                      disabled={savedPlateKeys.has('refraction_text')}
+                      className={`no-print px-3 py-1.5 rounded-full border font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        savedPlateKeys.has('refraction_text')
+                          ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                          : 'border-nous-border bg-white/80 dark:bg-zinc-900 text-nous-subtle hover:border-[#109E6C] hover:text-[#0D7A53]'
+                      }`}
+                    >
+                      {savedPlateKeys.has('refraction_text') ? <Check size={10} /> : <Bookmark size={10} />}
+                      <span>{savedPlateKeys.has('refraction_text') ? 'Plate Saved' : 'Save Plate'}</span>
+                    </button>
                   </div>
 
                   <p
@@ -3520,8 +3880,8 @@ export const AnalysisDisplay: React.FC<{
           <section className="py-16 md:py-20 border-t border-nous-border/70 space-y-8">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="space-y-1.5">
-                <span className="block font-mono text-[10px] uppercase tracking-[0.3em] text-[#0D7A53] font-bold">
-                  PLATE 02 // SCREENWRITE · DRAMATIC TREATMENT
+                <span className="block font-mono text-[10px] uppercase tracking-[0.26em] text-[#0D7A53] font-bold">
+                  Plate 02 · Screenwrite · Dramatic Treatment
                 </span>
                 <h3 className="font-serif italic text-3xl md:text-5xl text-nous-text tracking-tight leading-none">
                   {toEditorialTitleCase(screenwritePlate.sceneHeading)}
@@ -3530,14 +3890,48 @@ export const AnalysisDisplay: React.FC<{
                   {screenwritePlate.setting}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsEditingScreenwrite(true)}
-                className="px-4 py-2 rounded-full border border-nous-border bg-white/60 dark:bg-white/5 text-[10px] font-sans uppercase tracking-[0.2em] flex items-center gap-1.5 hover:border-nous-text transition-colors shrink-0"
-              >
-                <Edit3 size={12} />
-                <span>Edit Screenwrite</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="save-screenwrite-text-plate-btn"
+                  onClick={() =>
+                    handleSaveAnyPlate('screenwrite_text', {
+                      type: 'script',
+                      label: 'Screenwrite Script Plate',
+                      data: {
+                        scriptHeadline: screenwritePlate.sceneHeading,
+                        scriptBody: [
+                          screenwritePlate.setting,
+                          screenwritePlate.action,
+                          ...(screenwritePlate.dialogue || []).map(
+                            (d) => `${d.character}${d.parenthetical ? ` (${d.parenthetical})` : ''}: "${d.line}"`
+                          ),
+                        ]
+                          .filter(Boolean)
+                          .join('\n\n'),
+                        imageUrl: screenwritePlate.imageUrl,
+                      },
+                    })
+                  }
+                  disabled={savedPlateKeys.has('screenwrite_text')}
+                  className={`no-print px-3.5 py-2 rounded-full border text-[10px] font-mono uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${
+                    savedPlateKeys.has('screenwrite_text')
+                      ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                      : 'border-nous-border bg-white/80 dark:bg-zinc-900 text-nous-text hover:border-[#109E6C]'
+                  }`}
+                >
+                  {savedPlateKeys.has('screenwrite_text') ? <Check size={11} /> : <Bookmark size={11} />}
+                  <span>{savedPlateKeys.has('screenwrite_text') ? 'Script Saved' : 'Save Plate'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingScreenwrite(true)}
+                  className="px-4 py-2 rounded-full border border-nous-border bg-white/60 dark:bg-white/5 text-[10px] font-sans uppercase tracking-[0.2em] flex items-center gap-1.5 hover:border-nous-text transition-colors shrink-0 cursor-pointer"
+                >
+                  <Edit3 size={12} />
+                  <span>Edit Screenwrite</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid lg:grid-cols-12 gap-8 items-start">
@@ -3546,9 +3940,25 @@ export const AnalysisDisplay: React.FC<{
                   prompt={screenwritePlate.visualPrompt || screenwritePlate.sceneHeading}
                   initialImageUrl={screenwritePlate.imageUrl}
                   defaultAspectRatio="4:3"
+                  saveAsType="saved_plate"
+                  plateHeadline={`Screenwrite · ${screenwritePlate.sceneHeading}`}
                   readerModeCollapsed={true}
                   canUpscale4K={entitlements.canUpscale4K}
-                  plateCaptionFooter="SCREENWRITE FRAME // DRAMATIC TREATMENT"
+                  isBatchGenerating={batchActiveKeys.has('screenwrite')}
+                  isPlateSaved={savedPlateKeys.has('screenwrite_image')}
+                  onSavePlate={() =>
+                    handleSaveAnyPlate('screenwrite_image', {
+                      type: 'saved_plate',
+                      label: 'Screenwrite Image Plate',
+                      data: {
+                        plateHeadline: `Screenwrite · ${screenwritePlate.sceneHeading}`,
+                        aspectRatio: '4:3',
+                        imageUrl: screenwritePlate.imageUrl,
+                        prompt: screenwritePlate.visualPrompt || screenwritePlate.sceneHeading,
+                      },
+                    })
+                  }
+                  plateCaptionFooter="Screenwrite Frame · Dramatic Treatment"
                   zineId={metadata.id}
                   zineTitle={metadata.title}
                   zineTone={metadata.tone}
@@ -3567,8 +3977,8 @@ export const AnalysisDisplay: React.FC<{
 
               <div className="lg:col-span-7 p-6 sm:p-8 rounded-[15px] border border-nous-border bg-[#F4F0E8]/80 dark:bg-white/[0.02] space-y-6 font-mono">
                 <div className="space-y-2">
-                  <span className="text-[9px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold block">
-                    STAGE ACTION & BLOCKING
+                  <span className="text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold block">
+                    Stage Action &amp; Blocking
                   </span>
                   <p className="font-serif italic text-lg sm:text-xl text-nous-text leading-relaxed">
                     {screenwritePlate.action}
@@ -3595,17 +4005,16 @@ export const AnalysisDisplay: React.FC<{
                   </div>
                 )}
 
-                <div className="pt-4 border-t border-nous-border/60 flex items-center justify-between text-[9.5px] uppercase tracking-wider text-nous-subtle">
-                  <span>ATMOSPHERE: {screenwritePlate.sensoryAtmosphere}</span>
+                <div className="pt-4 border-t border-nous-border/60 flex flex-wrap items-center justify-between gap-2 text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                  <span>Atmosphere: {screenwritePlate.sensoryAtmosphere}</span>
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
                       onClick={() => handleSelectiveInstrumentRefresh('screenwrite')}
                       className="text-[#0D7A53] hover:underline cursor-pointer"
                     >
-                      Refresh Screenwrite Only
+                      Refresh Screenwrite
                     </button>
-                    <span>MIMI SCREENPLAY ENGINE</span>
                   </div>
                 </div>
               </div>
@@ -3664,6 +4073,9 @@ export const AnalysisDisplay: React.FC<{
                 onEdit={(idx) => setStructuredEditingIndex(idx)}
                 onSavePlateToPocket={handleSavePlateToPocket}
                 isPlateSaved={savedPlateIndices.has(spreadPageCursor)}
+                onSaveTextPlate={handleSaveActTextPlate}
+                isTextPlateSaved={savedPlateKeys.has(`act_text_${spreadPageCursor}`)}
+                isBatchGenerating={batchActiveKeys.has(`page_${spreadPageCursor}`)}
                 annotations={annotations}
                 treatmentPresentation={activeTreatmentPresentation}
                 treatment={zineTreatmentObject}
@@ -3701,6 +4113,9 @@ export const AnalysisDisplay: React.FC<{
                   onEdit={(idx) => setStructuredEditingIndex(idx)}
                   onSavePlateToPocket={handleSavePlateToPocket}
                   isPlateSaved={savedPlateIndices.has(i)}
+                  onSaveTextPlate={handleSaveActTextPlate}
+                  isTextPlateSaved={savedPlateKeys.has(`act_text_${i}`)}
+                  isBatchGenerating={batchActiveKeys.has(`page_${i}`)}
                   annotations={annotations}
                   treatmentPresentation={activeTreatmentPresentation}
                   treatment={zineTreatmentObject}
@@ -3733,6 +4148,21 @@ export const AnalysisDisplay: React.FC<{
             onSaveObjectToPocket={handleSaveTouchpointObject}
             onSaveLexiconToPocket={handleSaveTouchpointLexicon}
             onExploreInScry={handleExploreInScry}
+            isPlateSaved={savedPlateKeys.has('semiotic_plate')}
+            onSavePlate={() =>
+              handleSaveAnyPlate('semiotic_plate', {
+                type: 'script',
+                label: 'Semiotic Touchpoints Plate',
+                data: {
+                  scriptHeadline: `${sanitizeEditorialCopy(metadata.title)} · Semiotic Touchpoints`,
+                  scriptBody: [
+                    `Object: ${semioticTouchpoints.object.title} — ${semioticTouchpoints.object.description}`,
+                    `Word: ${semioticTouchpoints.lexicon.term} (${semioticTouchpoints.lexicon.partOfSpeech}) — ${semioticTouchpoints.lexicon.definition}`,
+                    `Concept: ${semioticTouchpoints.inquiry.fieldOrTopic || semioticTouchpoints.inquiry.suggestedScryQuery} — ${semioticTouchpoints.inquiry.guidingQuestion || semioticTouchpoints.inquiry.curatorialThesis || semioticTouchpoints.inquiry.observationNote || ''}`,
+                  ].join('\n\n'),
+                },
+              })
+            }
           />
         )}
 
@@ -3745,7 +4175,7 @@ export const AnalysisDisplay: React.FC<{
             onSaveToPocket={async (bioPlate) => {
               await addToPocket(uid, 'zine_card', {
                 zineId: metadata.id,
-                zineTitle: `${metadata.title} // Biosemiotics`,
+                zineTitle: `${metadata.title} · Biosemiotics`,
                 prompt: bioPlate.concept || bioPlate.biologicalDefinition,
                 imageUrl: bioPlate.imageUrl,
               });
@@ -3763,7 +4193,7 @@ export const AnalysisDisplay: React.FC<{
             onSaveToPocket={async (mirrorPlate) => {
               await addToPocket(uid, 'zine_card', {
                 zineId: metadata.id,
-                zineTitle: `${metadata.title} // Mirror Specimen`,
+                zineTitle: `${metadata.title} · Mirror Specimen`,
                 prompt: mirrorPlate.motifTitle || mirrorPlate.reflectiveInterpretation,
               });
               setRevisionNotice('Saved Mirror Specimen Plate to Pocket');
@@ -3771,7 +4201,7 @@ export const AnalysisDisplay: React.FC<{
           />
         )}
 
-        {/* PLATE 07: CELESTIAL CALIBRATION — Automatic Issue Creation Chart or Personal Celestial Profile */}
+        {/* PLATE 07: CELESTIAL CALIBRATION — Automatic Personal Profile or Issue Creation Chart */}
         {(readerTab === 'continuum' || readerTab === 'celestial') && hasAuthorizedCelestial && (
           <CelestialCalibrationPlate
             plate={celestialCalibration}
@@ -3779,9 +4209,31 @@ export const AnalysisDisplay: React.FC<{
             onUpdatePlate={handleUpdateCelestialPlate}
             zineTitle={sanitizeEditorialCopy(metadata.title)}
             zineArchetype={metadata.content.archetype_identity}
+            zineTone={metadata.tone}
+            seedPrompt={metadata.content.seedPrompt}
             createdAtMs={metadata.timestamp}
             isReadingMode={isReadingMode}
             defaultExpanded={false}
+            isPlateSaved={savedPlateKeys.has('celestial_plate')}
+            onSavePlate={() =>
+              handleSaveAnyPlate('celestial_plate', {
+                type: 'script',
+                label: 'Celestial Calibration Plate',
+                data: {
+                  scriptHeadline: `${sanitizeEditorialCopy(metadata.title)} · Celestial Calibration (${[celestialCalibration.sunSign, celestialCalibration.moonSign, celestialCalibration.risingSign].filter(Boolean).join(' / ')})`,
+                  scriptBody: [
+                    celestialCalibration.bigThreeSynthesis?.headline || celestialCalibration.narrativeMotif,
+                    celestialCalibration.bigThreeSynthesis?.interplay || celestialCalibration.temperamentSummary,
+                    celestialCalibration.bigThreeSynthesis?.editorialResonance,
+                    celestialCalibration.bigThreeSynthesis?.creativeDirective || celestialCalibration.astrologicalInsight,
+                    celestialCalibration.bigThreeSynthesis?.ritualPrompt,
+                  ]
+                    .filter(Boolean)
+                    .join('\n\n'),
+                  colors: (celestialCalibration.chromaticCalibration || []).map((s) => s.hex),
+                },
+              })
+            }
             savedProfileCelestial={
               hasConfiguredCelestialProfile(profile?.celestialProfile)
                 ? profile!.celestialProfile
@@ -3832,31 +4284,58 @@ export const AnalysisDisplay: React.FC<{
                 <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#109E6C]/22 dark:border-[#109E6C]/25 pb-5">
                   <div className="space-y-2 min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] dark:text-[#34D399] font-semibold">
-                      <span>ARCHITECTURAL BLUEPRINT // PRODUCTION SPEC</span>
-                      <span className="hidden sm:inline text-[#109E6C]/40">·</span>
-                      <span className="hidden sm:inline text-[9px] tracking-[0.2em] text-[#0D7A53]/70 dark:text-[#6EE7B7]/65 font-normal">
-                        TL_REF_01
-                      </span>
+                      <span>Closing Specification</span>
                     </div>
                     <h3 className="font-serif italic text-3xl sm:text-5xl text-[#171413] dark:text-[#F2F7F5] leading-[1.08]">
                       {toEditorialTitleCase(sanitizeEditorialCopy(conclusionPlate.title))}
                     </h3>
                   </div>
-                  {!isReadingMode && (
+                  <div className="no-print flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handleSelectiveInstrumentRefresh('conclusion')}
-                      className="no-print px-3.5 py-1.5 rounded-[10px] border border-[#109E6C]/40 bg-white/95 dark:bg-[#109E6C]/15 hover:bg-[#E6F7F0] dark:hover:bg-[#109E6C]/25 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-[#6EE7B7] font-semibold transition-colors cursor-pointer"
+                      data-testid="save-conclusion-text-plate-btn"
+                      onClick={() =>
+                        handleSaveAnyPlate('conclusion_text', {
+                          type: 'script',
+                          label: 'Closing Specification Plate',
+                          data: {
+                            scriptHeadline: `${sanitizeEditorialCopy(metadata.title)} · ${sanitizeEditorialCopy(conclusionPlate.title)}`,
+                            scriptBody: [
+                              cleanConclusion,
+                              cleanQuestion,
+                              `${firstDiscovery} — ${firstTension}`,
+                            ]
+                              .filter(Boolean)
+                              .join('\n\n'),
+                          },
+                        })
+                      }
+                      disabled={savedPlateKeys.has('conclusion_text')}
+                      className={`px-3.5 py-1.5 rounded-[10px] border font-mono text-[9.5px] uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        savedPlateKeys.has('conclusion_text')
+                          ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                          : 'border-[#109E6C]/40 bg-white/95 dark:bg-[#109E6C]/15 text-[#0D7A53] dark:text-[#6EE7B7] hover:bg-[#E6F7F0]'
+                      }`}
                     >
-                      Refresh Spec
+                      {savedPlateKeys.has('conclusion_text') ? <Check size={11} /> : <Bookmark size={11} />}
+                      <span>{savedPlateKeys.has('conclusion_text') ? 'Plate Saved' : 'Save Plate'}</span>
                     </button>
-                  )}
+                    {!isReadingMode && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectiveInstrumentRefresh('conclusion')}
+                        className="px-3.5 py-1.5 rounded-[10px] border border-[#109E6C]/40 bg-white/95 dark:bg-[#109E6C]/15 hover:bg-[#E6F7F0] dark:hover:bg-[#109E6C]/25 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-[#6EE7B7] font-semibold transition-colors cursor-pointer"
+                      >
+                        Refresh Spec
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <article className="rounded-[15px] border border-[#109E6C]/28 dark:border-[#109E6C]/30 bg-white/94 dark:bg-[#131F1A]/94 backdrop-blur-[1px] p-5 sm:p-6 space-y-2.5 shadow-[0_1px_2px_rgba(16,158,108,0.06)]">
                     <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#34D399] font-semibold">
-                      01 // CLIMAX MANIFEST
+                      01 · Closing Thesis
                     </span>
                     <p className="font-serif italic text-lg text-[#171413] dark:text-[#F2F7F5] leading-relaxed">
                       {normalizeEditorialSentenceCase(cleanConclusion)}
@@ -3865,7 +4344,7 @@ export const AnalysisDisplay: React.FC<{
 
                   <article className="rounded-[15px] border border-[#109E6C]/28 dark:border-[#109E6C]/30 bg-white/94 dark:bg-[#131F1A]/94 backdrop-blur-[1px] p-5 sm:p-6 space-y-2.5 shadow-[0_1px_2px_rgba(16,158,108,0.06)]">
                     <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#34D399] font-semibold">
-                      02 // END PROJECT_SPEC
+                      02 · Central Question
                     </span>
                     <p className="font-serif text-[15px] text-[#2B302E] dark:text-[#DFEBE6] leading-relaxed">
                       {normalizeEditorialSentenceCase(cleanQuestion)}
@@ -3874,7 +4353,7 @@ export const AnalysisDisplay: React.FC<{
 
                   <article className="rounded-[15px] border border-[#109E6C]/28 dark:border-[#109E6C]/30 bg-white/94 dark:bg-[#131F1A]/94 backdrop-blur-[1px] p-5 sm:p-6 space-y-2.5 shadow-[0_1px_2px_rgba(16,158,108,0.06)]">
                     <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#34D399] font-semibold">
-                      03 // INCITING DEBRIS
+                      03 · Source Prompt
                     </span>
                     <p className="font-serif italic text-base text-[#2B302E] dark:text-[#DFEBE6] leading-relaxed">
                       “{cleanDebrisExcerpt}”
@@ -3883,33 +4362,29 @@ export const AnalysisDisplay: React.FC<{
 
                   <article className="rounded-[15px] border border-[#109E6C]/28 dark:border-[#109E6C]/30 bg-white/94 dark:bg-[#131F1A]/94 backdrop-blur-[1px] p-5 sm:p-6 space-y-2.5 shadow-[0_1px_2px_rgba(16,158,108,0.06)]">
                     <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#34D399] font-semibold">
-                      04 // STRUCTURAL PIVOT
+                      04 · Discovery &amp; Tension
                     </span>
                     <p className="font-serif text-[15px] text-[#2B302E] dark:text-[#DFEBE6] leading-relaxed">
                       {firstDiscovery} — {firstTension}
                     </p>
                   </article>
                 </div>
-
-                {/* Quiet Archival Registration Footer */}
-                <div className="flex items-center justify-between pt-1 font-mono text-[8.5px] uppercase tracking-[0.22em] text-[#0D7A53]/65 dark:text-[#6EE7B7]/55">
-                  <span>TL_REF_01</span>
-                  <span>BR_REF_04</span>
-                </div>
               </div>
             </section>
           );
         })()}
 
-        {/* ORIGINAL DEBRIS + MIMI'S PROVOCATION + CRIMSON CONTINUUM CTA (matches video_1.mov) */}
+        {/* SOURCE PROMPT + EDITION-SPECIFIC PROVOCATION + CONTINUUM LAUNCH */}
         {(() => {
           const debrisModel = extractRawDebrisAndDirectives(
             metadata,
             activeLensBadges.join(' · ')
           );
           const cleanProvocation = sanitizeEditorialCopy(
-            metadata.content.provocation ||
-              'What if your compulsion to edit the experience while you are still inside it is the exact mechanism keeping you from ever being touched by it?'
+            resolveEditionProvocation({
+              ...metadata.content,
+              title: metadata.title,
+            })
           );
           const prov = metadata.content.sessionProvenance;
           const cfg = metadata.content.studioConfig?.studio;
@@ -3917,29 +4392,36 @@ export const AnalysisDisplay: React.FC<{
 
           return (
             <section className="py-16 md:py-24 border-t border-nous-border text-center space-y-14">
-              {/* Minimal ORIGINAL DEBRIS Reference */}
+              {/* Minimal Source Prompt Reference */}
               <div className="max-w-2xl mx-auto space-y-3">
-                <span className="block font-mono text-[9.5px] uppercase tracking-[0.28em] text-nous-subtle">
-                  ORIGINAL DEBRIS // {debrisModel.rawLogId}
+                <span className="block font-mono text-[9.5px] uppercase tracking-[0.24em] text-nous-subtle">
+                  Source Prompt · {debrisModel.rawLogId}
                 </span>
                 <p className="font-serif italic text-[15px] sm:text-base text-nous-subtle leading-relaxed px-4">
                   “{debrisModel.rawInput}”
                 </p>
               </div>
 
-              {/* Centered Italic MIMI'S PROVOCATION */}
+              {/* Centered Edition-Specific Provocation for Next Continuum Piece */}
               <div className="max-w-3xl mx-auto space-y-6 pt-4">
-                <div className="flex items-center justify-center gap-4 text-[10px] font-mono uppercase tracking-[0.3em] text-[#8B1E24] dark:text-red-400 font-semibold">
+                <div className="flex items-center justify-center gap-4 text-[10px] font-mono uppercase tracking-[0.28em] text-[#8B1E24] dark:text-red-400 font-semibold">
                   <span className="w-10 h-px bg-nous-border" />
-                  <span>MIMI’S PROVOCATION</span>
+                  <span>Provocation · Next Continuum</span>
                   <span className="w-10 h-px bg-nous-border" />
                 </div>
 
-                <blockquote className="font-serif italic text-2xl sm:text-4xl md:text-[42px] text-nous-text leading-[1.3]">
+                <blockquote
+                  data-testid="zine-unique-provocation"
+                  className="font-serif italic text-2xl sm:text-4xl md:text-[42px] text-nous-text leading-[1.3]"
+                >
                   “{normalizeEditorialSentenceCase(cleanProvocation)}”
                 </blockquote>
 
-                <div className="no-print pt-4 flex flex-wrap items-center justify-center gap-3">
+                <p className="font-sans text-xs text-nous-subtle max-w-xl mx-auto">
+                  Use this prompt to branch a new Continuum piece directly from this edition.
+                </p>
+
+                <div className="no-print pt-3 flex flex-wrap items-center justify-center gap-3">
                   {entitlements.canChainContinuum && (
                     <button
                       type="button"
@@ -3948,7 +4430,7 @@ export const AnalysisDisplay: React.FC<{
                       className="px-7 py-3 rounded-full bg-[#8B1E24] hover:bg-[#6E161B] text-white font-mono text-[10.5px] font-semibold uppercase tracking-[0.24em] inline-flex items-center gap-2 shadow-md transition-colors cursor-pointer"
                     >
                       <ArrowDown size={13} />
-                      <span>CONTINUUM</span>
+                      <span>Write Next Continuum</span>
                     </button>
                   )}
 
@@ -3964,16 +4446,16 @@ export const AnalysisDisplay: React.FC<{
                 </div>
               </div>
 
-              {/* COLLAPSED ACCESS_RAW_DEBRIS DRAWER (Separates User Input from Engine Directives + Consolidated Colophon) */}
+              {/* COLLAPSED SOURCE NOTES DRAWER */}
               <div className="no-print pt-6 max-w-3xl mx-auto space-y-6">
                 <button
                   type="button"
                   data-testid="access-raw-debris-toggle"
                   aria-expanded={showRawDebrisDrawer}
                   onClick={() => setShowRawDebrisDrawer((prev) => !prev)}
-                  className="px-6 py-2.5 rounded-[10px] border border-nous-text/40 hover:border-nous-text bg-white/80 dark:bg-zinc-900 font-mono text-[10.5px] font-semibold uppercase tracking-[0.24em] text-nous-text transition-colors cursor-pointer"
+                  className="px-6 py-2.5 rounded-[10px] border border-nous-text/40 hover:border-nous-text bg-white/80 dark:bg-zinc-900 font-mono text-[10.5px] font-semibold uppercase tracking-[0.22em] text-nous-text transition-colors cursor-pointer"
                 >
-                  {showRawDebrisDrawer ? 'CLOSE_RAW_DEBRIS' : 'ACCESS_RAW_DEBRIS'}
+                  {showRawDebrisDrawer ? 'Hide Source Notes' : 'Source Notes'}
                 </button>
 
                 {showRawDebrisDrawer && (

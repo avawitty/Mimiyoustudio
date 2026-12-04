@@ -177,6 +177,13 @@ export type CelestialInputMode =
   | 'manual_big_three'
   | 'issue_creation_chart';
 
+export interface CelestialElementalEntry {
+  element: 'Fire' | 'Earth' | 'Air' | 'Water';
+  count: number;
+  placements: string[];
+  note: string;
+}
+
 export interface CelestialBigThreeSynthesis {
   headline: string;
   sunVoice: string;
@@ -187,6 +194,13 @@ export interface CelestialBigThreeSynthesis {
   lunarPhaseNote?: string;
   shadowTension: string;
   elementalSummary: string;
+  planetaryRulershipNote?: string;
+  aspectualTension?: string;
+  modalityDynamics?: string;
+  elementalBreakdown?: CelestialElementalEntry[];
+  missingElementInvitation?: string;
+  editorialResonance?: string;
+  ritualPrompt?: string;
 }
 
 export interface CelestialInputSnapshot {
@@ -229,6 +243,7 @@ export interface CelestialCalibrationPlate {
   symbolic?: SymbolicCelestialInterpretation | null;
   bigThreeSynthesis?: CelestialBigThreeSynthesis | null;
   inputSnapshot?: CelestialInputSnapshot | null;
+  userExplicitOverride?: boolean;
 }
 
 export type ArtifactSourceCategory =
@@ -408,6 +423,7 @@ export interface ZineContent {
   seedPrompt?: string;
   artifactBox?: ZineArtifactBoxItem[];
   provocation?: string;
+  creativeDirectionMode?: CreativeDirectionMode;
   celestialCalibration?: CelestialCalibrationPlate;
   structuralConclusion?: string;
   screenwritePlate?: ScreenwritePlate;
@@ -1542,6 +1558,7 @@ export interface PublicationPlateItem {
 export type ExportDistributionFormat = 'pdf' | 'png-zip' | 'html-bundle' | 'print-pdf' | 'link' | 'embed' | 'json' | 'jsonld' | 'manuscript';
 
 export type CompositionMode = 'lite' | 'standard' | 'deep';
+export type CreativeDirectionMode = 'editorial' | 'fictional_conceptual';
 
 export type MediaRole =
   | 'plate'

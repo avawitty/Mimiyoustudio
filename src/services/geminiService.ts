@@ -63,6 +63,14 @@ import {
   stripInlineDataUrisDeep,
 } from '../utils/studioSubmissionCompiler';
 import {
+  normalizeCreativeDirectionMode,
+  resolveEditionProvocation,
+} from '../utils/zineCompositionDirectives';
+import {
+  buildZinePlateFromPersonalProfile,
+  hasConfiguredCelestialProfile,
+} from '../utils/celestialReadingEngine';
+import {
   buildDefaultMirrorReading,
   generateDynamicRefractionAudit,
   buildFallbackZine,
@@ -317,6 +325,7 @@ export const createZine = async (
     liteMode?: boolean;
     driftLevel?: number;
     compositionMode?: string;
+    creativeMode?: import('../types').CreativeDirectionMode;
     activeAnchors?: any[];
     linkedContinuumTitles?: string[];
     activeReferenceBindings?: any[];
@@ -492,6 +501,7 @@ export const createZine = async (
           kind: 'zine',
           text: (cleanInputThought || text || '').trim().slice(0, 1200),
           tone,
+          creativeMode: normalizeCreativeDirectionMode(options.creativeMode),
           preferredLanguage: userProfile?.preferredLanguage || 'en',
           biosemiotics: options.biosemiotics,
           obsidianMirror: options.obsidianMirror,
@@ -543,6 +553,7 @@ export const createZine = async (
             kind: 'zine',
             text: (cleanInputThought || text || '').trim().slice(0, 1200),
             tone,
+            creativeMode: normalizeCreativeDirectionMode(options.creativeMode),
             preferredLanguage: userProfile?.preferredLanguage || 'en',
             biosemiotics: options.biosemiotics,
             obsidianMirror: options.obsidianMirror,
@@ -911,6 +922,26 @@ export const createZine = async (
           slot.imageUrl = f.url;
         }
       });
+  }
+  finalZine.creativeDirectionMode = normalizeCreativeDirectionMode(
+    options.creativeMode || finalZine.creativeDirectionMode
+  );
+  finalZine.provocation = resolveEditionProvocation(finalZine);
+  if (
+    hasConfiguredCelestialProfile(userProfile?.celestialProfile) &&
+    (!finalZine.celestialCalibration ||
+      finalZine.celestialCalibration.sourceKind === 'issue_creation_chart')
+  ) {
+    finalZine.celestialCalibration = buildZinePlateFromPersonalProfile(
+      userProfile!.celestialProfile!,
+      {
+        zineTitle: finalZine.title,
+        zineArchetype: finalZine.archetype_identity,
+        zineTone: tone,
+        seedPrompt: finalZine.seedPrompt || cleanInputThought,
+        activeScryTags: finalZine.analysis?.recurringThemes?.slice(0, 3),
+      }
+    );
   }
   return finalZine;
 };

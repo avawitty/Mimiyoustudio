@@ -2,6 +2,7 @@ import type {
   AstronomicalEphemerisData,
   CelestialBigThreeSynthesis,
   CelestialCalibrationPlate,
+  CelestialElementalEntry,
   CelestialProfile,
   ChromaticSwatch,
 } from '../types';
@@ -420,6 +421,130 @@ function describeElementalInterplay(
   };
 }
 
+function describeSignAspect(
+  signA: ZodiacSignMetadata,
+  roleA: string,
+  signB: ZodiacSignMetadata,
+  roleB: string
+): string {
+  const idxA = ZODIAC_SIGNS.indexOf(signA.sign);
+  const idxB = ZODIAC_SIGNS.indexOf(signB.sign);
+  if (idxA < 0 || idxB < 0) return '';
+  const rawDiff = Math.abs(idxA - idxB);
+  const diff = Math.min(rawDiff, 12 - rawDiff);
+
+  switch (diff) {
+    case 0:
+      return `${signA.sign} ${roleA} conjunct ${signB.sign} ${roleB} (0°) — total fusion of intent and instinct; what you mean to build and what you feel immediately reinforce one another.`;
+    case 1:
+      return `${signA.sign} ${roleA} adjacent to ${signB.sign} ${roleB} (30° semi-sextile) — consecutive signs with contrasting mechanics, creating quiet creative friction that sharpens nuance.`;
+    case 2:
+      return `${signA.sign} ${roleA} sextile ${signB.sign} ${roleB} (60°) — cooperative creative aperture; ideas translate smoothly between ${signA.element.toLowerCase()} focus and ${signB.element.toLowerCase()} atmosphere.`;
+    case 3:
+      return `${signA.sign} ${roleA} square ${signB.sign} ${roleB} (90°) — catalytic dramatic tension; the push-pull between ${signA.sign} and ${signB.sign} gives your editorial work real edge and urgency.`;
+    case 4:
+      return `${signA.sign} ${roleA} trine ${signB.sign} ${roleB} (120°) — effortless harmonic flow within ${signA.element}; guard against coasting by introducing one unexpected formal constraint.`;
+    case 5:
+      return `${signA.sign} ${roleA} quincunx ${signB.sign} ${roleB} (150°) — an off-axis, inventive pairing that refuses clichés and thrives on surprising visual or narrative juxtapositions.`;
+    case 6:
+      return `${signA.sign} ${roleA} opposite ${signB.sign} ${roleB} (180°) — full polarity across the wheel; your strongest editions hold both poles in deliberate counterweight rather than picking one.`;
+    default:
+      return '';
+  }
+}
+
+function buildElementalBreakdownAndInvitation(
+  sun: ZodiacSignMetadata | null,
+  moon: ZodiacSignMetadata | null,
+  rising: ZodiacSignMetadata | null
+): {
+  elementalBreakdown: CelestialElementalEntry[];
+  missingElementInvitation: string;
+} {
+  const ELEMENT_NOTES: Record<'Fire' | 'Earth' | 'Air' | 'Water', string> = {
+    Fire: 'Ignition, conviction, visual heat, and bold first-page velocity.',
+    Earth: 'Material honesty, tactile craft, proportion, and archival permanence.',
+    Air: 'Conceptual architecture, linguistic wit, cross-reference, and negative space.',
+    Water: 'Atmospheric depth, memory, subtext, and emotional weather.',
+  };
+
+  const buckets: Record<'Fire' | 'Earth' | 'Air' | 'Water', string[]> = {
+    Fire: [],
+    Earth: [],
+    Air: [],
+    Water: [],
+  };
+  if (sun) buckets[sun.element].push(`${sun.sign} Sun`);
+  if (moon) buckets[moon.element].push(`${moon.sign} Moon`);
+  if (rising) buckets[rising.element].push(`${rising.sign} Rising`);
+
+  const elementalBreakdown: CelestialElementalEntry[] = (
+    ['Fire', 'Earth', 'Air', 'Water'] as const
+  ).map((element) => ({
+    element,
+    count: buckets[element].length,
+    placements: buckets[element],
+    note: ELEMENT_NOTES[element],
+  }));
+
+  const missing = elementalBreakdown.filter((e) => e.count === 0).map((e) => e.element);
+  let missingElementInvitation = '';
+  if (missing.length === 0) {
+    missingElementInvitation = 'All four elements are active across your coordinates.';
+  } else if (missing.includes('Earth') && !missing.includes('Air')) {
+    missingElementInvitation =
+      'Earth is unrepresented in the core triad—anchor high-altitude concepts in concrete physical objects, paper weight, or tactile seams.';
+  } else if (missing.includes('Water')) {
+    missingElementInvitation =
+      'Water sits quiet in the triad—leave space for unspoken mood, acoustic pause, or intimate emotional texture so structure stays warm.';
+  } else if (missing.includes('Fire')) {
+    missingElementInvitation =
+      'Fire is absent from the core triad—introduce one decisive visual shock, bold headline incision, or warm chromatic accent to spark momentum.';
+  } else if (missing.includes('Air')) {
+    missingElementInvitation =
+      'Air is unrepresented in the triad—carve generous white space and crisp margin annotations so intensity has room to breathe.';
+  }
+
+  return { elementalBreakdown, missingElementInvitation };
+}
+
+function describeModalityDynamics(
+  sun: ZodiacSignMetadata | null,
+  moon: ZodiacSignMetadata | null,
+  rising: ZodiacSignMetadata | null
+): string {
+  const present = [sun, moon, rising].filter(Boolean) as ZodiacSignMetadata[];
+  if (present.length === 0) {
+    return 'Configure your coordinates to reveal your Cardinal, Fixed, and Mutable pacing cadence.';
+  }
+  const counts: Record<'Cardinal' | 'Fixed' | 'Mutable', number> = {
+    Cardinal: 0,
+    Fixed: 0,
+    Mutable: 0,
+  };
+  present.forEach((m) => {
+    counts[m.modality] += 1;
+  });
+
+  const parts: string[] = [];
+  if (counts.Cardinal > 0) {
+    parts.push(
+      `Cardinal (${counts.Cardinal}) drives crisp initiation and decisive opening statements`
+    );
+  }
+  if (counts.Fixed > 0) {
+    parts.push(
+      `Fixed (${counts.Fixed}) sustains deep focus, signature conviction, and cohesive materiality`
+    );
+  }
+  if (counts.Mutable > 0) {
+    parts.push(
+      `Mutable (${counts.Mutable}) fuels agile cross-pollination, narrative pivots, and synthesis`
+    );
+  }
+  return `${parts.join('; ')}.`;
+}
+
 export function synthesizeInformedCosmicReading(params: {
   sunSign?: string | null;
   moonSign?: string | null;
@@ -427,6 +552,8 @@ export function synthesizeInformedCosmicReading(params: {
   lunarPhaseLabel?: string | null;
   zineTitle?: string | null;
   zineArchetype?: string | null;
+  zineTone?: string | null;
+  seedPrompt?: string | null;
   activeScryTags?: string[];
   sourceKind?: 'personal_natal' | 'personal_manual' | 'issue_creation_chart';
 }): CelestialBigThreeSynthesis {
@@ -436,11 +563,19 @@ export function synthesizeInformedCosmicReading(params: {
   const primary = sun || moon || rising;
 
   const { elementalSummary, interplay } = describeElementalInterplay(sun, moon, rising);
+  const { elementalBreakdown, missingElementInvitation } = buildElementalBreakdownAndInvitation(
+    sun,
+    moon,
+    rising
+  );
+  const modalityDynamics = describeModalityDynamics(sun, moon, rising);
   const lunarPhaseNote = buildLunarPhaseGuidance(params.lunarPhaseLabel);
 
   const cleanTitle = (params.zineTitle || '').trim();
   const cleanTags = (params.activeScryTags || []).filter(Boolean).slice(0, 3);
   const archetypeText = (params.zineArchetype || '').trim();
+  const cleanTone = (params.zineTone || '').trim();
+  const cleanSeed = (params.seedPrompt || '').replace(/\s+/g, ' ').trim().slice(0, 96);
 
   const headlineParts = [
     sun ? `${sun.sign} Sun` : null,
@@ -477,6 +612,40 @@ export function synthesizeInformedCosmicReading(params: {
 
   const creativeDirective = `${contextLead}${tagSuffix}: ${baseDirective}${secondaryNote}`;
 
+  const rulershipParts = [
+    sun ? `${sun.ruler} rules your ${sun.sign} Sun (${sun.archetype})` : null,
+    moon ? `${moon.ruler} governs your ${moon.sign} Moon` : null,
+    rising ? `${rising.ruler} frames your ${rising.sign} Rising threshold` : null,
+  ].filter(Boolean);
+  const planetaryRulershipNote =
+    rulershipParts.length > 0
+      ? `${rulershipParts.join(' · ')}. Together these rulers set the balance between authorship, emotional register, and visual staging.`
+      : undefined;
+
+  const aspectNotes = [
+    sun && moon ? describeSignAspect(sun, 'Sun', moon, 'Moon') : '',
+    sun && rising ? describeSignAspect(sun, 'Sun', rising, 'Rising') : '',
+    !sun && moon && rising ? describeSignAspect(moon, 'Moon', rising, 'Rising') : '',
+  ].filter(Boolean);
+  const aspectualTension = aspectNotes.length > 0 ? aspectNotes.join(' ') : undefined;
+
+  const editorialResonance = primary
+    ? `${
+        cleanTitle ? `In “${cleanTitle}”` : 'In this composition'
+      }${cleanTone ? ` (${cleanTone} register)` : ''}, your ${primary.sign} ${primary.archetype.toLowerCase()} lens instinctively looks for ${primary.motifs
+        .slice(0, 2)
+        .join(' and ')
+        .toLowerCase()}.${
+        cleanSeed
+          ? ` Applied to “${cleanSeed}”, this alignment rewards deliberate contrast between surface composure and underlying feeling.`
+          : ' Let one recurring material motif carry across the cover, acts, and closing provocation.'
+      }`
+    : undefined;
+
+  const ritualPrompt = primary
+    ? `Calibration practice: pair one ${primary.materials[0]?.toLowerCase() || 'tactile'} reference with a single sentence that resists your ${primary.sign} shadow habit (${primary.shadowTension.split(';')[0].toLowerCase()}).`
+    : undefined;
+
   const shadowTension = [
     sun ? `${sun.sign} Sun watchpoint: ${sun.shadowTension}` : null,
     moon && moon.sign !== sun?.sign ? `${moon.sign} Moon undercurrent: ${moon.shadowTension}` : null,
@@ -500,6 +669,13 @@ export function synthesizeInformedCosmicReading(params: {
     lunarPhaseNote,
     shadowTension,
     elementalSummary,
+    planetaryRulershipNote,
+    aspectualTension,
+    modalityDynamics,
+    elementalBreakdown,
+    missingElementInvitation,
+    editorialResonance,
+    ritualPrompt,
   };
 }
 
@@ -667,8 +843,11 @@ export function buildIssueCreationCelestialPlate(params: {
   createdAtMs?: number | null;
   zineTitle?: string;
   zineArchetype?: string;
+  zineTone?: string;
+  seedPrompt?: string;
   activeScryTags?: string[];
   includedInPublication?: boolean;
+  userExplicitOverride?: boolean;
   latitude?: number | null;
   longitude?: number | null;
 }): CelestialCalibrationPlate {
@@ -700,6 +879,8 @@ export function buildIssueCreationCelestialPlate(params: {
     lunarPhaseLabel: ephemeris?.lunarPhaseLabel,
     zineTitle: params.zineTitle,
     zineArchetype: params.zineArchetype,
+    zineTone: params.zineTone,
+    seedPrompt: params.seedPrompt,
     activeScryTags: params.activeScryTags,
     sourceKind: 'issue_creation_chart',
   });
@@ -716,6 +897,7 @@ export function buildIssueCreationCelestialPlate(params: {
     enabled: true,
     isUserAuthorized: true,
     includedInPublication: params.includedInPublication ?? true,
+    ...(params.userExplicitOverride ? { userExplicitOverride: true } : {}),
     sunSign,
     moonSign,
     risingSign,
@@ -746,6 +928,8 @@ export function buildZinePlateFromPersonalProfile(
   context?: {
     zineTitle?: string;
     zineArchetype?: string;
+    zineTone?: string;
+    seedPrompt?: string;
     activeScryTags?: string[];
     includedInPublication?: boolean;
   }
@@ -764,6 +948,8 @@ export function buildZinePlateFromPersonalProfile(
     lunarPhaseLabel: celestialProfile.astronomical?.lunarPhaseLabel,
     zineTitle: context?.zineTitle,
     zineArchetype: context?.zineArchetype,
+    zineTone: context?.zineTone,
+    seedPrompt: context?.seedPrompt,
     activeScryTags: context?.activeScryTags,
     sourceKind: isManual ? 'personal_manual' : 'personal_natal',
   });
