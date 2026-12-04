@@ -6,6 +6,11 @@ import { useRecordDraft } from '../hooks/useRecordDraft';
 import { DestinationControls } from './DestinationControls';
 import { WardrobeBatchImportModal } from './WardrobeBatchImportModal';
 import { runSmartSemanticMatch } from '../services/geminiService';
+import { uploadMediaToStorage } from '../services/firebase';
+import {
+  createFirestoreSafeImageDataUrl,
+  normalizeUploadedImageFile,
+} from '../utils/imageNormalization';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Plus,
@@ -432,35 +437,72 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     setTimeout(() => setCopiedObsId(null), 2000);
   };
 
-  const handleModalAssetUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      setNewAssetDataUrl(dataUrl);
-      setNewAssetName(file.name);
-      setNewAssetMimeType(file.type || 'image/jpeg');
+  const prepareWardrobeImageForSave = async (
+    file: File
+  ): Promise<{ url: string; fileName: string; mimeType: string }> => {
+    const normalized = await normalizeUploadedImageFile(file, {
+      maxEdge: 1400,
+      quality: 0.85,
+      maxBytes: 1_500_000,
+    });
+    try {
+      const uploaded = await uploadMediaToStorage(
+        uid,
+        'specimens',
+        normalized.blob,
+        `wardrobe_${Date.now()}_${normalized.fileName}`
+      );
+      if (uploaded && uploaded.startsWith('https://')) {
+        return {
+          url: uploaded,
+          fileName: normalized.fileName,
+          mimeType: normalized.mimeType,
+        };
+      }
+    } catch {
+      // Fall back to Firestore-safe compact JPEG
+    }
+    const compact = await createFirestoreSafeImageDataUrl(normalized.blob, {
+      maxEdge: 1080,
+      maxDataUrlChars: 170_000,
+    });
+    return {
+      url: compact.dataUrl,
+      fileName: normalized.fileName,
+      mimeType: compact.mimeType,
     };
-    reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
-  const handleDossierAssetUpload = (
+  const handleModalAssetUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const prepared = await prepareWardrobeImageForSave(file);
+      setNewAssetDataUrl(prepared.url);
+      setNewAssetName(prepared.fileName);
+      setNewAssetMimeType(prepared.mimeType);
+    } catch (err) {
+      console.warn('[WardrobeChamber] Could not process uploaded garment photo:', err);
+    }
+  };
+
+  const handleDossierAssetUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     role: GarmentImageRole = pendingUploadRole
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !activeDossierItem) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
+    try {
+      const prepared = await prepareWardrobeImageForSave(file);
+      const dataUrl = prepared.url;
       const slotLabel = PROVENANCE_SLOTS.find((s) => s.role === role)?.label || role;
       const newDossierImage: GarmentImageDossierItem = {
         id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         role,
         url: dataUrl,
-        label: `${slotLabel} · ${file.name}`,
+        label: `${slotLabel} · ${prepared.fileName}`,
       };
 
       setItems((prev) =>
@@ -484,12 +526,17 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
           const targetIdx = existingRoleIdx >= 0 ? existingRoleIdx : updatedImages.length - 1;
           setActiveDossierImageIndex(targetIdx);
 
+          const isPrimarySlot = role === 'front' || role === 'main';
           return hydrateWardrobeItemLedger(
             {
               ...item,
               images: updatedImages,
-              assetDataUrl: role === 'front' || role === 'main' ? dataUrl : item.assetDataUrl,
-              imageUrl: role === 'front' || role === 'main' ? dataUrl : item.imageUrl,
+              assetDataUrl: isPrimarySlot
+                ? dataUrl.startsWith('data:')
+                  ? undefined
+                  : dataUrl
+                : item.assetDataUrl,
+              imageUrl: isPrimarySlot ? dataUrl : item.imageUrl,
               placeholderStatus: 'user_evidence',
               updatedAt: new Date().toISOString(),
             },
@@ -497,9 +544,9 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
           );
         })
       );
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    } catch (err) {
+      console.warn('[WardrobeChamber] Could not process dossier photo:', err);
+    }
   };
 
   const handleAddNewItem = async (e: React.FormEvent) => {
@@ -539,7 +586,8 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
       status: newStatus,
       condition: (newStatus === 'considering' ? 'Pristine' : 'Good') as GarmentCondition,
       imageUrl: resolvedImage,
-      assetDataUrl: newAssetDataUrl || undefined,
+      assetDataUrl:
+        newAssetDataUrl && !newAssetDataUrl.startsWith('data:') ? newAssetDataUrl : undefined,
       assetName: newAssetName || undefined,
       assetMimeType: newAssetMimeType || undefined,
       images: dossierImages,
@@ -1308,43 +1356,43 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
             ref={wardrobeMatchFileRef}
             data-testid="wardrobe-match-image-input"
             type="file"
-            accept="image/*"
+            accept="image/*,.heic,.heif"
             className="hidden"
-            onChange={(e) => {
+            onChange={async (e) => {
               const file = e.target.files?.[0];
               e.target.value = '';
               if (!file) return;
-              const reader = new FileReader();
-              reader.onload = async () => {
-                const dataUrl = String(reader.result || '');
-                setWardrobeMatchLoading(true);
-                setWardrobeMatchError(null);
-                try {
-                  const candidates = displayableItems.slice(0, 32).map((item) => ({
-                    id: item.id,
-                    label: item.title,
-                    text: [item.title, item.brandOrMaker, item.category, item.materials, item.fiber, item.silhouette, item.starTag].filter(Boolean).join(' · '),
-                    ...(typeof item.imageUrl === 'string' && item.imageUrl.startsWith('data:image/')
-                      ? { imageBase64: item.imageUrl }
-                      : {}),
-                  }));
-                  const res = await runSmartSemanticMatch({
-                    query: { id: 'q', imageBase64: dataUrl, imageMimeType: file.type, text: searchQuery.trim() || undefined },
-                    candidates,
-                  });
-                  const map: Record<string, number> = {};
-                  res.matches.forEach((m) => {
-                    map[m.id] = m.matchPercent;
-                  });
-                  setWardrobeMatchScores(map);
-                  setWardrobeMatchLabel(file.name);
-                } catch (err: any) {
-                  setWardrobeMatchError(err?.message || 'Visual wardrobe matching failed.');
-                } finally {
-                  setWardrobeMatchLoading(false);
-                }
-              };
-              reader.readAsDataURL(file);
+              setWardrobeMatchLoading(true);
+              setWardrobeMatchError(null);
+              try {
+                const normalized = await normalizeUploadedImageFile(file, {
+                  maxEdge: 1024,
+                  quality: 0.82,
+                  maxBytes: 600_000,
+                });
+                const candidates = displayableItems.slice(0, 32).map((item) => ({
+                  id: item.id,
+                  label: item.title,
+                  text: [item.title, item.brandOrMaker, item.category, item.materials, item.fiber, item.silhouette, item.starTag].filter(Boolean).join(' · '),
+                  ...(typeof item.imageUrl === 'string' && item.imageUrl.startsWith('data:image/')
+                    ? { imageBase64: item.imageUrl }
+                    : {}),
+                }));
+                const res = await runSmartSemanticMatch({
+                  query: { id: 'q', imageBase64: normalized.dataUrl, imageMimeType: normalized.mimeType, text: searchQuery.trim() || undefined },
+                  candidates,
+                });
+                const map: Record<string, number> = {};
+                res.matches.forEach((m) => {
+                  map[m.id] = m.matchPercent;
+                });
+                setWardrobeMatchScores(map);
+                setWardrobeMatchLabel(file.name);
+              } catch (err: any) {
+                setWardrobeMatchError(err?.message || 'Visual wardrobe matching failed.');
+              } finally {
+                setWardrobeMatchLoading(false);
+              }
             }}
           />
 
@@ -2001,7 +2049,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                   <input
                     ref={dossierFileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept="image/*,.heic,.heif"
                     onChange={(e) => handleDossierAssetUpload(e, pendingUploadRole)}
                     className="hidden"
                   />
@@ -3416,7 +3464,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                   <input
                     ref={addPieceFileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept="image/*,.heic,.heif"
                     onChange={handleModalAssetUpload}
                     className="hidden"
                   />

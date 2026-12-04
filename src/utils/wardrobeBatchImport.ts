@@ -13,6 +13,11 @@ import {
   ensureUniqueWardrobeStarTag,
   hydrateWardrobeItemLedger,
 } from './wardrobeIntelligence';
+import {
+  createFirestoreSafeImageDataUrl,
+  isHeicOrHeifCandidate,
+  normalizeUploadedImageFile,
+} from './imageNormalization';
 
 export const WARDROBE_IMPORT_CATEGORIES: WardrobeCategory[] = [
   'Outerwear',
@@ -239,11 +244,11 @@ export function isSupportedImageFile(file: Pick<File, 'name' | 'type' | 'size'>)
   }
   const type = (file.type || '').toLowerCase();
   const hasImageMime = type.startsWith('image/');
-  const hasImageExt = /\.(jpe?g|png|webp|gif|avif|bmp|svg)$/i.test(file.name || '');
+  const hasImageExt = /\.(jpe?g|png|webp|gif|avif|bmp|svg|heic|heif)$/i.test(file.name || '');
   if (!hasImageMime && !hasImageExt) {
     return {
       ok: false,
-      reason: 'Unsupported file format. Upload JPG, PNG, WebP, GIF, or AVIF images.',
+      reason: 'Unsupported file format. Upload JPG, PNG, WebP, HEIC, GIF, or AVIF images.',
     };
   }
   return { ok: true };
@@ -272,17 +277,19 @@ export async function prepareBatchImageFile(file: File): Promise<{
     throw new Error(check.reason || 'Unsupported image file.');
   }
 
-  const rawDataUrl = await readFileAsDataUrl(file);
   const rawMime = file.type || 'image/jpeg';
+  const looksHeic = isHeicOrHeifCandidate({ fileName: file.name, mimeType: rawMime });
 
-  // Skip canvas re-encoding for SVGs, animated GIFs, small images, or non-browser runtimes
+  // Skip canvas re-encoding for SVGs, animated GIFs, small non-HEIC images, or non-browser runtimes
   if (
     typeof document === 'undefined' ||
     typeof Image === 'undefined' ||
-    rawMime === 'image/svg+xml' ||
-    rawMime === 'image/gif' ||
-    file.size <= TARGET_INLINE_IMAGE_BYTES
+    (!looksHeic &&
+      (rawMime === 'image/svg+xml' ||
+        rawMime === 'image/gif' ||
+        (rawMime.startsWith('image/') && file.size <= 120_000)))
   ) {
+    const rawDataUrl = await readFileAsDataUrl(file);
     return {
       dataUrl: rawDataUrl,
       mimeType: rawMime,
@@ -291,57 +298,30 @@ export async function prepareBatchImageFile(file: File): Promise<{
   }
 
   try {
-    const optimized = await new Promise<{ dataUrl: string; mimeType: string; byteSize: number }>(
-      (resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-          try {
-            const scale = Math.min(
-              1,
-              MAX_IMAGE_DIMENSION_PX / Math.max(img.width || 1, img.height || 1)
-            );
-            const targetW = Math.max(1, Math.round(img.width * scale));
-            const targetH = Math.max(1, Math.round(img.height * scale));
-            const canvas = document.createElement('canvas');
-            canvas.width = targetW;
-            canvas.height = targetH;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) {
-              resolve({ dataUrl: rawDataUrl, mimeType: rawMime, byteSize: file.size });
-              return;
-            }
-            ctx.drawImage(img, 0, 0, targetW, targetH);
-            const outMime = rawMime === 'image/png' ? 'image/webp' : 'image/jpeg';
-            const encoded = canvas.toDataURL(outMime, 0.84);
-            // Fall back to raw if browser doesn't support webp encoding cleanly or output is larger
-            if (!encoded.startsWith(`data:${outMime}`) || encoded.length >= rawDataUrl.length) {
-              const jpegFallback = canvas.toDataURL('image/jpeg', 0.84);
-              if (jpegFallback.length < rawDataUrl.length) {
-                resolve({
-                  dataUrl: jpegFallback,
-                  mimeType: 'image/jpeg',
-                  byteSize: Math.round((jpegFallback.length * 3) / 4),
-                });
-                return;
-              }
-              resolve({ dataUrl: rawDataUrl, mimeType: rawMime, byteSize: file.size });
-              return;
-            }
-            resolve({
-              dataUrl: encoded,
-              mimeType: outMime,
-              byteSize: Math.round((encoded.length * 3) / 4),
-            });
-          } catch (err) {
-            reject(err);
-          }
-        };
-        img.onerror = () => reject(new Error('Image decode failed'));
-        img.src = rawDataUrl;
-      }
-    );
-    return optimized;
+    const normalized = await normalizeUploadedImageFile(file, {
+      maxEdge: MAX_IMAGE_DIMENSION_PX,
+      quality: 0.84,
+      maxBytes: TARGET_INLINE_IMAGE_BYTES,
+    });
+    // Guarantee the inline base64 fits comfortably inside Firestore's 600 KB record cap
+    if (normalized.dataUrl.length <= 170_000) {
+      return {
+        dataUrl: normalized.dataUrl,
+        mimeType: normalized.mimeType,
+        byteSize: Math.round((normalized.dataUrl.length * 3) / 4),
+      };
+    }
+    const compact = await createFirestoreSafeImageDataUrl(normalized.blob, {
+      maxEdge: 1080,
+      maxDataUrlChars: 170_000,
+    });
+    return {
+      dataUrl: compact.dataUrl,
+      mimeType: compact.mimeType,
+      byteSize: Math.round((compact.dataUrl.length * 3) / 4),
+    };
   } catch {
+    const rawDataUrl = await readFileAsDataUrl(file);
     return {
       dataUrl: rawDataUrl,
       mimeType: rawMime,

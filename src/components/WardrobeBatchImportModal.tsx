@@ -453,7 +453,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
           ref={multiFileInputRef}
           data-testid="wardrobe-batch-file-input"
           type="file"
-          accept="image/*"
+          accept="image/*,.heic,.heif"
           multiple
           onChange={handleFilePickerChange}
           className="hidden"
@@ -461,7 +461,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
         <input
           ref={replaceFileInputRef}
           type="file"
-          accept="image/*"
+          accept="image/*,.heic,.heif"
           onChange={handleReplaceSinglePhoto}
           className="hidden"
         />

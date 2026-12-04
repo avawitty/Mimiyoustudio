@@ -1,11 +1,16 @@
 import type { PocketItem } from '../types';
 import { addToPocket, blobToDataURL, uploadMediaToStorage } from '../services/firebase';
 import { normalizeMimeType } from './firebaseMediaPipeline';
+import {
+  createFirestoreSafeImageDataUrl,
+  hasHeicMagicBytes,
+  normalizeUploadedImageFile,
+} from './imageNormalization';
 
 export type UploadedPocketKind = 'image' | 'video' | 'audio' | 'file';
 
 export const POCKET_UPLOAD_ACCEPT =
-  'image/*,video/*,audio/*,.pdf,.txt,.md,.markdown,.csv,.json,.doc,.docx,.rtf,.xls,.xlsx,.zip';
+  'image/*,.heic,.heif,video/*,audio/*,.pdf,.txt,.md,.markdown,.csv,.json,.doc,.docx,.rtf,.xls,.xlsx,.zip';
 
 export const MAX_POCKET_STORAGE_BYTES = 24 * 1024 * 1024; // 24 MB (below 25 MB Storage rule cap)
 export const MAX_POCKET_INLINE_FALLBACK_BYTES = 12 * 1024 * 1024; // 12 MB safe chunked/IDB cap
@@ -95,7 +100,7 @@ export function isTextPreviewableFile(fileName: string, mimeType?: string): bool
   return TEXT_PREVIEW_EXTENSIONS.has(ext);
 }
 
-async function readImageDimensions(file: File): Promise<string | undefined> {
+async function readImageDimensions(file: Blob): Promise<string | undefined> {
   if (typeof window === 'undefined' || typeof URL === 'undefined') return undefined;
   return new Promise((resolve) => {
     const objectUrl = URL.createObjectURL(file);
@@ -236,7 +241,24 @@ export async function uploadFileToPocket(
   params: UploadFileToPocketParams
 ): Promise<UploadFileToPocketResult> {
   const { uid, file, folderId, note, tags } = params;
-  const { kind, mimeType, extension } = classifyUploadedPocketFile(file.name, file.type);
+  const initialClass = classifyUploadedPocketFile(file.name, file.type);
+  let kind = initialClass.kind;
+  let mimeType = initialClass.mimeType;
+  let extension = initialClass.extension;
+
+  // Detect HEIC/HEIF even when Windows desktop browsers omit extension or file.type
+  if (kind === 'file') {
+    try {
+      const header = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+      if (hasHeicMagicBytes(header)) {
+        kind = 'image';
+        mimeType = 'image/heic';
+        extension = 'heic';
+      }
+    } catch {
+      // Ignore header inspection failure
+    }
+  }
 
   if (file.size > MAX_POCKET_STORAGE_BYTES) {
     throw new Error(
@@ -245,7 +267,9 @@ export async function uploadFileToPocket(
   }
 
   const title = stripFileExtensionToTitle(file.name);
-  const safeStem = `pocket_${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${extension}`;
+  let uploadBlob: Blob | File = file;
+  let persistedFileName = file.name;
+  let persistedFileSize = file.size;
 
   let mediaUrl = '';
   let storedVia: 'cloud_storage' | 'durable_record' = 'durable_record';
@@ -254,9 +278,20 @@ export async function uploadFileToPocket(
   let posterImageUrl: string | undefined;
   let textExcerpt: string | undefined;
 
-  // Gather lightweight client metadata in parallel where helpful
+  // Normalize desktop/mobile image uploads (transcode HEIC/HEIF -> JPEG, resize oversized camera photos)
   if (kind === 'image') {
-    aspectRatio = await readImageDimensions(file);
+    const normalized = await normalizeUploadedImageFile(file, {
+      maxEdge: 1600,
+      quality: 0.86,
+      maxBytes: 1_800_000,
+    });
+    uploadBlob = normalized.blob;
+    mimeType = normalized.mimeType;
+    persistedFileName = normalized.fileName;
+    persistedFileSize = normalized.blob.size;
+    extension = normalized.mimeType.split('/')[1]?.replace('+xml', '') || 'jpg';
+    if (extension === 'jpeg') extension = 'jpg';
+    aspectRatio = normalized.aspectRatio || (await readImageDimensions(normalized.blob));
   } else if (kind === 'video') {
     const meta = await extractVideoMetadataAndPoster(file);
     duration = meta.duration;
@@ -284,8 +319,9 @@ export async function uploadFileToPocket(
     }
   }
 
-  // Upload primary binary to Firebase Storage when permitted (image/*, video/*, audio/*, application/json)
-  // and cleanly fall back to durable record chunking (application/json in workspaceRecords) for PDFs/docs/offline
+  const safeStem = `pocket_${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${extension}`;
+
+  // Upload primary binary to Firebase Storage when permitted
   const canTryDirectStorage =
     mimeType.startsWith('image/') ||
     mimeType.startsWith('video/') ||
@@ -297,24 +333,54 @@ export async function uploadFileToPocket(
   if (canTryDirectStorage) {
     try {
       const targetStorageFolder = kind === 'audio' ? 'echoes' : 'specimens';
-      const uploaded = await uploadMediaToStorage(uid, targetStorageFolder, file, safeStem);
-      if (uploaded) {
+      const uploaded = await uploadMediaToStorage(uid, targetStorageFolder, uploadBlob, safeStem);
+      if (uploaded && uploaded.startsWith('https://')) {
         mediaUrl = uploaded;
-        storedVia = uploaded.startsWith('https://') ? 'cloud_storage' : 'durable_record';
+        storedVia = 'cloud_storage';
       }
     } catch {
       mediaUrl = '';
     }
   }
 
+  // Durable inline fallback when Cloud Storage is unavailable or in Guest mode
   if (!mediaUrl) {
-    if (file.size > MAX_POCKET_INLINE_FALLBACK_BYTES) {
-      throw new Error(
-        `Cloud Storage upload for "${file.name}" failed and file exceeds the 12 MB offline/chunked fallback limit.`
-      );
+    if (kind === 'image') {
+      // Compact raster images to <= 350 KB JPEG so the full PocketItem fits inline inside
+      // Firestore's 600 KB record threshold without stalling cloud sync ("Sync paused").
+      if (mimeType === 'image/svg+xml' || mimeType === 'image/gif') {
+        const rawUrl = await blobToDataURL(uploadBlob);
+        if (rawUrl.length <= 420_000) {
+          mediaUrl = rawUrl;
+        } else {
+          const compact = await createFirestoreSafeImageDataUrl(uploadBlob, {
+            maxEdge: 1200,
+            maxDataUrlChars: 350_000,
+          });
+          mediaUrl = compact.dataUrl;
+          mimeType = compact.mimeType;
+          aspectRatio = compact.aspectRatio || aspectRatio;
+        }
+      } else {
+        const compact = await createFirestoreSafeImageDataUrl(uploadBlob, {
+          maxEdge: 1200,
+          maxDataUrlChars: 350_000,
+        });
+        mediaUrl = compact.dataUrl;
+        mimeType = compact.mimeType;
+        aspectRatio = compact.aspectRatio || aspectRatio;
+        persistedFileSize = Math.round((mediaUrl.length * 3) / 4);
+      }
+      storedVia = 'durable_record';
+    } else {
+      if (file.size > MAX_POCKET_INLINE_FALLBACK_BYTES) {
+        throw new Error(
+          `Cloud Storage upload for "${file.name}" failed and file exceeds the 12 MB offline/chunked fallback limit.`
+        );
+      }
+      mediaUrl = await blobToDataURL(uploadBlob);
+      storedVia = 'durable_record';
     }
-    mediaUrl = await blobToDataURL(file);
-    storedVia = 'durable_record';
   }
 
   const normalizedTags = Array.from(
@@ -327,9 +393,9 @@ export async function uploadFileToPocket(
 
   const content: PocketItem['content'] = {
     plateHeadline: title,
-    fileName: file.name,
+    fileName: persistedFileName,
     mimeType,
-    fileSize: file.size,
+    fileSize: persistedFileSize,
     prompt: note?.trim() || undefined,
     aspectRatio,
     duration,
@@ -352,9 +418,9 @@ export async function uploadFileToPocket(
     itemId,
     kind,
     title,
-    fileName: file.name,
+    fileName: persistedFileName,
     mimeType,
-    fileSize: file.size,
+    fileSize: persistedFileSize,
     storedVia,
   };
 }

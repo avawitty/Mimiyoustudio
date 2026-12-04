@@ -685,6 +685,33 @@ export const getLocalPocket = (uid?: string | null): PocketItem[] => {
   }
 };
 
+const compactPocketForLocalStorage = (items: PocketItem[]): PocketItem[] =>
+  items.map((item, idx) => {
+    // Keep the most recent 8 items intact when possible; strip oversized inline data URLs on older cache copies
+    const isOversizedDataUrl = (val?: string) =>
+      typeof val === 'string' && val.startsWith('data:') && val.length > (idx < 8 ? 380_000 : 24_000);
+    const c = item.content;
+    if (!c) return item;
+    if (
+      !isOversizedDataUrl(c.imageUrl) &&
+      !isOversizedDataUrl(c.videoUrl) &&
+      !isOversizedDataUrl(c.audioUrl) &&
+      !isOversizedDataUrl(c.fileUrl)
+    ) {
+      return item;
+    }
+    return {
+      ...item,
+      content: {
+        ...c,
+        ...(isOversizedDataUrl(c.imageUrl) ? { imageUrl: '' } : {}),
+        ...(isOversizedDataUrl(c.videoUrl) ? { videoUrl: '' } : {}),
+        ...(isOversizedDataUrl(c.audioUrl) ? { audioUrl: '' } : {}),
+        ...(isOversizedDataUrl(c.fileUrl) ? { fileUrl: '' } : {}),
+      },
+    };
+  });
+
 export const savePocketItemLocally = (
   item: PocketItem,
   uid?: string | null
@@ -693,7 +720,10 @@ export const savePocketItemLocally = (
   const existing = getLocalPocket(targetUid);
   // Uncapped archive capacity with duplicate replacement; never prunes older items
   const updated = [item, ...existing.filter((i) => i.id !== item.id)];
-  return safeStorageSet(scopedKey(LOCAL_POCKET_KEY, targetUid), JSON.stringify(updated));
+  const key = scopedKey(LOCAL_POCKET_KEY, targetUid);
+  const direct = safeStorageSet(key, JSON.stringify(updated));
+  if (direct.ok) return direct;
+  return safeStorageSet(key, JSON.stringify(compactPocketForLocalStorage(updated)));
 };
 
 export const updateLocalPocketItem = (
@@ -705,10 +735,11 @@ export const updateLocalPocketItem = (
   const updated = existing.map((item) =>
     item.id === itemId ? { ...item, ...patch } : item
   );
-  const writeResult = safeStorageSet(
-    scopedKey(LOCAL_POCKET_KEY, uid),
-    JSON.stringify(updated)
-  );
+  const key = scopedKey(LOCAL_POCKET_KEY, uid);
+  let writeResult = safeStorageSet(key, JSON.stringify(updated));
+  if (!writeResult.ok) {
+    writeResult = safeStorageSet(key, JSON.stringify(compactPocketForLocalStorage(updated)));
+  }
   return writeResult.ok ? updated : existing;
 };
 

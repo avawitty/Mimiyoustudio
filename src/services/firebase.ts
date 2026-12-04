@@ -1572,10 +1572,25 @@ async function renderSquarePortraitBlob(
  * `users/{uid}/private_state/account` (and locally in IndexedDB/localStorage in Ghost mode).
  */
 export async function uploadProfilePortrait(uid: string, file: File): Promise<string> {
-  if (!file.type.startsWith('image/')) throw new Error('Choose an image for your portrait.');
+  const isHeicPortrait =
+    /\.(heic|heif)$/i.test(file.name || '') ||
+    file.type === 'image/heic' ||
+    file.type === 'image/heif';
+  if (!file.type.startsWith('image/') && !isHeicPortrait) {
+    throw new Error('Choose an image for your portrait.');
+  }
   if (file.size > 25 * 1024 * 1024) throw new Error('Choose an image smaller than 25 MB.');
 
-  const decoded = await decodeImageForPortrait(file);
+  let sourceFile: File = file;
+  if (isHeicPortrait) {
+    const { convertHeicBlobToJpeg } = await import('../utils/imageNormalization');
+    const jpegBlob = await convertHeicBlobToJpeg(file, 0.88);
+    sourceFile = new File([jpegBlob], file.name.replace(/\.(heic|heif)$/i, '.jpg'), {
+      type: 'image/jpeg',
+    });
+  }
+
+  const decoded = await decodeImageForPortrait(sourceFile);
   try {
     if (isCloudUser(uid)) {
       const { blob, ext } = await renderSquarePortraitBlob(decoded, 512, 0.86);

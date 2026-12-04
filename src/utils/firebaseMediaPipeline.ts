@@ -157,7 +157,7 @@ export function detectMimeTypeFromBytes(bytes: Uint8Array): string | null {
     }
   }
 
-  // ISO BMFF (MP4 / QuickTime MOV): ....ftyp
+  // ISO BMFF (HEIC / HEIF / AVIF / MP4 / QuickTime MOV): ....ftyp
   if (
     bytes.length >= 12 &&
     bytes[4] === 0x66 &&
@@ -165,9 +165,38 @@ export function detectMimeTypeFromBytes(bytes: Uint8Array): string | null {
     bytes[6] === 0x79 &&
     bytes[7] === 0x70
   ) {
-    const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
-    if (brand === 'qt  ') return 'video/quicktime';
-    if (brand === 'M4A ') return 'audio/mp4';
+    const majorBrand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    const lowerMajor = majorBrand.toLowerCase();
+    if (
+      lowerMajor === 'heic' ||
+      lowerMajor === 'heix' ||
+      lowerMajor === 'hevc' ||
+      lowerMajor === 'hevx'
+    ) {
+      return 'image/heic';
+    }
+    if (lowerMajor === 'mif1' || lowerMajor === 'msf1' || lowerMajor === 'heif') {
+      // Inspect compatible brands (offset 16..min(bytes.length, 48)) to distinguish HEIC vs AVIF
+      const boxLimit = Math.min(bytes.length, 48);
+      for (let i = 16; i + 4 <= boxLimit; i += 4) {
+        const compat = String.fromCharCode(
+          bytes[i],
+          bytes[i + 1],
+          bytes[i + 2],
+          bytes[i + 3]
+        ).toLowerCase();
+        if (compat === 'avif' || compat === 'avis') return 'image/avif';
+        if (compat === 'heic' || compat === 'heix' || compat === 'hevc' || compat === 'hevx') {
+          return 'image/heic';
+        }
+      }
+      return 'image/heif';
+    }
+    if (lowerMajor === 'avif' || lowerMajor === 'avis') {
+      return 'image/avif';
+    }
+    if (majorBrand === 'qt  ') return 'video/quicktime';
+    if (majorBrand === 'M4A ') return 'audio/mp4';
     return 'video/mp4';
   }
 

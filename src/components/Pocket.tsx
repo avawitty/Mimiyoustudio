@@ -5,8 +5,9 @@ import {
   saveCompleteFolder,
   deleteCompleteFolder,
   updateCompletePocket,
+  retryWorkspaceSync,
 } from '../services/workspaceRecords';
-import React, { useEffect, useState, useMemo, useRef } from 'react';
+import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import {
   ClinicalAuditReport,
   PocketItem,
@@ -15,7 +16,13 @@ import {
   Anchor,
   RefractionScope,
 } from '../types';
-import { fetchPocketItems, deleteFromPocket, fetchUserZines, addToPocket } from '../services/firebase';
+import {
+  fetchPocketItems,
+  deleteFromPocket,
+  fetchUserZines,
+  addToPocket,
+  uploadMediaToStorage,
+} from '../services/firebase';
 import {
   getLocalAnchors,
   getSavedRefractionAudit,
@@ -95,6 +102,13 @@ import {
   formatPocketFileSize,
   uploadFileToPocket,
 } from '../utils/pocketUpload';
+import { ResilientImage } from './ResilientImage';
+import {
+  isHeicOrHeifCandidate,
+  normalizeUploadedImageFile,
+  repairStoredImageSource,
+  replaceFileExtension,
+} from '../utils/imageNormalization';
 
 type PocketFilter =
   | 'all'
@@ -510,6 +524,102 @@ export const Pocket: React.FC<{
     }
   }, [activeFolderId]);
 
+  // Persist repaired desktop-incompatible HEIC or oversized inline images back into durable storage
+  const repairedPocketIdsRef = useRef<Set<string>>(new Set());
+
+  const handleRepairPocketImage = useCallback(
+    async (
+      item: PocketItem,
+      repaired: { dataUrl: string; mimeType: string; aspectRatio?: string }
+    ) => {
+      if (!item?.id || !repaired?.dataUrl) return;
+      if (repairedPocketIdsRef.current.has(item.id)) return;
+      repairedPocketIdsRef.current.add(item.id);
+
+      let persistedUrl = repaired.dataUrl;
+      const nextFileName = item.content.fileName
+        ? /\.(heic|heif)$/i.test(item.content.fileName)
+          ? replaceFileExtension(item.content.fileName, 'jpg')
+          : item.content.fileName
+        : undefined;
+
+      try {
+        const uploaded = await uploadMediaToStorage(
+          uid,
+          'specimens',
+          repaired.dataUrl,
+          `pocket_repaired_${item.id}.jpg`
+        );
+        if (uploaded && uploaded.startsWith('https://')) {
+          persistedUrl = uploaded;
+        }
+      } catch {
+        // Keep Firestore-safe compact JPEG data URL (<= 350 KB)
+      }
+
+      const nextContent: PocketItem['content'] = {
+        ...item.content,
+        imageUrl: persistedUrl,
+        mimeType: repaired.mimeType || 'image/jpeg',
+        aspectRatio: repaired.aspectRatio || item.content.aspectRatio,
+        ...(nextFileName ? { fileName: nextFileName } : {}),
+        fileSize: Math.round((repaired.dataUrl.length * 3) / 4),
+      };
+
+      try {
+        const updated = await updateCompletePocket(uid, item.id, { content: nextContent });
+        setItems(updated);
+        void retryWorkspaceSync(uid).catch(() => {});
+      } catch {
+        // Still reflect repaired preview in-memory for the active session
+        setItems((prev) =>
+          prev.map((p) => (p.id === item.id ? { ...p, content: nextContent } : p))
+        );
+      }
+    },
+    [uid]
+  );
+
+  // Gently heal any existing oversized or desktop-unrenderable HEIC images in the background
+  useEffect(() => {
+    let cancelled = false;
+    const candidates = items.filter((item) => {
+      if (item.type !== 'image' || repairedPocketIdsRef.current.has(item.id)) return false;
+      const url = item.content?.imageUrl;
+      if (!url) return false;
+      const isOversizedInline = url.startsWith('data:') && url.length > 480_000;
+      const isBrokenDesktopFormat =
+        isHeicOrHeifCandidate({
+          fileName: item.content.fileName,
+          mimeType: item.content.mimeType,
+          url,
+        }) ||
+        url.startsWith('data:application/octet-stream') ||
+        url.startsWith('data:binary/octet-stream');
+      return isOversizedInline || isBrokenDesktopFormat;
+    });
+    if (candidates.length === 0) return;
+
+    void (async () => {
+      for (const candidate of candidates.slice(0, 12)) {
+        if (cancelled) break;
+        if (repairedPocketIdsRef.current.has(candidate.id)) continue;
+        const repaired = await repairStoredImageSource(
+          candidate.content.imageUrl || '',
+          candidate.content.fileName
+        );
+        if (cancelled) break;
+        if (repaired?.dataUrl) {
+          await handleRepairPocketImage(candidate, repaired);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [items, handleRepairPocketImage]);
+
   const handleUploadFilesToPocket = async (fileList: FileList | File[]) => {
     const selectedFiles = Array.from(fileList || []).filter(Boolean);
     if (selectedFiles.length === 0 || isUploadingFiles) return;
@@ -763,11 +873,13 @@ export const Pocket: React.FC<{
         <div className="flex items-start gap-3.5 border-b border-nous-border pb-4">
           <div className="w-16 h-16 rounded-2xl overflow-hidden border border-nous-border bg-nous-panel shrink-0 flex items-center justify-center">
             {item.type === 'image' && item.content.imageUrl ? (
-              <img
+              <ResilientImage
                 src={item.content.imageUrl}
+                fileName={item.content.fileName}
+                mimeType={item.content.mimeType}
                 alt={desc.title}
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
+                onRepaired={(repaired) => void handleRepairPocketImage(item, repaired)}
               />
             ) : item.type === 'video' && item.content.posterImageUrl ? (
               <img
@@ -858,11 +970,14 @@ export const Pocket: React.FC<{
         {item.type === 'image' && (
           <div className="rounded-2xl overflow-hidden border border-nous-border bg-nous-panel">
             {item.content.imageUrl ? (
-              <img
+              <ResilientImage
                 src={item.content.imageUrl}
+                fileName={item.content.fileName}
+                mimeType={item.content.mimeType}
                 alt={desc.title}
-                referrerPolicy="no-referrer"
+                fallbackLabel="Media file unavailable. No substitute artwork is shown."
                 className="w-full max-h-56 object-cover"
+                onRepaired={(repaired) => void handleRepairPocketImage(item, repaired)}
               />
             ) : (
               <div className="p-6 flex flex-col items-center justify-center text-center gap-2 text-nous-subtle">
@@ -1843,50 +1958,63 @@ export const Pocket: React.FC<{
                     ref={smartMatchFileRef}
                     data-testid="pocket-match-media-input"
                     type="file"
-                    accept="image/*,audio/*"
+                    accept="image/*,.heic,.heif,audio/*"
                     className="hidden"
-                    onChange={(e) => {
+                    onChange={async (e) => {
                       const file = e.target.files?.[0];
                       e.target.value = '';
                       if (!file) return;
-                      const reader = new FileReader();
-                      reader.onload = async () => {
-                        const dataUrl = String(reader.result || '');
-                        const isAudio = file.type.startsWith('audio/');
-                        setSmartMatchLoading(true);
-                        setSmartMatchError(null);
-                        try {
-                          const candidates = items.slice(0, 32).map((item) => {
-                            const desc = describePocketArtifact(item);
-                            const imgUrl = typeof item.content?.imageUrl === 'string' && item.content.imageUrl.startsWith('data:image/')
-                              ? item.content.imageUrl
-                              : undefined;
-                            return {
-                              id: item.id,
-                              label: desc.title,
-                              text: [desc.title, desc.excerpt, item.content?.scriptBody, item.content?.prompt, (item.content?.tags || []).join(' ')].filter(Boolean).join(' — ').slice(0, 800),
-                              ...(imgUrl ? { imageBase64: imgUrl } : {}),
-                            };
+                      const isAudio = file.type.startsWith('audio/');
+                      setSmartMatchLoading(true);
+                      setSmartMatchError(null);
+                      try {
+                        let dataUrl = '';
+                        let queryMime = file.type;
+                        if (isAudio) {
+                          dataUrl = await new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = () => resolve(String(reader.result || ''));
+                            reader.onerror = () => reject(reader.error || new Error('Could not read audio file.'));
+                            reader.readAsDataURL(file);
                           });
-                          const res = await runSmartSemanticMatch({
-                            query: isAudio
-                              ? { id: 'q', audioBase64: dataUrl, audioMimeType: file.type, text: searchQuery.trim() || undefined }
-                              : { id: 'q', imageBase64: dataUrl, imageMimeType: file.type, text: searchQuery.trim() || undefined },
-                            candidates,
+                        } else {
+                          const normalized = await normalizeUploadedImageFile(file, {
+                            maxEdge: 1024,
+                            quality: 0.82,
+                            maxBytes: 600_000,
                           });
-                          const scoreMap: Record<string, number> = {};
-                          res.matches.forEach((m) => {
-                            scoreMap[m.id] = m.matchPercent;
-                          });
-                          setSmartMatchScores(scoreMap);
-                          setSmartMatchLabel(file.name);
-                        } catch (err: any) {
-                          setSmartMatchError(err?.message || 'Multimodal Smart Match failed.');
-                        } finally {
-                          setSmartMatchLoading(false);
+                          dataUrl = normalized.dataUrl;
+                          queryMime = normalized.mimeType;
                         }
-                      };
-                      reader.readAsDataURL(file);
+                        const candidates = items.slice(0, 32).map((item) => {
+                          const desc = describePocketArtifact(item);
+                          const imgUrl = typeof item.content?.imageUrl === 'string' && item.content.imageUrl.startsWith('data:image/')
+                            ? item.content.imageUrl
+                            : undefined;
+                          return {
+                            id: item.id,
+                            label: desc.title,
+                            text: [desc.title, desc.excerpt, item.content?.scriptBody, item.content?.prompt, (item.content?.tags || []).join(' ')].filter(Boolean).join(' — ').slice(0, 800),
+                            ...(imgUrl ? { imageBase64: imgUrl } : {}),
+                          };
+                        });
+                        const res = await runSmartSemanticMatch({
+                          query: isAudio
+                            ? { id: 'q', audioBase64: dataUrl, audioMimeType: queryMime, text: searchQuery.trim() || undefined }
+                            : { id: 'q', imageBase64: dataUrl, imageMimeType: queryMime, text: searchQuery.trim() || undefined },
+                          candidates,
+                        });
+                        const scoreMap: Record<string, number> = {};
+                        res.matches.forEach((m) => {
+                          scoreMap[m.id] = m.matchPercent;
+                        });
+                        setSmartMatchScores(scoreMap);
+                        setSmartMatchLabel(file.name);
+                      } catch (err: any) {
+                        setSmartMatchError(err?.message || 'Multimodal Smart Match failed.');
+                      } finally {
+                        setSmartMatchLoading(false);
+                      }
                     }}
                   />
 
@@ -2560,11 +2688,13 @@ export const Pocket: React.FC<{
                           {item.type === 'image' && (
                             <div className="group relative aspect-square rounded-2xl overflow-hidden border border-nous-border bg-nous-panel flex items-center justify-center">
                               {item.content.imageUrl ? (
-                                <img
+                                <ResilientImage
                                   src={item.content.imageUrl}
+                                  fileName={item.content.fileName}
+                                  mimeType={item.content.mimeType}
                                   alt={desc.title}
-                                  referrerPolicy="no-referrer"
                                   className="w-full h-full object-cover"
+                                  onRepaired={(repaired) => void handleRepairPocketImage(item, repaired)}
                                 />
                               ) : (
                                 <div className="p-4 text-center space-y-1.5 text-nous-subtle">
