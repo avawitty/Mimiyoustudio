@@ -21,6 +21,7 @@ interface ChamberArchitecture {
 }
 
 export const CHAMBER_ARCHITECTURE = {
+  loom: { typology: 'atelier', operation: 'Translate campaign intent across platforms', output: 'Source thesis, audience matrix, platform dossiers and production manifest', independent: 'Compose, review, track and export organic campaign briefs locally; optional Mimi reasoning requires existing AI access.' },
   studio: { typology: 'atelier', operation: 'Compose an edition', output: 'Session draft, issue and revision checkpoints', independent: 'Write, bind local references, restore drafts and explicitly create a local template without AI.' },
   darkroom: { typology: 'atelier', operation: 'Investigate and treat visual material', output: 'Treatment recipes and visual derivatives', independent: 'Inspect saved recipes and use supported local treatment controls; synthesis and image reading require AI.' },
   wardrobe: { typology: 'cabinet', operation: 'Accession and assemble material collections', output: 'Garment records, capsules and look drafts', independent: 'Manage objects, observations and capsules without AI.' },

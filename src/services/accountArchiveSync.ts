@@ -978,6 +978,9 @@ export async function syncFullAccountArchive(
       runSafe('editCompilations', () => fetchAuthoredCollection(uid, 'editCompilations'), []),
       runSafe('editObservations', () => fetchAuthoredCollection(uid, 'editObservations'), []),
       runSafe('worktable', () => fetchCompleteDrafts(uid), []),
+      runSafe('campaigns', () => workspaceRecords.list(uid, 'campaigns'), []),
+      runSafe('brandDoctrines', () => workspaceRecords.list(uid, 'brandDoctrines'), []),
+      runSafe('loomAudiences', () => workspaceRecords.list(uid, 'loomAudiences'), []),
     ]);
 
     // 4. Bidirectional sync of all 10 local-only archive domains via a single cloud read
