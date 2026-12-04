@@ -1715,6 +1715,51 @@ export function resolveSocialPreviewPaletteColors(
 
 export type SocialPreviewWatermarkMode = 'wordmark' | 'handle';
 
+export type SocialPreviewTemplateId =
+  | 'minimalist'
+  | 'bold-typography'
+  | 'editorial-collage';
+
+export interface SocialPreviewTemplateMeta {
+  id: SocialPreviewTemplateId;
+  label: string;
+  shortTag: string;
+  description: string;
+}
+
+export const SOCIAL_PREVIEW_TEMPLATES: readonly SocialPreviewTemplateMeta[] = [
+  {
+    id: 'minimalist',
+    label: 'Minimalist',
+    shortTag: 'MINIMALIST',
+    description: 'Serene gallery whitespace, centered serif typography, and hairline rules.',
+  },
+  {
+    id: 'bold-typography',
+    label: 'Bold Typography',
+    shortTag: 'BOLD TYPE',
+    description: 'Oversized poster headline, vibrant palette color block, and crisp pull quote.',
+  },
+  {
+    id: 'editorial-collage',
+    label: 'Editorial Collage',
+    shortTag: 'COLLAGE',
+    description: 'Layered specimen frames, chromatic swatch strip, and magazine spread.',
+  },
+] as const;
+
+export function normalizeSocialPreviewTemplate(
+  value?: string | null
+): SocialPreviewTemplateId {
+  const clean = String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-');
+  if (clean === 'minimalist') return 'minimalist';
+  if (clean === 'bold-typography' || clean === 'bold') return 'bold-typography';
+  return 'editorial-collage';
+}
+
 export interface SocialPreviewWatermarkOptions {
   includeWatermark?: boolean;
   watermarkMode?: SocialPreviewWatermarkMode;
@@ -1746,13 +1791,14 @@ export function resolveSocialPreviewWatermarkLabel(
 
 /**
  * Renders a 1200×630px Open Graph / Social Media Share Preview card PNG Blob featuring
- * the current zine's title, a generated editorial excerpt, a stylized multi-layered
- * chromatic background driven by the active palette's colors, and an optional
- * `'Mimi::you'` wordmark or user `@handle` watermark.
+ * the current zine's title, a generated editorial excerpt, a stylized background driven
+ * by the active palette's colors, an optional watermark, and one of three layout templates
+ * (`minimalist`, `bold-typography`, or `editorial-collage`).
  */
 export async function renderSocialSharePreview1200x630ToPngBlob(params: {
   spec: ResolvedSocialPreviewSpec;
   palette?: Partial<SocialPreviewPaletteInput> | null;
+  template?: SocialPreviewTemplateId;
   includeWatermark?: boolean;
   watermarkMode?: SocialPreviewWatermarkMode;
   userHandle?: string | null;
@@ -1764,6 +1810,7 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
   paletteName: string;
   swatches: [string, string, string, string, string];
   watermarkLabel: string | null;
+  template: SocialPreviewTemplateId;
 }> {
   if (typeof document === 'undefined') {
     throw new Error('Social share preview rendering requires a browser canvas context.');
@@ -1778,7 +1825,10 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
 
   const width = SOCIAL_PREVIEW_OG_WIDTH;
   const height = SOCIAL_PREVIEW_OG_HEIGHT;
-  const formatTag = '1200×630 SOCIAL PREVIEW';
+  const template = normalizeSocialPreviewTemplate(params.template);
+  const templateMeta =
+    SOCIAL_PREVIEW_TEMPLATES.find((t) => t.id === template) || SOCIAL_PREVIEW_TEMPLATES[2];
+  const formatTag = `1200×630 · ${templateMeta.shortTag}`;
   const pal = resolveSocialPreviewPaletteColors(params.palette);
   const { spec } = params;
   const watermarkLabel = resolveSocialPreviewWatermarkLabel({
@@ -1787,6 +1837,9 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
     userHandle: params.userHandle,
   });
   const isHandleWatermark = Boolean(watermarkLabel && watermarkLabel.startsWith('@'));
+  const mastheadEyebrow = watermarkLabel
+    ? spec.eyebrow
+    : spec.eyebrow.replace(/^MIMI::YOU\s*[·—–:-]\s*/i, '').trim() || 'SOCIAL PREVIEW';
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -1797,6 +1850,366 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
   }
 
   const loadedCover = spec.coverImageUrl ? await loadCorsSafeImage(spec.coverImageUrl) : null;
+  const accentOnInk = getRelativeLuminance(pal.accent) > 0.38 ? '#141413' : '#FAF8F5';
+
+  // Helper: shared bottom colophon footer for consistent typography & watermark hygiene
+  const drawColophonFooter = (padX: number, footerRuleY: number, footerTextY: number) => {
+    ctx.strokeStyle = hexWithAlpha(pal.border, 0.85);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX, footerRuleY);
+    ctx.lineTo(width - padX, footerRuleY);
+    ctx.stroke();
+
+    if (watermarkLabel) {
+      ctx.fillStyle = pal.text;
+      ctx.font = isHandleWatermark
+        ? '600 17px "JetBrains Mono", monospace'
+        : 'italic 500 29px "Cormorant Garamond", Georgia, serif';
+      ctx.fillText(watermarkLabel, padX, isHandleWatermark ? footerTextY - 3 : footerTextY);
+
+      const markW = ctx.measureText(watermarkLabel).width;
+      ctx.fillStyle = pal.subtle;
+      ctx.font = '500 12px "JetBrains Mono", monospace';
+      ctx.fillText(
+        `·  ${clampSingleLine(spec.provenanceLine || spec.creatorLine, 46).toUpperCase()}`,
+        padX + markW + 14,
+        footerTextY - 4
+      );
+    } else {
+      ctx.fillStyle = pal.subtle;
+      ctx.font = '500 12px "JetBrains Mono", monospace';
+      ctx.fillText(
+        clampSingleLine(spec.provenanceLine || spec.subtitle || 'ARCHIVAL EDITION', 58).toUpperCase(),
+        padX,
+        footerTextY - 4
+      );
+    }
+
+    ctx.save();
+    ctx.textAlign = 'right';
+    ctx.fillStyle = pal.accent;
+    ctx.font = '600 12.5px "JetBrains Mono", monospace';
+    const urlText = clampSingleLine(spec.canonicalUrl, 36).toUpperCase();
+    ctx.fillText(urlText, width - padX, footerTextY - 4);
+    const urlW = ctx.measureText(urlText).width;
+    ctx.restore();
+
+    const dotsRightX = width - padX - urlW - 18;
+    pal.swatches.forEach((hex, idx) => {
+      const cx = dotsRightX - (4 - idx) * 14;
+      ctx.beginPath();
+      ctx.arc(cx, footerTextY - 8, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = hex;
+      ctx.fill();
+      ctx.strokeStyle = hexWithAlpha(pal.border, 0.9);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TEMPLATE 1: MINIMALIST — Quiet gallery whitespace, centered editorial focus
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (template === 'minimalist') {
+    ctx.fillStyle = pal.base;
+    ctx.fillRect(0, 0, width, height);
+
+    // Whisper-soft centered radial luminosity from the active palette
+    const softGlow = ctx.createRadialGradient(
+      width * 0.5,
+      height * 0.44,
+      30,
+      width * 0.5,
+      height * 0.44,
+      540
+    );
+    softGlow.addColorStop(0, hexWithAlpha(pal.surface, pal.isDark ? 0.5 : 0.72, pal.surface));
+    softGlow.addColorStop(0.65, hexWithAlpha(pal.accent, pal.isDark ? 0.08 : 0.06, pal.base));
+    softGlow.addColorStop(1, hexWithAlpha(pal.base, 0, pal.base));
+    ctx.fillStyle = softGlow;
+    ctx.fillRect(0, 0, width, height);
+
+    // Thin top chromatic accent bar (5 equal segments from active palette)
+    const segW = width / 5;
+    pal.swatches.forEach((hex, idx) => {
+      ctx.fillStyle = hex;
+      ctx.fillRect(idx * segW, 0, segW + 1, 5);
+    });
+
+    // Clean gallery hairline mat border
+    const inset = 34;
+    ctx.strokeStyle = hexWithAlpha(pal.border, 0.85);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2);
+
+    // Top minimal header
+    const padX = 68;
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = pal.subtle;
+    ctx.font = '600 12px "JetBrains Mono", monospace';
+    ctx.fillText(mastheadEyebrow.toUpperCase(), padX, 74);
+
+    ctx.save();
+    ctx.textAlign = 'right';
+    ctx.fillStyle = pal.subtle;
+    ctx.font = '500 12px "JetBrains Mono", monospace';
+    ctx.fillText(`${pal.name.toUpperCase()} · MINIMALIST`, width - padX, 74);
+    ctx.restore();
+
+    // Centered editorial text stack
+    const centerX = width / 2;
+    const measureW = 820;
+
+    ctx.save();
+    ctx.textAlign = 'center';
+
+    // Subtitle kicker + hairline accent rule
+    ctx.fillStyle = pal.accent;
+    ctx.font = '600 12.5px "JetBrains Mono", monospace';
+    ctx.fillText(clampSingleLine(spec.subtitle, 56).toUpperCase(), centerX, 168);
+
+    ctx.strokeStyle = pal.accent;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(centerX - 28, 190);
+    ctx.lineTo(centerX + 28, 190);
+    ctx.stroke();
+
+    // Centered Display Serif Title
+    const titleSize = spec.title.length > 52 ? 46 : spec.title.length > 34 ? 52 : 58;
+    const titleLeading = Math.round(titleSize * 1.14);
+    ctx.fillStyle = pal.text;
+    ctx.font = `italic 400 ${titleSize}px "Cormorant Garamond", Georgia, serif`;
+    const titleLines = wrapCanvasText(ctx, spec.title, measureW, 2);
+    let cy = 256;
+    for (const line of titleLines) {
+      ctx.fillText(line, centerX, cy);
+      cy += titleLeading;
+    }
+
+    // Centered Upright Book Serif Excerpt
+    cy += 16;
+    ctx.fillStyle = hexWithAlpha(pal.text, 0.82, pal.text);
+    ctx.font = '400 22px "Source Serif 4", Georgia, serif';
+    const exLines = wrapCanvasText(ctx, spec.excerpt, 740, 3);
+    for (const line of exLines) {
+      ctx.fillText(line, centerX, cy);
+      cy += 34;
+    }
+
+    // Optional subtle centered watermark signature pill below excerpt if enabled
+    if (watermarkLabel) {
+      ctx.fillStyle = hexWithAlpha(pal.subtle, 0.85, pal.subtle);
+      ctx.font = isHandleWatermark
+        ? '600 12px "JetBrains Mono", monospace'
+        : 'italic 500 19px "Cormorant Garamond", Georgia, serif';
+      ctx.fillText(`— ${watermarkLabel} —`, centerX, Math.min(502, cy + 28));
+    }
+    ctx.restore();
+
+    drawColophonFooter(padX, 536, 572);
+
+    const blob = await canvasToPngBlob(canvas);
+    if (!blob) throw new Error('Failed to encode minimalist 1200×630 social share preview.');
+    return {
+      blob,
+      width,
+      height,
+      formatTag,
+      paletteName: pal.name,
+      swatches: pal.swatches,
+      watermarkLabel,
+      template,
+    };
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TEMPLATE 2: BOLD TYPOGRAPHY — Oversized poster type + vibrant palette block
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (template === 'bold-typography') {
+    ctx.fillStyle = pal.base;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle atmospheric base wash
+    const bgGrad = ctx.createLinearGradient(0, 0, width * 0.78, height);
+    bgGrad.addColorStop(0, pal.base);
+    bgGrad.addColorStop(1, pal.surface);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    // Dramatic sweeping right-hand chromatic poster block using active palette accent & swatches
+    const bandX = 890;
+    ctx.save();
+    ctx.fillStyle = pal.accent;
+    ctx.beginPath();
+    ctx.moveTo(bandX + 38, 0);
+    ctx.lineTo(width, 0);
+    ctx.lineTo(width, height);
+    ctx.lineTo(bandX - 24, height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Layered secondary palette diagonal ribbon inside right block
+    ctx.fillStyle = hexWithAlpha(pal.swatches[4], 0.34, 'rgba(0,0,0,0.2)');
+    ctx.beginPath();
+    ctx.moveTo(bandX + 120, 0);
+    ctx.lineTo(width, 0);
+    ctx.lineTo(width, height * 0.56);
+    ctx.closePath();
+    ctx.fill();
+
+    // Graphic concentric rings in accentOnInk
+    ctx.strokeStyle = hexWithAlpha(accentOnInk, 0.22);
+    ctx.lineWidth = 1.5;
+    for (const r of [90, 150, 210]) {
+      ctx.beginPath();
+      ctx.arc(width - 96, height * 0.52, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // If cover art exists, mount a sharp editorial inset plate inside the right poster band
+    if (loadedCover) {
+      const px = 932;
+      const py = 96;
+      const pw = 216;
+      const ph = 286;
+      ctx.fillStyle = pal.surface;
+      ctx.fillRect(px - 8, py - 8, pw + 16, ph + 16);
+      drawEditorialFramedImage(ctx, loadedCover, px, py, pw, ph, pal.base, true);
+      ctx.strokeStyle = hexWithAlpha(pal.border, 0.9);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px, py, pw, ph);
+    } else {
+      // Bold vertical typographic palette label inside the right chromatic column
+      ctx.save();
+      ctx.translate(width - 96, height * 0.5);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = hexWithAlpha(accentOnInk, 0.88);
+      ctx.font = '700 18px "JetBrains Mono", monospace';
+      ctx.fillText(
+        `${pal.name.toUpperCase()}  //  ${watermarkLabel ? watermarkLabel.toUpperCase() : 'ARCHIVE'}`,
+        0,
+        6
+      );
+      ctx.restore();
+    }
+
+    // Stacked vertical 5-swatch color bar along bottom-right of the accent block
+    const swX = 934;
+    const swY = 446;
+    const swSize = 36;
+    const swGap = 8;
+    pal.swatches.forEach((hex, idx) => {
+      ctx.fillStyle = hex;
+      ctx.fillRect(swX + idx * (swSize + swGap), swY, swSize, swSize);
+      ctx.strokeStyle = hexWithAlpha(accentOnInk, 0.55);
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(swX + idx * (swSize + swGap), swY, swSize, swSize);
+    });
+
+    if (watermarkLabel) {
+      ctx.fillStyle = hexWithAlpha(accentOnInk, 0.92);
+      ctx.font = isHandleWatermark
+        ? '600 13px "JetBrains Mono", monospace'
+        : 'italic 600 22px "Cormorant Garamond", Georgia, serif';
+      ctx.fillText(clampSingleLine(watermarkLabel, 24), swX, 524);
+    }
+
+    // Left Poster Typography Stage
+    const padX = 58;
+    const leftW = 790;
+    ctx.textBaseline = 'alphabetic';
+
+    // Solid Accent Kicker Tag
+    const kickerText = clampSingleLine(spec.subtitle || mastheadEyebrow, 38).toUpperCase();
+    ctx.font = '700 12px "JetBrains Mono", monospace';
+    const kickerW = Math.min(leftW, Math.ceil(ctx.measureText(kickerText).width) + 28);
+    ctx.fillStyle = pal.accent;
+    ctx.fillRect(padX, 52, kickerW, 28);
+    ctx.fillStyle = accentOnInk;
+    ctx.fillText(kickerText, padX + 14, 70);
+
+    // Oversized Bold Poster Display Title
+    const posterSize = spec.title.length > 46 ? 56 : spec.title.length > 28 ? 66 : 76;
+    const posterLeading = Math.round(posterSize * 1.04);
+    ctx.fillStyle = pal.text;
+    ctx.font = `italic 700 ${posterSize}px "Cormorant Garamond", Georgia, serif`;
+    const posterLines = wrapCanvasText(ctx, spec.title, leftW, 3);
+    let py = 152;
+    for (const line of posterLines) {
+      ctx.fillText(line, padX, py);
+      py += posterLeading;
+    }
+
+    // Thick Bold Accent Divider
+    const ruleY = Math.min(392, py + 12);
+    ctx.fillStyle = pal.accent;
+    ctx.fillRect(padX, ruleY, 108, 4.5);
+
+    // Crisp High-Contrast Pull Excerpt
+    let ey = ruleY + 42;
+    const maxLines = Math.max(2, Math.min(3, Math.floor((524 - ey) / 33)));
+    ctx.fillStyle = hexWithAlpha(pal.text, 0.9, pal.text);
+    ctx.font = '400 22px "Source Serif 4", Georgia, serif';
+    const exLines = wrapCanvasText(ctx, spec.excerpt, leftW - 12, maxLines);
+    for (const line of exLines) {
+      ctx.fillText(line, padX, ey);
+      ey += 33;
+    }
+
+    // Left-anchored Bold Colophon Footer (keeps clear of right color block)
+    ctx.strokeStyle = hexWithAlpha(pal.border, 0.9);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX, 544);
+    ctx.lineTo(848, 544);
+    ctx.stroke();
+
+    if (watermarkLabel) {
+      ctx.fillStyle = pal.text;
+      ctx.font = isHandleWatermark
+        ? '700 16px "JetBrains Mono", monospace'
+        : 'italic 600 28px "Cormorant Garamond", Georgia, serif';
+      ctx.fillText(watermarkLabel, padX, isHandleWatermark ? 579 : 582);
+
+      const mw = ctx.measureText(watermarkLabel).width;
+      ctx.fillStyle = pal.subtle;
+      ctx.font = '500 12px "JetBrains Mono", monospace';
+      ctx.fillText(
+        `·  ${clampSingleLine(spec.canonicalUrl, 36).toUpperCase()}`,
+        padX + mw + 14,
+        578
+      );
+    } else {
+      ctx.fillStyle = pal.subtle;
+      ctx.font = '600 12px "JetBrains Mono", monospace';
+      ctx.fillText(
+        clampSingleLine(`${spec.provenanceLine} · ${spec.canonicalUrl}`, 64).toUpperCase(),
+        padX,
+        578
+      );
+    }
+
+    const blob = await canvasToPngBlob(canvas);
+    if (!blob) throw new Error('Failed to encode bold-typography 1200×630 social share preview.');
+    return {
+      blob,
+      width,
+      height,
+      formatTag,
+      paletteName: pal.name,
+      swatches: pal.swatches,
+      watermarkLabel,
+      template,
+    };
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TEMPLATE 3: EDITORIAL COLLAGE — Layered specimen frames + chromatic spread
+  // ═══════════════════════════════════════════════════════════════════════════
 
   // ── 1. STYLIZED PALETTE-DRIVEN BACKGROUND ──────────────────────────────────
   ctx.fillStyle = pal.base;
@@ -1882,10 +2295,6 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
   const mastY = 64;
   ctx.textBaseline = 'alphabetic';
 
-  const mastheadEyebrow = watermarkLabel
-    ? spec.eyebrow
-    : spec.eyebrow.replace(/^MIMI::YOU\s*[·—–:-]\s*/i, '').trim() || 'SOCIAL PREVIEW';
-
   ctx.fillStyle = pal.accent;
   ctx.font = '700 13px "JetBrains Mono", monospace';
   ctx.fillText(mastheadEyebrow.toUpperCase(), padX, mastY);
@@ -1894,7 +2303,7 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
   ctx.textAlign = 'right';
   ctx.fillStyle = pal.subtle;
   ctx.font = '500 12.5px "JetBrains Mono", monospace';
-  ctx.fillText(`PALETTE // ${pal.name.toUpperCase()} · 1200×630`, width - padX, mastY);
+  ctx.fillText(`PALETTE // ${pal.name.toUpperCase()} · COLLAGE`, width - padX, mastY);
   ctx.restore();
 
   ctx.strokeStyle = hexWithAlpha(pal.border, 0.85);
@@ -1956,14 +2365,29 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
     }
   }
 
-  // ── 5. RIGHT CHROMATIC SPECIMEN / ARTWORK PANEL ────────────────────────────
-  const cardX = 814;
-  const cardY = 108;
-  const cardW = 330;
-  const cardH = 414;
+  // ── 5. RIGHT LAYERED EDITORIAL COLLAGE SPECIMEN STACK ──────────────────────
+  const cardX = 816;
+  const cardY = 112;
+  const cardW = 322;
+  const cardH = 406;
 
-  // Elevated card surface
-  ctx.fillStyle = hexWithAlpha(pal.surface, pal.isDark ? 0.92 : 0.94, pal.surface);
+  // Back-layer collage offset sheet (tilted subtle matte plate)
+  ctx.save();
+  ctx.translate(cardX + cardW / 2 + 8, cardY + cardH / 2 + 4);
+  ctx.rotate(0.032);
+  ctx.fillStyle = hexWithAlpha(pal.swatches[2], pal.isDark ? 0.36 : 0.22, pal.surface);
+  ctx.fillRect(-cardW / 2, -cardH / 2, cardW, cardH);
+  ctx.strokeStyle = hexWithAlpha(pal.accent, 0.5);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-cardW / 2, -cardH / 2, cardW, cardH);
+  ctx.restore();
+
+  // Accent index tab tucked at upper-left corner of collage plate
+  ctx.fillStyle = pal.accent;
+  ctx.fillRect(cardX - 10, cardY + 22, 10, 62);
+
+  // Foreground Elevated Specimen Card
+  ctx.fillStyle = hexWithAlpha(pal.surface, pal.isDark ? 0.94 : 0.96, pal.surface);
   ctx.fillRect(cardX, cardY, cardW, cardH);
   ctx.strokeStyle = pal.border;
   ctx.lineWidth = 1.25;
@@ -1973,7 +2397,7 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
   const visualX = cardX + innerPad;
   const visualY = cardY + innerPad;
   const visualW = cardW - innerPad * 2;
-  const visualH = 264;
+  const visualH = 258;
 
   if (loadedCover) {
     drawEditorialFramedImage(
@@ -1990,7 +2414,7 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
     ctx.lineWidth = 1;
     ctx.strokeRect(visualX, visualY, visualW, visualH);
   } else {
-    // Stylized layered chromatic composition driven purely by the current palette's colors
+    // Stylized layered chromatic collage composition driven by the current palette's colors
     ctx.save();
     ctx.beginPath();
     ctx.rect(visualX, visualY, visualW, visualH);
@@ -2003,7 +2427,7 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
     ctx.fillStyle = compGrad;
     ctx.fillRect(visualX, visualY, visualW, visualH);
 
-    // Sweeping chromatic bands
+    // Overlapping cut-paper collage geometry
     ctx.fillStyle = hexWithAlpha(pal.accent, 0.72);
     ctx.beginPath();
     ctx.moveTo(visualX + visualW * 0.35, visualY + visualH);
@@ -2014,15 +2438,13 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
 
     ctx.fillStyle = hexWithAlpha(pal.swatches[4], 0.48);
     ctx.beginPath();
-    ctx.arc(visualX + visualW * 0.28, visualY + visualH * 0.34, 86, 0, Math.PI * 2);
+    ctx.arc(visualX + visualW * 0.28, visualY + visualH * 0.34, 84, 0, Math.PI * 2);
     ctx.fill();
 
-    // Inner editorial hairline frame
     ctx.strokeStyle = hexWithAlpha(pal.surface, 0.55);
     ctx.lineWidth = 1;
     ctx.strokeRect(visualX + 16, visualY + 16, visualW - 32, visualH - 32);
 
-    // Center emblem: monogram when watermark enabled, pure geometric ring when watermark is off
     const monoInk = getRelativeLuminance(pal.swatches[1]) < 0.42 ? '#FAF8F5' : '#141413';
     if (watermarkLabel) {
       ctx.fillStyle = monoInk;
@@ -2088,7 +2510,7 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
   const barY = swatchSectionY + 14;
   const swatchGap = 8;
   const swatchW = (visualW - swatchGap * 4) / 5;
-  const swatchH = 44;
+  const swatchH = 42;
 
   pal.swatches.forEach((hex, idx) => {
     const sx = visualX + idx * (swatchW + swatchGap);
@@ -2104,62 +2526,7 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
   });
 
   // ── 6. BOTTOM COLOPHON FOOTER ──────────────────────────────────────────────
-  const footerRuleY = 546;
-  const footerTextY = 582;
-
-  ctx.strokeStyle = hexWithAlpha(pal.border, 0.85);
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(padX, footerRuleY);
-  ctx.lineTo(width - padX, footerRuleY);
-  ctx.stroke();
-
-  if (watermarkLabel) {
-    ctx.fillStyle = pal.text;
-    ctx.font = isHandleWatermark
-      ? '600 18px "JetBrains Mono", monospace'
-      : 'italic 500 30px "Cormorant Garamond", Georgia, serif';
-    ctx.fillText(watermarkLabel, padX, isHandleWatermark ? footerTextY - 3 : footerTextY);
-
-    const markW = ctx.measureText(watermarkLabel).width;
-    ctx.fillStyle = pal.subtle;
-    ctx.font = '500 12px "JetBrains Mono", monospace';
-    ctx.fillText(
-      `·  ${clampSingleLine(spec.provenanceLine || spec.creatorLine, 48).toUpperCase()}`,
-      padX + markW + 14,
-      footerTextY - 4
-    );
-  } else {
-    ctx.fillStyle = pal.subtle;
-    ctx.font = '500 12px "JetBrains Mono", monospace';
-    ctx.fillText(
-      clampSingleLine(spec.provenanceLine || spec.subtitle || 'ARCHIVAL EDITION', 58).toUpperCase(),
-      padX,
-      footerTextY - 4
-    );
-  }
-
-  // Right canonical URL + 5-dot chromatic signature
-  ctx.save();
-  ctx.textAlign = 'right';
-  ctx.fillStyle = pal.accent;
-  ctx.font = '600 12.5px "JetBrains Mono", monospace';
-  const urlText = clampSingleLine(spec.canonicalUrl, 36).toUpperCase();
-  ctx.fillText(urlText, width - padX, footerTextY - 4);
-  const urlW = ctx.measureText(urlText).width;
-  ctx.restore();
-
-  const dotsRightX = width - padX - urlW - 18;
-  pal.swatches.forEach((hex, idx) => {
-    const cx = dotsRightX - (4 - idx) * 14;
-    ctx.beginPath();
-    ctx.arc(cx, footerTextY - 8, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = hex;
-    ctx.fill();
-    ctx.strokeStyle = hexWithAlpha(pal.border, 0.9);
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  });
+  drawColophonFooter(padX, 546, 582);
 
   const blob = await canvasToPngBlob(canvas);
   if (!blob) {
@@ -2174,5 +2541,6 @@ export async function renderSocialSharePreview1200x630ToPngBlob(params: {
     paletteName: pal.name,
     swatches: pal.swatches,
     watermarkLabel,
+    template,
   };
 }

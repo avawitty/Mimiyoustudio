@@ -11,12 +11,14 @@ import {
   buildZineSocialShareSpec,
   extractCleanZineTitleForPreview,
   generateSocialPreviewExcerpt,
+  normalizeSocialPreviewTemplate,
   openSocialShareCard9x16,
   resolveSocialPreviewPaletteColors,
   resolveSocialPreviewSpecFromRequest,
   resolveSocialPreviewWatermarkLabel,
   SOCIAL_PREVIEW_OG_HEIGHT,
   SOCIAL_PREVIEW_OG_WIDTH,
+  SOCIAL_PREVIEW_TEMPLATES,
 } from '../src/utils/socialShareCard9x16';
 import { compilePageImagesToPdfBlob, isValidPdfSignature } from '../src/utils/pdfExportEngine';
 import { buildA4ArchivalMonographHtml } from '../src/utils/exportRenderer';
@@ -304,4 +306,24 @@ test('resolveSocialPreviewWatermarkLabel handles toggle off, Mimi::you wordmark,
     }),
     'Mimi::you'
   );
+});
+
+test('SOCIAL_PREVIEW_TEMPLATES exposes minimalist, bold-typography, and editorial-collage presets and normalizeSocialPreviewTemplate resolves variants', () => {
+  assert.deepEqual(
+    SOCIAL_PREVIEW_TEMPLATES.map((t) => t.id),
+    ['minimalist', 'bold-typography', 'editorial-collage']
+  );
+  assert.deepEqual(
+    SOCIAL_PREVIEW_TEMPLATES.map((t) => t.label),
+    ['Minimalist', 'Bold Typography', 'Editorial Collage']
+  );
+
+  assert.equal(normalizeSocialPreviewTemplate('minimalist'), 'minimalist');
+  assert.equal(normalizeSocialPreviewTemplate('Minimalist'), 'minimalist');
+  assert.equal(normalizeSocialPreviewTemplate('bold-typography'), 'bold-typography');
+  assert.equal(normalizeSocialPreviewTemplate('bold typography'), 'bold-typography');
+  assert.equal(normalizeSocialPreviewTemplate('editorial-collage'), 'editorial-collage');
+  assert.equal(normalizeSocialPreviewTemplate('editorial collage'), 'editorial-collage');
+  assert.equal(normalizeSocialPreviewTemplate('unknown-preset'), 'editorial-collage');
+  assert.equal(normalizeSocialPreviewTemplate(undefined), 'editorial-collage');
 });

@@ -46,6 +46,8 @@ import {
   resolveSocialPreviewSpecFromRequest,
   SOCIAL_PREVIEW_OG_HEIGHT,
   SOCIAL_PREVIEW_OG_WIDTH,
+  SOCIAL_PREVIEW_TEMPLATES,
+  SocialPreviewTemplateId,
   SocialPreviewWatermarkMode,
 } from '../utils/socialShareCard9x16';
 
@@ -105,6 +107,7 @@ interface GeneratedSocialPreviewState {
   paletteName: string;
   swatches: [string, string, string, string, string];
   watermarkLabel: string | null;
+  template: SocialPreviewTemplateId;
 }
 
 export const PngExportSheet: React.FC = () => {
@@ -128,6 +131,8 @@ export const PngExportSheet: React.FC = () => {
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
 
   const [socialPreview, setSocialPreview] = useState<GeneratedSocialPreviewState | null>(null);
+  const [socialTemplate, setSocialTemplate] =
+    useState<SocialPreviewTemplateId>('editorial-collage');
   const [includeWatermark, setIncludeWatermark] = useState<boolean>(true);
   const [watermarkMode, setWatermarkMode] = useState<SocialPreviewWatermarkMode>('wordmark');
   const [isGeneratingSocialPreview, setIsGeneratingSocialPreview] = useState(false);
@@ -443,10 +448,12 @@ export const PngExportSheet: React.FC = () => {
   };
 
   const handleGenerateSocialSharePreview = async (overrides?: {
+    template?: SocialPreviewTemplateId;
     includeWatermark?: boolean;
     watermarkMode?: SocialPreviewWatermarkMode;
   }) => {
     if (!request || isGeneratingSocialPreview) return;
+    const nextTemplate = overrides?.template ?? socialTemplate;
     const nextIncludeWatermark = overrides?.includeWatermark ?? includeWatermark;
     const nextWatermarkMode = overrides?.watermarkMode ?? watermarkMode;
     setIsGeneratingSocialPreview(true);
@@ -457,12 +464,16 @@ export const PngExportSheet: React.FC = () => {
       const rendered = await renderSocialSharePreview1200x630ToPngBlob({
         spec,
         palette: currentPalette,
+        template: nextTemplate,
         includeWatermark: nextIncludeWatermark,
         watermarkMode: nextWatermarkMode,
         userHandle: resolvedUserHandle || null,
       });
+      const templateLabel =
+        SOCIAL_PREVIEW_TEMPLATES.find((t) => t.id === rendered.template)?.label ||
+        rendered.template;
       const filename = sanitizePngFilename(
-        `mimi-${spec.title}-social-preview-1200x630`,
+        `mimi-${spec.title}-${rendered.template}-1200x630`,
         'mimi-social-preview-1200x630'
       );
       const asset = await createPngExportAsset({
@@ -470,8 +481,8 @@ export const PngExportSheet: React.FC = () => {
         filename,
         width: rendered.width,
         height: rendered.height,
-        label: `${spec.title} · Social Share Preview`,
-        subtitle: `${rendered.paletteName} Palette · ${SOCIAL_PREVIEW_OG_WIDTH}×${SOCIAL_PREVIEW_OG_HEIGHT}`,
+        label: `${spec.title} · Social Share Preview (${templateLabel})`,
+        subtitle: `${rendered.paletteName} Palette · ${templateLabel} · ${SOCIAL_PREVIEW_OG_WIDTH}×${SOCIAL_PREVIEW_OG_HEIGHT}`,
         formatTag: rendered.formatTag,
       });
       const objectUrl = typeof URL !== 'undefined' ? URL.createObjectURL(asset.blob) : '';
@@ -483,11 +494,12 @@ export const PngExportSheet: React.FC = () => {
         paletteName: rendered.paletteName,
         swatches: rendered.swatches,
         watermarkLabel: rendered.watermarkLabel,
+        template: rendered.template,
       });
       flashStatus(
         rendered.watermarkLabel
-          ? `Generated ${rendered.width} × ${rendered.height} social share preview (${rendered.paletteName} · ${rendered.watermarkLabel}).`
-          : `Generated ${rendered.width} × ${rendered.height} social share preview (${rendered.paletteName} · no watermark).`
+          ? `Generated ${rendered.width} × ${rendered.height} ${templateLabel} preview (${rendered.paletteName} · ${rendered.watermarkLabel}).`
+          : `Generated ${rendered.width} × ${rendered.height} ${templateLabel} preview (${rendered.paletteName} · no watermark).`
       );
       if (!overrides) {
         setTimeout(() => {
@@ -503,11 +515,26 @@ export const PngExportSheet: React.FC = () => {
     }
   };
 
+  const handleSelectSocialTemplate = (nextTemplate: SocialPreviewTemplateId) => {
+    setSocialTemplate(nextTemplate);
+    if (socialPreview) {
+      void handleGenerateSocialSharePreview({
+        template: nextTemplate,
+        includeWatermark,
+        watermarkMode,
+      });
+    }
+  };
+
   const handleToggleWatermark = () => {
     const next = !includeWatermark;
     setIncludeWatermark(next);
     if (socialPreview) {
-      void handleGenerateSocialSharePreview({ includeWatermark: next, watermarkMode });
+      void handleGenerateSocialSharePreview({
+        template: socialTemplate,
+        includeWatermark: next,
+        watermarkMode,
+      });
     }
   };
 
@@ -517,7 +544,11 @@ export const PngExportSheet: React.FC = () => {
       setIncludeWatermark(true);
     }
     if (socialPreview) {
-      void handleGenerateSocialSharePreview({ includeWatermark: true, watermarkMode: nextMode });
+      void handleGenerateSocialSharePreview({
+        template: socialTemplate,
+        includeWatermark: true,
+        watermarkMode: nextMode,
+      });
     }
   };
 
@@ -563,161 +594,247 @@ export const PngExportSheet: React.FC = () => {
     }
   };
 
-  const renderSocialSharePreviewSection = () => (
-    <div
-      ref={socialPreviewCardRef}
-      data-testid="png-social-preview-section"
-      className="rounded-2xl border border-nous-border bg-nous-panel/75 p-4 space-y-3"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-[#34D399] font-bold">
-            <Sparkles size={11} className="shrink-0" />
-            <span>Open Graph Social Card</span>
-            <span className="text-nous-subtle">·</span>
-            <span className="text-nous-subtle tabular-nums">1200 × 630 px</span>
+  const renderSocialSharePreviewSection = () => {
+    const activeTemplateMeta =
+      SOCIAL_PREVIEW_TEMPLATES.find((t) => t.id === socialTemplate) || SOCIAL_PREVIEW_TEMPLATES[2];
+    const generatedTemplateLabel = socialPreview
+      ? SOCIAL_PREVIEW_TEMPLATES.find((t) => t.id === socialPreview.template)?.label ||
+        socialPreview.template
+      : null;
+
+    return (
+      <div
+        ref={socialPreviewCardRef}
+        data-testid="png-social-preview-section"
+        className="rounded-2xl border border-nous-border bg-nous-panel/75 p-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-[#34D399] font-bold">
+              <Sparkles size={11} className="shrink-0" />
+              <span>Open Graph Social Card</span>
+              <span className="text-nous-subtle">·</span>
+              <span className="text-nous-subtle tabular-nums">1200 × 630 px</span>
+            </div>
+            <p className="font-sans text-[11.5px] text-nous-subtle mt-0.5 leading-snug">
+              Auto-styled with your active{' '}
+              <span className="text-nous-text font-medium">{activePalettePreview.name}</span>{' '}
+              palette, zine title, and generated editorial excerpt.
+            </p>
           </div>
-          <p className="font-sans text-[11.5px] text-nous-subtle mt-0.5 leading-snug">
-            Auto-styled with your active{' '}
-            <span className="text-nous-text font-medium">{activePalettePreview.name}</span> palette,
-            zine title, and generated editorial excerpt.
-          </p>
-        </div>
 
-        <button
-          type="button"
-          data-testid="png-generate-social-preview-btn"
-          disabled={isGeneratingSocialPreview || isGenerating}
-          onClick={() => void handleGenerateSocialSharePreview()}
-          className="px-3.5 py-2 rounded-full border border-nous-border bg-nous-surface hover:border-[#109E6C] text-nous-text font-mono text-[10px] font-bold uppercase tracking-[0.14em] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-        >
-          {isGeneratingSocialPreview ? (
-            <Loader2 size={12} className="animate-spin text-[#109E6C]" />
-          ) : (
-            <Sparkles size={12} className="text-[#109E6C]" />
-          )}
-          <span>
-            {isGeneratingSocialPreview
-              ? 'Generating Preview...'
-              : 'Generate Social Share Preview'}
-          </span>
-          <span
-            aria-hidden="true"
-            className="inline-flex items-center -space-x-1 ml-0.5"
-          >
-            {activePalettePreview.swatches.slice(0, 3).map((hex, i) => (
-              <span
-                key={`${hex}-${i}`}
-                className="w-2.5 h-2.5 rounded-full border border-nous-surface"
-                style={{ backgroundColor: hex }}
-              />
-            ))}
-          </span>
-        </button>
-      </div>
-
-      {/* Optional Include Watermark Toggle + Wordmark / Handle Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-nous-border/70">
-        <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
           <button
             type="button"
-            role="switch"
-            aria-checked={includeWatermark}
-            aria-label="Include Watermark"
-            data-testid="png-social-preview-watermark-toggle"
-            disabled={isGeneratingSocialPreview}
-            onClick={handleToggleWatermark}
-            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 ${
-              includeWatermark
-                ? 'bg-[#109E6C] border-[#0D7A53]'
-                : 'bg-nous-surface border-nous-border'
-            }`}
+            data-testid="png-generate-social-preview-btn"
+            disabled={isGeneratingSocialPreview || isGenerating}
+            onClick={() => void handleGenerateSocialSharePreview()}
+            className="px-3.5 py-2 rounded-full border border-nous-border bg-nous-surface hover:border-[#109E6C] text-nous-text font-mono text-[10px] font-bold uppercase tracking-[0.14em] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
           >
+            {isGeneratingSocialPreview ? (
+              <Loader2 size={12} className="animate-spin text-[#109E6C]" />
+            ) : (
+              <Sparkles size={12} className="text-[#109E6C]" />
+            )}
+            <span>
+              {isGeneratingSocialPreview
+                ? 'Generating Preview...'
+                : 'Generate Social Share Preview'}
+            </span>
             <span
-              className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
-                includeWatermark ? 'translate-x-4' : 'translate-x-0.5'
-              }`}
-            />
+              aria-hidden="true"
+              className="inline-flex items-center -space-x-1 ml-0.5"
+            >
+              {activePalettePreview.swatches.slice(0, 3).map((hex, i) => (
+                <span
+                  key={`${hex}-${i}`}
+                  className="w-2.5 h-2.5 rounded-full border border-nous-surface"
+                  style={{ backgroundColor: hex }}
+                />
+              ))}
+            </span>
           </button>
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-text font-semibold">
-            Include Watermark
-          </span>
-        </label>
+        </div>
 
-        {includeWatermark && (
+        {/* Social Preview Layout Template Selector */}
+        <div className="space-y-1.5 pt-2 border-t border-nous-border/70">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+              Layout Template
+            </span>
+            <span className="font-sans text-[11px] text-nous-subtle">
+              {activeTemplateMeta.description}
+            </span>
+          </div>
           <div
             role="group"
-            aria-label="Watermark style"
-            className="inline-flex items-center gap-1 p-0.5 rounded-lg border border-nous-border bg-nous-surface"
+            aria-label="Social preview layout template"
+            data-testid="png-social-template-selector"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-1.5"
           >
+            {SOCIAL_PREVIEW_TEMPLATES.map((tpl) => {
+              const active = socialTemplate === tpl.id;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  data-testid={`png-social-template-${tpl.id}`}
+                  aria-pressed={active}
+                  disabled={isGeneratingSocialPreview}
+                  onClick={() => handleSelectSocialTemplate(tpl.id)}
+                  className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-2.5 ${
+                    active
+                      ? 'border-[#109E6C] bg-[#109E6C]/12 text-nous-text'
+                      : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text hover:border-nous-text/40'
+                  }`}
+                >
+                  {/* Miniature Layout Blueprint Glyph */}
+                  <span
+                    aria-hidden="true"
+                    className={`w-8 h-5 rounded-[3px] border shrink-0 p-0.5 flex ${
+                      active ? 'border-[#109E6C]/70 bg-nous-surface' : 'border-nous-border bg-nous-panel'
+                    }`}
+                  >
+                    {tpl.id === 'minimalist' ? (
+                      <span className="w-full h-full flex flex-col items-center justify-center gap-0.5">
+                        <span className="w-3 h-[2px] rounded-full bg-current opacity-85" />
+                        <span className="w-5 h-[1.5px] rounded-full bg-current opacity-40" />
+                      </span>
+                    ) : tpl.id === 'bold-typography' ? (
+                      <span className="w-full h-full flex items-stretch gap-0.5">
+                        <span className="flex-1 flex flex-col justify-center gap-0.5">
+                          <span className="w-full h-[3px] rounded-[1px] bg-current opacity-90" />
+                          <span className="w-3/4 h-[2px] rounded-[1px] bg-current opacity-60" />
+                        </span>
+                        <span
+                          className="w-2 rounded-[1px]"
+                          style={{ backgroundColor: activePalettePreview.accent }}
+                        />
+                      </span>
+                    ) : (
+                      <span className="w-full h-full flex items-stretch gap-0.5">
+                        <span className="flex-1 flex flex-col justify-center gap-0.5">
+                          <span className="w-full h-[2px] rounded-[1px] bg-current opacity-80" />
+                          <span className="w-4/5 h-[1.5px] rounded-[1px] bg-current opacity-45" />
+                        </span>
+                        <span className="w-3 rounded-[1px] border border-current/40 bg-current/15" />
+                      </span>
+                    )}
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold tracking-wide truncate">
+                    {tpl.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Optional Include Watermark Toggle + Wordmark / Handle Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-nous-border/70">
+          <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
             <button
               type="button"
-              data-testid="png-watermark-mode-wordmark"
-              aria-pressed={watermarkMode === 'wordmark'}
+              role="switch"
+              aria-checked={includeWatermark}
+              aria-label="Include Watermark"
+              data-testid="png-social-preview-watermark-toggle"
               disabled={isGeneratingSocialPreview}
-              onClick={() => handleSelectWatermarkMode('wordmark')}
-              className={`px-2.5 py-1 rounded-md font-serif italic text-xs transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
-                watermarkMode === 'wordmark'
-                  ? 'bg-[#109E6C] text-white font-semibold'
-                  : 'text-nous-subtle hover:text-nous-text'
+              onClick={handleToggleWatermark}
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 ${
+                includeWatermark
+                  ? 'bg-[#109E6C] border-[#0D7A53]'
+                  : 'bg-nous-surface border-nous-border'
               }`}
             >
-              Mimi::you
+              <span
+                className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                  includeWatermark ? 'translate-x-4' : 'translate-x-0.5'
+                }`}
+              />
             </button>
-            <button
-              type="button"
-              data-testid="png-watermark-mode-handle"
-              aria-pressed={watermarkMode === 'handle'}
-              disabled={isGeneratingSocialPreview || !resolvedUserHandle}
-              title={
-                resolvedUserHandle
-                  ? `Stamp @${resolvedUserHandle} on card`
-                  : 'Sign in or set a handle to use handle watermark'
-              }
-              onClick={() => handleSelectWatermarkMode('handle')}
-              className={`px-2.5 py-1 rounded-md font-mono text-[9.5px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
-                watermarkMode === 'handle'
-                  ? 'bg-[#109E6C] text-white font-semibold'
-                  : 'text-nous-subtle hover:text-nous-text'
-              }`}
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-text font-semibold">
+              Include Watermark
+            </span>
+          </label>
+
+          {includeWatermark && (
+            <div
+              role="group"
+              aria-label="Watermark style"
+              className="inline-flex items-center gap-1 p-0.5 rounded-lg border border-nous-border bg-nous-surface"
             >
-              {resolvedUserHandle ? `@${resolvedUserHandle}` : '@handle'}
-            </button>
+              <button
+                type="button"
+                data-testid="png-watermark-mode-wordmark"
+                aria-pressed={watermarkMode === 'wordmark'}
+                disabled={isGeneratingSocialPreview}
+                onClick={() => handleSelectWatermarkMode('wordmark')}
+                className={`px-2.5 py-1 rounded-md font-serif italic text-xs transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                  watermarkMode === 'wordmark'
+                    ? 'bg-[#109E6C] text-white font-semibold'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                Mimi::you
+              </button>
+              <button
+                type="button"
+                data-testid="png-watermark-mode-handle"
+                aria-pressed={watermarkMode === 'handle'}
+                disabled={isGeneratingSocialPreview || !resolvedUserHandle}
+                title={
+                  resolvedUserHandle
+                    ? `Stamp @${resolvedUserHandle} on card`
+                    : 'Sign in or set a handle to use handle watermark'
+                }
+                onClick={() => handleSelectWatermarkMode('handle')}
+                className={`px-2.5 py-1 rounded-md font-mono text-[9.5px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
+                  watermarkMode === 'handle'
+                    ? 'bg-[#109E6C] text-white font-semibold'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                {resolvedUserHandle ? `@${resolvedUserHandle}` : '@handle'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {socialPreviewError && (
+          <div
+            role="alert"
+            className="px-3 py-2 rounded-xl border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 font-mono text-[10px] flex items-center gap-2"
+          >
+            <AlertCircle size={12} className="shrink-0" />
+            <span>{socialPreviewError}</span>
           </div>
         )}
-      </div>
 
-      {socialPreviewError && (
-        <div
-          role="alert"
-          className="px-3 py-2 rounded-xl border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 font-mono text-[10px] flex items-center gap-2"
-        >
-          <AlertCircle size={12} className="shrink-0" />
-          <span>{socialPreviewError}</span>
-        </div>
-      )}
+        {socialPreview && (
+          <div
+            data-testid="png-social-preview-card"
+            className="space-y-3 pt-1"
+          >
+            <div className="w-full rounded-xl overflow-hidden border border-nous-border bg-[#EAE5DC]/40 dark:bg-black/30 p-2">
+              <img
+                data-testid="png-social-preview-img"
+                src={socialPreview.url}
+                alt={`${socialPreview.title} — 1200×630 Social Share Preview`}
+                className="w-full aspect-[1200/630] object-contain rounded-lg shadow-sm border border-nous-border/70"
+              />
+            </div>
 
-      {socialPreview && (
-        <div
-          data-testid="png-social-preview-card"
-          className="space-y-3 pt-1"
-        >
-          <div className="w-full rounded-xl overflow-hidden border border-nous-border bg-[#EAE5DC]/40 dark:bg-black/30 p-2">
-            <img
-              data-testid="png-social-preview-img"
-              src={socialPreview.url}
-              alt={`${socialPreview.title} — 1200×630 Social Share Preview`}
-              className="w-full aspect-[1200/630] object-contain rounded-lg shadow-sm border border-nous-border/70"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[9.5px] text-nous-subtle tabular-nums">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[#0D7A53] dark:text-[#34D399] font-bold uppercase tracking-wider">
-                PNG · 1200 × 630 px
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{formatByteSize(socialPreview.asset.byteSize)}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[9.5px] text-nous-subtle tabular-nums">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[#0D7A53] dark:text-[#34D399] font-bold uppercase tracking-wider">
+                  PNG · 1200 × 630 px
+                </span>
+                <span aria-hidden="true">·</span>
+                <span data-testid="png-social-preview-template-status">
+                  {generatedTemplateLabel}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{formatByteSize(socialPreview.asset.byteSize)}</span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1.5">
                 <span>{socialPreview.paletteName}</span>
@@ -804,7 +921,8 @@ export const PngExportSheet: React.FC = () => {
         </div>
       )}
     </div>
-  );
+    );
+  };
 
   const renderLayoutControls = (compactMode: boolean) => (
     <div
