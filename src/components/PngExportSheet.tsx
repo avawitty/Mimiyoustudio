@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -15,11 +15,15 @@ import {
   RefreshCw,
   Share2,
   Smartphone,
+  Sparkles,
   X,
 } from 'lucide-react';
+import { useOptionalTheme } from '../contexts/ThemeContext';
+import { useOptionalUser } from '../contexts/UserContext';
 import {
   closePngExportSheet,
   copyPngAssetToClipboard,
+  createPngExportAsset,
   detectPwaDistributionCapabilities,
   ExportFormatMode,
   ExportOrientation,
@@ -28,12 +32,22 @@ import {
   ExportVisualTheme,
   formatByteSize,
   PngDistributionRequest,
+  PngExportAsset,
   resolveExportDimensions,
+  sanitizePngFilename,
   sharePngAssetsViaWebShare,
   subscribePngExportSheet,
   triggerPngBlobDownload,
   updateActivePngExportRequest,
 } from '../utils/pngExportEngine';
+import {
+  renderSocialSharePreview1200x630ToPngBlob,
+  resolveSocialPreviewPaletteColors,
+  resolveSocialPreviewSpecFromRequest,
+  SOCIAL_PREVIEW_OG_HEIGHT,
+  SOCIAL_PREVIEW_OG_WIDTH,
+  SocialPreviewWatermarkMode,
+} from '../utils/socialShareCard9x16';
 
 const SOCIAL_ASPECT_OPTIONS: Array<{
   id: ExportSocialAspect;
@@ -83,7 +97,21 @@ const VISUAL_THEME_OPTIONS: Array<{
   },
 ];
 
+interface GeneratedSocialPreviewState {
+  asset: PngExportAsset;
+  url: string;
+  title: string;
+  excerpt: string;
+  paletteName: string;
+  swatches: [string, string, string, string, string];
+  watermarkLabel: string | null;
+}
+
 export const PngExportSheet: React.FC = () => {
+  const themeCtx = useOptionalTheme();
+  const currentPalette = themeCtx?.currentPalette;
+  const userCtx = useOptionalUser();
+
   const [request, setRequest] = useState<PngDistributionRequest | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedPaperSize, setSelectedPaperSize] = useState<ExportPaperSize>('a4');
@@ -99,10 +127,39 @@ export const PngExportSheet: React.FC = () => {
   const [isSharing, setIsSharing] = useState(false);
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
 
+  const [socialPreview, setSocialPreview] = useState<GeneratedSocialPreviewState | null>(null);
+  const [includeWatermark, setIncludeWatermark] = useState<boolean>(true);
+  const [watermarkMode, setWatermarkMode] = useState<SocialPreviewWatermarkMode>('wordmark');
+  const [isGeneratingSocialPreview, setIsGeneratingSocialPreview] = useState(false);
+  const [socialPreviewError, setSocialPreviewError] = useState<string | null>(null);
+  const [copiedSocialPreview, setCopiedSocialPreview] = useState(false);
+  const [isSharingSocialPreview, setIsSharingSocialPreview] = useState(false);
+
+  const lastRequestIdRef = useRef<string | null>(null);
+  const socialPreviewCardRef = useRef<HTMLDivElement | null>(null);
+
   const caps = useMemo(() => detectPwaDistributionCapabilities(), []);
+  const activePalettePreview = useMemo(
+    () => resolveSocialPreviewPaletteColors(currentPalette),
+    [currentPalette]
+  );
+
+  const resolvedUserHandle = useMemo(() => {
+    const profileHandle = String(userCtx?.profile?.handle || '')
+      .trim()
+      .replace(/^@+/, '');
+    if (profileHandle) return profileHandle;
+    const creatorLine = String(request?.socialPreviewContext?.creatorLine || '');
+    const match = creatorLine.match(/@([a-zA-Z0-9_.-]{2,32})/);
+    return match ? match[1].toLowerCase() : '';
+  }, [userCtx?.profile?.handle, request?.socialPreviewContext?.creatorLine]);
 
   useEffect(() => {
     return subscribePngExportSheet((next) => {
+      const nextId = next?.id ?? null;
+      const isNewRequest = nextId !== lastRequestIdRef.current;
+      lastRequestIdRef.current = nextId;
+
       setRequest(next);
       setActiveIndex(0);
       setStatusMessage(null);
@@ -111,6 +168,14 @@ export const PngExportSheet: React.FC = () => {
       setCopiedCaption(false);
       setIsGenerating(false);
       setCaptionDraft(next?.captionText || '');
+
+      if (isNewRequest) {
+        setSocialPreview(null);
+        setSocialPreviewError(null);
+        setCopiedSocialPreview(false);
+        setIsGeneratingSocialPreview(false);
+      }
+
       if (next?.layoutConfig) {
         setSelectedPaperSize(next.layoutConfig.paperSize || 'a4');
         setSelectedOrientation(next.layoutConfig.orientation || 'portrait');
@@ -150,6 +215,20 @@ export const PngExportSheet: React.FC = () => {
       });
     };
   }, [previewUrls]);
+
+  // Revoke social share preview object URL cleanly when replaced or unmounted
+  useEffect(() => {
+    const urlToRevoke = socialPreview?.url;
+    return () => {
+      if (urlToRevoke) {
+        try {
+          URL.revokeObjectURL(urlToRevoke);
+        } catch {
+          // Ignore revoke failures
+        }
+      }
+    };
+  }, [socialPreview?.url]);
 
   // Keyboard navigation: Escape closes sheet, Left/Right steps carousel slides
   useEffect(() => {
@@ -362,6 +441,370 @@ export const PngExportSheet: React.FC = () => {
       flashStatus('Select the caption text to copy manually.');
     }
   };
+
+  const handleGenerateSocialSharePreview = async (overrides?: {
+    includeWatermark?: boolean;
+    watermarkMode?: SocialPreviewWatermarkMode;
+  }) => {
+    if (!request || isGeneratingSocialPreview) return;
+    const nextIncludeWatermark = overrides?.includeWatermark ?? includeWatermark;
+    const nextWatermarkMode = overrides?.watermarkMode ?? watermarkMode;
+    setIsGeneratingSocialPreview(true);
+    setSocialPreviewError(null);
+    setCopiedSocialPreview(false);
+    try {
+      const spec = resolveSocialPreviewSpecFromRequest(request, captionDraft);
+      const rendered = await renderSocialSharePreview1200x630ToPngBlob({
+        spec,
+        palette: currentPalette,
+        includeWatermark: nextIncludeWatermark,
+        watermarkMode: nextWatermarkMode,
+        userHandle: resolvedUserHandle || null,
+      });
+      const filename = sanitizePngFilename(
+        `mimi-${spec.title}-social-preview-1200x630`,
+        'mimi-social-preview-1200x630'
+      );
+      const asset = await createPngExportAsset({
+        blob: rendered.blob,
+        filename,
+        width: rendered.width,
+        height: rendered.height,
+        label: `${spec.title} · Social Share Preview`,
+        subtitle: `${rendered.paletteName} Palette · ${SOCIAL_PREVIEW_OG_WIDTH}×${SOCIAL_PREVIEW_OG_HEIGHT}`,
+        formatTag: rendered.formatTag,
+      });
+      const objectUrl = typeof URL !== 'undefined' ? URL.createObjectURL(asset.blob) : '';
+      setSocialPreview({
+        asset,
+        url: objectUrl,
+        title: spec.title,
+        excerpt: spec.excerpt,
+        paletteName: rendered.paletteName,
+        swatches: rendered.swatches,
+        watermarkLabel: rendered.watermarkLabel,
+      });
+      flashStatus(
+        rendered.watermarkLabel
+          ? `Generated ${rendered.width} × ${rendered.height} social share preview (${rendered.paletteName} · ${rendered.watermarkLabel}).`
+          : `Generated ${rendered.width} × ${rendered.height} social share preview (${rendered.paletteName} · no watermark).`
+      );
+      if (!overrides) {
+        setTimeout(() => {
+          socialPreviewCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }, 60);
+      }
+    } catch (err) {
+      setSocialPreviewError(
+        err instanceof Error ? err.message : 'Unable to render 1200×630 social share preview.'
+      );
+    } finally {
+      setIsGeneratingSocialPreview(false);
+    }
+  };
+
+  const handleToggleWatermark = () => {
+    const next = !includeWatermark;
+    setIncludeWatermark(next);
+    if (socialPreview) {
+      void handleGenerateSocialSharePreview({ includeWatermark: next, watermarkMode });
+    }
+  };
+
+  const handleSelectWatermarkMode = (nextMode: SocialPreviewWatermarkMode) => {
+    setWatermarkMode(nextMode);
+    if (!includeWatermark) {
+      setIncludeWatermark(true);
+    }
+    if (socialPreview) {
+      void handleGenerateSocialSharePreview({ includeWatermark: true, watermarkMode: nextMode });
+    }
+  };
+
+  const handleDownloadSocialPreview = () => {
+    if (!socialPreview) return;
+    const ok = triggerPngBlobDownload(socialPreview.asset.blob, socialPreview.asset.filename);
+    flashStatus(
+      ok
+        ? `Saved ${socialPreview.asset.filename} (${formatByteSize(socialPreview.asset.byteSize)}).`
+        : 'Long-press the social preview image above to save it directly.'
+    );
+  };
+
+  const handleCopySocialPreview = async () => {
+    if (!socialPreview) return;
+    const res = await copyPngAssetToClipboard(socialPreview.asset);
+    if (res.ok) {
+      setCopiedSocialPreview(true);
+      flashStatus(`Copied ${socialPreview.asset.filename} to clipboard as PNG.`);
+      setTimeout(() => setCopiedSocialPreview(false), 2200);
+    } else {
+      flashStatus(res.reason || 'Clipboard copy unavailable — use Download PNG.');
+    }
+  };
+
+  const handleShareSocialPreview = async () => {
+    if (!socialPreview || isSharingSocialPreview) return;
+    setIsSharingSocialPreview(true);
+    try {
+      const result = await sharePngAssetsViaWebShare([socialPreview.asset], {
+        title: socialPreview.title,
+        text: `${socialPreview.title} — ${socialPreview.excerpt}`,
+      });
+      if (result.ok) {
+        flashStatus(`Shared ${socialPreview.asset.filename}.`);
+      } else if (!result.cancelled) {
+        flashStatus(
+          result.reason || 'Native sharing unavailable — use Download PNG or Copy PNG.'
+        );
+      }
+    } finally {
+      setIsSharingSocialPreview(false);
+    }
+  };
+
+  const renderSocialSharePreviewSection = () => (
+    <div
+      ref={socialPreviewCardRef}
+      data-testid="png-social-preview-section"
+      className="rounded-2xl border border-nous-border bg-nous-panel/75 p-4 space-y-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-[#34D399] font-bold">
+            <Sparkles size={11} className="shrink-0" />
+            <span>Open Graph Social Card</span>
+            <span className="text-nous-subtle">·</span>
+            <span className="text-nous-subtle tabular-nums">1200 × 630 px</span>
+          </div>
+          <p className="font-sans text-[11.5px] text-nous-subtle mt-0.5 leading-snug">
+            Auto-styled with your active{' '}
+            <span className="text-nous-text font-medium">{activePalettePreview.name}</span> palette,
+            zine title, and generated editorial excerpt.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          data-testid="png-generate-social-preview-btn"
+          disabled={isGeneratingSocialPreview || isGenerating}
+          onClick={() => void handleGenerateSocialSharePreview()}
+          className="px-3.5 py-2 rounded-full border border-nous-border bg-nous-surface hover:border-[#109E6C] text-nous-text font-mono text-[10px] font-bold uppercase tracking-[0.14em] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+        >
+          {isGeneratingSocialPreview ? (
+            <Loader2 size={12} className="animate-spin text-[#109E6C]" />
+          ) : (
+            <Sparkles size={12} className="text-[#109E6C]" />
+          )}
+          <span>
+            {isGeneratingSocialPreview
+              ? 'Generating Preview...'
+              : 'Generate Social Share Preview'}
+          </span>
+          <span
+            aria-hidden="true"
+            className="inline-flex items-center -space-x-1 ml-0.5"
+          >
+            {activePalettePreview.swatches.slice(0, 3).map((hex, i) => (
+              <span
+                key={`${hex}-${i}`}
+                className="w-2.5 h-2.5 rounded-full border border-nous-surface"
+                style={{ backgroundColor: hex }}
+              />
+            ))}
+          </span>
+        </button>
+      </div>
+
+      {/* Optional Include Watermark Toggle + Wordmark / Handle Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-nous-border/70">
+        <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={includeWatermark}
+            aria-label="Include Watermark"
+            data-testid="png-social-preview-watermark-toggle"
+            disabled={isGeneratingSocialPreview}
+            onClick={handleToggleWatermark}
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 ${
+              includeWatermark
+                ? 'bg-[#109E6C] border-[#0D7A53]'
+                : 'bg-nous-surface border-nous-border'
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                includeWatermark ? 'translate-x-4' : 'translate-x-0.5'
+              }`}
+            />
+          </button>
+          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-text font-semibold">
+            Include Watermark
+          </span>
+        </label>
+
+        {includeWatermark && (
+          <div
+            role="group"
+            aria-label="Watermark style"
+            className="inline-flex items-center gap-1 p-0.5 rounded-lg border border-nous-border bg-nous-surface"
+          >
+            <button
+              type="button"
+              data-testid="png-watermark-mode-wordmark"
+              aria-pressed={watermarkMode === 'wordmark'}
+              disabled={isGeneratingSocialPreview}
+              onClick={() => handleSelectWatermarkMode('wordmark')}
+              className={`px-2.5 py-1 rounded-md font-serif italic text-xs transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                watermarkMode === 'wordmark'
+                  ? 'bg-[#109E6C] text-white font-semibold'
+                  : 'text-nous-subtle hover:text-nous-text'
+              }`}
+            >
+              Mimi::you
+            </button>
+            <button
+              type="button"
+              data-testid="png-watermark-mode-handle"
+              aria-pressed={watermarkMode === 'handle'}
+              disabled={isGeneratingSocialPreview || !resolvedUserHandle}
+              title={
+                resolvedUserHandle
+                  ? `Stamp @${resolvedUserHandle} on card`
+                  : 'Sign in or set a handle to use handle watermark'
+              }
+              onClick={() => handleSelectWatermarkMode('handle')}
+              className={`px-2.5 py-1 rounded-md font-mono text-[9.5px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
+                watermarkMode === 'handle'
+                  ? 'bg-[#109E6C] text-white font-semibold'
+                  : 'text-nous-subtle hover:text-nous-text'
+              }`}
+            >
+              {resolvedUserHandle ? `@${resolvedUserHandle}` : '@handle'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {socialPreviewError && (
+        <div
+          role="alert"
+          className="px-3 py-2 rounded-xl border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 font-mono text-[10px] flex items-center gap-2"
+        >
+          <AlertCircle size={12} className="shrink-0" />
+          <span>{socialPreviewError}</span>
+        </div>
+      )}
+
+      {socialPreview && (
+        <div
+          data-testid="png-social-preview-card"
+          className="space-y-3 pt-1"
+        >
+          <div className="w-full rounded-xl overflow-hidden border border-nous-border bg-[#EAE5DC]/40 dark:bg-black/30 p-2">
+            <img
+              data-testid="png-social-preview-img"
+              src={socialPreview.url}
+              alt={`${socialPreview.title} — 1200×630 Social Share Preview`}
+              className="w-full aspect-[1200/630] object-contain rounded-lg shadow-sm border border-nous-border/70"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[9.5px] text-nous-subtle tabular-nums">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[#0D7A53] dark:text-[#34D399] font-bold uppercase tracking-wider">
+                PNG · 1200 × 630 px
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{formatByteSize(socialPreview.asset.byteSize)}</span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span>{socialPreview.paletteName}</span>
+                <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                  {socialPreview.swatches.map((hex, i) => (
+                    <span
+                      key={`${hex}-${i}`}
+                      className="w-2.5 h-2.5 rounded-xs border border-nous-border"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span data-testid="png-social-preview-watermark-status">
+                {socialPreview.watermarkLabel
+                  ? `Watermark: ${socialPreview.watermarkLabel}`
+                  : 'No watermark'}
+              </span>
+            </div>
+            <span className="truncate max-w-full opacity-80" title={socialPreview.asset.filename}>
+              {socialPreview.asset.filename}
+            </span>
+          </div>
+
+          <p
+            data-testid="png-social-preview-excerpt"
+            className="px-3 py-2 rounded-xl bg-nous-surface border border-nous-border/70 font-serif text-xs text-nous-subtle leading-relaxed"
+          >
+            “{socialPreview.excerpt}”
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="png-social-preview-download-btn"
+              onClick={handleDownloadSocialPreview}
+              className="px-3.5 py-2 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-mono text-[9.5px] font-bold uppercase tracking-[0.15em] inline-flex items-center gap-1.5 transition-opacity cursor-pointer whitespace-nowrap"
+            >
+              <Download size={12} />
+              <span>Download 1200×630 PNG</span>
+            </button>
+
+            {caps.canCopyPng && (
+              <button
+                type="button"
+                data-testid="png-social-preview-copy-btn"
+                onClick={() => void handleCopySocialPreview()}
+                className="px-3.5 py-2 rounded-full border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[9.5px] font-bold uppercase tracking-[0.15em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {copiedSocialPreview ? (
+                  <Check size={12} className="text-[#109E6C]" />
+                ) : (
+                  <Copy size={12} />
+                )}
+                <span>{copiedSocialPreview ? 'Copied PNG' : 'Copy PNG'}</span>
+              </button>
+            )}
+
+            {caps.canShareFiles && (
+              <button
+                type="button"
+                data-testid="png-social-preview-share-btn"
+                disabled={isSharingSocialPreview}
+                onClick={() => void handleShareSocialPreview()}
+                className="px-3.5 py-2 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[9.5px] font-bold uppercase tracking-[0.15em] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <Share2 size={12} />
+                <span>{isSharingSocialPreview ? 'Sharing...' : 'Share Card'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="png-social-preview-refresh-btn"
+              disabled={isGeneratingSocialPreview}
+              onClick={() => void handleGenerateSocialSharePreview()}
+              className="px-3 py-2 rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw size={11} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   const renderLayoutControls = (compactMode: boolean) => (
     <div
@@ -830,6 +1273,18 @@ export const PngExportSheet: React.FC = () => {
                   </>
                 )}
               </button>
+
+              {statusMessage && (
+                <div
+                  data-testid="png-export-status"
+                  className="px-3.5 py-2.5 rounded-xl border border-[#109E6C]/40 bg-[#109E6C]/10 text-[#0D7A53] dark:text-[#34D399] font-mono text-[10px] tracking-wide flex items-center gap-2"
+                >
+                  <Check size={13} className="shrink-0" />
+                  <span>{statusMessage}</span>
+                </div>
+              )}
+
+              {renderSocialSharePreviewSection()}
             </>
           ) : (
             /* GENERATED PNG PREVIEW & DISTRIBUTION STAGE */
@@ -1089,6 +1544,8 @@ export const PngExportSheet: React.FC = () => {
                     </button>
                   )}
                 </div>
+
+                {renderSocialSharePreviewSection()}
 
                 {/* Standalone PWA / iOS Save Note */}
                 {(caps.isStandalonePwa || caps.isIOS || caps.isMobileOrTouch) && (

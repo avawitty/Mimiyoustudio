@@ -146,12 +146,24 @@ export interface PngExportAsset {
   formatTag?: string;
 }
 
+export interface SocialSharePreviewContext {
+  zineTitle: string;
+  excerpt?: string;
+  subtitle?: string;
+  eyebrow?: string;
+  creatorLine?: string;
+  provenanceLine?: string;
+  canonicalUrl?: string;
+  coverImageUrl?: string | null;
+}
+
 export interface PngDistributionRequest {
   id: string;
   title: string;
   subtitle?: string;
   shareText?: string;
   captionText?: string;
+  socialPreviewContext?: SocialSharePreviewContext;
   assets: PngExportAsset[];
   formatMode?: ExportFormatMode;
   layoutConfig?: ExportLayoutConfig;
@@ -875,6 +887,7 @@ export function openPngExportConfigurator(params: {
   subtitle?: string;
   shareText?: string;
   captionText?: string;
+  socialPreviewContext?: SocialSharePreviewContext;
   formatMode?: ExportFormatMode;
   initialPaperSize?: ExportPaperSize;
   initialOrientation?: ExportOrientation;
@@ -907,6 +920,7 @@ export function openPngExportConfigurator(params: {
     subtitle: params.subtitle,
     shareText: params.shareText,
     captionText: params.captionText,
+    socialPreviewContext: params.socialPreviewContext,
     assets: [],
     formatMode,
     layoutConfig: {
@@ -950,6 +964,7 @@ export async function distributePngAssets(
     subtitle?: string;
     shareText?: string;
     captionText?: string;
+    socialPreviewContext?: SocialSharePreviewContext;
     preferSheet?: boolean;
     autoDownloadDesktop?: boolean;
   }
@@ -972,6 +987,7 @@ export async function distributePngAssets(
     subtitle: options.subtitle,
     shareText: options.shareText,
     captionText: options.captionText,
+    socialPreviewContext: options.socialPreviewContext,
     assets,
     createdAt: Date.now(),
   };

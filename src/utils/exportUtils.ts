@@ -705,9 +705,20 @@ export async function exportSinglePlatePng(params: {
       ? params.format
       : '4:5');
 
+  const zineShareSpec = buildZineSocialShareSpec(params.zine, params.manifest);
+  const socialPreviewContext = {
+    zineTitle: zineShareSpec.title,
+    excerpt: zineShareSpec.excerpt || plate.bodyCopy || params.manifest.description,
+    subtitle: zineShareSpec.subtitle,
+    eyebrow: zineShareSpec.eyebrow,
+    creatorLine: zineShareSpec.creatorLine,
+    provenanceLine: zineShareSpec.provenanceLine,
+    canonicalUrl: zineShareSpec.canonicalUrl,
+    coverImageUrl: zineShareSpec.imageUrl || plate.imageUrl || null,
+  };
   const captionText = buildSocialPostCaption(
     {
-      ...buildZineSocialShareSpec(params.zine, params.manifest),
+      ...zineShareSpec,
       eyebrow: `PLATE ${numStr} OF ${String(plates.length).padStart(2, '0')}`,
       title: plate.headline || params.manifest.title,
       excerpt: plate.bodyCopy || params.manifest.description,
@@ -764,6 +775,7 @@ export async function exportSinglePlatePng(params: {
         : 'Choose paper size, orientation, and editorial surface before rendering PNG.',
       shareText: `${params.manifest.title} · Plate ${numStr} (${plate.headline || 'Archival Folio'})`,
       captionText,
+      socialPreviewContext,
       formatMode: isSocialFormat ? defaultAspect : 'plate-a4',
       initialPaperSize: params.paperSize || 'a4',
       initialOrientation: params.orientation || 'portrait',
@@ -796,6 +808,7 @@ export async function exportSinglePlatePng(params: {
     subtitle: `${dims.pageSizeLabel} (${dims.width}×${dims.height} PNG)`,
     shareText: `${params.manifest.title} · Plate ${numStr} (${plate.headline || 'Archival Folio'})`,
     captionText,
+    socialPreviewContext,
     preferSheet: params.preferSheet,
   });
   return outcome.ok;
@@ -824,10 +837,22 @@ export async function exportAllPlatesPngs(params: {
       ? params.format
       : '4:5');
 
-  const captionText = buildSocialPostCaption(
-    buildZineSocialShareSpec(params.zine, params.manifest),
-    { includeUrl: true, includeTags: true, slideCount: plates.length }
-  );
+  const zineShareSpec = buildZineSocialShareSpec(params.zine, params.manifest);
+  const socialPreviewContext = {
+    zineTitle: zineShareSpec.title,
+    excerpt: zineShareSpec.excerpt || params.manifest.description,
+    subtitle: zineShareSpec.subtitle,
+    eyebrow: zineShareSpec.eyebrow,
+    creatorLine: zineShareSpec.creatorLine,
+    provenanceLine: zineShareSpec.provenanceLine,
+    canonicalUrl: zineShareSpec.canonicalUrl,
+    coverImageUrl: zineShareSpec.imageUrl || plates[0]?.imageUrl || null,
+  };
+  const captionText = buildSocialPostCaption(zineShareSpec, {
+    includeUrl: true,
+    includeTags: true,
+    slideCount: plates.length,
+  });
 
   const buildAssetsForLayout = async (layout: {
     paperSize: ExportPaperSize;
@@ -886,6 +911,7 @@ export async function exportAllPlatesPngs(params: {
         : `Choose paper size, orientation, and editorial theme before generating ${plates.length} PNGs.`,
       shareText: `${params.manifest.title} — ${plates.length} Archival PNG Plates`,
       captionText,
+      socialPreviewContext,
       formatMode: isSocialFormat ? defaultAspect : 'plate-a4',
       initialPaperSize: params.paperSize || 'a4',
       initialOrientation: params.orientation || 'portrait',
@@ -919,6 +945,7 @@ export async function exportAllPlatesPngs(params: {
     subtitle: `Complete ${dims.pageSizeLabel} Pack (${assets.length} × ${dims.width}×${dims.height} PNG)`,
     shareText: `${params.manifest.title} — ${assets.length} Archival PNG Plates`,
     captionText,
+    socialPreviewContext,
     preferSheet: params.preferSheet ?? true,
   });
   return outcome.count;

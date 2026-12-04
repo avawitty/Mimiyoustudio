@@ -4,6 +4,7 @@ import {
   ThemeContextType,
   ThemeProvider,
   toLegacyPalette,
+  useOptionalTheme,
   useTheme,
 } from "../design-system/theme/ThemeProvider";
 
@@ -23,5 +24,5 @@ export const PALETTES: Palette[] = ALL_PALETTES.map((definition) =>
   )
 );
 
-export { ThemeProvider, useTheme };
+export { ThemeProvider, useOptionalTheme, useTheme };
 export type { ThemeContextType };

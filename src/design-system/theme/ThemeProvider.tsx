@@ -398,3 +398,7 @@ export const useTheme = () => {
   }
   return context;
 };
+
+export const useOptionalTheme = (): ThemeContextType | undefined => {
+  return useContext(ThemeContext);
+};

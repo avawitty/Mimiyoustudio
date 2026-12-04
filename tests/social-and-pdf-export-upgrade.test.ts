@@ -1,9 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveExportDimensions } from '../src/utils/pngExportEngine';
+import {
+  closePngExportSheet,
+  getLastPngDistributionRequest,
+  resolveExportDimensions,
+} from '../src/utils/pngExportEngine';
 import {
   buildSocialPostCaption,
   buildZineSocialCarouselSpecs,
+  buildZineSocialShareSpec,
+  extractCleanZineTitleForPreview,
+  generateSocialPreviewExcerpt,
+  openSocialShareCard9x16,
+  resolveSocialPreviewPaletteColors,
+  resolveSocialPreviewSpecFromRequest,
+  resolveSocialPreviewWatermarkLabel,
+  SOCIAL_PREVIEW_OG_HEIGHT,
+  SOCIAL_PREVIEW_OG_WIDTH,
 } from '../src/utils/socialShareCard9x16';
 import { compilePageImagesToPdfBlob, isValidPdfSignature } from '../src/utils/pdfExportEngine';
 import { buildA4ArchivalMonographHtml } from '../src/utils/exportRenderer';
@@ -188,4 +201,107 @@ test('buildA4ArchivalMonographHtml loads Source Serif 4 for readable body copy',
   assert.match(html, /Source\+Serif\+4/);
   assert.match(html, /'Source Serif 4', Georgia, serif/);
   assert.match(html, /@page \{\s*size: A4 portrait;\s*margin: 18mm;\s*\}/);
+});
+
+test('1200x630 social share preview resolves clean zine title, generated excerpt, and active palette colors', () => {
+  assert.equal(SOCIAL_PREVIEW_OG_WIDTH, 1200);
+  assert.equal(SOCIAL_PREVIEW_OG_HEIGHT, 630);
+
+  // Title cleanup strips export suffixes when socialPreviewContext is absent
+  assert.equal(
+    extractCleanZineTitleForPreview('Travertine & Nocturne Monograph — Plate 01'),
+    'Travertine & Nocturne Monograph'
+  );
+  assert.equal(
+    extractCleanZineTitleForPreview('Travertine & Nocturne Monograph — Social Carousel (4 Slides)'),
+    'Travertine & Nocturne Monograph'
+  );
+
+  // Excerpt generation prefers explicit excerpt, falls back to caption body, then synthesizes gracefully
+  const explicitExcerpt = generateSocialPreviewExcerpt({
+    title: SAMPLE_ZINE.title,
+    explicitExcerpt: SAMPLE_ZINE.content.expanded_reflection,
+  });
+  assert.match(explicitExcerpt, /Architectural restraint rewards slow inspection/i);
+
+  const fallbackExcerpt = generateSocialPreviewExcerpt({
+    title: 'Silent Concrete Study',
+    subtitle: 'Autumn 2026',
+  });
+  assert.match(fallbackExcerpt, /Silent Concrete Study/);
+  assert.ok(fallbackExcerpt.length >= 40);
+
+  // Palette color resolution preserves dark/light palette swatches and enforces readable contrast
+  const darkPalette = resolveSocialPreviewPaletteColors({
+    id: 'tabloid-blood',
+    name: 'Tabloid Blood',
+    base: '#120C0D',
+    surface: '#1C1315',
+    text: '#F7F1EB',
+    subtle: '#B9A4A8',
+    accent: '#D92638',
+    border: '#3A2328',
+    isDark: true,
+    swatches: ['#120C0D', '#1C1315', '#D92638', '#F7F1EB', '#7A1C26'],
+  });
+  assert.equal(darkPalette.name, 'Tabloid Blood');
+  assert.equal(darkPalette.isDark, true);
+  assert.equal(darkPalette.accent, '#D92638');
+  assert.equal(darkPalette.swatches.length, 5);
+  assert.equal(darkPalette.swatches[2], '#D92638');
+
+  // openSocialShareCard9x16 populates socialPreviewContext on the active PngExportSheet request
+  const zineSpec = buildZineSocialShareSpec(SAMPLE_ZINE, SAMPLE_MANIFEST);
+  openSocialShareCard9x16(zineSpec);
+  const req = getLastPngDistributionRequest();
+  assert.ok(req);
+  assert.equal(req.socialPreviewContext?.zineTitle, SAMPLE_ZINE.title);
+  const resolvedPreview = resolveSocialPreviewSpecFromRequest(req);
+  assert.equal(resolvedPreview.title, SAMPLE_ZINE.title);
+  assert.match(resolvedPreview.excerpt, /Architectural restraint/i);
+  assert.equal(resolvedPreview.canonicalUrl, 'mimi.you/z/travertine-nocturne');
+  closePngExportSheet();
+});
+
+test('resolveSocialPreviewWatermarkLabel handles toggle off, Mimi::you wordmark, user handle, and empty handle fallback', () => {
+  assert.equal(
+    resolveSocialPreviewWatermarkLabel({ includeWatermark: false, watermarkMode: 'wordmark' }),
+    null
+  );
+  assert.equal(
+    resolveSocialPreviewWatermarkLabel({
+      includeWatermark: false,
+      watermarkMode: 'handle',
+      userHandle: 'elena_archive',
+    }),
+    null
+  );
+  assert.equal(
+    resolveSocialPreviewWatermarkLabel({ includeWatermark: true, watermarkMode: 'wordmark' }),
+    'Mimi::you'
+  );
+  assert.equal(
+    resolveSocialPreviewWatermarkLabel({
+      includeWatermark: true,
+      watermarkMode: 'handle',
+      userHandle: '@elena_archive',
+    }),
+    '@elena_archive'
+  );
+  assert.equal(
+    resolveSocialPreviewWatermarkLabel({
+      includeWatermark: true,
+      watermarkMode: 'handle',
+      userHandle: 'elena_archive',
+    }),
+    '@elena_archive'
+  );
+  assert.equal(
+    resolveSocialPreviewWatermarkLabel({
+      includeWatermark: true,
+      watermarkMode: 'handle',
+      userHandle: '   ',
+    }),
+    'Mimi::you'
+  );
 });
