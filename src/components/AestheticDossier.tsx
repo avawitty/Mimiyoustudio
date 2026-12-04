@@ -55,11 +55,7 @@ import {
   removeLexiconRecordInStore,
   updateLexiconRecordInStore,
 } from '../utils/unratifiedLexicon';
-import {
-  getTierDisplayMeta,
-  isFounderCuratorEmail,
-  resolveEffectivePlanTier,
-} from '../utils/founderAndTierDiscernment';
+import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
 import { DossierBentoDashboard } from './DossierBentoDashboard';
 import { DossierJsonLdModal } from './DossierJsonLdModal';
 import { DialecticEvolutionChart } from './DialecticEvolutionChart';
@@ -109,7 +105,7 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
   onOpenTailor,
   onOpenPocket,
 }) => {
-  const { user, profile, updateProfile } = useUser();
+  const { user, profile, updateProfile, activeTier, isPrivilegedCurator } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
 
   // Active working dossier reconciled with live account data
@@ -260,19 +256,11 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
   const [newLineageEra, setNewLineageEra] = useState('');
   const [newLineageWhy, setNewLineageWhy] = useState('');
 
-  // Resolve accurate user tier discernment (Swan 🦢 Founder / Patron vs Ghost 👻 Entry)
+  // Resolve accurate user tier discernment from server-verified commerce state
   const isSignedInCloudAccount = Boolean(user && !user.isAnonymous && !uid.startsWith('ghost_'));
-  const isFounderAccount = Boolean(
-    isSignedInCloudAccount && isFounderCuratorEmail(user?.email, user?.emailVerified)
-  );
-  const effectiveActiveTier = resolveEffectivePlanTier(
-    profile?.isSwan ? 'patron' : 'free_reader',
-    isSignedInCloudAccount ? user?.email : null,
-    isSignedInCloudAccount ? user?.emailVerified : null
-  );
-  const activeTierMeta = getTierDisplayMeta(effectiveActiveTier, {
+  const activeTierMeta = getTierDisplayMeta(isSignedInCloudAccount ? activeTier : 'free_reader', {
     isGhost: !isSignedInCloudAccount,
-    isFounder: isFounderAccount,
+    isPrivilegedCurator: isSignedInCloudAccount && isPrivilegedCurator,
   });
 
   // Reactive sync whenever uid, user email, or profile updates

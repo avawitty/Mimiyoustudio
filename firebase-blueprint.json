@@ -3045,6 +3045,153 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PublicCuratorProfile": {
+      "title": "PublicCuratorProfile",
+      "description": "PII-free public curator directory card for Proscenium discovery and zine collection following.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "handle": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z][a-z0-9._-]{1,28}[a-z0-9]$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 280 },
+        "avatarUrl": { "type": "string", "maxLength": 2000 },
+        "paletteName": { "type": "string", "maxLength": 80 },
+        "discoverable": { "type": "boolean" },
+        "publicZineCount": { "type": "integer" },
+        "featuredZineTitle": { "type": "string", "maxLength": 180 },
+        "featuredZineCoverUrl": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "handle", "displayName", "bio", "avatarUrl", "paletteName", "discoverable", "publicZineCount", "featuredZineTitle", "featuredZineCoverUrl", "createdAt", "updatedAt"]
+    },
+    "CuratorFollowRecord": {
+      "title": "CuratorFollowRecord",
+      "description": "One-way follow edge from a viewer to another curator's public zine collection.",
+      "type": "object",
+      "properties": {
+        "followerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetHandle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "targetDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetAvatarUrl": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerUid", "targetUid", "targetHandle", "targetDisplayName", "targetAvatarUrl", "createdAt"]
+    },
+    "UserBlockRecord": {
+      "title": "UserBlockRecord",
+      "description": "Per-user block record preventing friend requests, direct shares, and hiding blocked curators.",
+      "type": "object",
+      "properties": {
+        "blockerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedHandle": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockerUid", "blockedUid", "blockedHandle", "createdAt"]
+    },
+    "FriendRequestV2Record": {
+      "title": "FriendRequestV2Record",
+      "description": "Cross-account persistent friend connection request between two verified curators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromHandle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "fromDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fromAvatarUrl": { "type": "string", "maxLength": 2000 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toHandle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "toDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromUid", "fromHandle", "fromDisplayName", "fromAvatarUrl", "toUid", "toHandle", "toDisplayName", "note", "status", "createdAt", "updatedAt"]
+    },
+    "FriendshipV2Record": {
+      "title": "FriendshipV2Record",
+      "description": "Canonical mutual friendship edge between two curators created atomically on friend request acceptance.",
+      "type": "object",
+      "properties": {
+        "pairId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userA": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userB": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participants": { "type": "array" },
+        "handleA": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "displayNameA": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "avatarUrlA": { "type": "string", "maxLength": 2000 },
+        "handleB": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "displayNameB": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "avatarUrlB": { "type": "string", "maxLength": 2000 },
+        "sourceRequestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pairId", "userA", "userB", "participants", "handleA", "displayNameA", "avatarUrlA", "handleB", "displayNameB", "avatarUrlB", "sourceRequestId", "createdAt"]
+    },
+    "SocialDigestV2Record": {
+      "title": "SocialDigestV2Record",
+      "description": "Cross-account editorial digest published to Public Stage, Friends/Maison circle, or Private Vault.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorHandle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 2000 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "intro": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "coverUrl": { "type": "string", "maxLength": 2000 },
+        "audience": { "type": "string", "enum": ["private", "clique", "maison", "proscenium"] },
+        "curatorialNote": { "type": "string", "maxLength": 600 },
+        "tags": { "type": "array" },
+        "items": { "type": "array" },
+        "likes": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorUid", "authorHandle", "authorDisplayName", "authorAvatarUrl", "title", "intro", "coverUrl", "audience", "curatorialNote", "tags", "items", "likes", "commentsCount", "createdAt", "updatedAt"]
+    },
+    "DigestResonanceRecord": {
+      "title": "DigestResonanceRecord",
+      "description": "Per-user resonance (like) ledger entry attached to a SocialDigestV2Record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "digestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "digestId", "createdAt"]
+    },
+    "DirectShareV2Record": {
+      "title": "DirectShareV2Record",
+      "description": "Friend-gated direct share of a zine edition or editorial digest sent between mutually connected friends.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderHandle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "senderDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderAvatarUrl": { "type": "string", "maxLength": 2000 },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientHandle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "targetKind": { "type": "string", "enum": ["zine", "digest"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "coverUrl": { "type": "string", "maxLength": 2000 },
+        "shareUrl": { "type": "string", "maxLength": 2000 },
+        "audience": { "type": "string", "enum": ["clique", "maison", "proscenium"] },
+        "note": { "type": "string", "maxLength": 400 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "senderUid", "senderHandle", "senderDisplayName", "senderAvatarUrl", "recipientUid", "recipientHandle", "targetKind", "targetId", "title", "summary", "coverUrl", "shareUrl", "audience", "note", "read", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -3239,6 +3386,38 @@
     "/account_deletions_v1/{deletionId}": {
       "schema": { "$ref": "#/entities/AccountDeletionJobRecord" },
       "description": "Server-only idempotent account deletion orchestration state (all client reads and writes forbidden)."
+    },
+    "/public_curators/{userId}": {
+      "schema": { "$ref": "#/entities/PublicCuratorProfile" },
+      "description": "PII-free discoverable curator directory cards for Proscenium social feed and zine collection discovery."
+    },
+    "/users/{userId}/follows/{targetUid}": {
+      "schema": { "$ref": "#/entities/CuratorFollowRecord" },
+      "description": "Owner-only collection of followed curator zine collections."
+    },
+    "/users/{userId}/blocks/{blockedUid}": {
+      "schema": { "$ref": "#/entities/UserBlockRecord" },
+      "description": "Owner-only blocklist enforcing friend request and direct share refusal."
+    },
+    "/friend_requests_v2/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequestV2Record" },
+      "description": "Cross-account persistent friend connection requests with tiered status updates and terminal-state locking."
+    },
+    "/friendships_v2/{pairId}": {
+      "schema": { "$ref": "#/entities/FriendshipV2Record" },
+      "description": "Canonical mutual friendship edges created atomically upon friend request acceptance."
+    },
+    "/social_digests_v2/{digestId}": {
+      "schema": { "$ref": "#/entities/SocialDigestV2Record" },
+      "description": "Cross-account editorial digests for Proscenium public stage, friends-only circle, and personal vault."
+    },
+    "/social_digests_v2/{digestId}/resonances/{userId}": {
+      "schema": { "$ref": "#/entities/DigestResonanceRecord" },
+      "description": "Per-user atomic resonance records linked to social_digests_v2."
+    },
+    "/direct_shares_v2/{shareId}": {
+      "schema": { "$ref": "#/entities/DirectShareV2Record" },
+      "description": "Friend-gated direct shares and friends-only circulation dispatches between mutually connected friends."
     }
   }
 }

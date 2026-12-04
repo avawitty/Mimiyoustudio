@@ -2,7 +2,9 @@ import { auth } from './firebase';
 import type { BillingInterval, PatronagePlanId } from '../data/patronageData';
 import type {
   CommerceOperationalUiState,
+  PublishingPlacementRecordV2,
   ServerMimiKeyRecord,
+  StripeAdminDiagnostics,
   StripeOperationalReadiness,
   UserCommerceSnapshot,
 } from '../types/commerce';
@@ -291,6 +293,104 @@ export async function revokeAuthenticatedServerMimiKey(keyId: string): Promise<b
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+export async function fetchAdminStripeDiagnostics(): Promise<
+  | { ok: true; diagnostics: StripeAdminDiagnostics }
+  | { ok: false; status: number; error: string }
+> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Sign in with an administrator account to inspect billing infrastructure diagnostics.',
+    };
+  }
+  try {
+    const res = await fetch('/api/stripe/admin-diagnostics', {
+      headers: {
+        ...authHeaders,
+        Accept: 'application/json',
+      },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data && typeof data.configured === 'boolean') {
+      return { ok: true, diagnostics: data as StripeAdminDiagnostics };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      error:
+        typeof data?.error === 'string'
+          ? data.error
+          : 'Unable to load administrator billing diagnostics.',
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 0,
+      error: err?.message || 'Network error while loading billing diagnostics.',
+    };
+  }
+}
+
+export async function submitAuthenticatedPlacementEdition(params: {
+  placementId: string;
+  zineId: string;
+  zineTitle: string;
+  canonicalSlug?: string | null;
+  editEmbedToken?: string | null;
+  mimiKeyPrefix?: string | null;
+}): Promise<
+  | { ok: true; placement: PublishingPlacementRecordV2 }
+  | { ok: false; status: number; error: string }
+> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Sign in with your verified account before attaching a zine edition for review.',
+    };
+  }
+  try {
+    const res = await fetch(
+      `/api/commerce/placements/${encodeURIComponent(params.placementId.trim())}/submit`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
+        body: JSON.stringify({
+          zineId: params.zineId,
+          zineTitle: params.zineTitle,
+          ...(params.canonicalSlug ? { canonicalSlug: params.canonicalSlug } : {}),
+          ...(params.editEmbedToken ? { editEmbedToken: params.editEmbedToken } : {}),
+          ...(params.mimiKeyPrefix ? { mimiKeyPrefix: params.mimiKeyPrefix } : {}),
+        }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.placement) {
+      return { ok: true, placement: data.placement as PublishingPlacementRecordV2 };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      error:
+        typeof data?.error === 'string'
+          ? data.error
+          : 'Unable to attach edition to this Proscenium placement.',
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 0,
+      error: err?.message || 'Network error while attaching edition for Proscenium review.',
+    };
   }
 }
 

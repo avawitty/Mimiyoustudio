@@ -124,3 +124,36 @@
 10. **Array Exhaustion (Denial of Wallet)**: Exceeding list caps (`queries.size() > 20`, `receiptIds.size() > 24`, `linkedZineIds.size() > 24`, `supportingContextIds.size() > 16`, or `userReviewNotes.size() > 16`).
 11. **Malformed Query History Entry / Oversized Text**: Submitting a non-map `queries` element, invalid `queries[i].source` enum, `queryText > 240`, `mode > 64`, negative `resultCount`, or `originalThought > 1500`.
 12. **Blanket List Without Owner Predicate**: Attempting to list `validated_inquiries` without enforcing `resource.data.ownerId == request.auth.uid`.
+
+---
+
+## 8. Proscenium Social Feed, Collection Follows, Friendships, Blocking & Direct Sharing
+
+### 8.1 Collection Definitions & Invariants
+
+| Firestore Path | Entity | Access Policy | Hardened Structural Invariants |
+| :--- | :--- | :--- | :--- |
+| `/public_curators/{userId}` | `PublicCuratorProfile` | PII-free split collection; `get` if `discoverable == true` or owner/admin; `list` enforces `resource.data.discoverable == true || resource.data.uid == request.auth.uid`; owner-only verified writes | Exact 12-key `hasAll`+`hasOnly`, `uid == userId == request.auth.uid`, valid handle format, bounded strings (`displayName <= 80`, `bio <= 280`, `avatarUrl <= 2000`, `featuredZineTitle <= 180`), bounded int `publicZineCount` (`0..10000`), immutable `uid`/`createdAt`, server `request.time` |
+| `/users/{userId}/follows/{targetUid}` | `CuratorFollowRecord` | Strictly owner-only `get`/`list`/`create`/`delete` (`list` checks `resource.data.followerUid == request.auth.uid`), `update: false` | Exact 6-key `hasAll`+`hasOnly`, `followerUid == userId == request.auth.uid`, `targetUid == path` and `targetUid != followerUid`, bounded handle/name/avatar, `createdAt == request.time` |
+| `/users/{userId}/blocks/{blockedUid}` | `UserBlockRecord` | Strictly owner-only `get`/`list`/`create`/`delete` (`list` checks `resource.data.blockerUid == request.auth.uid`), `update: false` | Exact 4-key `hasAll`+`hasOnly`, `blockerUid == userId == request.auth.uid`, `blockedUid == path` and `blockedUid != blockerUid`, `createdAt == request.time` |
+| `/friend_requests_v2/{requestId}` | `FriendRequestV2Record` | Participant-only `get`/`list`/`delete`; sender-only verified `create` (blocked if recipient blocked sender); tiered `update` with terminal-state lock once `status != 'pending'` | Exact 12-key `hasAll`+`hasOnly`, `fromUid != toUid`, `status` enum (`pending\|accepted\|declined\|cancelled`), `affectedKeys().hasOnly(['status', 'updatedAt'])`, recipient can only `accepted\|declined`, sender can only `cancelled`, immutable sender/recipient/`createdAt`, server `request.time` |
+| `/friendships_v2/{pairId}` | `FriendshipV2Record` | Participant-only `get`/`list` (`request.auth.uid in resource.data.participants`); atomic `create` requiring `getAfter(friend_requests_v2/sourceRequestId).data.status == 'accepted'` addressed to `request.auth.uid`; `update: false`; participant `delete` | Exact 12-key `hasAll`+`hasOnly`, deterministic `pairId == userA + '__' + userB` (`userA < userB`), `participants.size() == 2 && participants[0] == userA && participants[1] == userB`, `createdAt == request.time` |
+| `/social_digests_v2/{digestId}` | `SocialDigestV2Record` | `get` if author, `proscenium`, or mutual friend for `clique`/`maison`; `list` strictly `authorUid == request.auth.uid || audience == 'proscenium'` (zero `exists()` in `list`); author-only create/delete; action-based update (author edit OR atomic resonance increment via `existsAfter`) | Exact 16-key `hasAll`+`hasOnly`, `authorUid == request.auth.uid`, `audience` enum (`private\|clique\|maison\|proscenium`), bounded `tags <= 12` & `items <= 16` with element type checks, immutable `id`/`authorUid`/`createdAt`, server `request.time` |
+| `/social_digests_v2/{digestId}/resonances/{userId}` | `DigestResonanceRecord` | `get`/`list` owner or public digest; verified self `create`/`delete` (`userId == request.auth.uid`) | Exact 3-key `hasAll`+`hasOnly`, `uid == userId == request.auth.uid`, `digestId == path`, `createdAt == request.time` |
+| `/direct_shares_v2/{shareId}` | `DirectShareV2Record` | Sender or recipient `get`/`list`/`delete`; verified mutual-friend `create` (denied if recipient blocked sender or not mutual friends); recipient-only `update` of `['read', 'updatedAt']` | Exact 18-key `hasAll`+`hasOnly`, `senderUid == request.auth.uid`, `recipientUid != senderUid`, `isMutualFriend(senderUid, recipientUid)`, `targetKind in ['zine', 'digest']`, `audience in ['clique', 'maison', 'proscenium']`, `read == false` on create, immutable sender/recipient/`createdAt`, server `request.time` |
+
+### 8.2 Proscenium Social Graph Dirty Dozen Adversarial Payloads (Must All Return `PERMISSION_DENIED`)
+
+1. **Unilateral Friendship Forgery**: User A creates `/friendships_v2/{userA}__{userB}` without a matching `accepted` friend request addressed to User A.
+2. **Blocked Sender Friend Request**: User A sends `/friend_requests_v2/req_1` to User B while `/users/{userB}/blocks/{userA}` exists.
+3. **Self-Approval of Outgoing Friend Request**: User A (sender) updates their own `/friend_requests_v2/req_1` from `status: 'pending'` to `status: 'accepted'`.
+4. **Terminal Friend Request Replay**: User B mutates `/friend_requests_v2/req_1` after `existing().status == 'declined'` or `'accepted'`.
+5. **Non-Friend Direct Share Spam**: User A creates `/direct_shares_v2/share_1` targeting User C when no `/friendships_v2` edge exists between A and C.
+6. **Direct Share Sender Spoofing**: User A creates `/direct_shares_v2/share_1` with `senderUid: userB`.
+7. **PII / Shadow Field Injection on Public Curator**: User A writes `{ "email": "leak@example.com", "isAdmin": true }` into `/public_curators/{userA}`.
+8. **Blanket List of Hidden Public Curators**: User B lists `/public_curators` without `where('discoverable', '==', true)`.
+9. **Private / Friend-Only Digest Scraping**: Non-friend User C calls `get` on a `clique` digest or `list` on `/social_digests_v2` without `audience == 'proscenium'`.
+10. **Artificial Likes Inflation**: User B increments `social_digests_v2.likes` by `+500` or without atomically creating `/resonances/{userB}`.
+11. **Self-Follow or Self-Block**: User A writes `/users/{userA}/follows/{userA}` or `/users/{userA}/blocks/{userA}`.
+12. **Client Timestamp Forgery & Array Exhaustion**: Creating a `social_digests_v2` document with `tags.size() == 20`, `items.size() == 25`, or client-supplied `createdAt != request.time`.
+

@@ -26,7 +26,6 @@ import {
   resolveOnboardingAvatarSelection,
 } from '../utils/onboardingIdentityCompromise';
 import { validateUsername } from '../utils/usernameValidation';
-import { isFounderCuratorEmail } from '../utils/founderAndTierDiscernment';
 
 type OnboardingStep = 'identity' | 'calibration' | 'taste' | 'commitment';
 
@@ -38,7 +37,7 @@ const STEP_INDEX: Record<OnboardingStep, number> = {
 };
 
 export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
-  const { user, profile, updateProfile, login, ghostLogin } = useUser();
+  const { user, profile, updateProfile, login, ghostLogin, isAdminCurator } = useUser();
   const { applyPalette, currentPalette } = useTheme();
 
   const [step, setStep] = useState<OnboardingStep>('identity');
@@ -93,9 +92,7 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
   const [statusError, setStatusError] = useState<string | null>(null);
   const [showBioMerge, setShowBioMerge] = useState(false);
 
-  const allowFounderReserved = Boolean(
-    user && !user.isAnonymous && isFounderCuratorEmail(user.email, user.emailVerified)
-  );
+  const allowFounderReserved = Boolean(user && !user.isAnonymous && isAdminCurator);
   const handleValidation = useMemo(
     () => validateUsername(handle, { allowFounderReserved }),
     [handle, allowFounderReserved]

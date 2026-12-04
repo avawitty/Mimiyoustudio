@@ -24,23 +24,13 @@ import {
   buildMimiAttributionParam,
   resolvePlanDisplayPricing,
 } from '../data/patronageData';
+import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
 import {
-  getTierDisplayMeta,
-  isFounderCuratorEmail,
-  resolveEffectivePlanTier,
-} from '../utils/founderAndTierDiscernment';
-import {
-  fetchAuthenticatedCommerceSnapshot,
-  fetchStripeOperationalReadiness,
   formatOperationalStateMeta,
   openAuthenticatedBillingPortal,
   startAuthenticatedStripeCheckout,
 } from '../services/commerceClient';
-import type {
-  CommerceOperationalUiState,
-  StripeOperationalReadiness,
-  UserCommerceSnapshot,
-} from '../types/commerce';
+import type { CommerceOperationalUiState } from '../types/commerce';
 import {
   buildEditorialCheckpoint,
   EditorialCheckpointSpec,
@@ -63,7 +53,16 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
   onOpenKeyVault,
   initialTab = 'plans',
 }) => {
-  const { user, profile, linkAccount } = useUser();
+  const {
+    user,
+    profile,
+    linkAccount,
+    commerceSnapshot,
+    stripeReadiness,
+    activeTier,
+    isPrivilegedCurator,
+    refreshCommerceSnapshot,
+  } = useUser();
   const uid = user?.uid || 'ghost_user';
   const isSignedInAccount = Boolean(user && !user.isAnonymous && !uid.startsWith('ghost_'));
 
@@ -72,8 +71,6 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
   const [checkoutPlanId, setCheckoutPlanId] = useState<PatronagePlanId | null>(null);
   const [isOpeningPortal, setIsOpeningPortal] = useState(false);
   const [isSigningInForCheckout, setIsSigningInForCheckout] = useState(false);
-  const [stripeReadiness, setStripeReadiness] = useState<StripeOperationalReadiness | null>(null);
-  const [commerceSnapshot, setCommerceSnapshot] = useState<UserCommerceSnapshot | null>(null);
   const [statusNotice, setStatusNotice] = useState<{
     tone: 'info' | 'error' | 'auth';
     title: string;
@@ -89,28 +86,8 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
     if (!isOpen) return;
     setActiveTab(initialTab);
     setStatusNotice(null);
-
-    let cancelled = false;
-    fetchStripeOperationalReadiness().then((data) => {
-      if (!cancelled && data) {
-        setStripeReadiness(data);
-      }
-    });
-
-    if (isSignedInAccount) {
-      fetchAuthenticatedCommerceSnapshot().then((snap) => {
-        if (!cancelled && snap) {
-          setCommerceSnapshot(snap);
-        }
-      });
-    } else {
-      setCommerceSnapshot(null);
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, initialTab, isSignedInAccount]);
+    refreshCommerceSnapshot().catch(() => {});
+  }, [isOpen, initialTab, isSignedInAccount, refreshCommerceSnapshot]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -144,23 +121,16 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
   const spotlightPlan = PATRONAGE_PLANS.find((p) => p.id === 'spotlight')!;
   const spotlightPricing = resolvePlanDisplayPricing(spotlightPlan, billingInterval);
 
-  const isFounderAccount = Boolean(
-    isSignedInAccount && isFounderCuratorEmail(user?.email, user?.emailVerified)
-  );
-  const effectiveActiveTier = resolveEffectivePlanTier(
-    commerceSnapshot?.entitlement?.activeTier || 'free_reader',
-    isSignedInAccount ? user?.email : null,
-    isSignedInAccount ? user?.emailVerified : null
-  );
+  const effectiveActiveTier = isSignedInAccount ? activeTier : 'free_reader';
   const activeTierMeta = getTierDisplayMeta(effectiveActiveTier, {
     isGhost: !isSignedInAccount,
-    isFounder: isFounderAccount,
+    isPrivilegedCurator: isSignedInAccount && isPrivilegedCurator,
   });
 
   const effectiveUiState: CommerceOperationalUiState = checkoutPlanId
     ? 'checkout_processing'
     : commerceSnapshot?.operationalState ||
-      (isFounderAccount ? 'entitlement_activated' : 'available_for_purchase');
+      (isPrivilegedCurator ? 'entitlement_activated' : 'available_for_purchase');
   const uiStateMeta = formatOperationalStateMeta(
     effectiveUiState,
     stripeReadiness?.checkoutReady
@@ -275,6 +245,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
     setIsSigningInForCheckout(true);
     try {
       await linkAccount();
+      await refreshCommerceSnapshot().catch(() => {});
       setStatusNotice({
         tone: 'info',
         title: 'Account verified with Google',
@@ -439,7 +410,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
         <div className="px-6 sm:px-8 py-5 sm:py-6 overflow-y-auto space-y-6">
           {/* Explicit 6-State Account Fulfillment Banner when active or requiring action */}
           {((commerceSnapshot && effectiveUiState !== 'available_for_purchase') ||
-            isFounderAccount ||
+            isPrivilegedCurator ||
             checkoutPlanId) ? (
             <div
               data-testid="commerce-operational-state-banner"
@@ -463,12 +434,12 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                   {checkoutPlanId
                     ? 'Preparing authenticated Stripe Checkout session…'
                     : commerceSnapshot?.operationalHeadline ||
-                      (isFounderAccount
-                        ? 'Proscenium Patron & House 🦢 Active · Founder Discernment'
+                      (isPrivilegedCurator
+                        ? 'Proscenium Patron & House 🦢 Active · Curator Discernment'
                         : undefined)}
                 </p>
                 {!checkoutPlanId &&
-                  (commerceSnapshot?.operationalCommentary || isFounderAccount) && (
+                  (commerceSnapshot?.operationalCommentary || isPrivilegedCurator) && (
                     <p className="font-sans text-xs text-nous-subtle leading-relaxed">
                       {commerceSnapshot?.operationalCommentary ||
                         'Highest-tier Proscenium Patron & House 🦢 discernment, Foundational Folio curation rights, Cloud Stand synchronization, and full Mimi Key scopes are active.'}
@@ -659,22 +630,36 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                         </p>
                         <button
                           type="button"
-                          disabled={checkoutPlanId !== null || (isCurrentActivePlan && isFounderAccount)}
-                          onClick={() => handleSelectCheckout(plan.id)}
+                          disabled={
+                            checkoutPlanId !== null ||
+                            isOpeningPortal ||
+                            (isCurrentActivePlan && isPrivilegedCurator)
+                          }
+                          onClick={() => {
+                            if (isCurrentActivePlan && commerceSnapshot?.billingProfile) {
+                              handleOpenBillingPortal();
+                            } else {
+                              handleSelectCheckout(plan.id);
+                            }
+                          }}
                           className={`w-full py-3 px-4 rounded-xl font-sans text-xs font-medium flex items-center justify-center gap-2 transition-opacity cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
                             plan.recommended
                               ? 'bg-nous-text text-nous-base hover:opacity-90'
                               : 'border border-nous-text text-nous-text hover:bg-nous-text hover:text-nous-base'
                           }`}
                         >
-                          {isBusy ? (
+                          {isBusy || (isCurrentActivePlan && isOpeningPortal) ? (
                             <Loader2 size={14} className="animate-spin" />
+                          ) : isCurrentActivePlan && commerceSnapshot?.billingProfile ? (
+                            <ExternalLink size={14} />
                           ) : (
                             <CreditCard size={14} />
                           )}
                           <span>
-                            {isCurrentActivePlan && isFounderAccount
-                              ? 'Active · Founder Swan Discernment 🦢'
+                            {isCurrentActivePlan && isPrivilegedCurator
+                              ? 'Active · Curator Swan Discernment 🦢'
+                              : isCurrentActivePlan && commerceSnapshot?.billingProfile
+                              ? `Manage ${plan.name} in Billing Portal`
                               : isCurrentActivePlan
                               ? `Active · ${plan.name}${plan.tierEmoji ? ` ${plan.tierEmoji}` : ''}`
                               : plan.id === 'corps'

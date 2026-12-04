@@ -26,6 +26,28 @@ import {
   DEFAULT_EDITORIAL_FREQUENCY,
 } from '../utils/editorialFrequency';
 import { coerceSafeFallbackUsername } from '../utils/usernameValidation';
+import type {
+  EntitlementTierId,
+  StripeOperationalReadiness,
+  UserCommerceSnapshot,
+} from '../types/commerce';
+import {
+  fetchAuthenticatedCommerceSnapshot,
+  fetchStripeOperationalReadiness,
+  verifyAuthenticatedCheckoutReturn,
+} from '../services/commerceClient';
+import {
+  isPrivilegedCuratorSnapshot,
+  resolveEffectivePlanTier,
+} from '../utils/founderAndTierDiscernment';
+
+export interface CheckoutStatusBanner {
+  tone: 'success' | 'info' | 'warning' | 'error';
+  headline: string;
+  detail: string;
+  offerId?: string | null;
+  requiresRefresh?: boolean;
+}
 
 interface UserContextType {
   user: {
@@ -56,6 +78,15 @@ interface UserContextType {
   isEnvironmentRestricted: boolean;
   sonicDecouplingEnabled: boolean;
   setSonicDecouplingEnabled: (enabled: boolean) => void;
+  commerceSnapshot: UserCommerceSnapshot | null;
+  stripeReadiness: StripeOperationalReadiness | null;
+  activeTier: EntitlementTierId;
+  isAdminCurator: boolean;
+  isPrivilegedCurator: boolean;
+  isCommerceLoading: boolean;
+  checkoutBanner: CheckoutStatusBanner | null;
+  dismissCheckoutBanner: () => void;
+  refreshCommerceSnapshot: () => Promise<UserCommerceSnapshot | null>;
 }
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
@@ -126,7 +157,14 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return false;
     }
   });
+  const [commerceSnapshot, setCommerceSnapshot] = useState<UserCommerceSnapshot | null>(null);
+  const [stripeReadiness, setStripeReadiness] = useState<StripeOperationalReadiness | null>(null);
+  const [isCommerceLoading, setIsCommerceLoading] = useState<boolean>(false);
+  const [checkoutBanner, setCheckoutBanner] = useState<CheckoutStatusBanner | null>(null);
   const { applyPalette } = useTheme();
+  const commerceRefreshEpoch = useRef(0);
+  const handledStripeReturnRef = useRef<string | null>(null);
+  const lastFocusSyncMsRef = useRef<number>(0);
 
   useEffect(() => {
     try {
@@ -368,6 +406,220 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (guest?.uid.startsWith('ghost_')) { await migrateTailorIdentity(guest.uid, result.user.uid); await migrateWorkspaceIdentity(guest.uid, result.user.uid); }
   };
 
+  const isSignedInCloudAccount = Boolean(
+    user && !user.isAnonymous && !user.uid.startsWith('ghost_')
+  );
+
+  const refreshCommerceSnapshot = useCallback(async (): Promise<UserCommerceSnapshot | null> => {
+    const reqEpoch = ++commerceRefreshEpoch.current;
+    setIsCommerceLoading(true);
+    try {
+      const [readiness, snap] = await Promise.all([
+        fetchStripeOperationalReadiness(),
+        isSignedInCloudAccount ? fetchAuthenticatedCommerceSnapshot() : Promise.resolve(null),
+      ]);
+      if (reqEpoch !== commerceRefreshEpoch.current) return snap;
+      if (readiness) setStripeReadiness(readiness);
+      if (isSignedInCloudAccount) {
+        if (snap) setCommerceSnapshot(snap);
+      } else {
+        setCommerceSnapshot(null);
+      }
+      return snap;
+    } finally {
+      if (reqEpoch === commerceRefreshEpoch.current) {
+        setIsCommerceLoading(false);
+      }
+    }
+  }, [isSignedInCloudAccount]);
+
+  useEffect(() => {
+    let active = true;
+    fetchStripeOperationalReadiness().then((readiness) => {
+      if (active && readiness) setStripeReadiness(readiness);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isSignedInCloudAccount) {
+      setCommerceSnapshot(null);
+      return;
+    }
+    refreshCommerceSnapshot().catch(() => {});
+  }, [isSignedInCloudAccount, user?.uid, refreshCommerceSnapshot]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const success = params.get('stripe_success');
+    const cancel = params.get('stripe_cancel');
+    const portalReturn = params.get('billing_portal_return');
+    const sessionId = params.get('session_id');
+    const offerId = params.get('offer');
+
+    if (success !== 'true' && cancel !== 'true' && portalReturn !== '1') {
+      return;
+    }
+
+    const returnKey = `${success || ''}|${cancel || ''}|${portalReturn || ''}|${sessionId || ''}|${
+      isSignedInCloudAccount ? user?.uid : 'guest'
+    }`;
+    if (handledStripeReturnRef.current === returnKey) return;
+
+    const cleanUrlParams = () => {
+      try {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.delete('stripe_success');
+        nextUrl.searchParams.delete('stripe_cancel');
+        nextUrl.searchParams.delete('billing_portal_return');
+        nextUrl.searchParams.delete('session_id');
+        nextUrl.searchParams.delete('offer');
+        if (nextUrl.searchParams.get('chamber') === 'profile') {
+          nextUrl.searchParams.delete('chamber');
+        }
+        window.history.replaceState({}, '', `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
+      } catch {
+        // Non-fatal
+      }
+    };
+
+    if (cancel === 'true') {
+      handledStripeReturnRef.current = returnKey;
+      setCheckoutBanner({
+        tone: 'info',
+        headline: 'Stripe Checkout Canceled',
+        detail: 'No charge was created. Your existing Mimi entitlements remain unchanged.',
+        offerId,
+      });
+      cleanUrlParams();
+      return;
+    }
+
+    if (loading) {
+      return;
+    }
+
+    if (!isSignedInCloudAccount) {
+      handledStripeReturnRef.current = returnKey;
+      setCheckoutBanner({
+        tone: 'warning',
+        headline: 'Sign In to Sync Membership',
+        detail:
+          'Sign in with the Google or email account used at checkout so Mimi can verify your receipt and activate entitlements.',
+        offerId,
+      });
+      return;
+    }
+
+    handledStripeReturnRef.current = returnKey;
+    let active = true;
+    let followUpTimer: number | null = null;
+
+    if (portalReturn === '1') {
+      refreshCommerceSnapshot().then((snap) => {
+        if (!active) return;
+        setCheckoutBanner({
+          tone: snap?.entitlement.billingActionRequired ? 'warning' : 'info',
+          headline: snap?.entitlement.billingActionRequired
+            ? 'Billing Action Still Required'
+            : 'Billing Status Synchronized',
+          detail:
+            snap?.operationalCommentary ||
+            'Your subscription tier, renewal schedule, and active Mimi Keys have been synchronized with Stripe.',
+        });
+        cleanUrlParams();
+      });
+    } else if (success === 'true') {
+      (async () => {
+        if (sessionId) {
+          const verified = await verifyAuthenticatedCheckoutReturn(sessionId);
+          if (!active) return;
+          if (verified?.snapshot) {
+            setCommerceSnapshot(verified.snapshot);
+            const settled =
+              verified.status === 'paid' || verified.status === 'no_payment_required';
+            setCheckoutBanner({
+              tone: settled ? 'success' : 'warning',
+              headline: settled
+                ? verified.snapshot.operationalHeadline
+                : 'Checkout Processing · Awaiting Settlement',
+              detail: settled
+                ? verified.snapshot.operationalCommentary
+                : 'Stripe recorded your session and is waiting for payment settlement. Your tier will activate automatically as soon as funds clear.',
+              offerId: verified.offerId || offerId,
+              requiresRefresh: !settled,
+            });
+            cleanUrlParams();
+            if (!settled) {
+              followUpTimer = window.setTimeout(() => {
+                refreshCommerceSnapshot().catch(() => {});
+              }, 4000);
+            }
+            return;
+          }
+        }
+        const snap = await refreshCommerceSnapshot();
+        if (!active) return;
+        setCheckoutBanner({
+          tone: 'success',
+          headline: snap?.operationalHeadline || 'Checkout Confirmed',
+          detail:
+            snap?.operationalCommentary ||
+            'Your Stripe checkout completed and your Mimi membership ledger has been refreshed.',
+          offerId,
+        });
+        cleanUrlParams();
+      })();
+    }
+
+    return () => {
+      active = false;
+      if (followUpTimer !== null) window.clearTimeout(followUpTimer);
+    };
+  }, [loading, isSignedInCloudAccount, user?.uid, refreshCommerceSnapshot]);
+
+  useEffect(() => {
+    if (!isSignedInCloudAccount) return;
+    const needsLivePoll =
+      commerceSnapshot?.operationalState === 'checkout_processing' ||
+      Boolean(commerceSnapshot?.entitlement.billingActionRequired) ||
+      Boolean(checkoutBanner?.requiresRefresh);
+    if (!needsLivePoll) return;
+
+    const handleWindowFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusSyncMsRef.current < 15_000) return;
+      lastFocusSyncMsRef.current = now;
+      refreshCommerceSnapshot().catch(() => {});
+    };
+    window.addEventListener('focus', handleWindowFocus);
+    return () => window.removeEventListener('focus', handleWindowFocus);
+  }, [
+    isSignedInCloudAccount,
+    commerceSnapshot?.operationalState,
+    commerceSnapshot?.entitlement.billingActionRequired,
+    checkoutBanner?.requiresRefresh,
+    refreshCommerceSnapshot,
+  ]);
+
+  const isAdminCurator = Boolean(isSignedInCloudAccount && commerceSnapshot?.isAdmin);
+  const isPrivilegedCurator = Boolean(
+    isSignedInCloudAccount && isPrivilegedCuratorSnapshot(commerceSnapshot)
+  );
+  const activeTier: EntitlementTierId = isSignedInCloudAccount
+    ? resolveEffectivePlanTier(commerceSnapshot?.entitlement.activeTier || 'free_reader', {
+        isAdminCurator,
+        isPrivilegedCurator,
+      })
+    : 'free_reader';
+
+  const dismissCheckoutBanner = useCallback(() => {
+    setCheckoutBanner(null);
+  }, []);
+
   useEffect(() => {
     const retry = () => {
       const current = profileRef.current;
@@ -402,6 +654,15 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isEnvironmentRestricted,
         sonicDecouplingEnabled,
         setSonicDecouplingEnabled,
+        commerceSnapshot,
+        stripeReadiness,
+        activeTier,
+        isAdminCurator,
+        isPrivilegedCurator,
+        isCommerceLoading,
+        checkoutBanner,
+        dismissCheckoutBanner,
+        refreshCommerceSnapshot,
       }}
     >
       {children}

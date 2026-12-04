@@ -48,7 +48,8 @@ export function shouldShowFirstVisitInvitation(
     params.get('embed') === 'true' ||
     Boolean(params.get('zine')) ||
     params.get('stripe_success') === 'true' ||
-    params.get('stripe_cancel') === 'true'
+    params.get('stripe_cancel') === 'true' ||
+    params.get('billing_portal_return') === '1'
   ) {
     return false;
   }

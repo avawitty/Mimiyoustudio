@@ -579,7 +579,7 @@ export const AnalysisDisplay: React.FC<{
   onCreateFallbackDraft,
   onDismissGenerationError,
 }) => {
-  const { user, profile } = useUser();
+  const { user, profile, activeTier, isAdminCurator, isPrivilegedCurator } = useUser();
   const uid = user?.uid || 'ghost_user';
   const [metadata, setMetadata] = useState<ZineMetadata>(() => ({
     ...initialMetadata,
@@ -1072,8 +1072,13 @@ export const AnalysisDisplay: React.FC<{
     buildDefaultSemioticTouchpoints(metadata.title, metadata.tone, metadata.content.seedPrompt);
 
   const entitlements = useMemo(
-    () => resolveZineEntitlements(profile, user),
-    [profile, user]
+    () =>
+      resolveZineEntitlements(profile, {
+        activeTier,
+        isAdminCurator,
+        isPrivilegedCurator,
+      }),
+    [profile, activeTier, isAdminCurator, isPrivilegedCurator]
   );
 
   const celestialCalibration = useMemo(() => {

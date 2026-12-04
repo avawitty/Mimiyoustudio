@@ -1,12 +1,20 @@
 import type { AudiencePermission, ZineMetadata } from '../types';
 import type { FriendDigest, FriendRequest, FriendUser } from '../services/friendSystem';
 import type { CirculatedPublicationSnapshot } from '../services/publication';
+import type { DirectShareRecord } from '../services/socialGraphService';
 import { buildCanonicalZineUrl } from '../services/localArchive';
 
 export type CanonicalProsceniumTab = 'field-guide' | 'stage' | 'circulation';
 export type LegacyOrCanonicalProsceniumTab = CanonicalProsceniumTab | 'clique';
 
-export type CirculationScopeFilter = 'all' | 'mine' | 'friends' | 'public' | 'private';
+export type CirculationScopeFilter =
+  | 'all'
+  | 'following'
+  | 'friends'
+  | 'shared'
+  | 'mine'
+  | 'public'
+  | 'private';
 
 export type PeerRelationshipState =
   | 'self'
@@ -49,9 +57,12 @@ export interface UnifiedCirculationEntry {
   coverUrl?: string;
   isOwn: boolean;
   isFriendAuthor: boolean;
+  isFollowedAuthor?: boolean;
+  isDirectShare?: boolean;
   sourcePublication?: CirculatedPublicationSnapshot;
   sourceZine?: ZineMetadata;
   sourceDigest?: FriendDigest;
+  sourceDirectShare?: DirectShareRecord;
 }
 
 export interface SearchedAuthorSummary {
@@ -173,6 +184,10 @@ function matchesSearchQuery(entry: UnifiedCirculationEntry, rawQuery: string): b
 
 function matchesScopeFilter(entry: UnifiedCirculationEntry, scope: CirculationScopeFilter): boolean {
   switch (scope) {
+    case 'following':
+      return Boolean(entry.isFollowedAuthor || (entry.isFriendAuthor && !entry.isOwn));
+    case 'shared':
+      return Boolean(entry.isDirectShare);
     case 'mine':
       return entry.isOwn;
     case 'friends':
@@ -204,6 +219,9 @@ export interface BuildCirculationFeedInput {
   friends: FriendUser[];
   friendRequests?: FriendRequest[];
   blockedUids?: string[];
+  followedUids?: string[];
+  followedHandles?: string[];
+  directShares?: DirectShareRecord[];
   searchQuery?: string;
   scope?: CirculationScopeFilter;
 }
@@ -221,6 +239,9 @@ export function buildAndFilterCirculationFeed(
     friends,
     friendRequests = [],
     blockedUids = [],
+    followedUids = [],
+    followedHandles = [],
+    directShares = [],
     searchQuery = '',
     scope = 'all',
   } = input;
@@ -228,6 +249,10 @@ export function buildAndFilterCirculationFeed(
   const friendUidSet = new Set<string>(friends.map((f) => f.uid).filter(Boolean));
   const friendHandleSet = new Set<string>(
     friends.map((f) => normalizeCuratorHandle(f.handle)).filter(Boolean)
+  );
+  const followedUidSet = new Set<string>(followedUids.filter(Boolean));
+  const followedHandleSet = new Set<string>(
+    followedHandles.map((h) => normalizeCuratorHandle(h)).filter(Boolean)
   );
   const blockedUidSet = new Set<string>(blockedUids.filter(Boolean));
 
@@ -297,6 +322,8 @@ export function buildAndFilterCirculationFeed(
     );
     const isFriendAuthor =
       !isOwn && (friendUidSet.has(digest.authorUid) || friendHandleSet.has(normHandle));
+    const isFollowedAuthor =
+      !isOwn && (followedUidSet.has(digest.authorUid) || followedHandleSet.has(normHandle));
 
     rawCandidates.push({
       id: `digest:${digest.id}`,
@@ -317,6 +344,7 @@ export function buildAndFilterCirculationFeed(
       coverUrl: digest.coverUrl || digest.items?.[0]?.imageUrl,
       isOwn,
       isFriendAuthor,
+      isFollowedAuthor,
       sourceDigest: digest,
     });
   }
@@ -334,6 +362,8 @@ export function buildAndFilterCirculationFeed(
     const matchedFriend = friendByHandle.get(normHandle);
     const isFriendAuthor =
       !isOwn && (friendUidSet.has(authorUid) || friendHandleSet.has(normHandle));
+    const isFollowedAuthor =
+      !isOwn && (followedUidSet.has(authorUid) || followedHandleSet.has(normHandle));
 
     rawCandidates.push({
       id: `zine:${zine.id}`,
@@ -360,7 +390,44 @@ export function buildAndFilterCirculationFeed(
       coverUrl: zine.coverImageUrl || zine.content?.pages?.[0]?.originalMediaUrl,
       isOwn,
       isFriendAuthor,
+      isFollowedAuthor,
       sourceZine: zine,
+    });
+  }
+
+  // 4. Direct friend shares & friend-gated circulation dispatches received from connected friends
+  for (const share of directShares) {
+    if (!share?.id) continue;
+    // Only surface received shares in the circulation stream (sent shares are shown in share history)
+    if (share.recipientUid !== viewerUid) continue;
+    if (blockedUidSet.has(share.senderUid)) continue;
+
+    const normHandle = normalizeCuratorHandle(share.senderHandle) || 'friend';
+    const isFriendAuthor = friendUidSet.has(share.senderUid) || friendHandleSet.has(normHandle);
+    const isFollowedAuthor = followedUidSet.has(share.senderUid) || followedHandleSet.has(normHandle);
+
+    rawCandidates.push({
+      id: `share:${share.id}`,
+      kind: share.targetKind === 'digest' ? 'digest' : 'edition',
+      title: share.title,
+      summary: share.summary || 'Shared directly with you via Mimi Proscenium.',
+      curatorialNote: share.note || undefined,
+      authorUid: share.senderUid,
+      authorHandle: normHandle,
+      authorDisplayName: share.senderDisplayName || `@${normHandle}`,
+      authorAvatarUrl: share.senderAvatarUrl || undefined,
+      audience: share.audience,
+      publishedAt: share.createdAtMs,
+      tags: ['Direct Share', share.targetKind === 'digest' ? 'Digest' : 'Edition'],
+      shareUrl: share.shareUrl || '',
+      likes: 0,
+      plateOrItemCount: 1,
+      coverUrl: share.coverUrl || undefined,
+      isOwn: false,
+      isFriendAuthor: isFriendAuthor || true,
+      isFollowedAuthor,
+      isDirectShare: true,
+      sourceDirectShare: share,
     });
   }
 
@@ -429,8 +496,10 @@ export function buildAndFilterCirculationFeed(
 
   const counts: Record<CirculationScopeFilter, number> = {
     all: searchMatchedVisible.length,
-    mine: searchMatchedVisible.filter((e) => matchesScopeFilter(e, 'mine')).length,
+    following: searchMatchedVisible.filter((e) => matchesScopeFilter(e, 'following')).length,
     friends: searchMatchedVisible.filter((e) => matchesScopeFilter(e, 'friends')).length,
+    shared: searchMatchedVisible.filter((e) => matchesScopeFilter(e, 'shared')).length,
+    mine: searchMatchedVisible.filter((e) => matchesScopeFilter(e, 'mine')).length,
     public: searchMatchedVisible.filter((e) => matchesScopeFilter(e, 'public')).length,
     private: searchMatchedVisible.filter((e) => matchesScopeFilter(e, 'private')).length,
   };

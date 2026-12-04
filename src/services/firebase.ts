@@ -131,7 +131,42 @@ import {
   normalizeUsername,
   validateUsername,
 } from '../utils/usernameValidation';
-import { isFounderCuratorEmail } from '../utils/founderAndTierDiscernment';
+
+/**
+ * Checks whether the currently authenticated Firebase user holds a server-managed
+ * administrator role via verified custom claims or an active `/admins/{uid}` document
+ * (mirroring `firestore.rules` `isAdmin()`). Never checks client email strings.
+ */
+export async function checkIsServerAdminUser(uid?: string | null): Promise<boolean> {
+  const targetUid = uid || auth.currentUser?.uid || null;
+  if (!targetUid || !isCloudUser(targetUid) || !auth.currentUser) {
+    return false;
+  }
+  try {
+    const tokenResult = await auth.currentUser.getIdTokenResult();
+    const claims = tokenResult?.claims || {};
+    const claimAdmin =
+      claims.admin === true ||
+      claims.role === 'admin' ||
+      claims.role === 'super_admin' ||
+      claims.mimiRole === 'founder_curator';
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', sanitizeId(targetUid)));
+      if (adminSnap.exists()) {
+        const data = adminSnap.data();
+        if (data?.revoked === true || data?.active === false) {
+          return false;
+        }
+        return true;
+      }
+    } catch {
+      // Non-admin accounts cannot read absent admin docs if restricted; fall back to verified claims
+    }
+    return claimAdmin;
+  } catch {
+    return false;
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -282,10 +317,8 @@ export async function checkUsernameAvailability(
   rawHandle: string,
   currentUid?: string | null
 ): Promise<UsernameAvailabilityResult> {
-  const allowFounderReserved = isFounderCuratorEmail(
-    auth.currentUser?.email,
-    auth.currentUser?.emailVerified
-  );
+  const effectiveUid = currentUid || auth.currentUser?.uid || null;
+  const allowFounderReserved = await checkIsServerAdminUser(effectiveUid);
   const validation = validateUsername(rawHandle, { allowFounderReserved });
   if (!validation.valid) {
     return {
@@ -297,7 +330,6 @@ export async function checkUsernameAvailability(
     };
   }
 
-  const effectiveUid = currentUid || auth.currentUser?.uid || null;
   if (!auth.currentUser || auth.currentUser.isAnonymous || (effectiveUid && effectiveUid.startsWith('ghost_'))) {
     return {
       valid: true,
@@ -354,10 +386,7 @@ export async function saveCloudUserState(
   }
   const cleanUid = sanitizeId(uid);
   const ref = doc(db, 'users', cleanUid, 'private_state', kind);
-  const allowFounderReserved = isFounderCuratorEmail(
-    auth.currentUser?.email,
-    auth.currentUser?.emailVerified
-  );
+  const allowFounderReserved = await checkIsServerAdminUser(cleanUid);
 
   const requestedHandle =
     kind === 'account' && typeof legacyPayload?.handle === 'string'
@@ -458,10 +487,7 @@ export const getUserProfile = async (uid: string): Promise<UserProfile | null> =
 };
 
 export const saveUserProfile = async (profile: UserProfile): Promise<number | null> => {
-  const allowFounderReserved = isFounderCuratorEmail(
-    auth.currentUser?.email,
-    auth.currentUser?.emailVerified
-  );
+  const allowFounderReserved = await checkIsServerAdminUser(profile.uid);
   const rawHandle = profile.handle?.trim()
     ? profile.handle
     : coerceSafeFallbackUsername(generateNeutralSubjectHandle(profile.uid), profile.uid);
@@ -1040,13 +1066,9 @@ export const fetchPublicZineBySlugOrIdFromCloud = async (
 export const saveFoundationalOverrideToCloud = async (
   override: FoundationalOverrideRecord
 ): Promise<void> => {
-  const isAuthorizedFounder = Boolean(
-    auth.currentUser &&
-      !auth.currentUser.isAnonymous &&
-      isFounderCuratorEmail(auth.currentUser.email, auth.currentUser.emailVerified)
-  );
-  if (!isAuthorizedFounder) {
-    throw new Error('Only the verified founder curator can edit Foundational Folio metadata.');
+  const isAuthorizedAdmin = await checkIsServerAdminUser(auth.currentUser?.uid);
+  if (!isAuthorizedAdmin) {
+    throw new Error('Only a server-verified administrator curator can edit Foundational Folio metadata.');
   }
 
   saveFoundationalOverride(override.editionId, override);

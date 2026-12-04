@@ -182,14 +182,18 @@ test('formatArchivalPageFooter outputs the single-line 8pt monospace archival fo
   );
 });
 
-test('resolveZineEntitlements resolves founder patron tier and capability flags cleanly', () => {
-  const founder = resolveZineEntitlements(null, {
-    email: 'avaawittkop@gmail.com',
-    emailVerified: true,
+test('resolveZineEntitlements resolves server-verified patron tier and capability flags cleanly', () => {
+  const curator = resolveZineEntitlements(null, {
+    isPrivilegedCurator: true,
   });
-  assert.equal(founder.tier, 'patron');
-  assert.equal(founder.canExportUnwatermarked, true);
-  assert.equal(founder.canUpscale4K, true);
-  assert.equal(founder.canLinkWardrobeCommerce, true);
-  assert.equal(founder.canChainContinuum, true);
+  assert.equal(curator.tier, 'patron');
+  assert.equal(curator.canExportUnwatermarked, true);
+  assert.equal(curator.canUpscale4K, true);
+  assert.equal(curator.canLinkWardrobeCommerce, true);
+  assert.equal(curator.canChainContinuum, true);
+
+  const corpsMember = resolveZineEntitlements(null, {
+    activeTier: 'corps',
+  });
+  assert.equal(corpsMember.tier, 'corps');
 });

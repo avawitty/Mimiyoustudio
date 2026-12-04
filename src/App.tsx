@@ -126,7 +126,17 @@ import {
 } from 'lucide-react';
 
 const MainApp: React.FC = () => {
-  const { user, profile, loading: userLoading, isOnboardingOpen, setIsOnboardingOpen } = useUser();
+  const {
+    user,
+    profile,
+    loading: userLoading,
+    isOnboardingOpen,
+    setIsOnboardingOpen,
+    checkoutBanner,
+    dismissCheckoutBanner,
+    refreshCommerceSnapshot,
+    isCommerceLoading,
+  } = useUser();
   const { toggleTheme, theme, currentPalette, applyPalette } = useTheme();
   const [pocketPickerRequested, setPocketPickerRequested] = useState(false);
   const [activePocketHandoff, setActivePocketHandoff] = useState<PocketObjectHandoff | null>(null);
@@ -140,7 +150,12 @@ const MainApp: React.FC = () => {
       const p = window.location.pathname;
       const h = window.location.hash;
       const s = window.location.search;
-      if (s.includes('stripe_success=true') || s.includes('stripe_cancel=true')) {
+      if (
+        s.includes('stripe_success=true') ||
+        s.includes('stripe_cancel=true') ||
+        s.includes('billing_portal_return=1') ||
+        s.includes('chamber=profile')
+      ) {
         return 'profile';
       }
       if (p.startsWith('/colophon') || h === '#colophon' || h === '#chamber=colophon') {
@@ -835,6 +850,66 @@ const MainApp: React.FC = () => {
       </div>
 
       <RecordSaveStatus />
+
+      {checkoutBanner && !isZenMode && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="commerce-checkout-banner"
+          className={`border-b px-4 sm:px-6 py-3 transition-colors ${
+            checkoutBanner.tone === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-nous-text'
+              : checkoutBanner.tone === 'warning'
+              ? 'bg-amber-500/10 border-amber-500/30 text-nous-text'
+              : checkoutBanner.tone === 'error'
+              ? 'bg-rose-500/10 border-rose-500/30 text-nous-text'
+              : 'bg-nous-surface border-nous-border text-nous-text'
+          }`}
+        >
+          <div className="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-widest font-semibold">
+                {checkoutBanner.headline}
+              </div>
+              <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                {checkoutBanner.detail}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {checkoutBanner.requiresRefresh && (
+                <button
+                  type="button"
+                  disabled={isCommerceLoading}
+                  onClick={() => refreshCommerceSnapshot()}
+                  className="px-3 py-1.5 rounded-lg border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer disabled:opacity-50"
+                >
+                  {isCommerceLoading ? 'Checking...' : 'Refresh Status'}
+                </button>
+              )}
+              {viewMode !== 'profile' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('profile');
+                    setAppState(AppState.IDLE);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                >
+                  Open Patronage
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={dismissCheckoutBanner}
+                aria-label="Dismiss membership notice"
+                className="px-2.5 py-1.5 rounded-lg border border-nous-border/70 hover:border-nous-text font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <main

@@ -1,28 +1,34 @@
 import React, { useState } from 'react';
-import { FriendDigest, DigestItem, saveFriendDigest } from '../services/friendSystem';
+import { FriendDigest, DigestItem, FriendUser, saveFriendDigest } from '../services/friendSystem';
+import { isCloudSocialReady, publishCloudSocialDigest } from '../services/socialGraphService';
 import { useUser } from '../contexts/UserContext';
-import { X, Plus, Sparkles, Check, Image as ImageIcon, BookOpen, Shirt, Lock, Users, Building, Globe } from 'lucide-react';
+import { X, Image as ImageIcon, Lock, Users, Building, Globe, Loader2 } from 'lucide-react';
 
 interface DigestComposerProps {
   isOpen: boolean;
   onClose: () => void;
   onCreated: (digest: FriendDigest) => void;
+  friends?: FriendUser[];
 }
 
 export const DigestComposer: React.FC<DigestComposerProps> = ({
   isOpen,
   onClose,
   onCreated,
+  friends = [],
 }) => {
   const { user, profile } = useUser();
   const uid = user?.uid || profile?.uid || 'subject_01';
   const handle = profile?.handle || 'subject_01';
+  const cloudSocialActive = isCloudSocialReady(uid);
 
   const [title, setTitle] = useState('');
   const [intro, setIntro] = useState('');
   const [coverUrl, setCoverUrl] = useState('');
   const [audience, setAudience] = useState<'clique' | 'proscenium' | 'private' | 'maison'>('clique');
   const [curatorialNote, setCuratorialNote] = useState('');
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
   const [tagsInput, setTagsInput] = useState('Circulation, Aesthetics, Monograph');
   const [items, setItems] = useState<DigestItem[]>([
     {
@@ -57,9 +63,9 @@ export const DigestComposer: React.FC<DigestComposerProps> = ({
     setNewItemNote('');
   };
 
-  const handlePublish = (e: React.FormEvent) => {
+  const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !intro.trim()) return;
+    if (!title.trim() || !intro.trim() || isPublishing) return;
 
     const tags = tagsInput
       .split(',')
@@ -71,7 +77,7 @@ export const DigestComposer: React.FC<DigestComposerProps> = ({
       authorUid: uid,
       authorHandle: handle,
       authorDisplayName: profile?.displayName || `@${handle}`,
-      authorAvatarUrl: profile?.avatarUrl,
+      authorAvatarUrl: profile?.avatarUrl || undefined,
       title: title.trim(),
       intro: intro.trim(),
       coverUrl: coverUrl.trim() || items[0]?.imageUrl || '/assets/editions/psyche-and-the-feed-still.jpg',
@@ -84,7 +90,33 @@ export const DigestComposer: React.FC<DigestComposerProps> = ({
       tags,
     };
 
+    setPublishError(null);
+    if (cloudSocialActive) {
+      setIsPublishing(true);
+      try {
+        await publishCloudSocialDigest({
+          digest: newDigest,
+          connectedFriends: friends,
+        });
+        setTitle('');
+        setIntro('');
+        setCoverUrl('');
+        setCuratorialNote('');
+        onCreated(newDigest);
+        onClose();
+      } catch (err: any) {
+        setPublishError(err?.message || 'Unable to circulate digest to cloud archive.');
+      } finally {
+        setIsPublishing(false);
+      }
+      return;
+    }
+
     saveFriendDigest(newDigest);
+    setTitle('');
+    setIntro('');
+    setCoverUrl('');
+    setCuratorialNote('');
     onCreated(newDigest);
     onClose();
   };
@@ -297,21 +329,39 @@ export const DigestComposer: React.FC<DigestComposerProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-white/10">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-5 py-2.5 rounded-full border border-white/15 font-mono text-[10px] uppercase tracking-widest text-zinc-300 hover:text-white"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!title.trim() || !intro.trim()}
-              className="px-6 py-2.5 rounded-full bg-[#6E1E24] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.2em] hover:bg-[#85252c] transition-colors disabled:opacity-40 shadow-lg"
-            >
-              Circulate Digest
-            </button>
+          {publishError && (
+            <p className="font-mono text-[10px] uppercase tracking-wider text-rose-400">
+              {publishError}
+            </p>
+          )}
+
+          <div className="flex items-center justify-between gap-3 pt-4 border-t border-white/10">
+            <span className="font-mono text-[9.5px] text-zinc-400">
+              {cloudSocialActive
+                ? audience === 'clique' || audience === 'maison'
+                  ? `Cloud fan-out to ${friends.length} connected ${friends.length === 1 ? 'friend' : 'friends'}`
+                  : audience === 'proscenium'
+                  ? 'Published to Public Stage'
+                  : 'Stored in your Private Vault'
+                : 'Local preview storage'}
+            </span>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-5 py-2.5 rounded-full border border-white/15 font-mono text-[10px] uppercase tracking-widest text-zinc-300 hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!title.trim() || !intro.trim() || isPublishing}
+                className="px-6 py-2.5 rounded-full bg-[#6E1E24] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.2em] hover:bg-[#85252c] transition-colors disabled:opacity-40 shadow-lg flex items-center gap-2 cursor-pointer"
+              >
+                {isPublishing && <Loader2 size={12} className="animate-spin" />}
+                <span>{isPublishing ? 'Circulating...' : 'Circulate Digest'}</span>
+              </button>
+            </div>
           </div>
         </form>
       </div>

@@ -10,11 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useOptionalUser } from '../contexts/UserContext';
-import {
-  getTierDisplayMeta,
-  isFounderCuratorEmail,
-  resolveEffectivePlanTier,
-} from '../utils/founderAndTierDiscernment';
+import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
 
 interface IdentityShareModalProps {
@@ -48,19 +44,15 @@ export const IdentityShareModal: React.FC<IdentityShareModalProps> = ({
   const isSignedInCloudAccount = Boolean(
     user && !user.isAnonymous && !user.uid.startsWith('ghost_')
   );
-  const isFounderAccount = Boolean(
-    isSignedInCloudAccount && isFounderCuratorEmail(user?.email, user?.emailVerified)
-  );
-  const effectiveTier = resolveEffectivePlanTier(
-    isFounderAccount ? 'patron' : 'free_reader',
-    isSignedInCloudAccount ? user?.email : null,
-    isSignedInCloudAccount ? user?.emailVerified : null
-  );
+  const effectiveTier = isSignedInCloudAccount ? userCtx?.activeTier || 'free_reader' : 'free_reader';
+  const isPrivilegedCurator = Boolean(isSignedInCloudAccount && userCtx?.isPrivilegedCurator);
   const tierMeta = getTierDisplayMeta(effectiveTier, {
     isGhost: !isSignedInCloudAccount,
-    isFounder: isFounderAccount,
+    isPrivilegedCurator,
   });
-  const showVerifiedSwan = Boolean(isFounderAccount || (isSignedInCloudAccount && isSwan));
+  const showVerifiedSwan = Boolean(
+    isSignedInCloudAccount && (tierMeta.isHighestTier || isPrivilegedCurator)
+  );
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://mimi.you';
   const currentUrl = typeof window !== 'undefined' ? window.location.href : 'https://mimi.you/';
@@ -244,11 +236,13 @@ export const IdentityShareModal: React.FC<IdentityShareModalProps> = ({
               {tierMeta.shortLabel}
             </dd>
             <dd className="font-sans text-[11px] text-neutral-400 leading-snug">
-              {isFounderAccount
-                ? 'Founder curation & cloud stand active.'
-                : isSignedInCloudAccount
-                  ? 'Chamber 12 Identity Vault & archive sync.'
-                  : 'Free local drafting across all chambers.'}
+              {isPrivilegedCurator
+                ? 'Curator privileges & cloud stand active.'
+                : effectiveTier !== 'free_reader'
+                  ? 'Active membership & cloud stand sync.'
+                  : isSignedInCloudAccount
+                    ? 'Chamber 12 Identity Vault & archive sync.'
+                    : 'Free local drafting across all chambers.'}
             </dd>
           </div>
         </dl>

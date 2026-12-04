@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  FOUNDER_CURATOR_EMAIL,
   TIER_EMOJIS,
   getTierDisplayMeta,
-  isFounderCuratorEmail,
+  isPrivilegedCuratorSnapshot,
   resolveEffectivePlanTier,
 } from '../src/utils/founderAndTierDiscernment';
 import {
@@ -24,14 +23,26 @@ import {
 } from '../src/services/stripeCommerceService';
 import { createSharedMemoryDistributedAiUsageBackend } from '../src/services/distributedAiUsageStore';
 
-test('Founder curator verification enforces exact email and rejects unverified spoofing', () => {
-  assert.equal(FOUNDER_CURATOR_EMAIL, 'avaawittkop@gmail.com');
-  assert.equal(isFounderCuratorEmail('avaawittkop@gmail.com', true), true);
-  assert.equal(isFounderCuratorEmail('  AvaAWittkop@Gmail.com ', true), true);
-  assert.equal(isFounderCuratorEmail('avaawittkop@gmail.com', false), false);
-  assert.equal(isFounderCuratorEmail('other@gmail.com', true), false);
-  assert.equal(isFounderCuratorEmail('', true), false);
-  assert.equal(isFounderCuratorEmail(null, true), false);
+test('Client tier discernment relies exclusively on server-verified role flags, never hardcoded emails', () => {
+  assert.equal(isPrivilegedCuratorSnapshot(null), false);
+  assert.equal(isPrivilegedCuratorSnapshot({ isAdmin: false, isPrivilegedCurator: false }), false);
+  assert.equal(isPrivilegedCuratorSnapshot({ isAdmin: true, isPrivilegedCurator: false }), true);
+  assert.equal(isPrivilegedCuratorSnapshot({ isAdmin: false, isPrivilegedCurator: true }), true);
+
+  assert.equal(
+    resolveEffectivePlanTier('free_reader', { isAdminCurator: true }),
+    'patron'
+  );
+  assert.equal(
+    resolveEffectivePlanTier('free_reader', { isPrivilegedCurator: true }),
+    'patron'
+  );
+  assert.equal(
+    resolveEffectivePlanTier('free_reader', { isAdminCurator: false }),
+    'free_reader'
+  );
+  assert.equal(resolveEffectivePlanTier('corps'), 'corps');
+  assert.equal(resolveEffectivePlanTier('atelier'), 'atelier');
 });
 
 test('Tier discernment uses 🦢 for Patron, 👻 for Atelier & open baseline, and 🕷️ for The Corps consistently', () => {
@@ -53,10 +64,11 @@ test('Tier discernment uses 🦢 for Patron, 👻 for Atelier & open baseline, a
   assert.ok(patronPlan);
   assert.equal(patronPlan.tierEmoji, '🦢');
 
-  const founderMeta = getTierDisplayMeta('free_reader', { isFounder: true });
-  assert.equal(founderMeta.tier, 'patron');
-  assert.equal(founderMeta.emoji, '🦢');
-  assert.ok(founderMeta.badgeLabel.includes('🦢'));
+  const curatorMeta = getTierDisplayMeta('free_reader', { isPrivilegedCurator: true });
+  assert.equal(curatorMeta.tier, 'patron');
+  assert.equal(curatorMeta.emoji, '🦢');
+  assert.equal(curatorMeta.isPrivilegedCurator, true);
+  assert.ok(curatorMeta.badgeLabel.includes('🦢'));
 
   const corpsMeta = getTierDisplayMeta('corps');
   assert.equal(corpsMeta.tier, 'corps');
@@ -75,33 +87,59 @@ test('Tier discernment uses 🦢 for Patron, 👻 for Atelier & open baseline, a
   const ghostMeta = getTierDisplayMeta('free_reader', { isGhost: true });
   assert.equal(ghostMeta.emoji, '👻');
   assert.ok(ghostMeta.badgeLabel.includes('👻'));
-
-  assert.equal(
-    resolveEffectivePlanTier('free_reader', 'avaawittkop@gmail.com', true),
-    'patron'
-  );
-  assert.equal(
-    resolveEffectivePlanTier('free_reader', 'avaawittkop@gmail.com', false),
-    'free_reader'
-  );
-  assert.equal(
-    resolveEffectivePlanTier('free_reader', 'visitor@example.com', true),
-    'free_reader'
-  );
 });
 
-test('Stripe commerce service automatically grants highest-tier patron (🦢) discernment to verified avaawittkop@gmail.com', async () => {
+test('Stripe commerce service grants patron (🦢) & admin diagnostics strictly via server-managed roles/UIDs, rejecting email spoofing', async () => {
   const backend = createSharedMemoryDistributedAiUsageBackend();
 
   const service = createStripeCommerceService({
     distributedBackend: backend,
+    env: {
+      MIMI_FOUNDER_ADMIN_UIDS: 'uid_server_configured_curator',
+    },
     tokenVerifier: async (rawAuth) => {
-      if (rawAuth === 'Bearer founder_verified') {
+      if (rawAuth === 'Bearer claim_admin_token') {
         return {
           ok: true,
           caller: {
             authMode: 'server_id_token_verified',
-            uid: 'uid_founder_ava',
+            uid: 'uid_claim_admin',
+            email: 'curator@example.com',
+            emailVerified: true,
+            issuer: 'https://securetoken.google.com/mimiyou',
+            audience: 'mimiyou',
+            issuedAtSec: 1,
+            expiresAtSec: 9999999999,
+            authTimeSec: 1,
+            customClaims: { admin: true, role: 'admin' },
+            rawToken: 'claim_admin_token',
+          },
+        };
+      }
+      if (rawAuth === 'Bearer env_uid_admin_token') {
+        return {
+          ok: true,
+          caller: {
+            authMode: 'server_id_token_verified',
+            uid: 'uid_server_configured_curator',
+            email: 'configured@example.com',
+            emailVerified: true,
+            issuer: 'https://securetoken.google.com/mimiyou',
+            audience: 'mimiyou',
+            issuedAtSec: 1,
+            expiresAtSec: 9999999999,
+            authTimeSec: 1,
+            customClaims: { admin: false, role: null },
+            rawToken: 'env_uid_admin_token',
+          },
+        };
+      }
+      if (rawAuth === 'Bearer legacy_email_only_token') {
+        return {
+          ok: true,
+          caller: {
+            authMode: 'server_id_token_verified',
+            uid: 'uid_email_only_no_role',
             email: 'avaawittkop@gmail.com',
             emailVerified: true,
             issuer: 'https://securetoken.google.com/mimiyou',
@@ -110,25 +148,7 @@ test('Stripe commerce service automatically grants highest-tier patron (🦢) di
             expiresAtSec: 9999999999,
             authTimeSec: 1,
             customClaims: { admin: false, role: null },
-            rawToken: 'founder_verified',
-          },
-        };
-      }
-      if (rawAuth === 'Bearer founder_unverified_spoof') {
-        return {
-          ok: true,
-          caller: {
-            authMode: 'server_id_token_verified',
-            uid: 'uid_spoof',
-            email: 'avaawittkop@gmail.com',
-            emailVerified: false,
-            issuer: 'https://securetoken.google.com/mimiyou',
-            audience: 'mimiyou',
-            issuedAtSec: 1,
-            expiresAtSec: 9999999999,
-            authTimeSec: 1,
-            customClaims: { admin: false, role: null },
-            rawToken: 'founder_unverified_spoof',
+            rawToken: 'legacy_email_only_token',
           },
         };
       }
@@ -151,29 +171,44 @@ test('Stripe commerce service automatically grants highest-tier patron (🦢) di
     },
   });
 
-  // 1. Verified founder gets highest tier (patron 🦢) automatically
-  const founderSnap = await service.getAuthenticatedUserCommerceSnapshot('Bearer founder_verified');
-  assert.equal(founderSnap.entitlement.activeTier, 'patron');
-  assert.equal(founderSnap.entitlement.sourceSubscriptionId, FOUNDER_PATRON_SOURCE_ID);
-  assert.equal(founderSnap.entitlement.rateLimitPerMinute, 120);
-  assert.equal(founderSnap.operationalState, 'entitlement_activated');
-  assert.ok(founderSnap.operationalHeadline.includes('🦢'));
+  // 1. Server-verified custom claim admin gets highest tier (patron 🦢) + isAdmin=true + admin diagnostics
+  const claimAdminSnap = await service.getAuthenticatedUserCommerceSnapshot('Bearer claim_admin_token');
+  assert.equal(claimAdminSnap.isAdmin, true);
+  assert.equal(claimAdminSnap.isPrivilegedCurator, true);
+  assert.equal(claimAdminSnap.entitlement.activeTier, 'patron');
+  assert.equal(claimAdminSnap.entitlement.sourceSubscriptionId, FOUNDER_PATRON_SOURCE_ID);
+  assert.equal(claimAdminSnap.entitlement.rateLimitPerMinute, 120);
+  assert.equal(claimAdminSnap.operationalState, 'entitlement_activated');
+  assert.ok(claimAdminSnap.operationalHeadline.includes('🦢'));
 
-  // Founder AI caller context also receives patron tier
-  const founderAiCtx = await service.resolveAiCallerContext({
-    authorizationHeader: 'Bearer founder_verified',
+  const claimAdminDiag = await service.inspectAdminStripeDiagnostics('Bearer claim_admin_token');
+  assert.equal(claimAdminDiag.priceMappings.length, 7);
+
+  // 2. Server-configured founder UID also gets patron 🦢 + isAdmin=true + admin diagnostics
+  const envUidSnap = await service.getAuthenticatedUserCommerceSnapshot('Bearer env_uid_admin_token');
+  assert.equal(envUidSnap.isAdmin, true);
+  assert.equal(envUidSnap.isPrivilegedCurator, true);
+  assert.equal(envUidSnap.entitlement.activeTier, 'patron');
+  const envUidAiCtx = await service.resolveAiCallerContext({
+    authorizationHeader: 'Bearer env_uid_admin_token',
   });
-  assert.equal(founderAiCtx.entitlement.activeTier, 'patron');
+  assert.equal(envUidAiCtx.entitlement.activeTier, 'patron');
+  const envUidDiag = await service.inspectAdminStripeDiagnostics('Bearer env_uid_admin_token');
+  assert.equal(envUidDiag.priceMappings.length, 7);
 
-  // 2. Unverified spoof email stays free_reader 👻
-  const spoofSnap = await service.getAuthenticatedUserCommerceSnapshot(
-    'Bearer founder_unverified_spoof'
+  // 3. Hardcoded legacy email WITHOUT server-managed admin role stays free_reader 👻 and gets 403 on diagnostics
+  const emailOnlySnap = await service.getAuthenticatedUserCommerceSnapshot('Bearer legacy_email_only_token');
+  assert.equal(emailOnlySnap.isAdmin, false);
+  assert.equal(emailOnlySnap.isPrivilegedCurator, false);
+  assert.equal(emailOnlySnap.entitlement.activeTier, 'free_reader');
+  await assert.rejects(
+    () => service.inspectAdminStripeDiagnostics('Bearer legacy_email_only_token'),
+    (err: any) => err?.httpStatus === 403 && err?.code === 'ADMIN_DIAGNOSTICS_FORBIDDEN'
   );
-  assert.equal(spoofSnap.entitlement.activeTier, 'free_reader');
-  assert.ok(spoofSnap.operationalHeadline.includes('👻'));
 
-  // 3. Regular reader stays free_reader 👻
+  // 4. Regular reader stays free_reader 👻
   const readerSnap = await service.getAuthenticatedUserCommerceSnapshot('Bearer regular');
+  assert.equal(readerSnap.isAdmin, false);
   assert.equal(readerSnap.entitlement.activeTier, 'free_reader');
   assert.ok(readerSnap.operationalHeadline.includes('👻'));
 });
@@ -181,19 +216,16 @@ test('Stripe commerce service automatically grants highest-tier patron (🦢) di
 test('Canonical username validation enforces length, characters, punctuation, and reserved words', () => {
   assert.equal(normalizeUsername('  @Ava_Wittkop  '), 'ava_wittkop');
 
-  // Valid handles (including legacy defaults & realistic curator handles)
   for (const good of ['subject_01', 'subject_11e2', 'alice_atelier', 'ava', 'm.v-09', 'a_b']) {
     const res = validateUsername(good);
     assert.equal(res.valid, true, `Expected "${good}" to be valid`);
   }
 
-  // Too short / too long
   assert.equal(validateUsername('ab').code, 'too_short');
   assert.equal(validateUsername('a'.repeat(USERNAME_MAX_LENGTH + 1)).code, 'too_long');
   assert.equal(USERNAME_MIN_LENGTH, 3);
   assert.equal(USERNAME_MAX_LENGTH, 30);
 
-  // Start / end / charset / consecutive punctuation
   assert.equal(validateUsername('1abc').code, 'invalid_start');
   assert.equal(validateUsername('_abc').code, 'invalid_start');
   assert.equal(validateUsername('abc_').code, 'invalid_end');
@@ -204,22 +236,19 @@ test('Canonical username validation enforces length, characters, punctuation, an
   assert.equal(validateUsername('bad__name').code, 'consecutive_punctuation');
   assert.equal(validateUsername('bad._name').code, 'consecutive_punctuation');
 
-  // Reserved words blocked for normal users, allowed only with founder override
   assert.equal(validateUsername('admin').code, 'reserved');
   assert.equal(validateUsername('mimi').code, 'reserved');
   assert.equal(validateUsername('mimi', { allowFounderReserved: true }).valid, true);
 
-  // Safe fallback coercion
   assert.equal(validateUsername(coerceSafeFallbackUsername('!!!', '9f1a')).valid, true);
 });
 
-test('Firebase blueprint and firestore.rules stay strictly synchronized for username schema & founder guard', () => {
+test('Firebase blueprint and firestore.rules stay strictly synchronized for username schema & server-managed admin guard', () => {
   const blueprint = JSON.parse(
     fs.readFileSync(path.resolve(process.cwd(), 'firebase-blueprint.json'), 'utf8')
   );
   const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
 
-  // Blueprint schema assertions
   assert.equal(blueprint.entities.UserProfile.properties.handle.minLength, USERNAME_MIN_LENGTH);
   assert.equal(blueprint.entities.UserProfile.properties.handle.maxLength, USERNAME_MAX_LENGTH);
   assert.equal(blueprint.entities.UserProfile.properties.handle.pattern, USERNAME_PATTERN_SOURCE);
@@ -230,11 +259,13 @@ test('Firebase blueprint and firestore.rules stay strictly synchronized for user
   );
   assert.ok(blueprint.firestore['/usernames/{handleKey}']);
 
-  // Firestore rules assertions
   assert.ok(rules.includes(`handle.matches('${USERNAME_PATTERN_SOURCE}')`));
-  assert.ok(rules.includes("function isFounderCurator()"));
-  assert.ok(
-    rules.includes("return isVerified() && request.auth.token.email == 'avaawittkop@gmail.com';")
+  assert.ok(rules.includes('function isFounderCurator()'));
+  assert.ok(rules.includes('return isAdmin();'));
+  assert.equal(
+    rules.includes('avaawittkop@gmail.com'),
+    false,
+    'firestore.rules must never hardcode a founder email address'
   );
   assert.ok(rules.includes('match /usernames/{handleKey}'));
   assert.ok(rules.includes('allow create: if (isFounderCurator() || isAdmin())'));

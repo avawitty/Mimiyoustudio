@@ -219,18 +219,22 @@ export interface ZineReaderEntitlements {
  */
 export function resolveZineEntitlements(
   profile?: UserProfile | null,
-  authUser?: { email?: string | null; emailVerified?: boolean | null } | null
+  options?: {
+    activeTier?: EntitlementTierId;
+    isAdminCurator?: boolean;
+    isPrivilegedCurator?: boolean;
+  } | null
 ): ZineReaderEntitlements {
   const baseTier: EntitlementTierId =
+    options?.activeTier ||
     ((profile as any)?.entitlementTier as EntitlementTierId) ||
     ((profile as any)?.planTier as EntitlementTierId) ||
     'free_reader';
 
-  const effectiveTier = resolveEffectivePlanTier(
-    baseTier,
-    authUser?.email || (profile as any)?.email,
-    authUser?.emailVerified
-  );
+  const effectiveTier = resolveEffectivePlanTier(baseTier, {
+    isAdminCurator: options?.isAdminCurator,
+    isPrivilegedCurator: options?.isPrivilegedCurator,
+  });
 
   const isPaid = effectiveTier !== 'free_reader';
   const isUpperTier = effectiveTier === 'atelier' || effectiveTier === 'patron';

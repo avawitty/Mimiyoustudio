@@ -53,7 +53,7 @@ import {
   SoundscapePresetId,
 } from '../utils/soundscapeEngine';
 import { SonicDecouplingPlayer } from './SonicDecouplingPlayer';
-import { isFounderCuratorEmail, TIER_EMOJIS } from '../utils/founderAndTierDiscernment';
+import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
 
 interface FolioHeaderProps {
   activeView: ViewMode;
@@ -94,22 +94,26 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
   onOpenPatronageModal,
 }) => {
   const { theme, toggleTheme, currentPalette, applyPalette } = useTheme();
-  const { user, profile, sonicDecouplingEnabled, setSonicDecouplingEnabled } = useUser();
+  const {
+    user,
+    profile,
+    sonicDecouplingEnabled,
+    setSonicDecouplingEnabled,
+    activeTier,
+    isPrivilegedCurator,
+  } = useUser();
   const {
     targetLanguage,
     languageMeta,
     isTranslating,
     openTranslationModal,
   } = useLiveTranslation();
-  const isFounderPatron = Boolean(
-    user && !user.isAnonymous && isFounderCuratorEmail(user.email, user.emailVerified)
-  );
   const isGhostEntry = !user || user.isAnonymous || (user.uid || '').startsWith('ghost_');
-  const headerTierEmoji = isFounderPatron
-    ? TIER_EMOJIS.highest
-    : isGhostEntry
-    ? TIER_EMOJIS.entry
-    : '';
+  const headerTierMeta = getTierDisplayMeta(activeTier, {
+    isGhost: isGhostEntry,
+    isPrivilegedCurator,
+  });
+  const headerTierEmoji = headerTierMeta.emoji;
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isMobileOverflowOpen, setIsMobileOverflowOpen] = useState(false);
   const [isPlayingMimi, setIsPlayingMimi] = useState(false);
@@ -445,8 +449,8 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               <span className="truncate font-semibold">@{userHandle}</span>
               {headerTierEmoji && (
                 <span
-                  aria-label={isFounderPatron ? 'Highest Tier Swan Patron' : 'Entry Ghost Tier'}
-                  title={isFounderPatron ? 'Proscenium Patron · Highest Tier 🦢' : 'Reader / Ghost Entry Tier 👻'}
+                  aria-label={headerTierMeta.tierName}
+                  title={headerTierMeta.shortLabel}
                   className="shrink-0"
                 >
                   {headerTierEmoji}

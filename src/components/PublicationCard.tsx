@@ -10,6 +10,10 @@ interface PublicationCardProps {
   zine: ZineMetadata;
   onOpen: () => void;
   onOpenEmbed?: (zine: ZineMetadata) => void;
+  onShareToFriends?: (zine: ZineMetadata) => void;
+  isFollowingAuthor?: boolean;
+  onToggleFollowAuthor?: (zine: ZineMetadata) => void;
+  isOwnZine?: boolean;
   isFeatured?: boolean;
   audience?: 'private' | 'clique' | 'maison' | 'proscenium';
 }
@@ -18,6 +22,10 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
   zine,
   onOpen,
   onOpenEmbed,
+  onShareToFriends,
+  isFollowingAuthor = false,
+  onToggleFollowAuthor,
+  isOwnZine = false,
   isFeatured = false,
   audience = 'proscenium',
 }) => {
@@ -50,8 +58,12 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
 
   const handleShareLink = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (onShareToFriends) {
+      onShareToFriends(zine);
+      return;
+    }
     const shareUrl = buildCanonicalZineUrl(zine);
-    navigator.clipboard.writeText(shareUrl);
+    navigator.clipboard?.writeText(shareUrl).catch(() => {});
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
   };
@@ -132,6 +144,23 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                 <span className="px-2.5 py-1 rounded-full bg-white/5 border border-white/10 font-mono text-[9px] uppercase tracking-wider text-zinc-400">
                   @{zine.userHandle || 'curator'}
                 </span>
+                {onToggleFollowAuthor && !isOwnZine && zine.userId && zine.userId !== 'system' && (
+                  <button
+                    type="button"
+                    data-testid="publication-card-follow-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleFollowAuthor(zine);
+                    }}
+                    className={`px-2.5 py-1 rounded-full font-mono text-[9px] uppercase tracking-wider border transition-colors cursor-pointer ${
+                      isFollowingAuthor
+                        ? 'bg-[#109E6C] border-[#109E6C] text-white'
+                        : 'bg-white/5 border-white/20 text-zinc-200 hover:border-emerald-400/60 hover:text-emerald-200'
+                    }`}
+                  >
+                    {isFollowingAuthor ? 'Following' : '+ Follow Collection'}
+                  </button>
+                )}
                 {zine.tone && (
                   <span className="px-2.5 py-1 rounded-full bg-[#6E1E24]/20 border border-[#6E1E24]/40 font-mono text-[9px] uppercase tracking-wider text-rose-200">
                     {zine.tone}
@@ -237,7 +266,26 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
             size="sm"
           />
           <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-[10px] font-mono text-zinc-100">
-            <span>@{zine.userHandle || 'curator'}</span>
+            <div className="flex items-center gap-2">
+              <span>@{zine.userHandle || 'curator'}</span>
+              {onToggleFollowAuthor && !isOwnZine && zine.userId && zine.userId !== 'system' && (
+                <button
+                  type="button"
+                  data-testid="publication-card-follow-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFollowAuthor(zine);
+                  }}
+                  className={`px-2 py-0.5 rounded-full font-mono text-[8.5px] uppercase tracking-wider border backdrop-blur-md transition-colors cursor-pointer ${
+                    isFollowingAuthor
+                      ? 'bg-[#109E6C] border-[#109E6C] text-white'
+                      : 'bg-black/60 border-white/25 text-zinc-200 hover:border-emerald-400 hover:text-emerald-200'
+                  }`}
+                >
+                  {isFollowingAuthor ? 'Following' : '+ Follow'}
+                </button>
+              )}
+            </div>
             <span className="tabular-nums">{zine.content?.pages?.length || 4}p</span>
           </div>
         </div>
@@ -272,6 +320,15 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
             surfaceTone="dark"
             size="sm"
           />
+          <button
+            type="button"
+            onClick={handleShareLink}
+            aria-label="Share monograph"
+            title={onShareToFriends ? 'Share to friends or copy link' : 'Copy public link'}
+            className="p-1.5 rounded-full border border-white/20 bg-white/5 text-zinc-300 hover:border-white/50 hover:text-white transition-colors cursor-pointer"
+          >
+            {copiedLink ? <Check size={13} className="text-emerald-400" /> : <Share2 size={13} />}
+          </button>
           {onOpenEmbed && audience === 'proscenium' && (
             <button
               type="button"

@@ -21,7 +21,6 @@ import {
   buildCanonicalZineUrl,
 } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
-import { isFounderCuratorEmail } from '../utils/founderAndTierDiscernment';
 import { computeCliqueRole, createEditorialSvgDataUri } from '../utils/zineLogic';
 import { PublicationCard } from './PublicationCard';
 import { DigestComposer } from './DigestComposer';
@@ -58,6 +57,11 @@ import {
   Sparkles,
   Search,
   UserPlus,
+  UserCheck,
+  UserMinus,
+  ShieldBan,
+  Send,
+  Mail,
   Check,
   X,
   Loader2,
@@ -75,7 +79,40 @@ import {
   Code2,
 } from 'lucide-react';
 import { EmbedDistributionModal } from './EmbedDistributionModal';
+import { DirectShareModal, type DirectShareTarget } from './DirectShareModal';
 import { isFoundationalPublicEdition } from '../utils/embedDistribution';
+import {
+  acceptCloudFriendRequest,
+  blockCloudCurator,
+  buildDiscoverableCuratorCollections,
+  cancelCloudFriendRequest,
+  declineCloudFriendRequest,
+  deleteDirectShare,
+  fetchFriendDigestById,
+  followCuratorCollection,
+  getLocalFollows,
+  isCloudSocialReady,
+  lookupCuratorByHandle,
+  markDirectShareRead,
+  recordCloudDigestResonance,
+  removeCloudFriend,
+  sendCloudFriendRequest,
+  subscribeToDirectShares,
+  subscribeToDiscoverableCurators,
+  subscribeToMyBlocks,
+  subscribeToMyFollows,
+  subscribeToMyFriendRequests,
+  subscribeToMyFriendships,
+  subscribeToSocialDigests,
+  syncMyPublicCuratorProfile,
+  unblockCloudCurator,
+  unfollowCuratorCollection,
+  type BlockedCuratorRecord,
+  type CuratorFollow,
+  type DirectShareRecord,
+  type HandleLookupResult,
+  type PublicCuratorProfile,
+} from '../services/socialGraphService';
 
 export type ProsceniumTab = 'field-guide' | 'stage' | 'clique' | 'circulation';
 
@@ -96,12 +133,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   onBridgeToDarkroom,
   onBridgeToScry,
 }) => {
-  const { user, profile } = useUser();
+  const { user, profile, isAdminCurator } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
   const handle = profile?.handle || 'subject_01';
-  const canEditFoundational = Boolean(
-    user && !user.isAnonymous && isFounderCuratorEmail(user.email, user.emailVerified)
-  );
+  const canEditFoundational = Boolean(user && !user.isAnonymous && isAdminCurator);
 
   // Navigation tab inside Chamber 09 (legacy 'clique' seamlessly resolves to 'circulation')
   const [activeTab, setActiveTab] = useState<CanonicalProsceniumTab>(() =>
@@ -146,12 +181,19 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
   // Filter state for The Stage
   const [stageFilter, setStageFilter] = useState<string>('all');
+  const [stageFeedScope, setStageFeedScope] = useState<'all' | 'following'>('all');
 
-  // Unified Circulation & Peer Connection states
+  // Cloud Social Graph & Unified Circulation states
+  const cloudSocialActive = isCloudSocialReady(uid);
   const [friends, setFriends] = useState<FriendUser[]>([]);
   const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
+  const [blockedRecords, setBlockedRecords] = useState<BlockedCuratorRecord[]>([]);
   const [blockedUids, setBlockedUids] = useState<string[]>([]);
   const [friendDigests, setFriendDigests] = useState<FriendDigest[]>([]);
+  const [cloudCurators, setCloudCurators] = useState<PublicCuratorProfile[]>([]);
+  const [follows, setFollows] = useState<CuratorFollow[]>([]);
+  const [directShares, setDirectShares] = useState<DirectShareRecord[]>([]);
+  const [isDiscoverable, setIsDiscoverable] = useState(true);
   const [myPublications, setMyPublications] = useState<CirculatedPublicationSnapshot[]>([]);
   const [circulationQuery, setCirculationQuery] = useState('');
   const [circulationScope, setCirculationScope] = useState<CirculationScopeFilter>('all');
@@ -159,8 +201,15 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   const [expandedDigestIds, setExpandedDigestIds] = useState<Record<string, boolean>>({});
   const [copiedCirculationId, setCopiedCirculationId] = useState<string | null>(null);
   const [newFriendHandle, setNewFriendHandle] = useState('');
-  const [requestSentNotice, setRequestSentNotice] = useState<string | null>(null);
+  const [isLookingUpHandle, setIsLookingUpHandle] = useState(false);
+  const [lookedUpCurator, setLookedUpCurator] = useState<HandleLookupResult | null>(null);
+  const [requestSentNotice, setRequestSentNotice] = useState<{
+    tone: 'ok' | 'err';
+    text: string;
+  } | null>(null);
   const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [directShareTarget, setDirectShareTarget] = useState<DirectShareTarget | null>(null);
+  const [directShareEmbedZine, setDirectShareEmbedZine] = useState<ZineMetadata | null>(null);
 
   const myRole: CliqueRole = useMemo(
     () => computeCliqueRole(handle, new Date().getDate()),
@@ -312,54 +361,325 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     };
   }, [fieldGuideRevision]);
 
-  // Load friends, requests, blocked UIDs, digests, and publications
-  useEffect(() => {
-    const refreshPublications = () => {
-      setFriends(getFriendsList(uid));
-      setFriendRequests(getFriendRequests(uid));
-      setBlockedUids(getBlockedUsers(uid));
-      setFriendDigests(getFriendDigests(uid));
-      setMyPublications(getCirculatedPublications());
-    };
-    refreshPublications();
-    window.addEventListener('mimi:proscenium-updated', refreshPublications);
-    return () => {
-      window.removeEventListener('mimi:proscenium-updated', refreshPublications);
-    };
-  }, [uid]);
+  const showNotice = (text: string, tone: 'ok' | 'err' = 'ok') => {
+    setRequestSentNotice({ tone, text });
+    setTimeout(() => {
+      setRequestSentNotice((prev) => (prev?.text === text ? null : prev));
+    }, 4200);
+  };
 
-  const dispatchFriendRequestToHandle = (rawTargetHandle: string) => {
+  // Sync authenticated curator's PII-free discovery card to /public_curators/{uid}
+  useEffect(() => {
+    if (!cloudSocialActive) return;
+    const myPublicZines = communityZines.filter(
+      (z) => z.userId === uid && z.isPublic !== false && z.edition !== 'foundational'
+    );
+    const featured = myPublicZines[0];
+    void syncMyPublicCuratorProfile({
+      uid,
+      handle,
+      displayName: profile?.displayName || `@${handle}`,
+      bio: profile?.coreNeed || '',
+      avatarUrl: profile?.avatarUrl || '',
+      paletteName: profile?.tasteProfile?.primary_palette?.[0] || '',
+      discoverable: isDiscoverable,
+      publicZineCount: myPublicZines.length,
+      featuredZineTitle: featured?.title || '',
+      featuredZineCoverUrl:
+        featured?.coverImageUrl || featured?.content?.pages?.[0]?.originalMediaUrl || '',
+    });
+  }, [
+    cloudSocialActive,
+    uid,
+    handle,
+    profile?.displayName,
+    profile?.coreNeed,
+    profile?.avatarUrl,
+    profile?.tasteProfile?.primary_palette,
+    isDiscoverable,
+    communityZines,
+  ]);
+
+  // Live Firestore subscriptions for signed-in verified accounts; local read-only fallback for guests
+  useEffect(() => {
+    const refreshLocal = () => {
+      setMyPublications(getCirculatedPublications());
+      if (!cloudSocialActive) {
+        setFriends(getFriendsList(uid));
+        setFriendRequests(getFriendRequests(uid));
+        const localBlocked = getBlockedUsers(uid);
+        setBlockedUids(localBlocked);
+        setBlockedRecords(
+          localBlocked.map((bUid) => ({
+            blockerUid: uid,
+            blockedUid: bUid,
+            blockedHandle: bUid,
+            createdAtMs: Date.now(),
+          }))
+        );
+        setFriendDigests(getFriendDigests(uid));
+        setFollows(getLocalFollows(uid));
+        setDirectShares([]);
+      }
+    };
+    refreshLocal();
+    window.addEventListener('mimi:proscenium-updated', refreshLocal);
+
+    if (!cloudSocialActive) {
+      return () => {
+        window.removeEventListener('mimi:proscenium-updated', refreshLocal);
+      };
+    }
+
+    const unsubs = [
+      subscribeToDiscoverableCurators(setCloudCurators),
+      subscribeToMyFollows(uid, setFollows),
+      subscribeToMyFriendships(uid, setFriends),
+      subscribeToMyFriendRequests(uid, setFriendRequests),
+      subscribeToMyBlocks(uid, (records) => {
+        setBlockedRecords(records);
+        setBlockedUids(records.map((r) => r.blockedUid));
+      }),
+      subscribeToSocialDigests(uid, setFriendDigests),
+      subscribeToDirectShares(uid, setDirectShares),
+    ];
+
+    return () => {
+      window.removeEventListener('mimi:proscenium-updated', refreshLocal);
+      unsubs.forEach((u) => u());
+    };
+  }, [uid, cloudSocialActive]);
+
+  const followedUidSet = useMemo(() => new Set(follows.map((f) => f.targetUid)), [follows]);
+  const followedHandleSet = useMemo(
+    () => new Set(follows.map((f) => f.targetHandle.toLowerCase())),
+    [follows]
+  );
+  const blockedUidSet = useMemo(() => new Set(blockedUids), [blockedUids]);
+  const friendUidSet = useMemo(() => new Set(friends.map((f) => f.uid)), [friends]);
+
+  const discoverableCurators = useMemo(
+    () =>
+      buildDiscoverableCuratorCollections({
+        cloudCurators,
+        communityZines,
+        viewerUid: uid,
+        blockedUids: blockedUidSet,
+      }),
+    [cloudCurators, communityZines, uid, blockedUidSet]
+  );
+
+  const unreadDirectSharesCount = useMemo(
+    () => directShares.filter((s) => s.recipientUid === uid && !s.read).length,
+    [directShares, uid]
+  );
+
+  const handleToggleFollow = async (target: {
+    uid: string;
+    handle: string;
+    displayName: string;
+    avatarUrl?: string;
+  }) => {
+    if (!target.uid || target.uid === uid) return;
+    const isCurrentlyFollowing = followedUidSet.has(target.uid);
+    try {
+      if (isCurrentlyFollowing) {
+        await unfollowCuratorCollection(uid, target.uid);
+        if (!cloudSocialActive) {
+          setFollows((prev) => prev.filter((f) => f.targetUid !== target.uid));
+        }
+        showNotice(`Unfollowed @${target.handle}’s collection`);
+      } else {
+        const created = await followCuratorCollection(uid, target);
+        if (!cloudSocialActive) {
+          setFollows((prev) => [created, ...prev.filter((f) => f.targetUid !== target.uid)]);
+        }
+        showNotice(`Following @${target.handle}’s zine collection`);
+      }
+    } catch (err: any) {
+      showNotice(err?.message || 'Unable to update follow state.', 'err');
+    }
+  };
+
+  const handleLookupHandleInSearch = async (rawHandle: string) => {
+    const clean = rawHandle.trim().replace(/^@+/, '');
+    if (!clean) {
+      setLookedUpCurator(null);
+      return;
+    }
+    setIsLookingUpHandle(true);
+    try {
+      const res = await lookupCuratorByHandle(clean, communityZines);
+      setLookedUpCurator(res);
+      if (!res.found) {
+        showNotice(res.error || `No Mimi curator found for @${clean}.`, 'err');
+      }
+    } finally {
+      setIsLookingUpHandle(false);
+    }
+  };
+
+  const dispatchFriendRequestToHandle = async (
+    rawTargetHandle: string,
+    explicitTarget?: { uid?: string; displayName?: string }
+  ) => {
     const cleanHandle = rawTargetHandle.trim().replace(/^@+/, '');
     if (!cleanHandle) return;
-    sendFriendRequest(uid, handle, profile?.displayName || `@${handle}`, cleanHandle);
-    setRequestSentNotice(`Connection request sent to @${cleanHandle}`);
-    setNewFriendHandle('');
-    setTimeout(() => setRequestSentNotice(null), 3500);
-    setFriendRequests(getFriendRequests(uid));
+
+    if (!cloudSocialActive) {
+      showNotice(
+        'Sign in with a verified account to send real cross-account friend invites.',
+        'err'
+      );
+      return;
+    }
+
+    setIsLookingUpHandle(true);
+    try {
+      const res = await sendCloudFriendRequest({
+        fromUid: uid,
+        fromHandle: handle,
+        fromDisplayName: profile?.displayName || `@${handle}`,
+        fromAvatarUrl: profile?.avatarUrl || '',
+        targetHandle: cleanHandle,
+        targetUid: explicitTarget?.uid,
+        targetDisplayName: explicitTarget?.displayName,
+        communityZines,
+      });
+      if (res.ok) {
+        showNotice(`Connection invite sent to @${res.request?.toHandle || cleanHandle}`);
+        setNewFriendHandle('');
+      } else {
+        showNotice(res.error || `Could not invite @${cleanHandle}.`, 'err');
+      }
+    } catch (err: any) {
+      showNotice(err?.message || 'Friend request failed.', 'err');
+    } finally {
+      setIsLookingUpHandle(false);
+    }
   };
 
   // Friend actions
-  const handleSendRequest = (e: React.FormEvent) => {
+  const handleSendRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    dispatchFriendRequestToHandle(newFriendHandle);
+    await dispatchFriendRequestToHandle(newFriendHandle);
   };
 
-  const handleRespondRequest = (reqId: string, action: 'accepted' | 'declined') => {
-    respondToFriendRequest(uid, reqId, action);
-    setFriendRequests(getFriendRequests(uid));
-    setFriends(getFriendsList(uid));
+  const handleRespondRequest = async (reqId: string, action: 'accepted' | 'declined') => {
+    if (!cloudSocialActive) {
+      respondToFriendRequest(uid, reqId, action);
+      setFriendRequests(getFriendRequests(uid));
+      setFriends(getFriendsList(uid));
+      return;
+    }
+    const targetReq = friendRequests.find((r) => r.id === reqId);
+    if (!targetReq) return;
+    try {
+      if (action === 'accepted') {
+        await acceptCloudFriendRequest({
+          acceptorUid: uid,
+          acceptorHandle: handle,
+          acceptorDisplayName: profile?.displayName || `@${handle}`,
+          acceptorAvatarUrl: profile?.avatarUrl || '',
+          request: targetReq,
+        });
+        showNotice(`Connected with @${targetReq.fromHandle} — friends-only circulation unlocked.`);
+      } else {
+        await declineCloudFriendRequest(reqId);
+        showNotice(`Declined invite from @${targetReq.fromHandle}.`);
+      }
+    } catch (err: any) {
+      showNotice(err?.message || 'Could not update friend request.', 'err');
+    }
   };
 
-  const handleToggleBlock = (targetUid: string) => {
-    toggleBlockUser(uid, targetUid);
-    setFriends(getFriendsList(uid));
-    setBlockedUids(getBlockedUsers(uid));
-    setFriendDigests(getFriendDigests(uid));
+  const handleCancelOutgoingRequest = async (reqId: string, toHandle: string) => {
+    if (!cloudSocialActive) return;
+    try {
+      await cancelCloudFriendRequest(reqId);
+      showNotice(`Cancelled outgoing invite to @${toHandle}.`);
+    } catch (err: any) {
+      showNotice(err?.message || 'Could not cancel request.', 'err');
+    }
   };
 
-  const handleLikeDigest = (digestId: string) => {
+  const handleUnfriend = async (targetUid: string, targetHandle: string) => {
+    if (!cloudSocialActive) {
+      toggleBlockUser(uid, targetUid);
+      setFriends(getFriendsList(uid));
+      return;
+    }
+    try {
+      await removeCloudFriend(uid, targetUid);
+      showNotice(`Removed @${targetHandle} from connected friends.`);
+    } catch (err: any) {
+      showNotice(err?.message || 'Could not remove friend.', 'err');
+    }
+  };
+
+  const handleToggleBlock = async (targetUid: string, targetHandle = '') => {
+    if (!cloudSocialActive) {
+      toggleBlockUser(uid, targetUid);
+      setFriends(getFriendsList(uid));
+      setBlockedUids(getBlockedUsers(uid));
+      setFriendDigests(getFriendDigests(uid));
+      return;
+    }
+    try {
+      if (blockedUidSet.has(targetUid)) {
+        await unblockCloudCurator(uid, targetUid);
+        showNotice(`Unblocked @${targetHandle || targetUid}.`);
+      } else {
+        await blockCloudCurator(uid, targetUid, targetHandle);
+        showNotice(`Blocked @${targetHandle || targetUid} and severed shared access.`);
+      }
+    } catch (err: any) {
+      showNotice(err?.message || 'Could not update block status.', 'err');
+    }
+  };
+
+  const handleLikeDigest = async (digestId: string) => {
+    if (cloudSocialActive) {
+      const ok = await recordCloudDigestResonance(digestId, uid);
+      if (ok) showNotice('Resonance logged.');
+      return;
+    }
     likeFriendDigest(digestId);
     setFriendDigests(getFriendDigests(uid));
+  };
+
+  const openShareModalForZine = (zine: ZineMetadata) => {
+    const isPublic =
+      isFoundationalPublicEdition(zine) || zine.isPublic === true || zine.visibility === 'public';
+    setDirectShareEmbedZine(isPublic ? zine : null);
+    setDirectShareTarget({
+      kind: 'zine',
+      id: zine.id,
+      title: zine.title || 'Untitled Monograph',
+      summary: zine.abstract || zine.content?.oracular_mirror || '',
+      coverUrl: zine.coverImageUrl || zine.content?.pages?.[0]?.originalMediaUrl || '',
+      shareUrl: isPublic ? buildCanonicalZineUrl(zine) : '',
+      audience: isPublic ? 'proscenium' : 'clique',
+      canEmbed: isPublic,
+    });
+  };
+
+  const openShareModalForCirculation = (entry: UnifiedCirculationEntry) => {
+    if (entry.sourceZine) {
+      openShareModalForZine(entry.sourceZine);
+      return;
+    }
+    setDirectShareEmbedZine(null);
+    setDirectShareTarget({
+      kind: entry.kind === 'digest' ? 'digest' : 'zine',
+      id: entry.sourceDigest?.id || entry.sourcePublication?.sourceZineId || entry.id,
+      title: entry.title,
+      summary: entry.summary,
+      coverUrl: entry.coverUrl || '',
+      shareUrl: entry.shareUrl,
+      audience: entry.audience === 'private' ? 'clique' : entry.audience,
+      canEmbed: false,
+    });
   };
 
   // Convert a circulated snapshot to ZineMetadata for viewing
@@ -380,7 +700,32 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     onSelectZine(meta);
   };
 
-  const handleOpenCirculationEntry = (entry: UnifiedCirculationEntry) => {
+  const handleOpenCirculationEntry = async (entry: UnifiedCirculationEntry) => {
+    if (entry.sourceDirectShare) {
+      if (!entry.sourceDirectShare.read && entry.sourceDirectShare.recipientUid === uid) {
+        void markDirectShareRead(entry.sourceDirectShare.id).catch(() => {});
+      }
+      if (entry.sourceDirectShare.targetKind === 'digest') {
+        const loaded = await fetchFriendDigestById(entry.sourceDirectShare.targetId);
+        if (loaded) {
+          setFriendDigests((prev) => [loaded, ...prev.filter((d) => d.id !== loaded.id)]);
+          setExpandedDigestIds((prev) => ({ ...prev, [`digest:${loaded.id}`]: true }));
+        }
+      } else {
+        const matchedZine = communityZines.find((z) => z.id === entry.sourceDirectShare!.targetId);
+        if (matchedZine) {
+          onSelectZine(matchedZine);
+          return;
+        }
+        if (entry.sourceDirectShare.shareUrl && onOpenCanonicalReader) {
+          const slugMatch = entry.sourceDirectShare.shareUrl.split('/z/')[1];
+          if (slugMatch) {
+            onOpenCanonicalReader(slugMatch);
+            return;
+          }
+        }
+      }
+    }
     if (entry.sourcePublication) {
       handleOpenCirculated(entry.sourcePublication);
       return;
@@ -403,18 +748,28 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     setTimeout(() => setCopiedCirculationId(null), 2000);
   };
 
-  // Filtered public stage zines
+  // Filtered public stage zines (supports both theme filter & Following Collections filter)
   const filteredStageZines = useMemo(() => {
-    if (stageFilter === 'all') return communityZines;
-    return communityZines.filter((z) => {
+    const visible = communityZines.filter((z) => !blockedUidSet.has(z.userId));
+    const scoped =
+      stageFeedScope === 'following'
+        ? visible.filter(
+            (z) =>
+              followedUidSet.has(z.userId) ||
+              friendUidSet.has(z.userId) ||
+              followedHandleSet.has((z.userHandle || '').toLowerCase())
+          )
+        : visible;
+    if (stageFilter === 'all') return scoped;
+    return scoped.filter((z) => {
       const matchTone = z.tone?.toLowerCase().includes(stageFilter.toLowerCase());
       const matchTitle = z.title?.toLowerCase().includes(stageFilter.toLowerCase());
       const matchTag = z.tags?.some((t) => t.toLowerCase().includes(stageFilter.toLowerCase()));
       return matchTone || matchTitle || matchTag;
     });
-  }, [communityZines, stageFilter]);
+  }, [communityZines, stageFilter, stageFeedScope, blockedUidSet, followedUidSet, friendUidSet, followedHandleSet]);
 
-  const featuredZine = filteredStageZines[0] || communityZines[0];
+  const featuredZine = filteredStageZines[0] || (stageFeedScope === 'all' ? communityZines[0] : undefined);
   const gridZines = filteredStageZines.slice(1);
 
   const pendingIncomingRequests = useMemo(
@@ -422,7 +777,12 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     [friendRequests, uid]
   );
 
-  // Unified friend-gated circulation directory & portfolio
+  const pendingOutgoingRequests = useMemo(
+    () => friendRequests.filter((r) => r.status === 'pending' && r.fromUid === uid),
+    [friendRequests, uid]
+  );
+
+  // Unified friend-gated circulation directory, followed collections & direct shares
   const circulationFeed = useMemo(
     () =>
       buildAndFilterCirculationFeed({
@@ -435,6 +795,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
         friends,
         friendRequests,
         blockedUids,
+        followedUids: follows.map((f) => f.targetUid),
+        followedHandles: follows.map((f) => f.targetHandle),
+        directShares,
         searchQuery: circulationQuery,
         scope: circulationScope,
       }),
@@ -448,6 +811,8 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
       friends,
       friendRequests,
       blockedUids,
+      follows,
+      directShares,
       circulationQuery,
       circulationScope,
     ]
@@ -512,10 +877,31 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
               ? 'Resonance logging and archival observation active.'
               : 'Observing the seasonal exhibition in quietude.'}
           </p>
-          <div className="pt-1 flex items-center justify-between text-[9px] font-mono text-nous-subtle tabular-nums">
+          <div className="pt-1 flex items-center justify-between gap-2 text-[9px] font-mono text-nous-subtle tabular-nums">
             <span>@{handle}</span>
-            <span>{friends.length} FRIENDS CONNECTED</span>
+            <span>
+              {friends.length} FRIENDS · {follows.length} FOLLOWING
+            </span>
           </div>
+          {cloudSocialActive && (
+            <div className="pt-2 border-t border-nous-border/60 flex items-center justify-between gap-2">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                Collection Directory
+              </span>
+              <button
+                type="button"
+                data-testid="proscenium-discoverable-toggle"
+                onClick={() => setIsDiscoverable((prev) => !prev)}
+                className={`px-2 py-0.5 rounded-lg border font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer ${
+                  isDiscoverable
+                    ? 'border-[#0D7A53]/50 bg-[#E6F7F0]/70 dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300'
+                    : 'border-nous-border text-nous-subtle'
+                }`}
+              >
+                {isDiscoverable ? 'Discoverable' : 'Unlisted'}
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -1054,30 +1440,192 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
             }}
           />
 
-          {/* Exhibition Filter Pills */}
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              { id: 'all', label: 'All Exhibitions' },
-              { id: 'monograph', label: 'Monographs' },
-              { id: 'brutalist', label: 'Brutalist Travertine' },
-              { id: 'darkroom', label: 'Darkroom Studies' },
-              { id: 'wardrobe', label: 'Living Wardrobe' },
-              { id: 'provocative', label: 'Provocative' },
-            ].map((f) => (
+          {/* Discover Curator Collections */}
+          <section
+            data-testid="proscenium-curator-discovery"
+            className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-5 sm:p-6 space-y-4 shadow-xs"
+          >
+            <div className="flex flex-wrap items-end justify-between gap-3 border-b border-nous-border/60 pb-3">
+              <div className="space-y-0.5">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-emerald-300">
+                  DISCOVER CURATOR COLLECTIONS · SHARED DIRECTORY
+                </span>
+                <h3 className="font-serif italic text-xl sm:text-2xl text-nous-text">
+                  Curators on the Proscenium
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle tabular-nums">
+                {discoverableCurators.length} COLLECTIONS · {follows.length} FOLLOWING
+              </span>
+            </div>
+
+            {discoverableCurators.length === 0 ? (
+              <p className="font-serif italic text-sm text-nous-subtle py-2">
+                No peer curator collections are listed yet. Publish an edition to the Public Stage or toggle Collection Directory to Discoverable to appear here.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {discoverableCurators.slice(0, 6).map((curator) => {
+                  const isFollowing = followedUidSet.has(curator.uid);
+                  const isFriend = friendUidSet.has(curator.uid);
+                  return (
+                    <div
+                      key={curator.uid}
+                      data-testid={`curator-discovery-card-${curator.handle}`}
+                      className="rounded-2xl border border-nous-border/75 bg-nous-base/60 p-4 flex flex-col justify-between gap-3.5"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={
+                              curator.avatarUrl ||
+                              createEditorialSvgDataUri(curator.handle, 'Editorial')
+                            }
+                            alt={curator.displayName}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const target = e.currentTarget;
+                              target.onerror = null;
+                              target.src = createEditorialSvgDataUri(curator.handle, 'Editorial');
+                            }}
+                            className="w-10 h-10 rounded-xl object-cover border border-nous-border shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-serif italic text-base text-nous-text truncate">
+                              {curator.displayName}
+                            </div>
+                            <div className="font-mono text-[10px] text-nous-subtle truncate tabular-nums">
+                              @{curator.handle} · {curator.publicZineCount}{' '}
+                              {curator.publicZineCount === 1 ? 'edition' : 'editions'}
+                            </div>
+                          </div>
+                        </div>
+
+                        {curator.bio && (
+                          <p className="font-serif text-xs text-nous-subtle leading-relaxed line-clamp-2">
+                            {curator.bio}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-nous-border/50">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleFollow({
+                              uid: curator.uid,
+                              handle: curator.handle,
+                              displayName: curator.displayName,
+                              avatarUrl: curator.avatarUrl,
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-xl font-mono text-[9.5px] uppercase tracking-wider border flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                            isFollowing
+                              ? 'border-[#0D7A53] bg-[#0D7A53] text-white font-semibold'
+                              : 'border-nous-border bg-nous-surface text-nous-text hover:border-[#0D7A53]'
+                          }`}
+                        >
+                          {isFollowing ? <UserCheck size={11} /> : <UserPlus size={11} />}
+                          <span>{isFollowing ? 'Following' : 'Follow Collection'}</span>
+                        </button>
+
+                        {!isFriend ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              dispatchFriendRequestToHandle(curator.handle, {
+                                uid: curator.uid,
+                                displayName: curator.displayName,
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-xl border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text hover:border-[#6E1E24] font-mono text-[9.5px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            Connect
+                          </button>
+                        ) : (
+                          <span className="px-2 py-1 font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300">
+                            Friend
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('circulation');
+                            setCirculationScope('all');
+                            setCirculationQuery(`@${curator.handle}`);
+                          }}
+                          className="ml-auto px-2.5 py-1.5 rounded-xl text-nous-subtle hover:text-nous-text font-mono text-[9.5px] uppercase tracking-wider underline decoration-nous-border cursor-pointer whitespace-nowrap"
+                        >
+                          Inspect
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Exhibition Scope & Theme Filters */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { id: 'all', label: 'All Exhibitions' },
+                { id: 'monograph', label: 'Monographs' },
+                { id: 'brutalist', label: 'Brutalist Travertine' },
+                { id: 'darkroom', label: 'Darkroom Studies' },
+                { id: 'wardrobe', label: 'Living Wardrobe' },
+                { id: 'provocative', label: 'Provocative' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={stageFilter === f.id}
+                  onClick={() => setStageFilter(f.id)}
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider transition-all border cursor-pointer ${
+                    stageFilter === f.id
+                      ? 'bg-[#6E1E24] text-white border-[#6E1E24] font-semibold'
+                      : 'bg-nous-surface text-nous-subtle border-nous-border hover:text-nous-text'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Stage feed scope"
+              className="flex items-center gap-1.5"
+            >
               <button
-                key={f.id}
                 type="button"
-                aria-pressed={stageFilter === f.id}
-                onClick={() => setStageFilter(f.id)}
-                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider transition-all border cursor-pointer ${
-                  stageFilter === f.id
-                    ? 'bg-[#6E1E24] text-white border-[#6E1E24] font-semibold'
+                data-testid="stage-scope-all"
+                aria-pressed={stageFeedScope === 'all'}
+                onClick={() => setStageFeedScope('all')}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider border transition-colors cursor-pointer ${
+                  stageFeedScope === 'all'
+                    ? 'bg-nous-text text-nous-base border-nous-text font-semibold'
                     : 'bg-nous-surface text-nous-subtle border-nous-border hover:text-nous-text'
                 }`}
               >
-                {f.label}
+                All Curators
               </button>
-            ))}
+              <button
+                type="button"
+                data-testid="stage-scope-following"
+                aria-pressed={stageFeedScope === 'following'}
+                onClick={() => setStageFeedScope('following')}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider border transition-colors cursor-pointer tabular-nums ${
+                  stageFeedScope === 'following'
+                    ? 'bg-[#0D7A53] text-white border-[#0D7A53] font-semibold'
+                    : 'bg-nous-surface text-nous-subtle border-nous-border hover:text-nous-text'
+                }`}
+              >
+                Following ({follows.length})
+              </button>
+            </div>
           </div>
 
           {isLoadingZines ? (
@@ -1090,12 +1638,17 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           ) : filteredStageZines.length === 0 ? (
             <div className="py-20 text-center rounded-3xl border border-dashed border-nous-border/80 p-8 space-y-3">
               <p className="font-serif italic text-2xl text-nous-subtle">
-                No exhibitions currently match this filter.
+                {stageFeedScope === 'following'
+                  ? 'No public editions from curators you follow match this filter yet.'
+                  : 'No exhibitions currently match this filter.'}
               </p>
               <button
                 type="button"
-                onClick={() => setStageFilter('all')}
-                className="font-mono text-[10px] uppercase tracking-widest text-[#6E1E24] dark:text-rose-300 underline"
+                onClick={() => {
+                  setStageFilter('all');
+                  setStageFeedScope('all');
+                }}
+                className="font-mono text-[10px] uppercase tracking-widest text-[#6E1E24] dark:text-rose-300 underline cursor-pointer"
               >
                 Reset to All Exhibitions
               </button>
@@ -1112,6 +1665,16 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     zine={featuredZine}
                     onOpen={() => onSelectZine(featuredZine)}
                     onOpenEmbed={(target) => setEmbedTargetZine(target)}
+                    onShareToFriends={openShareModalForZine}
+                    isFollowingAuthor={followedUidSet.has(featuredZine.userId)}
+                    onToggleFollowAuthor={(z) =>
+                      handleToggleFollow({
+                        uid: z.userId,
+                        handle: z.userHandle || 'curator',
+                        displayName: z.authorCredit || `@${z.userHandle || 'curator'}`,
+                      })
+                    }
+                    isOwnZine={featuredZine.userId === uid}
                     isFeatured={true}
                     audience="proscenium"
                   />
@@ -1131,6 +1694,16 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         zine={zine}
                         onOpen={() => onSelectZine(zine)}
                         onOpenEmbed={(target) => setEmbedTargetZine(target)}
+                        onShareToFriends={openShareModalForZine}
+                        isFollowingAuthor={followedUidSet.has(zine.userId)}
+                        onToggleFollowAuthor={(z) =>
+                          handleToggleFollow({
+                            uid: z.userId,
+                            handle: z.userHandle || 'curator',
+                            displayName: z.authorCredit || `@${z.userHandle || 'curator'}`,
+                          })
+                        }
+                        isOwnZine={zine.userId === uid}
                         audience="proscenium"
                       />
                     ))}
@@ -1159,8 +1732,15 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
             </div>
 
             {requestSentNotice && (
-              <p className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300">
-                {requestSentNotice}
+              <p
+                role="status"
+                className={`font-mono text-[10px] uppercase tracking-wider ${
+                  requestSentNotice.tone === 'err'
+                    ? 'text-rose-600 dark:text-rose-300'
+                    : 'text-[#0D7A53] dark:text-emerald-300'
+                }`}
+              >
+                {requestSentNotice.text}
               </p>
             )}
           </div>
@@ -1177,20 +1757,46 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                 type="text"
                 role="searchbox"
                 value={circulationQuery}
-                onChange={(e) => setCirculationQuery(e.target.value)}
-                placeholder="Search by @handle (e.g. @julian_monolith, @elena_noir), edition title, #tag, or thesis..."
+                onChange={(e) => {
+                  setCirculationQuery(e.target.value);
+                  if (!e.target.value.trim()) setLookedUpCurator(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && circulationQuery.trim().startsWith('@')) {
+                    e.preventDefault();
+                    void handleLookupHandleInSearch(circulationQuery);
+                  }
+                }}
+                placeholder="Search by @handle, edition title, #tag, or thesis..."
                 className="w-full bg-transparent font-serif text-base text-nous-text placeholder:text-nous-subtle/65 focus:outline-none"
               />
               {circulationQuery && (
                 <button
                   type="button"
-                  onClick={() => setCirculationQuery('')}
+                  onClick={() => {
+                    setCirculationQuery('');
+                    setLookedUpCurator(null);
+                  }}
                   aria-label="Clear circulation search"
                   className="p-1.5 rounded-lg text-nous-subtle hover:text-nous-text transition-colors cursor-pointer shrink-0"
                 >
                   <X size={14} />
                 </button>
               )}
+              <button
+                type="button"
+                data-testid="circulation-handle-lookup-btn"
+                disabled={!circulationQuery.trim() || isLookingUpHandle}
+                onClick={() => void handleLookupHandleInSearch(circulationQuery)}
+                className="px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base text-nous-text hover:border-[#0D7A53] font-mono text-[9.5px] uppercase tracking-wider disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              >
+                {isLookingUpHandle ? (
+                  <Loader2 size={11} className="animate-spin" />
+                ) : (
+                  <UserPlus size={11} />
+                )}
+                <span>Lookup @handle</span>
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1198,8 +1804,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                 {(
                   [
                     { id: 'all', label: 'All Visible' },
-                    { id: 'mine', label: 'My Editions' },
+                    { id: 'following', label: 'Following' },
                     { id: 'friends', label: 'Connected Friends' },
+                    { id: 'shared', label: 'Shared With Me' },
+                    { id: 'mine', label: 'My Editions' },
                     { id: 'public', label: 'Public Only' },
                     { id: 'private', label: 'Private Vault' },
                   ] as { id: CirculationScopeFilter; label: string }[]
@@ -1207,37 +1815,157 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                   <button
                     key={tab.id}
                     type="button"
+                    data-testid={`circulation-scope-${tab.id}`}
                     aria-pressed={circulationScope === tab.id}
                     onClick={() => setCirculationScope(tab.id)}
-                    className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider border transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider border transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums flex items-center gap-1.5 ${
                       circulationScope === tab.id
                         ? 'bg-[#6E1E24] text-white border-[#6E1E24] font-semibold'
                         : 'bg-nous-base text-nous-subtle border-nous-border/80 hover:text-nous-text'
                     }`}
                   >
-                    {tab.label} ({circulationFeed.counts[tab.id]})
+                    <span>
+                      {tab.label} ({circulationFeed.counts[tab.id]})
+                    </span>
+                    {tab.id === 'shared' && unreadDirectSharesCount > 0 && (
+                      <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    )}
                   </button>
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-nous-subtle">
-                <span>QUICK HANDLES:</span>
-                {['julian_monolith', 'sylvia_dossier', 'elena_noir'].map((sampleH) => (
-                  <button
-                    key={sampleH}
-                    type="button"
-                    onClick={() => {
-                      setCirculationScope('all');
-                      setCirculationQuery(`@${sampleH}`);
-                    }}
-                    className="underline decoration-nous-border hover:text-nous-text transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    @{sampleH}
-                  </button>
-                ))}
-              </div>
+              {(discoverableCurators.length > 0 || !cloudSocialActive) && (
+                <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-nous-subtle">
+                  <span>{cloudSocialActive ? 'CURATORS:' : 'QUICK HANDLES:'}</span>
+                  {(discoverableCurators.length > 0
+                    ? discoverableCurators.slice(0, 4).map((c) => c.handle)
+                    : ['julian_monolith', 'sylvia_dossier', 'elena_noir']
+                  ).map((sampleH) => (
+                    <button
+                      key={sampleH}
+                      type="button"
+                      onClick={() => {
+                        setCirculationScope('all');
+                        setCirculationQuery(`@${sampleH}`);
+                      }}
+                      className="underline decoration-nous-border hover:text-nous-text transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      @{sampleH}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
+
+          {/* Direct @handle Account Lookup Result */}
+          {lookedUpCurator?.found && lookedUpCurator.uid && (
+            <div
+              data-testid="looked-up-curator-card"
+              className="rounded-2xl border border-[#0D7A53]/45 bg-[#E6F7F0]/45 dark:bg-emerald-950/25 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={
+                    lookedUpCurator.avatarUrl ||
+                    createEditorialSvgDataUri(lookedUpCurator.handle, 'Editorial')
+                  }
+                  alt={lookedUpCurator.displayName || `@${lookedUpCurator.handle}`}
+                  referrerPolicy="no-referrer"
+                  className="w-11 h-11 rounded-xl object-cover border border-nous-border shrink-0"
+                />
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
+                    <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                      VERIFIED ACCOUNT FOUND
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-nous-text font-semibold">
+                      {lookedUpCurator.displayName || `@${lookedUpCurator.handle}`}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-nous-subtle">@{lookedUpCurator.handle}</span>
+                  </div>
+                  {lookedUpCurator.bio && (
+                    <p className="font-serif italic text-xs text-nous-subtle truncate">
+                      {lookedUpCurator.bio}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {lookedUpCurator.uid !== uid && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleToggleFollow({
+                          uid: lookedUpCurator.uid!,
+                          handle: lookedUpCurator.handle,
+                          displayName: lookedUpCurator.displayName || `@${lookedUpCurator.handle}`,
+                          avatarUrl: lookedUpCurator.avatarUrl,
+                        })
+                      }
+                      className={`px-3.5 py-2 rounded-xl font-mono text-[10px] uppercase tracking-wider border flex items-center gap-1.5 cursor-pointer ${
+                        followedUidSet.has(lookedUpCurator.uid)
+                          ? 'bg-[#0D7A53] text-white border-[#0D7A53] font-semibold'
+                          : 'bg-nous-surface text-nous-text border-nous-border hover:border-[#0D7A53]'
+                      }`}
+                    >
+                      {followedUidSet.has(lookedUpCurator.uid) ? (
+                        <UserCheck size={12} />
+                      ) : (
+                        <UserPlus size={12} />
+                      )}
+                      <span>
+                        {followedUidSet.has(lookedUpCurator.uid)
+                          ? 'Following'
+                          : 'Follow Collection'}
+                      </span>
+                    </button>
+
+                    {!friendUidSet.has(lookedUpCurator.uid) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          dispatchFriendRequestToHandle(lookedUpCurator.handle, {
+                            uid: lookedUpCurator.uid,
+                            displayName: lookedUpCurator.displayName,
+                          })
+                        }
+                        className="px-3.5 py-2 rounded-xl bg-[#6E1E24] text-white font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 hover:bg-[#85252c] cursor-pointer"
+                      >
+                        <Send size={11} />
+                        <span>Add Friend</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleToggleBlock(lookedUpCurator.uid!, lookedUpCurator.handle)
+                      }
+                      className="px-2.5 py-2 rounded-xl border border-nous-border text-nous-subtle hover:text-rose-500 hover:border-rose-400 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                    >
+                      <ShieldBan size={11} />
+                      <span>
+                        {blockedUidSet.has(lookedUpCurator.uid) ? 'Unblock' : 'Block'}
+                      </span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLookedUpCurator(null)}
+                  aria-label="Dismiss handle lookup"
+                  className="p-2 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Searched Handle Relationship & Visibility Notice */}
           {circulationFeed.searchedAuthor && (
@@ -1330,7 +2058,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      dispatchFriendRequestToHandle(circulationFeed.searchedAuthor!.handle)
+                      dispatchFriendRequestToHandle(circulationFeed.searchedAuthor!.handle, {
+                        uid: circulationFeed.searchedAuthor!.uid,
+                        displayName: circulationFeed.searchedAuthor!.displayName,
+                      })
                     }
                     className="px-4 py-2 rounded-xl bg-[#6E1E24] text-white font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 hover:bg-[#85252c] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
@@ -1342,19 +2073,22 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
             </div>
           )}
 
-          {/* Collapsible Friends & Connection Requests Tray */}
+          {/* Collapsible Friends, Invites, Following & Blocked Drawer */}
           {isPeersDrawerOpen && (
-            <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 shadow-xs grid lg:grid-cols-12 gap-8">
+            <div
+              data-testid="proscenium-social-drawer"
+              className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 shadow-xs grid lg:grid-cols-12 gap-8"
+            >
               <div className="lg:col-span-5 space-y-5 lg:border-r lg:border-nous-border/60 lg:pr-8">
                 <div className="space-y-1">
                   <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
-                    CONNECT BY HANDLE
+                    CONNECT BY VERIFIED HANDLE
                   </span>
                   <h3 className="font-serif italic text-2xl text-nous-text">
                     Add Friend Connection
                   </h3>
                   <p className="font-serif text-xs text-nous-subtle leading-relaxed">
-                    Connected friends see each other’s friends-only editions and digests inside Circulation. Private vault drafts remain strictly yours.
+                    Look up any real Mimi @handle to send a cross-account friend invite. Mutual friends unlock friends-only digests and direct sharing.
                   </p>
                 </div>
 
@@ -1365,17 +2099,17 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                   <input
                     id="connect-friend-handle-input"
                     type="text"
-                    placeholder="@handle (e.g. @claire_vellum)"
+                    placeholder="@handle"
                     value={newFriendHandle}
                     onChange={(e) => setNewFriendHandle(e.target.value)}
                     className="flex-1 rounded-xl bg-nous-base border border-nous-border px-3.5 py-2.5 font-mono text-xs text-nous-text focus:outline-none focus:border-[#6E1E24]"
                   />
                   <button
                     type="submit"
-                    disabled={!newFriendHandle.trim()}
+                    disabled={!newFriendHandle.trim() || isLookingUpHandle}
                     className="px-4 py-2.5 rounded-xl bg-[#6E1E24] text-white font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-[#85252c] disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    Send Invite
+                    {isLookingUpHandle ? 'Checking...' : 'Send Invite'}
                   </button>
                 </form>
 
@@ -1420,77 +2154,215 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     </div>
                   </div>
                 )}
-              </div>
 
-              <div className="lg:col-span-7 space-y-4">
-                <div className="flex items-center justify-between border-b border-nous-border/60 pb-3">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text font-semibold tabular-nums">
-                    CONNECTED FRIENDS ({friends.length})
-                  </span>
-                  <span className="font-mono text-[9.5px] text-nous-subtle">
-                    FRIENDS & PUBLIC EDITIONS VISIBLE
-                  </span>
-                </div>
-
-                {friends.length === 0 ? (
-                  <p className="font-serif italic text-sm text-nous-subtle py-4">
-                    No friends connected yet. Search any @handle above to view public circulations or send an invite.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-nous-border/60">
-                    {friends.map((friend) => (
-                      <div
-                        key={friend.uid}
-                        className="py-3 flex flex-wrap items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <img
-                            src={
-                              friend.avatarUrl ||
-                              createEditorialSvgDataUri(friend.handle, 'Editorial')
-                            }
-                            alt={friend.displayName}
-                            referrerPolicy="no-referrer"
-                            onError={(e) => {
-                              const target = e.currentTarget;
-                              target.onerror = null;
-                              target.src = createEditorialSvgDataUri(friend.handle, 'Editorial');
-                            }}
-                            className="w-9 h-9 rounded-xl object-cover border border-nous-border shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="font-serif italic text-base text-nous-text truncate">
-                              {friend.displayName}
-                            </div>
-                            <div className="font-mono text-[10px] text-nous-subtle truncate tabular-nums">
-                              @{friend.handle} · {friend.mutualCount || 0} mutual
-                            </div>
+                {pendingOutgoingRequests.length > 0 && (
+                  <div className="pt-4 border-t border-nous-border/60 space-y-3">
+                    <span className="block font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle font-semibold tabular-nums">
+                      SENT INVITES ({pendingOutgoingRequests.length})
+                    </span>
+                    <div className="divide-y divide-nous-border/60">
+                      {pendingOutgoingRequests.map((req) => (
+                        <div
+                          key={req.id}
+                          className="py-2.5 flex items-center justify-between gap-3"
+                        >
+                          <div className="font-mono text-[11px] text-nous-text">
+                            @{req.toHandle}
                           </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
-                            onClick={() => {
-                              setCirculationScope('all');
-                              setCirculationQuery(`@${friend.handle}`);
-                            }}
-                            className="px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base text-nous-text hover:border-nous-text font-mono text-[9.5px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                            onClick={() => handleCancelOutgoingRequest(req.id, req.toHandle)}
+                            className="px-2.5 py-1 rounded-xl border border-nous-border text-nous-subtle hover:text-rose-500 font-mono text-[9.5px] uppercase tracking-wider cursor-pointer"
                           >
-                            View Circulations
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleBlock(friend.uid)}
-                            className="px-2.5 py-1.5 rounded-xl border border-nous-border text-nous-subtle hover:text-rose-500 hover:border-rose-400 font-mono text-[9.5px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                          >
-                            Remove
+                            Cancel
                           </button>
                         </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
                 )}
+
+                {(blockedRecords.length > 0 || blockedUids.length > 0) && (
+                  <div className="pt-4 border-t border-nous-border/60 space-y-2.5">
+                    <span className="block font-mono text-[10px] uppercase tracking-[0.2em] text-rose-600 dark:text-rose-300 font-semibold tabular-nums">
+                      BLOCKED CURATORS ({blockedRecords.length || blockedUids.length})
+                    </span>
+                    <div className="divide-y divide-nous-border/60">
+                      {(blockedRecords.length > 0
+                        ? blockedRecords
+                        : blockedUids.map((bUid) => ({
+                            blockedUid: bUid,
+                            blockedHandle: bUid,
+                            blockedAt: 0,
+                          }))
+                      ).map((rec) => (
+                        <div
+                          key={rec.blockedUid}
+                          className="py-2 flex items-center justify-between gap-3"
+                        >
+                          <span className="font-mono text-[10.5px] text-nous-subtle truncate">
+                            @{rec.blockedHandle || rec.blockedUid}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleToggleBlock(rec.blockedUid, rec.blockedHandle || '')
+                            }
+                            className="px-2.5 py-1 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text font-mono text-[9.5px] uppercase tracking-wider cursor-pointer"
+                          >
+                            Unblock
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="lg:col-span-7 space-y-6">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between border-b border-nous-border/60 pb-3">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text font-semibold tabular-nums">
+                      CONNECTED FRIENDS ({friends.length})
+                    </span>
+                    <span className="font-mono text-[9.5px] text-nous-subtle">
+                      FRIENDS & PUBLIC EDITIONS VISIBLE
+                    </span>
+                  </div>
+
+                  {friends.length === 0 ? (
+                    <p className="font-serif italic text-sm text-nous-subtle py-2">
+                      No friends connected yet. Enter a verified @handle on the left or discover curators on The Stage.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-nous-border/60">
+                      {friends.map((friend) => (
+                        <div
+                          key={friend.uid}
+                          className="py-3 flex flex-wrap items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img
+                              src={
+                                friend.avatarUrl ||
+                                createEditorialSvgDataUri(friend.handle, 'Editorial')
+                              }
+                              alt={friend.displayName}
+                              referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                const target = e.currentTarget;
+                                target.onerror = null;
+                                target.src = createEditorialSvgDataUri(friend.handle, 'Editorial');
+                              }}
+                              className="w-9 h-9 rounded-xl object-cover border border-nous-border shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-serif italic text-base text-nous-text truncate">
+                                {friend.displayName}
+                              </div>
+                              <div className="font-mono text-[10px] text-nous-subtle truncate tabular-nums">
+                                @{friend.handle}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCirculationScope('all');
+                                setCirculationQuery(`@${friend.handle}`);
+                              }}
+                              className="px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base text-nous-text hover:border-nous-text font-mono text-[9.5px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              View Circulations
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleUnfriend(friend.uid, friend.handle)}
+                              className="px-2.5 py-1.5 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                              title="Unfriend"
+                            >
+                              <UserMinus size={11} />
+                              <span>Remove</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleBlock(friend.uid, friend.handle)}
+                              className="px-2.5 py-1.5 rounded-xl border border-nous-border text-nous-subtle hover:text-rose-500 hover:border-rose-400 font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                              title="Block curator"
+                            >
+                              <ShieldBan size={11} />
+                              <span>Block</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Followed Collections */}
+                <div className="space-y-3 pt-4 border-t border-nous-border/60">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300 font-semibold tabular-nums">
+                      FOLLOWED ZINE COLLECTIONS ({follows.length})
+                    </span>
+                    <span className="font-mono text-[9.5px] text-nous-subtle">
+                      PUBLIC STAGE STREAM
+                    </span>
+                  </div>
+
+                  {follows.length === 0 ? (
+                    <p className="font-serif italic text-xs text-nous-subtle">
+                      You aren’t following any curator collections yet. Follow any curator on The Stage to curate your personal feed.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-nous-border/60">
+                      {follows.map((follow) => (
+                        <div
+                          key={follow.targetUid}
+                          className="py-2.5 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-serif italic text-sm text-nous-text truncate">
+                              {follow.targetDisplayName}
+                            </div>
+                            <div className="font-mono text-[10px] text-nous-subtle truncate">
+                              @{follow.targetHandle}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCirculationScope('all');
+                                setCirculationQuery(`@${follow.targetHandle}`);
+                              }}
+                              className="px-2.5 py-1 rounded-xl border border-nous-border text-nous-text font-mono text-[9.5px] uppercase tracking-wider cursor-pointer"
+                            >
+                              Inspect
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleFollow({
+                                  uid: follow.targetUid,
+                                  handle: follow.targetHandle,
+                                  displayName: follow.targetDisplayName,
+                                  avatarUrl: follow.targetAvatarUrl,
+                                })
+                              }
+                              className="px-2.5 py-1 rounded-xl border border-nous-border text-nous-subtle hover:text-rose-500 font-mono text-[9.5px] uppercase tracking-wider cursor-pointer"
+                            >
+                              Unfollow
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1505,6 +2377,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                 {circulationFeed.searchedAuthor &&
                 circulationFeed.searchedAuthor.friendsOnlyHiddenCount > 0
                   ? `@${circulationFeed.searchedAuthor.handle.toUpperCase()} HAS ${circulationFeed.searchedAuthor.friendsOnlyHiddenCount} FRIENDS-ONLY CIRCULATION GATED UNTIL CONNECTED`
+                  : circulationScope === 'following'
+                  ? 'FOLLOW CURATOR COLLECTIONS ON THE STAGE TO POPULATE YOUR FOLLOWING FEED'
+                  : circulationScope === 'shared'
+                  ? 'DIRECT SHARES SENT BY CONNECTED FRIENDS WILL APPEAR HERE'
                   : 'CLEAR FILTERS, SEARCH ANOTHER @HANDLE, OR CIRCULATE AN EDITION FROM STUDIO'}
               </p>
               {(circulationQuery || circulationScope !== 'all') && (
@@ -1524,24 +2400,41 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
               {circulationFeed.entries.map((entry) => {
                 const isDigestExpanded = Boolean(expandedDigestIds[entry.id]);
+                const isFollowingEntryAuthor =
+                  Boolean(entry.authorUid) && followedUidSet.has(entry.authorUid);
+                const isUnreadDirectShare = Boolean(
+                  entry.sourceDirectShare &&
+                    !entry.sourceDirectShare.read &&
+                    entry.sourceDirectShare.recipientUid === uid
+                );
                 return (
                   <article
                     key={entry.id}
-                    className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 flex flex-col justify-between gap-5 shadow-xs hover:border-nous-text/35 transition-colors"
+                    className={`rounded-3xl border bg-nous-surface paper-card p-6 flex flex-col justify-between gap-5 shadow-xs hover:border-nous-text/35 transition-colors ${
+                      isUnreadDirectShare
+                        ? 'border-[#0D7A53]/70'
+                        : 'border-nous-border/80'
+                    }`}
                   >
                     <div className="space-y-3.5">
                       {/* Unboxed Metadata Kicker (Zero-Pill Discipline) */}
                       <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
                         <span
                           className={
-                            entry.audience === 'clique' || entry.audience === 'maison'
+                            entry.isDirectShare
+                              ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                              : entry.audience === 'clique' || entry.audience === 'maison'
                               ? 'text-[#6E1E24] dark:text-rose-300 font-semibold'
                               : entry.audience === 'private'
                               ? 'text-nous-text font-semibold'
                               : 'text-[#0D7A53] dark:text-emerald-300 font-semibold'
                           }
                         >
-                          {formatAudienceLabel(entry.audience)}
+                          {entry.isDirectShare
+                            ? isUnreadDirectShare
+                              ? 'Direct Share · New'
+                              : 'Direct Share'
+                            : formatAudienceLabel(entry.audience)}
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>
@@ -1549,6 +2442,8 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                             ? 'Your Portfolio'
                             : entry.isFriendAuthor
                             ? 'Friend'
+                            : entry.isFollowedAuthor
+                            ? 'Following'
                             : 'Public'}
                         </span>
                         <span aria-hidden="true">·</span>
@@ -1587,6 +2482,28 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                           </button>
                           <span aria-hidden="true">·</span>
                           <span>{entry.authorDisplayName}</span>
+                          {!entry.isOwn && entry.authorUid && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleToggleFollow({
+                                    uid: entry.authorUid,
+                                    handle: entry.authorHandle,
+                                    displayName: entry.authorDisplayName,
+                                  })
+                                }
+                                className={`uppercase tracking-wider transition-colors cursor-pointer ${
+                                  isFollowingEntryAuthor
+                                    ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                                    : 'hover:text-nous-text underline decoration-nous-border'
+                                }`}
+                              >
+                                {isFollowingEntryAuthor ? 'Following' : 'Follow'}
+                              </button>
+                            </>
+                          )}
                           <span aria-hidden="true">·</span>
                           <span className="tabular-nums">
                             {entry.plateOrItemCount}{' '}
@@ -1652,7 +2569,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => handleOpenCirculationEntry(entry)}
+                          onClick={() => void handleOpenCirculationEntry(entry)}
                           className="px-4 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-widest hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
                         >
                           {entry.kind === 'digest'
@@ -1665,7 +2582,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         {entry.kind === 'digest' && entry.sourceDigest && (
                           <button
                             type="button"
-                            onClick={() => handleLikeDigest(entry.sourceDigest!.id)}
+                            onClick={() => void handleLikeDigest(entry.sourceDigest!.id)}
                             className="px-3 py-2 rounded-xl border border-nous-border bg-nous-base hover:border-[#6E1E24] text-nous-text font-mono text-[10px] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
                             aria-label={`Record resonance for ${entry.title}`}
                           >
@@ -1675,24 +2592,50 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleCopyCirculationLink(entry)}
-                        className="px-3 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                        title="Copy Circulation Link"
-                      >
-                        {copiedCirculationId === entry.id ? (
-                          <>
-                            <Check size={12} className="text-[#109E6C]" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Share2 size={12} />
-                            <span>Copy Link</span>
-                          </>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openShareModalForCirculation(entry)}
+                          className="px-2.5 py-2 rounded-xl border border-[#0D7A53]/40 bg-[#E6F7F0]/50 dark:bg-emerald-950/30 text-[#0D7A53] dark:text-emerald-300 hover:border-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                          title="Share directly to friends or copy link"
+                        >
+                          <Send size={11} />
+                          <span>Share</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCirculationLink(entry)}
+                          className="px-2.5 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                          title="Copy Circulation Link"
+                        >
+                          {copiedCirculationId === entry.id ? (
+                            <>
+                              <Check size={12} className="text-[#109E6C]" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Share2 size={12} />
+                              <span>Link</span>
+                            </>
+                          )}
+                        </button>
+
+                        {entry.sourceDirectShare && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void deleteDirectShare(entry.sourceDirectShare!.id).catch(() => {})
+                            }
+                            aria-label="Dismiss direct share"
+                            title="Dismiss direct share"
+                            className="p-2 rounded-xl border border-nous-border text-nous-subtle hover:text-rose-500 cursor-pointer"
+                          >
+                            <X size={11} />
+                          </button>
                         )}
-                      </button>
+                      </div>
                     </div>
                   </article>
                 );
@@ -1706,8 +2649,17 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
       <DigestComposer
         isOpen={isComposerOpen}
         onClose={() => setIsComposerOpen(false)}
+        friends={friends}
         onCreated={(d) => {
-          setFriendDigests(getFriendDigests(uid));
+          if (!cloudSocialActive) {
+            setFriendDigests(getFriendDigests(uid));
+          } else {
+            showNotice(
+              d.audience === 'clique'
+                ? `Circulated “${d.title}” to ${friends.length} connected ${friends.length === 1 ? 'friend' : 'friends'}.`
+                : `Published “${d.title}” to Circulation.`
+            );
+          }
         }}
       />
 
@@ -1899,6 +2851,35 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
               embedTargetZine.isPublic === true ||
               embedTargetZine.visibility === 'public')
         )}
+      />
+      <DirectShareModal
+        isOpen={Boolean(directShareTarget)}
+        onClose={() => {
+          setDirectShareTarget(null);
+          setDirectShareEmbedZine(null);
+        }}
+        target={directShareTarget}
+        sender={{
+          uid,
+          handle,
+          displayName: profile?.displayName || `@${handle}`,
+          avatarUrl: profile?.avatarUrl || '',
+        }}
+        friends={friends}
+        onOpenEmbed={
+          directShareEmbedZine
+            ? () => {
+                const z = directShareEmbedZine;
+                setDirectShareTarget(null);
+                setDirectShareEmbedZine(null);
+                setEmbedTargetZine(z);
+              }
+            : undefined
+        }
+        onOpenFriendsDrawer={() => {
+          setActiveTab('circulation');
+          setIsPeersDrawerOpen(true);
+        }}
       />
     </ChamberInterior>
   );

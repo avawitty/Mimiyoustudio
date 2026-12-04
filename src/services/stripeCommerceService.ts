@@ -638,11 +638,15 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     };
   }
 
+  function isEffectiveCommerceAdmin(caller: VerifiedFirebaseCaller): boolean {
+    return isCallerEffectiveAdmin(caller, null) || isServerConfiguredFounderAdminUid(caller.uid);
+  }
+
   async function inspectAdminStripeDiagnostics(
     authorizationHeader?: string | null
   ): Promise<StripeAdminDiagnostics> {
     const caller = await authenticateCaller(authorizationHeader);
-    if (!isCallerEffectiveAdmin(caller, null)) {
+    if (!isEffectiveCommerceAdmin(caller)) {
       throw new CommerceHttpError(
         403,
         'ADMIN_DIAGNOSTICS_FORBIDDEN',
@@ -2401,8 +2405,15 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       placements: publishingPlacements,
     });
 
+    const resolvedIsAdmin =
+      callerIdentity?.isAdmin === true || isServerConfiguredFounderAdminUid(uid);
+    const resolvedIsPrivilegedCurator =
+      resolvedIsAdmin || entitlement.sourceSubscriptionId === FOUNDER_PATRON_SOURCE_ID;
+
     return {
       uid,
+      isAdmin: resolvedIsAdmin,
+      isPrivilegedCurator: resolvedIsPrivilegedCurator,
       operationalState: uiStatus.state,
       operationalHeadline: uiStatus.headline,
       operationalCommentary: uiStatus.commentary,
@@ -2490,7 +2501,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       return buildUserCommerceSnapshotInTx(tx, caller.uid, {
         email: caller.email,
         emailVerified: caller.emailVerified,
-        isAdmin: isCallerEffectiveAdmin(caller, null),
+        isAdmin: isEffectiveCommerceAdmin(caller),
       });
     });
 
@@ -2509,6 +2520,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     return buildUserCommerceSnapshot(caller.uid, {
       email: caller.email,
       emailVerified: caller.emailVerified,
+      isAdmin: isEffectiveCommerceAdmin(caller),
     });
   }
 
@@ -2606,7 +2618,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
 
       const [placement] = await evaluateExpiredPlacementsInTx(tx, [rawPlacement]);
       const isOwner = placement.uid === caller.uid;
-      const isAdmin = isCallerEffectiveAdmin(caller, null);
+      const isAdmin = isEffectiveCommerceAdmin(caller);
 
       if (params.nextStatus === 'canceled') {
         if (!isOwner && !isAdmin) {
@@ -2734,7 +2746,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
 
     const record = await runCommerceTx(async (tx) => {
       const entitlement = await recomputeUserEntitlementInTx(tx, caller.uid, {
-        callerIsAdmin: isCallerEffectiveAdmin(caller, null),
+        callerIsAdmin: isEffectiveCommerceAdmin(caller),
         callerEmail: caller.email,
         callerEmailVerified: caller.emailVerified,
       });
@@ -2806,7 +2818,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       if (!existing) {
         throw new CommerceHttpError(404, 'MIMI_KEY_NOT_FOUND', 'Mimi Key not found.');
       }
-      if (existing.uid !== caller.uid && !isCallerEffectiveAdmin(caller, null)) {
+      if (existing.uid !== caller.uid && !isEffectiveCommerceAdmin(caller)) {
         throw new CommerceHttpError(
           403,
           'FORBIDDEN',
@@ -2927,7 +2939,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
 
     return runCommerceTx(async (tx) => {
       const entitlement = await recomputeUserEntitlementInTx(tx, caller.uid, {
-        callerIsAdmin: isCallerEffectiveAdmin(caller, null),
+        callerIsAdmin: isEffectiveCommerceAdmin(caller),
         callerEmail: caller.email,
         callerEmailVerified: caller.emailVerified,
       });

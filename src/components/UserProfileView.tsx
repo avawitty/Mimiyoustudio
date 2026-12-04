@@ -37,11 +37,7 @@ import { AccountAccessPanel, AccountAuthMode } from './AccountAccessPanel';
 import { checkUsernameAvailability, db, generateApiKey } from '../services/firebase';
 import { getLocalPocket, getLocalZines } from '../services/localArchive';
 import { collection, query, where, getDocs, doc, updateDoc } from 'firebase/firestore';
-import {
-  getTierDisplayMeta,
-  isFounderCuratorEmail,
-  resolveEffectivePlanTier,
-} from '../utils/founderAndTierDiscernment';
+import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
 import { formatStarTag } from '../utils/starTagLedger';
 import {
   describeLikenessUsageSummary,
@@ -70,6 +66,25 @@ import {
   FriendUser,
   FriendRequest,
 } from '../services/friendSystem';
+import {
+  acceptCloudFriendRequest,
+  blockCloudCurator,
+  cancelCloudFriendRequest,
+  declineCloudFriendRequest,
+  getLocalFollows,
+  isCloudSocialReady,
+  removeCloudFriend,
+  sendCloudFriendRequest,
+  subscribeToMyBlocks,
+  subscribeToMyFollows,
+  subscribeToMyFriendRequests,
+  subscribeToMyFriendships,
+  syncMyPublicCuratorProfile,
+  unblockCloudCurator,
+  unfollowCuratorCollection,
+  type BlockedCuratorRecord,
+  type CuratorFollow,
+} from '../services/socialGraphService';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
 import {
   deleteLocalSovereignApiKey,
@@ -83,20 +98,15 @@ import {
 import { ArchiveVaultPanel } from './ArchiveVaultPanel';
 import {
   buildAuthenticatedAiHeaders,
-  fetchAuthenticatedCommerceSnapshot,
-  fetchStripeOperationalReadiness,
+  fetchAdminStripeDiagnostics,
   formatOperationalStateMeta,
   issueAuthenticatedServerMimiKey,
   openAuthenticatedBillingPortal,
   revokeAuthenticatedServerMimiKey,
-  verifyAuthenticatedCheckoutReturn,
+  submitAuthenticatedPlacementEdition,
 } from '../services/commerceClient';
 import { readIsolatedGeminiByokKey } from '../services/geminiService';
-import type {
-  EntitlementTierId,
-  StripeOperationalReadiness,
-  UserCommerceSnapshot,
-} from '../types/commerce';
+import type { StripeAdminDiagnostics } from '../types/commerce';
 
 type VaultTabId = 'account' | 'taste' | 'connections' | 'patronage';
 
@@ -116,12 +126,32 @@ export const UserProfileView: React.FC = () => {
     retrySync,
     loadAccountVersion,
     setIsOnboardingOpen,
+    commerceSnapshot,
+    stripeReadiness,
+    activeTier,
+    isAdminCurator,
+    isPrivilegedCurator,
+    isCommerceLoading,
+    checkoutBanner,
+    refreshCommerceSnapshot,
   } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
   const { currentPalette, resolvedMode, toggleTheme } = useTheme();
 
   // Active tab & AccountAccessPanel initial focus mode
-  const [activeTab, setActiveTab] = useState<VaultTabId>('account');
+  const [activeTab, setActiveTab] = useState<VaultTabId>(() => {
+    if (typeof window !== 'undefined') {
+      const s = window.location.search;
+      if (
+        s.includes('stripe_success=true') ||
+        s.includes('stripe_cancel=true') ||
+        s.includes('billing_portal_return=1')
+      ) {
+        return 'patronage';
+      }
+    }
+    return 'account';
+  });
   const [focusedAuthMode, setFocusedAuthMode] = useState<AccountAuthMode>('signin');
 
   // Patronage & Mimi Key state
@@ -145,10 +175,13 @@ export const UserProfileView: React.FC = () => {
   const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
   const [portraitLoadFailed, setPortraitLoadFailed] = useState(false);
   const [likenessNotice, setLikenessNotice] = useState<string | null>(null);
-  const [subscriptionTier, setSubscriptionTier] = useState<EntitlementTierId>('free_reader');
-  const [commerceSnapshot, setCommerceSnapshot] = useState<UserCommerceSnapshot | null>(null);
-  const [stripeReadiness, setStripeReadiness] = useState<StripeOperationalReadiness | null>(null);
   const [isOpeningPortal, setIsOpeningPortal] = useState(false);
+  const [attachingPlacementId, setAttachingPlacementId] = useState<string | null>(null);
+  const [selectedPlacementZineId, setSelectedPlacementZineId] = useState<string>('');
+  const [isSubmittingPlacement, setIsSubmittingPlacement] = useState(false);
+  const [adminDiagnostics, setAdminDiagnostics] = useState<StripeAdminDiagnostics | null>(null);
+  const [isLoadingAdminDiagnostics, setIsLoadingAdminDiagnostics] = useState(false);
+  const [adminDiagnosticsError, setAdminDiagnosticsError] = useState<string | null>(null);
   const [handleAvailability, setHandleAvailability] = useState<{
     status: 'idle' | 'checking' | 'available' | 'taken' | 'invalid';
     message?: string;
@@ -194,18 +227,17 @@ export const UserProfileView: React.FC = () => {
   }, [profile?.photoURL]);
 
   const isSignedInCloudAccount = Boolean(user && !user.isAnonymous && !uid.startsWith('ghost_'));
-  const isFounderAccount = Boolean(
-    isSignedInCloudAccount && isFounderCuratorEmail(user?.email, user?.emailVerified)
-  );
-  const effectiveActiveTier = resolveEffectivePlanTier(
-    commerceSnapshot?.entitlement?.activeTier || subscriptionTier,
-    isSignedInCloudAccount ? user?.email : null,
-    isSignedInCloudAccount ? user?.emailVerified : null
-  );
+  const effectiveActiveTier = isSignedInCloudAccount ? activeTier : 'free_reader';
   const activeTierMeta = getTierDisplayMeta(effectiveActiveTier, {
     isGhost: !isSignedInCloudAccount,
-    isFounder: isFounderAccount,
+    isPrivilegedCurator: isSignedInCloudAccount && isPrivilegedCurator,
   });
+
+  useEffect(() => {
+    if (checkoutBanner) {
+      setActiveTab('patronage');
+    }
+  }, [checkoutBanner]);
 
   // Real archive counts (replaces legacy hardcoded 8 / 16 values)
   const archiveCounts = useMemo(() => {
@@ -311,12 +343,7 @@ export const UserProfileView: React.FC = () => {
           setActiveApiKeys(mergedKeys);
           setNewKeyLabelInput('');
           setFeedbackMessage('Server-registered Mimi Key provisioned and bound to your account.');
-          fetchAuthenticatedCommerceSnapshot().then((snap) => {
-            if (snap) {
-              setCommerceSnapshot(snap);
-              setSubscriptionTier(snap.entitlement.activeTier);
-            }
-          });
+          refreshCommerceSnapshot().catch(() => {});
           return;
         }
       }
@@ -452,6 +479,9 @@ export const UserProfileView: React.FC = () => {
   });
   const [friends, setFriends] = useState<FriendUser[]>([]);
   const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
+  const [follows, setFollows] = useState<CuratorFollow[]>([]);
+  const [blockedCurators, setBlockedCurators] = useState<BlockedCuratorRecord[]>([]);
+  const [isDispatchingInvite, setIsDispatchingInvite] = useState(false);
 
   useEffect(() => {
     try {
@@ -522,12 +552,29 @@ export const UserProfileView: React.FC = () => {
     }
   }, [profile?.uid, profile?.lastSyncedAt]);
 
-  // Load friends & incoming requests
+  // Load friends, invites, followed collections, and blocks (real-time Firestore for signed-in users)
+  const cloudSocialActive = isCloudSocialReady(profile?.uid || user?.uid);
   useEffect(() => {
-    const activeUid = profile?.uid || 'ghost_user';
-    setFriends(getFriendsList(activeUid));
-    setFriendRequests(getFriendRequests(activeUid));
-  }, [profile?.uid]);
+    const activeUid = profile?.uid || user?.uid || 'ghost_user';
+    if (!isCloudSocialReady(activeUid)) {
+      setFriends(getFriendsList(activeUid));
+      setFriendRequests(getFriendRequests(activeUid));
+      setFollows(getLocalFollows(activeUid));
+      setBlockedCurators([]);
+      return;
+    }
+
+    const unsubFriends = subscribeToMyFriendships(activeUid, setFriends);
+    const unsubReqs = subscribeToMyFriendRequests(activeUid, setFriendRequests);
+    const unsubFollows = subscribeToMyFollows(activeUid, setFollows);
+    const unsubBlocks = subscribeToMyBlocks(activeUid, setBlockedCurators);
+    return () => {
+      unsubFriends();
+      unsubReqs();
+      unsubFollows();
+      unsubBlocks();
+    };
+  }, [profile?.uid, user?.uid]);
 
   const celestial = useMemo(() => {
     if (!celestialEnabled || !celestialDraft) {
@@ -536,62 +583,57 @@ export const UserProfileView: React.FC = () => {
     return hasConfiguredCelestialProfile(celestialDraft) ? celestialDraft : null;
   }, [celestialEnabled, celestialDraft]);
 
-  // Load commerce readiness and snapshot
-  useEffect(() => {
-    let cancelled = false;
-    fetchStripeOperationalReadiness().then((status) => {
-      if (!cancelled && status) setStripeReadiness(status);
-    });
+  const authoredZinesForPlacement = useMemo(() => {
+    return getLocalZines(uid).filter(
+      (z) => z && typeof z.id === 'string' && !z.id.startsWith('seed_') && !z.id.startsWith('foundational_')
+    );
+  }, [uid, activeTab]);
 
-    if (uid && !uid.startsWith('ghost_') && user && !user.isAnonymous) {
-      if (isFounderCuratorEmail(user.email, user.emailVerified)) {
-        setSubscriptionTier('patron');
-      }
-      fetchAuthenticatedCommerceSnapshot().then((snap) => {
-        if (!cancelled && snap) {
-          setCommerceSnapshot(snap);
-          setSubscriptionTier(
-            resolveEffectivePlanTier(snap.entitlement.activeTier, user.email, user.emailVerified)
-          );
-        }
+  const handleAttachPlacementEdition = async (placementId: string) => {
+    const chosen = authoredZinesForPlacement.find((z) => z.id === selectedPlacementZineId);
+    if (!chosen) {
+      setFeedbackMessage('Select one of your authored editions to submit for Proscenium review.');
+      return;
+    }
+    setIsSubmittingPlacement(true);
+    try {
+      const res = await submitAuthenticatedPlacementEdition({
+        placementId,
+        zineId: chosen.id,
+        zineTitle: chosen.title || 'Untitled Monograph',
+        canonicalSlug: chosen.slug || null,
+        mimiKeyPrefix: activeApiKeys.find((k) => k.isValid)?.keyPrefix || null,
       });
-    } else {
-      setCommerceSnapshot(null);
-      setSubscriptionTier('free_reader');
+      if (res.ok) {
+        setAttachingPlacementId(null);
+        setSelectedPlacementZineId('');
+        await refreshCommerceSnapshot().catch(() => {});
+        setFeedbackMessage(
+          `Submitted "${chosen.title || 'Untitled Monograph'}" for Proscenium curatorial review.`
+        );
+      } else {
+        setFeedbackMessage(res.error);
+      }
+    } finally {
+      setIsSubmittingPlacement(false);
     }
+  };
 
-    return () => {
-      cancelled = true;
-    };
-  }, [uid, user]);
-
-  // Verify Stripe checkout return
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const success = params.get('stripe_success');
-    const sessionId = params.get('session_id');
-
-    if (success === 'true' && sessionId && uid && !uid.startsWith('ghost_')) {
-      const verifyStripe = async () => {
-        const verified = await verifyAuthenticatedCheckoutReturn(sessionId);
-        if (verified) {
-          setCommerceSnapshot(verified.snapshot);
-          setSubscriptionTier(verified.snapshot.entitlement.activeTier);
-          setFeedbackMessage(verified.snapshot.operationalHeadline);
-          window.history.replaceState({}, '', window.location.pathname);
-        } else {
-          setFeedbackMessage(
-            'Payment received. Your membership or publishing placement status will update momentarily.'
-          );
-          window.history.replaceState({}, '', window.location.pathname);
-        }
-      };
-      verifyStripe();
-    } else if (params.get('stripe_cancel') === 'true') {
-      setFeedbackMessage('Checkout canceled. No charges were made.');
-      window.history.replaceState({}, '', window.location.pathname);
+  const handleLoadAdminDiagnostics = async () => {
+    if (!isAdminCurator) return;
+    setIsLoadingAdminDiagnostics(true);
+    setAdminDiagnosticsError(null);
+    try {
+      const res = await fetchAdminStripeDiagnostics();
+      if (res.ok) {
+        setAdminDiagnostics(res.diagnostics);
+      } else {
+        setAdminDiagnosticsError(res.error);
+      }
+    } finally {
+      setIsLoadingAdminDiagnostics(false);
     }
-  }, [uid]);
+  };
 
   const handleOpenBillingPortalFromProfile = async () => {
     setIsOpeningPortal(true);
@@ -636,8 +678,8 @@ export const UserProfileView: React.FC = () => {
 
   // Live username schema & Firebase availability check
   const handleValidation = useMemo(
-    () => validateUsername(handle, { allowFounderReserved: isFounderAccount }),
-    [handle, isFounderAccount]
+    () => validateUsername(handle, { allowFounderReserved: isAdminCurator }),
+    [handle, isAdminCurator]
   );
 
   useEffect(() => {
@@ -722,7 +764,7 @@ export const UserProfileView: React.FC = () => {
 
   const handleSaveAll = async () => {
     if (!profile) return;
-    const validation = validateUsername(handle, { allowFounderReserved: isFounderAccount });
+    const validation = validateUsername(handle, { allowFounderReserved: isAdminCurator });
     if (!validation.valid) {
       const msg = validation.error || 'Please provide a valid curator handle.';
       setFeedbackMessage(msg);
@@ -894,25 +936,115 @@ export const UserProfileView: React.FC = () => {
     }
   };
 
-  const handleSendFriendRequest = (e: React.FormEvent) => {
+  const handleSendFriendRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!friendSearchInput.trim()) return;
-    const clean = friendSearchInput.trim().replace('@', '');
-    const activeUid = profile?.uid || 'ghost_user';
-    sendFriendRequest(activeUid, handle, displayName, clean);
-    setFriendRequestNotice(`Invitation dispatched to @${clean}.`);
-    setFriendSearchInput('');
-    setTimeout(() => setFriendRequestNotice(null), 3500);
-    setFriendRequests(getFriendRequests(activeUid));
+    if (!friendSearchInput.trim() || isDispatchingInvite) return;
+    const clean = friendSearchInput.trim().replace(/^@+/, '');
+    const activeUid = profile?.uid || user?.uid || 'ghost_user';
+
+    if (!isCloudSocialReady(activeUid)) {
+      sendFriendRequest(activeUid, handle, displayName, clean);
+      setFriendRequestNotice(`Preview invitation dispatched to @${clean}. Sign in to connect with real accounts.`);
+      setFriendSearchInput('');
+      setTimeout(() => setFriendRequestNotice(null), 4000);
+      setFriendRequests(getFriendRequests(activeUid));
+      return;
+    }
+
+    setIsDispatchingInvite(true);
+    try {
+      const res = await sendCloudFriendRequest({
+        fromUid: activeUid,
+        fromHandle: handle,
+        fromDisplayName: displayName,
+        fromAvatarUrl: profile?.avatarUrl || '',
+        targetHandle: clean,
+      });
+      if (res.ok) {
+        setFriendRequestNotice(`Invitation dispatched to @${res.request?.toHandle || clean}.`);
+        setFriendSearchInput('');
+      } else {
+        setFriendRequestNotice(res.error || `Could not invite @${clean}.`);
+      }
+      setTimeout(() => setFriendRequestNotice(null), 4500);
+    } finally {
+      setIsDispatchingInvite(false);
+    }
   };
 
-  const handleRespondRequest = (requestId: string, accept: boolean) => {
-    const activeUid = profile?.uid || 'ghost_user';
-    respondToFriendRequest(activeUid, requestId, accept ? 'accepted' : 'declined');
-    setFriends(getFriendsList(activeUid));
-    setFriendRequests(getFriendRequests(activeUid));
-    setFeedbackMessage(accept ? 'Connection accepted.' : 'Invitation declined.');
+  const handleRespondRequest = async (requestId: string, accept: boolean) => {
+    const activeUid = profile?.uid || user?.uid || 'ghost_user';
+    if (!isCloudSocialReady(activeUid)) {
+      respondToFriendRequest(activeUid, requestId, accept ? 'accepted' : 'declined');
+      setFriends(getFriendsList(activeUid));
+      setFriendRequests(getFriendRequests(activeUid));
+      setFeedbackMessage(accept ? 'Connection accepted.' : 'Invitation declined.');
+      setTimeout(() => setFeedbackMessage(null), 2800);
+      return;
+    }
+
+    const req = friendRequests.find((r) => r.id === requestId);
+    if (!req) return;
+    try {
+      if (accept) {
+        await acceptCloudFriendRequest({
+          acceptorUid: activeUid,
+          acceptorHandle: handle,
+          acceptorDisplayName: displayName,
+          acceptorAvatarUrl: profile?.avatarUrl || '',
+          request: req,
+        });
+        setFeedbackMessage(`Connected with @${req.fromHandle}.`);
+      } else {
+        await declineCloudFriendRequest(requestId);
+        setFeedbackMessage('Invitation declined.');
+      }
+      setTimeout(() => setFeedbackMessage(null), 2800);
+    } catch (err: any) {
+      setFeedbackMessage(err?.message || 'Could not update invitation.');
+      setTimeout(() => setFeedbackMessage(null), 3500);
+    }
+  };
+
+  const handleDisconnectFriend = async (targetUid: string, targetHandle: string) => {
+    const activeUid = profile?.uid || user?.uid || 'ghost_user';
+    if (!isCloudSocialReady(activeUid)) {
+      toggleBlockUser(activeUid, targetUid);
+      setFriends(getFriendsList(activeUid));
+      return;
+    }
+    await removeCloudFriend(activeUid, targetUid);
+    setFeedbackMessage(`Removed @${targetHandle} from active connections.`);
     setTimeout(() => setFeedbackMessage(null), 2800);
+  };
+
+  const handleBlockOrUnblock = async (targetUid: string, targetHandle: string, currentlyBlocked: boolean) => {
+    const activeUid = profile?.uid || user?.uid || 'ghost_user';
+    if (!isCloudSocialReady(activeUid)) return;
+    if (currentlyBlocked) {
+      await unblockCloudCurator(activeUid, targetUid);
+      setFeedbackMessage(`Unblocked @${targetHandle || targetUid}.`);
+    } else {
+      await blockCloudCurator(activeUid, targetUid, targetHandle);
+      setFeedbackMessage(`Blocked @${targetHandle || targetUid}.`);
+    }
+    setTimeout(() => setFeedbackMessage(null), 2800);
+  };
+
+  const handleToggleDiscoverability = (checked: boolean) => {
+    setDiscoverableByHandle(checked);
+    const activeUid = profile?.uid || user?.uid || '';
+    if (isCloudSocialReady(activeUid)) {
+      void syncMyPublicCuratorProfile({
+        uid: activeUid,
+        handle,
+        displayName,
+        avatarUrl: profile?.avatarUrl || '',
+        bio: profile?.coreNeed || '',
+        discoverable: checked,
+        publicZineCount: archiveCounts.zinesCount,
+      });
+    }
   };
 
   // JSON Manifests using real counts
@@ -989,7 +1121,12 @@ export const UserProfileView: React.FC = () => {
 
   const isGhost = Boolean(user?.isAnonymous || user?.uid.startsWith('ghost_'));
   const activeValidKeysCount = activeApiKeys.filter((k) => k.isValid).length;
-  const pendingIncomingRequests = friendRequests.filter((r) => r.status === 'pending');
+  const pendingIncomingRequests = friendRequests.filter(
+    (r) => r.status === 'pending' && r.fromUid !== (profile?.uid || user?.uid)
+  );
+  const pendingOutgoingRequests = friendRequests.filter(
+    (r) => r.status === 'pending' && r.fromUid === (profile?.uid || user?.uid)
+  );
 
   const jumpToAccountAccess = (mode: AccountAuthMode = 'signin') => {
     setActiveTab('account');
@@ -1907,10 +2044,10 @@ export const UserProfileView: React.FC = () => {
                   />
                   <button
                     type="submit"
-                    disabled={!friendSearchInput.trim()}
+                    disabled={!friendSearchInput.trim() || isDispatchingInvite}
                     className="w-full py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors disabled:opacity-40 cursor-pointer"
                   >
-                    Send Invitation
+                    {isDispatchingInvite ? 'Looking up @handle...' : 'Send Invitation'}
                   </button>
                   {friendRequestNotice && (
                     <p className="font-sans text-xs text-[#0D7A53] dark:text-emerald-400">
@@ -1953,7 +2090,7 @@ export const UserProfileView: React.FC = () => {
                 <input
                   type="checkbox"
                   checked={discoverableByHandle}
-                  onChange={(e) => setDiscoverableByHandle(e.target.checked)}
+                  onChange={(e) => handleToggleDiscoverability(e.target.checked)}
                   className="w-4 h-4 accent-[#109E6C] cursor-pointer shrink-0"
                 />
               </label>
@@ -2018,6 +2155,34 @@ export const UserProfileView: React.FC = () => {
               </div>
             )}
 
+            {/* Outgoing Pending Invitations */}
+            {pendingOutgoingRequests.length > 0 && (
+              <div className="space-y-2.5 pt-2 border-t border-nous-border/50">
+                <h3 className="font-mono text-[11px] uppercase tracking-wider text-nous-subtle">
+                  Sent Invitations ({pendingOutgoingRequests.length})
+                </h3>
+                <div className="space-y-2">
+                  {pendingOutgoingRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="p-3 rounded-2xl bg-nous-base/55 border border-nous-border flex items-center justify-between gap-3"
+                    >
+                      <span className="font-mono text-xs text-nous-text">@{req.toHandle}</span>
+                      {cloudSocialActive && (
+                        <button
+                          type="button"
+                          onClick={() => void cancelCloudFriendRequest(req.id)}
+                          className="px-3 py-1 rounded-xl border border-nous-border text-nous-subtle hover:text-rose-500 font-sans text-xs cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Active Connections */}
             <div className="space-y-3 pt-2 border-t border-nous-border/50">
               <h3 className="font-mono text-[11px] uppercase tracking-wider text-nous-subtle">
@@ -2042,23 +2207,101 @@ export const UserProfileView: React.FC = () => {
                           @{f.handle}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const activeUid = profile?.uid || 'ghost_user';
-                          toggleBlockUser(activeUid, f.uid);
-                          setFriends(getFriendsList(activeUid));
-                        }}
-                        className="px-3 py-1.5 rounded-xl border border-nous-border text-nous-subtle hover:text-rose-500 hover:border-rose-400 font-sans text-xs transition-colors cursor-pointer shrink-0"
-                        title="Disconnect peer"
-                      >
-                        Disconnect
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleDisconnectFriend(f.uid, f.handle)}
+                          className="px-3 py-1.5 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text font-sans text-xs transition-colors cursor-pointer"
+                          title="Disconnect peer"
+                        >
+                          Disconnect
+                        </button>
+                        {cloudSocialActive && (
+                          <button
+                            type="button"
+                            onClick={() => void handleBlockOrUnblock(f.uid, f.handle, false)}
+                            className="px-2.5 py-1.5 rounded-xl border border-nous-border text-nous-subtle hover:text-rose-500 hover:border-rose-400 font-sans text-xs transition-colors cursor-pointer"
+                            title="Block peer"
+                          >
+                            Block
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
             </div>
+
+            {/* Followed Zine Collections */}
+            {follows.length > 0 && (
+              <div className="space-y-3 pt-2 border-t border-nous-border/50">
+                <h3 className="font-mono text-[11px] uppercase tracking-wider text-nous-subtle">
+                  Followed Zine Collections ({follows.length})
+                </h3>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {follows.map((fl) => (
+                    <div
+                      key={fl.targetUid}
+                      className="p-3 rounded-2xl bg-nous-base/55 border border-nous-border flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-serif italic text-sm text-nous-text block truncate">
+                          {fl.targetDisplayName}
+                        </span>
+                        <span className="font-mono text-[11px] text-nous-subtle block truncate">
+                          @{fl.targetHandle}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const activeUid = profile?.uid || user?.uid || 'ghost_user';
+                          void unfollowCuratorCollection(activeUid, fl.targetUid).then(() => {
+                            if (!cloudSocialActive) {
+                              setFollows((prev) => prev.filter((x) => x.targetUid !== fl.targetUid));
+                            }
+                          });
+                        }}
+                        className="px-3 py-1 rounded-xl border border-nous-border text-nous-subtle hover:text-rose-500 font-sans text-xs cursor-pointer shrink-0"
+                      >
+                        Unfollow
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Blocked Curators */}
+            {blockedCurators.length > 0 && (
+              <div className="space-y-2.5 pt-2 border-t border-nous-border/50">
+                <h3 className="font-mono text-[11px] uppercase tracking-wider text-rose-500">
+                  Blocked Curators ({blockedCurators.length})
+                </h3>
+                <div className="grid sm:grid-cols-2 gap-2.5">
+                  {blockedCurators.map((b) => (
+                    <div
+                      key={b.blockedUid}
+                      className="p-3 rounded-2xl bg-nous-base/55 border border-nous-border flex items-center justify-between gap-3"
+                    >
+                      <span className="font-mono text-xs text-nous-subtle truncate">
+                        @{b.blockedHandle || b.blockedUid}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleBlockOrUnblock(b.blockedUid, b.blockedHandle || '', true)
+                        }
+                        className="px-3 py-1 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text font-sans text-xs cursor-pointer shrink-0"
+                      >
+                        Unblock
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -2109,7 +2352,7 @@ export const UserProfileView: React.FC = () => {
                       className={
                         formatOperationalStateMeta(
                           commerceSnapshot?.operationalState ||
-                            (isFounderAccount ? 'entitlement_activated' : 'available_for_purchase'),
+                            (isPrivilegedCurator ? 'entitlement_activated' : 'available_for_purchase'),
                           stripeReadiness?.checkoutReady
                         ).toneClass
                       }
@@ -2117,7 +2360,7 @@ export const UserProfileView: React.FC = () => {
                       {
                         formatOperationalStateMeta(
                           commerceSnapshot?.operationalState ||
-                            (isFounderAccount ? 'entitlement_activated' : 'available_for_purchase'),
+                            (isPrivilegedCurator ? 'entitlement_activated' : 'available_for_purchase'),
                           stripeReadiness?.checkoutReady
                         ).label
                       }
@@ -2127,8 +2370,8 @@ export const UserProfileView: React.FC = () => {
                     {commerceSnapshot &&
                     commerceSnapshot.operationalState !== 'available_for_purchase'
                       ? commerceSnapshot.operationalHeadline
-                      : isFounderAccount
-                        ? 'Proscenium Patron & House 🦢 Active · Founder Discernment'
+                      : isPrivilegedCurator
+                        ? 'Proscenium Patron & House 🦢 Active · Curator Discernment'
                         : stripeReadiness?.checkoutReady
                           ? 'Reader & Local Atelier 👻 Active · Memberships & Spotlights Open'
                           : 'Reader & Local Atelier 👻 Active'}
@@ -2137,7 +2380,7 @@ export const UserProfileView: React.FC = () => {
                     {commerceSnapshot &&
                     commerceSnapshot.operationalState !== 'available_for_purchase'
                       ? commerceSnapshot.operationalCommentary
-                      : isFounderAccount
+                      : isPrivilegedCurator
                         ? 'Highest-tier Proscenium Patron & House 🦢 discernment, Foundational Folio curation rights, Cloud Stand synchronization, and full Mimi Key scopes are active on this account.'
                         : stripeReadiness?.checkoutReady
                           ? 'Local Studio drafting, Pocket specimen filing, and Field Guide reading are always free. Join The Corps 🕷️ ($5/mo), upgrade to Atelier 👻 ($14/mo) or Proscenium Patron 🦢 ($38/mo) for cloud permanence, or reserve a $29 Highlighted Proscenium Edition for a standalone 30-day feature.'
@@ -2146,6 +2389,17 @@ export const UserProfileView: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {isSignedInCloudAccount && (
+                    <button
+                      type="button"
+                      disabled={isCommerceLoading}
+                      onClick={() => refreshCommerceSnapshot()}
+                      className="px-3.5 py-2.5 rounded-xl border border-nous-border/70 hover:border-nous-text text-nous-subtle hover:text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      <RefreshCw size={13} className={isCommerceLoading ? 'animate-spin' : ''} />
+                      <span>{isCommerceLoading ? 'Syncing…' : 'Sync Status'}</span>
+                    </button>
+                  )}
                   {commerceSnapshot?.billingProfile ? (
                     <button
                       type="button"
@@ -2176,26 +2430,232 @@ export const UserProfileView: React.FC = () => {
                     Proscenium Publishing Placements ({commerceSnapshot.publishingPlacements.length})
                   </div>
                   <div className="space-y-2">
-                    {commerceSnapshot.publishingPlacements.map((pl) => (
-                      <div
-                        key={pl.placementId}
-                        className="px-4 py-3 rounded-xl bg-nous-surface border border-nous-border/70 flex flex-wrap items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="space-y-0.5">
-                          <p className="font-serif italic text-base text-nous-text">
-                            {pl.zineTitle || 'Single-Issue Spotlight Reservation'}
-                          </p>
-                          <p className="font-mono text-[11px] text-nous-subtle tabular-nums">
-                            {pl.durationDays}-day Proscenium Stage run
-                            {pl.canonicalSlug ? ` · /z/${pl.canonicalSlug}` : ''}
-                          </p>
+                    {commerceSnapshot.publishingPlacements.map((pl) => {
+                      const canAttachEdition =
+                        pl.status === 'purchased' || pl.status === 'rejected';
+                      const isAttachingThis = attachingPlacementId === pl.placementId;
+                      return (
+                        <div
+                          key={pl.placementId}
+                          className="px-4 py-3 rounded-xl bg-nous-surface border border-nous-border/70 space-y-3 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="space-y-0.5">
+                              <p className="font-serif italic text-base text-nous-text">
+                                {pl.zineTitle || 'Single-Issue Spotlight Reservation'}
+                              </p>
+                              <p className="font-mono text-[11px] text-nous-subtle tabular-nums">
+                                {pl.durationDays}-day Proscenium Stage run
+                                {pl.canonicalSlug ? ` · /z/${pl.canonicalSlug}` : ''}
+                                {pl.featuredExpiresAt
+                                  ? ` · Runs through ${new Date(pl.featuredExpiresAt).toLocaleDateString('en-US', {
+                                      month: 'short',
+                                      day: 'numeric',
+                                      year: 'numeric',
+                                    })}`
+                                  : ''}
+                              </p>
+                              {pl.reviewNote && (
+                                <p className="font-sans text-[11px] text-nous-subtle">
+                                  Curatorial note: {pl.reviewNote}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2.5">
+                              <span className="font-mono text-[11px] text-nous-text capitalize">
+                                {pl.status.replace(/_/g, ' ')}
+                              </span>
+                              {canAttachEdition && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isAttachingThis) {
+                                      setAttachingPlacementId(null);
+                                    } else {
+                                      setAttachingPlacementId(pl.placementId);
+                                      setSelectedPlacementZineId(
+                                        authoredZinesForPlacement[0]?.id || ''
+                                      );
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                                >
+                                  {isAttachingThis ? 'Cancel' : 'Attach Edition'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isAttachingThis && (
+                            <div className="pt-2.5 border-t border-nous-border/60 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                              {authoredZinesForPlacement.length > 0 ? (
+                                <>
+                                  <select
+                                    aria-label="Select authored edition for Proscenium Spotlight"
+                                    value={selectedPlacementZineId}
+                                    onChange={(e) => setSelectedPlacementZineId(e.target.value)}
+                                    className="flex-1 px-3 py-2 rounded-lg bg-nous-base border border-nous-border font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                                  >
+                                    {authoredZinesForPlacement.map((z) => (
+                                      <option key={z.id} value={z.id}>
+                                        {z.title || z.id}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={isSubmittingPlacement || !selectedPlacementZineId}
+                                    onClick={() => handleAttachPlacementEdition(pl.placementId)}
+                                    className="px-4 py-2 rounded-lg bg-[#0D7A53] text-white hover:opacity-95 font-sans text-xs font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    {isSubmittingPlacement ? 'Submitting…' : 'Submit for Review'}
+                                  </button>
+                                </>
+                              ) : (
+                                <p className="font-sans text-xs text-nous-subtle">
+                                  Draft and save a zine edition in Studio first, then return here to attach it to this Spotlight slot.
+                                </p>
+                              )}
+                            </div>
+                          )}
                         </div>
-                        <span className="font-mono text-[11px] text-nous-text capitalize">
-                          {pl.status.replace(/_/g, ' ')}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
+                </div>
+              )}
+
+              {/* Administrator-Only Stripe Price & Endpoint Verification Panel */}
+              {isAdminCurator && (
+                <div
+                  data-testid="admin-stripe-diagnostics-panel"
+                  className="pt-4 border-t border-nous-border/60 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-[#109E6C]">
+                        Administrator Billing Verification
+                      </div>
+                      <p className="font-sans text-xs text-nous-subtle">
+                        Verify live payment mode, catalog price bindings, and server endpoint readiness directly from the backend.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isLoadingAdminDiagnostics}
+                      onClick={handleLoadAdminDiagnostics}
+                      className="px-3.5 py-2 rounded-xl border border-nous-border/80 hover:border-nous-text text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      {isLoadingAdminDiagnostics ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <ShieldCheck size={13} />
+                      )}
+                      <span>
+                        {adminDiagnostics ? 'Refresh Verification' : 'Verify Price & Endpoint Setup'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {adminDiagnosticsError && (
+                    <p className="font-sans text-xs text-rose-700 dark:text-rose-300">
+                      {adminDiagnosticsError}
+                    </p>
+                  )}
+
+                  {adminDiagnostics && (
+                    <div className="p-4 rounded-xl bg-nous-surface border border-nous-border/70 space-y-3 text-xs">
+                      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-[11px]">
+                        <div>
+                          <div className="text-nous-subtle">Mode</div>
+                          <div className="text-nous-text font-semibold uppercase">
+                            {adminDiagnostics.mode}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-nous-subtle">API Key</div>
+                          <div
+                            className={
+                              adminDiagnostics.apiKeyConfigured
+                                ? 'text-[#0D7A53] dark:text-emerald-400 font-semibold'
+                                : 'text-amber-700 dark:text-amber-300 font-semibold'
+                            }
+                          >
+                            {adminDiagnostics.apiKeyConfigured ? 'Configured' : 'Missing'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-nous-subtle">Signing Secret</div>
+                          <div
+                            className={
+                              adminDiagnostics.webhookSecretConfigured
+                                ? 'text-[#0D7A53] dark:text-emerald-400 font-semibold'
+                                : 'text-amber-700 dark:text-amber-300 font-semibold'
+                            }
+                          >
+                            {adminDiagnostics.webhookSecretConfigured ? 'Configured' : 'Missing'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-nous-subtle">Endpoint Status</div>
+                          <div
+                            className={
+                              adminDiagnostics.webhookReady
+                                ? 'text-[#0D7A53] dark:text-emerald-400 font-semibold'
+                                : 'text-amber-700 dark:text-amber-300 font-semibold'
+                            }
+                          >
+                            {adminDiagnostics.webhookReady ? 'Ready' : 'Incomplete'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="font-mono text-[11px] text-nous-subtle break-all">
+                        Endpoint: <span className="text-nous-text">{adminDiagnostics.webhookEndpointUrl}</span>
+                      </div>
+
+                      {adminDiagnostics.readinessSummary && (
+                        <p className="font-sans text-xs text-nous-subtle">
+                          {adminDiagnostics.readinessSummary}
+                        </p>
+                      )}
+
+                      {adminDiagnostics.missingPriceEnvVars.length > 0 && (
+                        <p className="font-mono text-[11px] text-amber-700 dark:text-amber-300 break-words">
+                          Missing price bindings: {adminDiagnostics.missingPriceEnvVars.join(', ')}
+                        </p>
+                      )}
+
+                      <div className="space-y-1.5 pt-2 border-t border-nous-border/50">
+                        <div className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                          Catalog Price Bindings ({adminDiagnostics.mappedOfferCount}/
+                          {adminDiagnostics.totalOfferCount})
+                        </div>
+                        <div className="grid sm:grid-cols-2 gap-1.5">
+                          {adminDiagnostics.priceMappings.map((mapping) => {
+                            const isMapped = Boolean(mapping.configuredPriceId);
+                            return (
+                              <div
+                                key={mapping.offerId}
+                                className="px-3 py-2 rounded-lg bg-nous-base/60 border border-nous-border/60 flex items-center justify-between gap-2 font-mono text-[11px]"
+                              >
+                                <span className="text-nous-text truncate">{mapping.offerId}</span>
+                                <span
+                                  className={
+                                    isMapped
+                                      ? 'text-[#0D7A53] dark:text-emerald-400 shrink-0'
+                                      : 'text-amber-700 dark:text-amber-300 shrink-0'
+                                  }
+                                >
+                                  {isMapped ? mapping.configuredPriceId : 'Unmapped'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

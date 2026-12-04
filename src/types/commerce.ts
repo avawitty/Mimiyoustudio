@@ -317,6 +317,8 @@ export interface EnterpriseAgreementRef {
 
 export interface UserCommerceSnapshot {
   uid: string;
+  isAdmin?: boolean;
+  isPrivilegedCurator?: boolean;
   operationalState: CommerceOperationalUiState;
   operationalHeadline: string;
   operationalCommentary: string;

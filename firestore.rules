@@ -2286,6 +2286,424 @@ service cloud.firestore {
     match /account_deletions_v1/{deletionId} {
       allow read, write: if false;
     }
+
+    // ============================================================================
+    // PROSCENIUM SOCIAL FEED, COLLECTION FOLLOWS, FRIENDSHIPS, BLOCKS & DIRECT SHARES
+    // ============================================================================
+
+    function friendshipPairId(uidA, uidB) {
+      return uidA < uidB ? (uidA + '__' + uidB) : (uidB + '__' + uidA);
+    }
+
+    function isMutualFriend(uidA, uidB) {
+      return exists(/databases/$(database)/documents/friendships_v2/$(friendshipPairId(uidA, uidB)));
+    }
+
+    function isValidPublicCurator(data, userId) {
+      return data is map
+        && data.keys().hasAll([
+          'uid', 'handle', 'displayName', 'bio', 'avatarUrl', 'paletteName',
+          'discoverable', 'publicZineCount', 'featuredZineTitle',
+          'featuredZineCoverUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'handle', 'displayName', 'bio', 'avatarUrl', 'paletteName',
+          'discoverable', 'publicZineCount', 'featuredZineTitle',
+          'featuredZineCoverUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.handle is string && isValidHandleFormat(data.handle)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.bio is string && data.bio.size() <= 280
+        && data.avatarUrl is string && data.avatarUrl.size() <= 2000
+        && data.paletteName is string && data.paletteName.size() <= 80
+        && data.discoverable is bool
+        && data.publicZineCount is int && data.publicZineCount >= 0 && data.publicZineCount <= 10000
+        && data.featuredZineTitle is string && data.featuredZineTitle.size() <= 180
+        && data.featuredZineCoverUrl is string && data.featuredZineCoverUrl.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFollowRecord(data, userId, targetUid) {
+      return data is map
+        && data.keys().hasAll([
+          'followerUid', 'targetUid', 'targetHandle', 'targetDisplayName',
+          'targetAvatarUrl', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'followerUid', 'targetUid', 'targetHandle', 'targetDisplayName',
+          'targetAvatarUrl', 'createdAt'
+        ])
+        && data.followerUid is string && data.followerUid == userId && data.followerUid == request.auth.uid
+        && data.targetUid is string && data.targetUid == targetUid && data.targetUid != data.followerUid
+        && isValidId(data.targetUid)
+        && data.targetHandle is string && data.targetHandle.size() >= 1 && data.targetHandle.size() <= 40
+        && data.targetDisplayName is string && data.targetDisplayName.size() >= 1 && data.targetDisplayName.size() <= 80
+        && data.targetAvatarUrl is string && data.targetAvatarUrl.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBlockRecord(data, userId, blockedUid) {
+      return data is map
+        && data.keys().hasAll(['blockerUid', 'blockedUid', 'blockedHandle', 'createdAt'])
+        && data.keys().hasOnly(['blockerUid', 'blockedUid', 'blockedHandle', 'createdAt'])
+        && data.blockerUid is string && data.blockerUid == userId && data.blockerUid == request.auth.uid
+        && data.blockedUid is string && data.blockedUid == blockedUid && data.blockedUid != data.blockerUid
+        && isValidId(data.blockedUid)
+        && data.blockedHandle is string && data.blockedHandle.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFriendRequest(data, requestId) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'fromUid', 'fromHandle', 'fromDisplayName', 'fromAvatarUrl',
+          'toUid', 'toHandle', 'toDisplayName', 'note', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'fromUid', 'fromHandle', 'fromDisplayName', 'fromAvatarUrl',
+          'toUid', 'toHandle', 'toDisplayName', 'note', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == requestId && isValidId(data.id)
+        && data.fromUid is string && isValidId(data.fromUid)
+        && data.toUid is string && isValidId(data.toUid)
+        && data.fromUid != data.toUid
+        && data.fromHandle is string && data.fromHandle.size() >= 1 && data.fromHandle.size() <= 40
+        && data.fromDisplayName is string && data.fromDisplayName.size() >= 1 && data.fromDisplayName.size() <= 80
+        && data.fromAvatarUrl is string && data.fromAvatarUrl.size() <= 2000
+        && data.toHandle is string && data.toHandle.size() >= 1 && data.toHandle.size() <= 40
+        && data.toDisplayName is string && data.toDisplayName.size() >= 1 && data.toDisplayName.size() <= 80
+        && data.note is string && data.note.size() <= 240
+        && data.status is string && data.status in ['pending', 'accepted', 'declined', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendship(data, pairId) {
+      return data is map
+        && data.keys().hasAll([
+          'pairId', 'userA', 'userB', 'participants',
+          'handleA', 'displayNameA', 'avatarUrlA',
+          'handleB', 'displayNameB', 'avatarUrlB',
+          'sourceRequestId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'pairId', 'userA', 'userB', 'participants',
+          'handleA', 'displayNameA', 'avatarUrlA',
+          'handleB', 'displayNameB', 'avatarUrlB',
+          'sourceRequestId', 'createdAt'
+        ])
+        && data.pairId is string && data.pairId == pairId && isValidId(data.pairId)
+        && data.userA is string && isValidId(data.userA)
+        && data.userB is string && isValidId(data.userB)
+        && data.userA < data.userB
+        && data.pairId == (data.userA + '__' + data.userB)
+        && data.participants is list && data.participants.size() == 2
+        && data.participants[0] == data.userA && data.participants[1] == data.userB
+        && data.handleA is string && data.handleA.size() >= 1 && data.handleA.size() <= 40
+        && data.displayNameA is string && data.displayNameA.size() >= 1 && data.displayNameA.size() <= 80
+        && data.avatarUrlA is string && data.avatarUrlA.size() <= 2000
+        && data.handleB is string && data.handleB.size() >= 1 && data.handleB.size() <= 40
+        && data.displayNameB is string && data.displayNameB.size() >= 1 && data.displayNameB.size() <= 80
+        && data.avatarUrlB is string && data.avatarUrlB.size() <= 2000
+        && data.sourceRequestId is string && isValidId(data.sourceRequestId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSocialDigest(data, digestId) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'authorUid', 'authorHandle', 'authorDisplayName', 'authorAvatarUrl',
+          'title', 'intro', 'coverUrl', 'audience', 'curatorialNote',
+          'tags', 'items', 'likes', 'commentsCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'authorUid', 'authorHandle', 'authorDisplayName', 'authorAvatarUrl',
+          'title', 'intro', 'coverUrl', 'audience', 'curatorialNote',
+          'tags', 'items', 'likes', 'commentsCount', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == digestId && isValidId(data.id)
+        && data.authorUid is string && isValidId(data.authorUid)
+        && data.authorHandle is string && data.authorHandle.size() >= 1 && data.authorHandle.size() <= 40
+        && data.authorDisplayName is string && data.authorDisplayName.size() >= 1 && data.authorDisplayName.size() <= 80
+        && data.authorAvatarUrl is string && data.authorAvatarUrl.size() <= 2000
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.intro is string && data.intro.size() >= 1 && data.intro.size() <= 2000
+        && data.coverUrl is string && data.coverUrl.size() <= 2000
+        && data.audience is string && data.audience in ['private', 'clique', 'maison', 'proscenium']
+        && data.curatorialNote is string && data.curatorialNote.size() <= 600
+        && data.tags is list && data.tags.size() <= 12
+        && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 48))
+        && data.items is list && data.items.size() <= 16
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.likes is int && data.likes >= 0 && data.likes <= 1000000
+        && data.commentsCount is int && data.commentsCount >= 0 && data.commentsCount <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDigestResonance(data, digestId, userId) {
+      return data is map
+        && data.keys().hasAll(['uid', 'digestId', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'digestId', 'createdAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.digestId is string && data.digestId == digestId && isValidId(data.digestId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDirectShare(data, shareId) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'senderUid', 'senderHandle', 'senderDisplayName', 'senderAvatarUrl',
+          'recipientUid', 'recipientHandle', 'targetKind', 'targetId',
+          'title', 'summary', 'coverUrl', 'shareUrl', 'audience',
+          'note', 'read', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'senderUid', 'senderHandle', 'senderDisplayName', 'senderAvatarUrl',
+          'recipientUid', 'recipientHandle', 'targetKind', 'targetId',
+          'title', 'summary', 'coverUrl', 'shareUrl', 'audience',
+          'note', 'read', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == shareId && isValidId(data.id)
+        && data.senderUid is string && isValidId(data.senderUid)
+        && data.recipientUid is string && isValidId(data.recipientUid)
+        && data.senderUid != data.recipientUid
+        && data.senderHandle is string && data.senderHandle.size() >= 1 && data.senderHandle.size() <= 40
+        && data.senderDisplayName is string && data.senderDisplayName.size() >= 1 && data.senderDisplayName.size() <= 80
+        && data.senderAvatarUrl is string && data.senderAvatarUrl.size() <= 2000
+        && data.recipientHandle is string && data.recipientHandle.size() >= 1 && data.recipientHandle.size() <= 40
+        && data.targetKind is string && data.targetKind in ['zine', 'digest']
+        && data.targetId is string && isValidId(data.targetId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.summary is string && data.summary.size() <= 1000
+        && data.coverUrl is string && data.coverUrl.size() <= 2000
+        && data.shareUrl is string && data.shareUrl.size() <= 2000
+        && data.audience is string && data.audience in ['clique', 'maison', 'proscenium']
+        && data.note is string && data.note.size() <= 400
+        && data.read is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isAcceptedRequestMatchingPair(rawReq, pairData, acceptorUid) {
+      let req = rawReq;
+      return req != null
+        && req.data.status == 'accepted'
+        && req.data.toUid == acceptorUid
+        && (
+          (req.data.fromUid == pairData.userA && pairData.userB == acceptorUid) ||
+          (req.data.fromUid == pairData.userB && pairData.userA == acceptorUid)
+        );
+    }
+
+    match /public_curators/{userId} {
+      allow get: if isSignedIn() && isValidId(userId)
+        && (existing().discoverable == true || existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().discoverable == true || existing().uid == request.auth.uid);
+      allow create: if isVerified() && isValidId(userId)
+        && isValidPublicCurator(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId)
+        && isValidPublicCurator(incoming(), userId)
+        && (
+          isAdmin() || (
+            existing().uid == request.auth.uid
+            && incoming().uid == existing().uid
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'handle', 'displayName', 'bio', 'avatarUrl', 'paletteName',
+              'discoverable', 'publicZineCount', 'featuredZineTitle',
+              'featuredZineCoverUrl', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerified() && isValidId(userId)
+        && (existing().uid == request.auth.uid || isAdmin());
+    }
+
+    match /users/{userId}/follows/{targetUid} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(targetUid)
+        && request.auth.uid == userId;
+      allow list: if isSignedIn() && isValidId(userId)
+        && existing().followerUid == request.auth.uid
+        && request.auth.uid == userId;
+      allow create: if isVerified() && isValidId(userId) && isValidId(targetUid)
+        && request.auth.uid == userId
+        && isValidFollowRecord(incoming(), userId, targetUid)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(userId) && isValidId(targetUid)
+        && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/blocks/{blockedUid} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(blockedUid)
+        && request.auth.uid == userId;
+      allow list: if isSignedIn() && isValidId(userId)
+        && existing().blockerUid == request.auth.uid
+        && request.auth.uid == userId;
+      allow create: if isVerified() && isValidId(userId) && isValidId(blockedUid)
+        && request.auth.uid == userId
+        && isValidBlockRecord(incoming(), userId, blockedUid)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(userId) && isValidId(blockedUid)
+        && request.auth.uid == userId;
+    }
+
+    match /friend_requests_v2/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(requestId)
+        && isValidFriendRequest(incoming(), requestId)
+        && incoming().fromUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !exists(/databases/$(database)/documents/users/$(incoming().toUid)/blocks/$(request.auth.uid));
+      allow update: if isVerified() && isValidId(requestId)
+        && isValidFriendRequest(incoming(), requestId)
+        && (
+          isAdmin() || (
+            existing().status == 'pending'
+            && incoming().id == existing().id
+            && incoming().fromUid == existing().fromUid
+            && incoming().toUid == existing().toUid
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && (
+              (existing().toUid == request.auth.uid && incoming().status in ['accepted', 'declined']) ||
+              (existing().fromUid == request.auth.uid && incoming().status == 'cancelled')
+            )
+          )
+        );
+      allow delete: if isVerified() && isValidId(requestId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid || isAdmin());
+    }
+
+    match /friendships_v2/{pairId} {
+      allow get: if isSignedIn() && isValidId(pairId)
+        && (existing().userA == request.auth.uid || existing().userB == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (request.auth.uid in existing().participants);
+      allow create: if isVerified() && isValidId(pairId)
+        && isValidFriendship(incoming(), pairId)
+        && (incoming().userA == request.auth.uid || incoming().userB == request.auth.uid)
+        && incoming().createdAt == request.time
+        && isAcceptedRequestMatchingPair(
+          getAfter(/databases/$(database)/documents/friend_requests_v2/$(incoming().sourceRequestId)),
+          incoming(),
+          request.auth.uid
+        );
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(pairId)
+        && (existing().userA == request.auth.uid || existing().userB == request.auth.uid || isAdmin());
+    }
+
+    match /social_digests_v2/{digestId} {
+      allow get: if isSignedIn() && isValidId(digestId)
+        && (
+          existing().authorUid == request.auth.uid ||
+          existing().audience == 'proscenium' ||
+          ((existing().audience == 'clique' || existing().audience == 'maison')
+            && isMutualFriend(existing().authorUid, request.auth.uid)) ||
+          isAdmin()
+        );
+      allow list: if isSignedIn()
+        && (existing().authorUid == request.auth.uid || existing().audience == 'proscenium');
+      allow create: if isVerified() && isValidId(digestId)
+        && isValidSocialDigest(incoming(), digestId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().likes == 0
+        && incoming().commentsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(digestId)
+        && isValidSocialDigest(incoming(), digestId)
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().authorUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'intro', 'coverUrl', 'audience', 'curatorialNote',
+              'tags', 'items', 'updatedAt'
+            ])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'updatedAt'])
+            && incoming().likes == existing().likes + 1
+            && (
+              existing().audience == 'proscenium' ||
+              existing().authorUid == request.auth.uid ||
+              isMutualFriend(existing().authorUid, request.auth.uid)
+            )
+            && existsAfter(/databases/$(database)/documents/social_digests_v2/$(digestId)/resonances/$(request.auth.uid))
+          )
+        );
+      allow delete: if isVerified() && isValidId(digestId)
+        && (existing().authorUid == request.auth.uid || isAdmin());
+
+      match /resonances/{userId} {
+        allow get: if isSignedIn() && isValidId(digestId) && isValidId(userId)
+          && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && isValidId(digestId)
+          && existing().uid == request.auth.uid;
+        allow create: if isVerified() && isValidId(digestId) && isValidId(userId)
+          && request.auth.uid == userId
+          && isValidDigestResonance(incoming(), digestId, userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/social_digests_v2/$(digestId));
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(digestId) && isValidId(userId)
+          && (request.auth.uid == userId || isAdmin());
+      }
+    }
+
+    match /direct_shares_v2/{shareId} {
+      allow get: if isSignedIn() && isValidId(shareId)
+        && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(shareId)
+        && isValidDirectShare(incoming(), shareId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().read == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isMutualFriend(request.auth.uid, incoming().recipientUid)
+        && !exists(/databases/$(database)/documents/users/$(incoming().recipientUid)/blocks/$(request.auth.uid));
+      allow update: if isVerified() && isValidId(shareId)
+        && isValidDirectShare(incoming(), shareId)
+        && (
+          isAdmin() || (
+            existing().recipientUid == request.auth.uid
+            && incoming().id == existing().id
+            && incoming().senderUid == existing().senderUid
+            && incoming().recipientUid == existing().recipientUid
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(shareId)
+        && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid || isAdmin());
+    }
   }
 }
+
 

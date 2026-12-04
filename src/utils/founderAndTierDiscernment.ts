@@ -1,11 +1,4 @@
-import type { EntitlementTierId } from '../types/commerce';
-
-/**
- * Verified Founder / Chief Curator email granted:
- * 1. Exclusive write access to Foundational Folio overrides (UI + Firestore Rules)
- * 2. Automatic highest-tier ('patron' / Swan 🦢) plan discernment & entitlements
- */
-export const FOUNDER_CURATOR_EMAIL = 'avaawittkop@gmail.com';
+import type { EntitlementTierId, UserCommerceSnapshot } from '../types/commerce';
 
 export const TIER_EMOJIS = {
   highest: '🦢',
@@ -19,28 +12,28 @@ export function normalizeAuthEmail(email?: string | null): string {
 }
 
 /**
- * Strict founder curator verification.
- * Whenever `emailVerified` is provided, requires `emailVerified === true` to prevent
- * unverified-email spoofing.
+ * Returns true only when the server-verified commerce snapshot confirms an
+ * administrator or privileged curator role (backed by server custom claims,
+ * Firestore `/admins/{uid}`, or server-configured admin UIDs — never client emails).
  */
-export function isFounderCuratorEmail(
-  email?: string | null,
-  emailVerified?: boolean | null
+export function isPrivilegedCuratorSnapshot(
+  snapshot?: Pick<UserCommerceSnapshot, 'isAdmin' | 'isPrivilegedCurator'> | null
 ): boolean {
-  if (emailVerified === false) return false;
-  return normalizeAuthEmail(email) === FOUNDER_CURATOR_EMAIL;
+  return Boolean(snapshot?.isAdmin || snapshot?.isPrivilegedCurator);
 }
 
 /**
- * Resolves the effective plan tier for a user, granting automatic highest-tier ('patron')
- * discernment to the verified Founder Curator account.
+ * Resolves the effective plan tier for a user from server-verified entitlement
+ * and role flags. Client email strings are never granted privileges.
  */
 export function resolveEffectivePlanTier(
   baseTier: EntitlementTierId,
-  email?: string | null,
-  emailVerified?: boolean | null
+  options?: {
+    isAdminCurator?: boolean;
+    isPrivilegedCurator?: boolean;
+  }
 ): EntitlementTierId {
-  if (isFounderCuratorEmail(email, emailVerified)) {
+  if (options?.isAdminCurator || options?.isPrivilegedCurator) {
     return 'patron';
   }
   return baseTier;
@@ -54,29 +47,29 @@ export interface TierDisplayMeta {
   tierName: string;
   isHighestTier: boolean;
   isEntryTier: boolean;
-  isFounderGrant: boolean;
+  isPrivilegedCurator: boolean;
 }
 
 export function getTierDisplayMeta(
   tier: EntitlementTierId,
   options?: {
     isGhost?: boolean;
-    isFounder?: boolean;
+    isPrivilegedCurator?: boolean;
   }
 ): TierDisplayMeta {
-  const isFounderGrant = Boolean(options?.isFounder);
-  const effectiveTier: EntitlementTierId = isFounderGrant ? 'patron' : tier;
+  const isPrivilegedCurator = Boolean(options?.isPrivilegedCurator);
+  const effectiveTier: EntitlementTierId = isPrivilegedCurator ? 'patron' : tier;
 
   if (effectiveTier === 'patron') {
     return {
       tier: 'patron',
       emoji: TIER_EMOJIS.highest,
-      badgeLabel: isFounderGrant ? 'PATRON SWAN · FOUNDER 🦢' : 'PATRON TIER 🦢',
-      shortLabel: isFounderGrant ? 'Proscenium Patron · Founder 🦢' : 'Proscenium Patron 🦢',
+      badgeLabel: isPrivilegedCurator ? 'PATRON SWAN · CURATOR 🦢' : 'PATRON TIER 🦢',
+      shortLabel: isPrivilegedCurator ? 'Proscenium Patron · Curator 🦢' : 'Proscenium Patron 🦢',
       tierName: 'Proscenium Patron & House 🦢',
       isHighestTier: true,
       isEntryTier: false,
-      isFounderGrant,
+      isPrivilegedCurator,
     };
   }
 
@@ -89,7 +82,7 @@ export function getTierDisplayMeta(
       tierName: 'Atelier Membership 👻',
       isHighestTier: false,
       isEntryTier: false,
-      isFounderGrant: false,
+      isPrivilegedCurator: false,
     };
   }
 
@@ -102,7 +95,7 @@ export function getTierDisplayMeta(
       tierName: 'The Corps 🕷️',
       isHighestTier: false,
       isEntryTier: false,
-      isFounderGrant: false,
+      isPrivilegedCurator: false,
     };
   }
 
@@ -115,6 +108,6 @@ export function getTierDisplayMeta(
     tierName: 'Reader & Local Atelier 👻',
     isHighestTier: false,
     isEntryTier: true,
-    isFounderGrant: false,
+    isPrivilegedCurator: false,
   };
 }
