@@ -80,7 +80,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
   const [activeTab, setActiveTab] = useState<ExportDistributionFormat>('link');
   const [pendingPublish, setPendingPublish] = useState<{
     visibility: PublicationVisibility;
-    options?: { allowComments: boolean; allowDownload: boolean };
+    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean };
     spec: EditorialCheckpointSpec;
     copyAfter?: boolean;
     openReaderAfter?: boolean;
@@ -113,7 +113,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
 
   const executePublishLink = async (
     visibility: PublicationVisibility,
-    options?: { allowComments: boolean; allowDownload: boolean },
+    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean },
     checkpointSpec?: EditorialCheckpointSpec,
     afterActions?: { copyAfter?: boolean; openReaderAfter?: boolean }
   ) => {
@@ -123,21 +123,40 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
 
     const opRecord = checkpointSpec ? recordAuthorizedOperation({ spec: checkpointSpec, subjectLabel: `${zine.title} (${visibility})` }) : null;
     try {
-      const result = await publishConfirmedEdition(zine, visibility, options);
+      const effectiveAllowEmbed = visibility === 'private' ? false : (options?.allowEmbed ?? true);
+      const result = await publishConfirmedEdition(zine, visibility, { ...options, allowEmbed: effectiveAllowEmbed });
       const publication = result.publication;
       const slug = publication.slug;
       const shareToken = publication.shareToken || '';
       const livePath = publication.livePath;
-      const updated: PublicationEditionManifest = { ...manifest, visibility, slug, shareToken,
-        allowComments: options?.allowComments ?? true, allowDownload: options?.allowDownload ?? true, publishedAt: Date.now() };
+      const updated: PublicationEditionManifest = {
+        ...manifest,
+        visibility,
+        slug,
+        shareToken,
+        allowComments: options?.allowComments ?? true,
+        allowDownload: options?.allowDownload ?? true,
+        allowEmbed: effectiveAllowEmbed,
+        publishedAt: Date.now(),
+      };
       setManifest(updated);
       saveEditionManifest(updated);
       // Remote commit is confirmed before any local publication state claims success.
       setIsPersistedPublication(visibility !== 'private');
-      saveZinePublication({ id: publication.id, zineId: zine.id, revisionId: `rev_${zine.revisionNumber || 1}`,
-        slug, visibility, shareToken, canonicalUrl: `${window.location.origin}/z/${slug}`,
+      saveZinePublication({
+        id: publication.id,
+        zineId: zine.id,
+        revisionId: `rev_${zine.revisionNumber || 1}`,
+        slug,
+        visibility,
+        shareToken,
+        canonicalUrl: `${window.location.origin}/z/${slug}`,
         unlistedShareUrl: livePath ? `${window.location.origin}${livePath}` : '',
-        publishedAt: publication.publishedAt, allowComments: options?.allowComments ?? true, allowDownload: options?.allowDownload ?? true });
+        publishedAt: publication.publishedAt,
+        allowComments: options?.allowComments ?? true,
+        allowDownload: options?.allowDownload ?? true,
+        allowEmbed: effectiveAllowEmbed,
+      });
       recordEditionRegisterEntry(zine.userId, buildEditionRegisterEntry(zine, updated, visibility !== 'private'));
       recordLedgerAction(zine.id, 'edition_published',
         visibility === 'private' ? 'Server confirmed hosted publication revocation.' : `Server confirmed edition at ${livePath}`, visibility, 'link');
@@ -157,7 +176,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
 
   const handlePublishLink = (
     visibility: PublicationVisibility,
-    options?: { allowComments: boolean; allowDownload: boolean },
+    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean },
     afterActions?: { copyAfter?: boolean; openReaderAfter?: boolean }
   ) => {
     const slug = buildZineSlug(zine.title, zine.id, zine.slug || manifest.slug);
@@ -183,7 +202,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
 
   const handleOpenReaderView = (
     selectedVisibility?: PublicationVisibility,
-    options?: { allowComments: boolean; allowDownload: boolean }
+    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean }
   ) => {
     const targetVisibility = selectedVisibility || manifest.visibility || 'unlisted';
     const slug = buildZineSlug(zine.title, zine.id, zine.slug || manifest.slug);
@@ -297,6 +316,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
               zineTitle={manifest.title}
               provenanceCode={manifest.provenanceCode || 'NM-001'}
               previewMode={previewMode}
+              onOpenEmbed={() => setActiveTab('embed')}
             />
           )}
 
@@ -361,6 +381,30 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
                   manifest={manifest}
                   zine={zine}
                   activePlateIndex={activePlateIndex}
+                  isUpdatingPermission={isPublishing}
+                  onOpenPublishControls={() => setActiveTab('link')}
+                  onToggleAllowEmbed={(nextAllowed) =>
+                    handlePublishLink(
+                      manifest.visibility,
+                      {
+                        allowComments: manifest.allowComments ?? true,
+                        allowDownload: manifest.allowDownload ?? true,
+                        allowEmbed: nextAllowed,
+                      },
+                      { copyAfter: false, openReaderAfter: false }
+                    )
+                  }
+                  onRevokeEmbeds={() =>
+                    handlePublishLink(
+                      'private',
+                      {
+                        allowComments: false,
+                        allowDownload: false,
+                        allowEmbed: false,
+                      },
+                      { copyAfter: false, openReaderAfter: false }
+                    )
+                  }
                 />
               )}
 

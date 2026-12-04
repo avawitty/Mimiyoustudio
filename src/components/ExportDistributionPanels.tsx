@@ -53,6 +53,7 @@ import {
   buildZineSocialShareSpec,
   openSocialShareCard9x16,
 } from '../utils/socialShareCard9x16';
+import { EmbedDistributionPanel } from './EmbedDistributionModal';
 
 interface LinkPublisherProps {
   manifest: PublicationEditionManifest;
@@ -62,11 +63,11 @@ interface LinkPublisherProps {
   publishError?: string | null;
   onPublishLink: (
     visibility: PublicationVisibility,
-    options?: { allowComments: boolean; allowDownload: boolean }
+    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean }
   ) => void;
   onOpenReaderView?: (
     visibility?: PublicationVisibility,
-    options?: { allowComments: boolean; allowDownload: boolean }
+    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean }
   ) => void;
 }
 
@@ -87,6 +88,9 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
   );
   const [allowDownload, setAllowDownload] = useState<boolean>(
     manifest.allowDownload ?? true
+  );
+  const [allowEmbed, setAllowEmbed] = useState<boolean>(
+    manifest.allowEmbed ?? true
   );
   const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
   const [shareCardPreset, setShareCardPreset] = useState<
@@ -128,7 +132,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
   };
 
   const handlePublishAndCopy = () => {
-    onPublishLink(visibility, { allowComments, allowDownload });
+    onPublishLink(visibility, { allowComments, allowDownload, allowEmbed: visibility === 'private' ? false : allowEmbed });
   };
 
   return (
@@ -253,6 +257,17 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
             className="accent-[#109E6C]"
           />
           <span>Allow PDF monograph download</span>
+        </label>
+
+        <label className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer">
+          <input
+            type="checkbox"
+            checked={visibility === 'private' ? false : allowEmbed}
+            disabled={visibility === 'private'}
+            onChange={(e) => setAllowEmbed(e.target.checked)}
+            className="accent-[#109E6C]"
+          />
+          <span>Allow external embeds (iframe / cards)</span>
         </label>
       </div>
 
@@ -439,7 +454,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
           <button
             type="button"
             disabled={isPublishing}
-            onClick={() => onOpenReaderView(visibility, { allowComments, allowDownload })}
+            onClick={() => onOpenReaderView(visibility, { allowComments, allowDownload, allowEmbed: visibility === 'private' ? false : allowEmbed })}
             className="py-3 px-5 rounded-full border border-[#109E6C] bg-[#E6F7F0] text-[#0D7A53] font-sans text-xs font-bold uppercase tracking-[0.18em] flex items-center justify-center gap-1.5 hover:bg-[#109E6C] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
           >
             <span>
@@ -458,6 +473,10 @@ interface EmbedConfiguratorProps {
   manifest: PublicationEditionManifest;
   zine?: ZineMetadata | null;
   activePlateIndex?: number;
+  isUpdatingPermission?: boolean;
+  onToggleAllowEmbed?: (nextAllowed: boolean) => void;
+  onRevokeEmbeds?: () => void;
+  onOpenPublishControls?: () => void;
 }
 
 export const EmbedConfigurator: React.FC<EmbedConfiguratorProps> = ({
@@ -465,225 +484,22 @@ export const EmbedConfigurator: React.FC<EmbedConfiguratorProps> = ({
   manifest,
   zine,
   activePlateIndex = 0,
+  isUpdatingPermission = false,
+  onToggleAllowEmbed,
+  onRevokeEmbeds,
+  onOpenPublishControls,
 }) => {
-  const [darkReader, setDarkReader] = useState(false);
-  const [aspect, setAspect] = useState<EmbedAspectPreset>('4:3');
-  const [embedKind, setEmbedKind] = useState<EmbedFormatKind>('iframe');
-  const [includeAllPlates, setIncludeAllPlates] = useState(true);
-  const [copied, setCopied] = useState(false);
-
-  const theme: EmbedThemeMode = darkReader ? 'dark' : 'light';
-  const publicEmbedProjection = zine
-    ? projectPublicAperture(zine, { embed: true, visibility: manifest.visibility })
-    : null;
-  const projectedZine = publicEmbedProjection?.zine || zine;
-  const apertureReport = publicEmbedProjection?.apertureReport || null;
-
-  const embedPkg = buildImageRichEmbedPackage(manifest, projectedZine, {
-    aspect,
-    theme,
-    plateIndex: activePlateIndex,
-    includeAllPlates,
-  });
-
-  const activeSnippet = !isConfirmed ? 'Confirm publication in the Link controls before creating a hosted embed or linked card.' :
-    embedKind === 'iframe'
-      ? embedPkg.iframeHtml
-      : embedKind === 'html-card'
-      ? embedPkg.staticHtmlWithImages
-      : embedPkg.markdownImageCard;
-
-  const previewPlates = resolveExportPlatesWithImages(manifest, projectedZine);
-  const activePreviewPlate = previewPlates[activePlateIndex] || previewPlates[0];
-
-  const handleCopyCode = () => {
-    if (!isConfirmed) return;
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(activeSnippet).catch(() => {});
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h4 className="font-serif italic text-xl text-nous-text">
-            Image-Rich Embeddable Folio
-          </h4>
-          <p className="font-sans text-xs text-nous-subtle mt-0.5">
-            Interactive lightbox, 9:16 story frame, or self-contained HTML cards with full plate imagery.
-          </p>
-        </div>
-        <span className="font-mono text-[11px] text-[#0D7A53] tabular-nums">
-          {previewPlates.filter((p) => Boolean(p.imageUrl)).length}/{previewPlates.length} plates linked
-        </span>
-      </div>
-
-      {apertureReport && (
-        <div
-          data-testid="embed-public-aperture-summary"
-          className="px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-panel flex flex-wrap items-center justify-between gap-2 text-xs font-sans text-nous-subtle"
-        >
-          <span className="text-nous-text font-medium">Public Aperture Projection</span>
-          <span className="font-mono text-[11px] tabular-nums">
-            {apertureReport.publicPlatesCount} public plates · {apertureReport.disclosedSourcesCount}{' '}
-            disclosed sources · {apertureReport.withheldPrivateItemsCount} private workspace items
-            withheld
-          </span>
-        </div>
-      )}
-
-      {/* Live Visual Preview Including Image */}
-      {activePreviewPlate && (
-        <div
-          data-testid="embed-image-preview"
-          className={`p-4 rounded-2xl border transition-colors ${
-            darkReader
-              ? 'bg-[#121214] border-zinc-800 text-[#F5F5F7]'
-              : 'bg-[#FAF8F5] border-[#D8D3CA] text-[#141413]'
-          }`}
-        >
-          <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.2em] opacity-70 pb-2.5 mb-3 border-b border-current/10">
-            <span>EMBED PREVIEW // {aspect}</span>
-            <span>
-              PLATE {String(activePlateIndex + 1).padStart(2, '0')} OF{' '}
-              {String(previewPlates.length).padStart(2, '0')}
-            </span>
-          </div>
-
-          <div
-            className={`mx-auto rounded-xl overflow-hidden border ${
-              darkReader ? 'border-zinc-800 bg-[#18181B]' : 'border-[#E5E0D8] bg-white'
-            } ${aspect === '9:16' ? 'max-w-[185px]' : aspect === '3:4' ? 'max-w-[240px]' : 'w-full'}`}
-          >
-            {activePreviewPlate.imageUrl && (
-              <img
-                src={activePreviewPlate.imageUrl}
-                alt={activePreviewPlate.headline}
-                className={`w-full object-cover block ${
-                  aspect === '9:16'
-                    ? 'aspect-[9/10] max-h-[170px]'
-                    : aspect === '3:4'
-                    ? 'aspect-[4/4] max-h-[185px]'
-                    : 'aspect-[16/9] max-h-[190px]'
-                }`}
-              />
-            )}
-            <div className="p-3 space-y-1">
-              <span className="font-mono text-[8.5px] uppercase tracking-[0.2em] text-[#0D7A53] font-bold block">
-                {activePreviewPlate.subhead || activePreviewPlate.plateCode}
-              </span>
-              <h5 className="font-serif italic text-base leading-snug">
-                {activePreviewPlate.headline}
-              </h5>
-              <p className="font-serif italic text-xs opacity-75 line-clamp-1 border-l-2 border-[#109E6C] pl-2.5">
-                “{activePreviewPlate.bodyCopy}”
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Aspect + Embed Mode Controls */}
-      <div className="grid sm:grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle block">
-            FRAME ASPECT RATIO
-          </span>
-          <div className="grid grid-cols-3 gap-1.5">
-            {(['4:3', '9:16', '3:4'] as EmbedAspectPreset[]).map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setAspect(preset)}
-                className={`py-1.5 px-2 rounded-xl border font-mono text-[10px] font-bold uppercase transition-colors cursor-pointer ${
-                  aspect === preset
-                    ? 'bg-[#141413] text-white border-[#141413]'
-                    : 'bg-nous-panel border-nous-border text-nous-text hover:border-nous-text'
-                }`}
-              >
-                {preset}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle block">
-            EMBED PAYLOAD FORMAT
-          </span>
-          <div className="grid grid-cols-3 gap-1.5">
-            {[
-              { id: 'iframe' as EmbedFormatKind, label: 'Iframe' },
-              { id: 'html-card' as EmbedFormatKind, label: 'HTML+Img' },
-              { id: 'markdown' as EmbedFormatKind, label: 'Markdown' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setEmbedKind(item.id)}
-                className={`py-1.5 px-2 rounded-xl border font-mono text-[10px] font-bold uppercase transition-colors cursor-pointer ${
-                  embedKind === item.id
-                    ? 'bg-[#109E6C] text-white border-[#109E6C]'
-                    : 'bg-nous-panel border-nous-border text-nous-text hover:border-nous-text'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-4">
-        <label className="flex items-center gap-2 cursor-pointer font-mono text-[10px] uppercase tracking-wider text-nous-text">
-          <input
-            type="checkbox"
-            checked={darkReader}
-            onChange={(e) => setDarkReader(e.target.checked)}
-            className="accent-[#109E6C]"
-          />
-          <span>Dark obsidian reader mode</span>
-        </label>
-
-        {embedKind === 'html-card' && (
-          <label className="flex items-center gap-2 cursor-pointer font-mono text-[10px] uppercase tracking-wider text-nous-text">
-            <input
-              type="checkbox"
-              checked={includeAllPlates}
-              onChange={(e) => setIncludeAllPlates(e.target.checked)}
-              className="accent-[#109E6C]"
-            />
-            <span>Include all {previewPlates.length} plate images</span>
-          </label>
-        )}
-      </div>
-
-      <div className="p-3.5 rounded-xl border border-nous-border bg-zinc-900 text-zinc-200 font-mono text-[11px] leading-relaxed break-all max-h-36 overflow-y-auto select-all">
-        {activeSnippet}
-      </div>
-
-      <button
-        type="button"
-        disabled={!isConfirmed}
-        onClick={handleCopyCode}
-        className="w-full py-3 px-4 rounded-full bg-nous-text text-nous-base font-sans text-xs font-bold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity shadow-2xs cursor-pointer"
-      >
-        {copied ? (
-          <>
-            <Check size={14} className="text-[#109E6C]" />
-            <span>EMBED CODE COPIED</span>
-          </>
-        ) : (
-          <>
-            <Code size={14} />
-            <span>COPY EMBED CODE ({embedKind.toUpperCase()})</span>
-          </>
-        )}
-      </button>
-    </div>
+    <EmbedDistributionPanel
+      isConfirmed={isConfirmed}
+      manifest={manifest}
+      zine={zine}
+      activePlateIndex={activePlateIndex}
+      isUpdatingPermission={isUpdatingPermission}
+      onToggleAllowEmbed={onToggleAllowEmbed}
+      onRevokeEmbeds={onRevokeEmbeds}
+      onOpenPublishControls={onOpenPublishControls}
+    />
   );
 };
 

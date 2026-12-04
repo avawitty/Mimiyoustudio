@@ -4,7 +4,7 @@ import { auth } from './firebase';
 import { fetchCompleteIssues, workspaceRecords } from './workspaceRecords';
 
 /** Publication is confirmed remotely before callers update local visibility or copy a link. */
-export async function publishConfirmedEdition(zine: ZineMetadata, visibility: PublicationVisibility, options: { allowComments?: boolean; allowDownload?: boolean } = {}) {
+export async function publishConfirmedEdition(zine: ZineMetadata, visibility: PublicationVisibility, options: { allowComments?: boolean; allowDownload?: boolean; allowEmbed?: boolean } = {}) {
   const { getAuthenticatedBearerHeaders } = await import('./commerceClient');
   const ownerId = auth.currentUser?.uid;
   if (!ownerId || zine.userId !== ownerId) throw new Error('Sign in to the account that owns this edition before publishing or revoking it.');

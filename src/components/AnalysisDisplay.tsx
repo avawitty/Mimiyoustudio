@@ -86,6 +86,7 @@ import {
   Type,
   ArrowDown,
   BookAudio,
+  Code2,
 } from 'lucide-react';
 import { ZineReadAloudPlayer } from './ZineReadAloudPlayer';
 import { exportZineAsPrintReadyPdf } from '../utils/exportUtils';
@@ -99,6 +100,8 @@ import { Visualizer } from './Visualizer';
 import { ZineLayoutEditor } from './ZineLayoutEditor';
 import { ZineSignalModal } from './ZineSignalModal';
 import { ExportChamber } from './ExportChamber';
+import { EmbedDistributionModal } from './EmbedDistributionModal';
+import { isFoundationalPublicEdition } from '../utils/embedDistribution';
 import { ShareSheet } from './ShareSheet';
 import { SemioticTouchpointsPlate } from './SemioticTouchpointsPlate';
 import { CelestialCalibrationPlate } from './CelestialCalibrationPlate';
@@ -764,6 +767,7 @@ export const AnalysisDisplay: React.FC<{
   // Modals & Revealed Output Actions
   const [showSignalModal, setShowSignalModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
+  const [showEmbedModal, setShowEmbedModal] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [showArtifactDrawer, setShowArtifactDrawer] = useState(false);
   const [showCirculateModal, setShowCirculateModal] = useState(false);
@@ -2973,6 +2977,18 @@ export const AnalysisDisplay: React.FC<{
                       </span>
                     </button>
 
+                    <button
+                      type="button"
+                      data-testid="analysis-embed-btn"
+                      aria-label="Embed"
+                      onClick={() => setShowEmbedModal(true)}
+                      className="hidden sm:flex px-4 py-2.5 rounded-full border border-[#109E6C]/40 hover:border-[#109E6C] bg-[#E6F7F0]/55 dark:bg-emerald-950/30 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300 items-center justify-center gap-2 transition-all cursor-pointer"
+                      title="Embed this edition externally"
+                    >
+                      <Code2 size={14} />
+                      <span>Embed</span>
+                    </button>
+
                     {showSocialFallbackMenu && (
                       <div
                         data-testid="zine-share-fallback-popover"
@@ -3028,6 +3044,17 @@ export const AnalysisDisplay: React.FC<{
                           >
                             <span>Open Live Reader</span>
                             <ExternalLink size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowSocialFallbackMenu(false);
+                              setShowEmbedModal(true);
+                            }}
+                            className="px-3 py-2 rounded-lg border border-[#109E6C]/45 bg-[#E6F7F0]/60 text-[#0D7A53] hover:border-[#109E6C] font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                          >
+                            <Code2 size={11} />
+                            <span>Embed</span>
                           </button>
                           <button
                             type="button"
@@ -4191,6 +4218,33 @@ export const AnalysisDisplay: React.FC<{
         }}
         isOpen={showExportModal}
         onClose={() => setShowExportModal(false)}
+      />
+
+      {/* Reusable Embed Distribution Modal (Private Draft Protection Enforced) */}
+      <EmbedDistributionModal
+        isOpen={showEmbedModal}
+        onClose={() => setShowEmbedModal(false)}
+        heading={`Embed — ${metadata.title}`}
+        zine={{
+          ...metadata,
+          content: {
+            ...metadata.content,
+            semioticTouchpoints,
+            celestialCalibration: hasAuthorizedCelestial ? celestialCalibration : metadata.content.celestialCalibration,
+            screenwritePlate,
+            conclusionPlate,
+          },
+        }}
+        publication={getZinePublication(metadata.id)}
+        isConfirmed={Boolean(
+          isFoundationalPublicEdition(metadata) ||
+            (getZinePublication(metadata.id)?.visibility &&
+              getZinePublication(metadata.id)?.visibility !== 'private')
+        )}
+        onOpenPublishControls={() => {
+          setShowEmbedModal(false);
+          setShowExportModal(true);
+        }}
       />
 
       {/* Inline Sticky Note Composer Modal */}

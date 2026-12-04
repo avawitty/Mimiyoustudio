@@ -1,6 +1,6 @@
 import React from 'react';
 import { PublicationPlateItem } from '../types';
-import { Sparkles, Maximize2 } from 'lucide-react';
+import { Sparkles, Maximize2, Code2 } from 'lucide-react';
 import { MimiWordmark } from './MimiWordmark';
 import {
   normalizeEditorialSentenceCase,
@@ -14,6 +14,7 @@ interface PressProofLightboxProps {
   provenanceCode: string;
   previewMode: 'mobile' | 'desktop';
   onExpandLightbox?: () => void;
+  onOpenEmbed?: () => void;
 }
 
 export const PressProofLightbox: React.FC<PressProofLightboxProps> = ({
@@ -23,6 +24,7 @@ export const PressProofLightbox: React.FC<PressProofLightboxProps> = ({
   provenanceCode,
   previewMode,
   onExpandLightbox,
+  onOpenEmbed,
 }) => {
   const isMobileStage = previewMode === 'mobile';
   const [animKey, setAnimKey] = React.useState(plate.plateNumber);
@@ -106,12 +108,26 @@ export const PressProofLightbox: React.FC<PressProofLightboxProps> = ({
         </p>
 
         {/* Bottom Metadata Bar */}
-        <div className="pt-3 border-t border-zinc-800 flex items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.22em] text-zinc-500">
+        <div className="pt-3 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.22em] text-zinc-500">
           <div className="flex items-center gap-2">
             <MimiWordmark height={15} variant="white" title={null} className="opacity-85" />
             <span>MIMI::YOU / PRESS PROOF</span>
           </div>
-          <span className="text-amber-300/80">{provenanceCode}</span>
+          <div className="flex items-center gap-2.5">
+            {onOpenEmbed && (
+              <button
+                type="button"
+                data-testid="lightbox-embed-btn"
+                onClick={onOpenEmbed}
+                className="px-2.5 py-1 rounded-lg border border-white/15 bg-white/5 hover:border-emerald-400/60 hover:text-emerald-300 text-zinc-300 font-mono text-[9px] uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer"
+                title="Open Embed Distribution for this edition"
+              >
+                <Code2 size={11} />
+                <span>Embed</span>
+              </button>
+            )}
+            <span className="text-amber-300/80">{provenanceCode}</span>
+          </div>
         </div>
       </div>
     </div>

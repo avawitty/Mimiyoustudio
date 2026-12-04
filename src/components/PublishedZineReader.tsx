@@ -49,7 +49,7 @@ import {
   EmbedThemeMode,
   resolveExportPlatesWithImages,
 } from '../utils/exportRenderer';
-import { EmbedConfigurator } from './ExportDistributionPanels';
+import { EmbedDistributionModal } from './EmbedDistributionModal';
 import { ChevronLeft, ChevronRight, Printer, Smartphone, BookOpen, Image as ImageIcon } from 'lucide-react';
 import { projectPublicAperture } from '../utils/publicAperture';
 import {
@@ -94,6 +94,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   } | null>(null);
   const [isCheckingCloud, setIsCheckingCloud] = useState(false);
   const [isUnavailable, setIsUnavailable] = useState(false);
+  const [embedBlockedNotice, setEmbedBlockedNotice] = useState<string | null>(null);
   const [showEmbedModal, setShowEmbedModal] = useState(false);
   const [isReadAloudOpen, setIsReadAloudOpen] = useState(false);
   const { targetLanguage, isTranslating, openTranslationModal } = useLiveTranslation();
@@ -110,12 +111,22 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     setCloudResolved(null);
     setIsCheckingCloud(true);
     setIsUnavailable(false);
+    setEmbedBlockedNotice(null);
     const cleanKey = String(slugOrToken || '').replace(/^\/?(z|s)\//, '').replace(/^#zine\//, '').trim();
     const controller = new AbortController();
     const query = isEmbedMode ? '?embed=true' : '';
     fetch(`/api/publications/${encodeURIComponent(cleanKey)}${query}`, { cache: 'no-store', signal: controller.signal })
-      .then(response => {
+      .then(async response => {
         if (response.ok) return response.json();
+        if (response.status === 403 && isEmbedMode) {
+          const body = await response.json().catch(() => null);
+          if (active) {
+            setEmbedBlockedNotice(
+              body?.error || 'External embeds have been disabled or revoked for this edition.'
+            );
+          }
+          return null;
+        }
         if (response.status === 404) return null;
         throw new Error('Publication could not be confirmed');
       })
@@ -160,6 +171,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
       ? '9:16'
       : urlParams?.get('aspect') === '3:4'
       ? '3:4'
+      : urlParams?.get('aspect') === '16:9'
+      ? '16:9'
       : '4:3';
   const embedTheme: EmbedThemeMode =
     urlParams?.get('theme') === 'dark' ? 'dark' : 'light';
@@ -304,11 +317,19 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             <MimiWordmark height={32} variant="ink" />
           </div>
           <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#6E1E24] block">
-            {isUnavailable ? 'PUBLICATION TEMPORARILY UNAVAILABLE' : '404 · EDITION NOT FOUND OR PRIVATE'}
+            {embedBlockedNotice
+              ? '403 · EMBED ACCESS REVOKED OR DISABLED'
+              : isUnavailable
+              ? 'PUBLICATION TEMPORARILY UNAVAILABLE'
+              : '404 · EDITION NOT FOUND OR PRIVATE'}
           </span>
-          <h1 className="font-serif italic text-3xl sm:text-4xl">Unresolved Publication</h1>
+          <h1 className="font-serif italic text-3xl sm:text-4xl">
+            {embedBlockedNotice ? 'Embed Unavailable' : 'Unresolved Publication'}
+          </h1>
           <p className="font-sans text-sm text-[#6E6A63] leading-relaxed">
-            {isUnavailable
+            {embedBlockedNotice
+              ? embedBlockedNotice
+              : isUnavailable
               ? 'The publication service could not confirm access. Check your connection and retry; no cached private edition has been substituted.'
               : <>The requested zine edition (<span className="font-mono text-[#141413]">{slugOrToken}</span>) is private, withdrawn from public circulation, or does not exist in the Proscenium archive.</>}
           </p>
@@ -1061,6 +1082,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             zineTitle={manifest.title}
             provenanceCode={manifest.provenanceCode || 'NM-001'}
             previewMode="desktop"
+            onOpenEmbed={() => setShowEmbedModal(true)}
           />
         </main>
       ) : viewStyle === 'spread' ? (
@@ -1500,45 +1522,20 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         </main>
       )}
 
-      {/* Embed Code Generator Modal */}
-      {showEmbedModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
-          onClick={() => setShowEmbedModal(false)}
-        >
-          <div
-            className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-nous-surface border border-nous-border rounded-2xl shadow-2xl p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-nous-border pb-3">
-              <div>
-                <h3 className="font-serif italic text-lg text-nous-text font-bold">
-                  Embed Published Zine Monograph
-                </h3>
-                <p className="font-mono text-[9px] text-nous-subtle uppercase tracking-wider">
-                  Interactive 4:3, 9:16, or 3:4 embeds with plate artwork images
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowEmbedModal(false)}
-                className="text-nous-subtle hover:text-nous-text cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <EmbedConfigurator
-              isConfirmed
-              manifest={manifest}
-              zine={zine}
-              activePlateIndex={activePlateIdx}
-            />
-          </div>
-        </div>
-      )}
+      {/* Reusable Embed Distribution Modal */}
+      <EmbedDistributionModal
+        isOpen={showEmbedModal}
+        onClose={() => setShowEmbedModal(false)}
+        heading="Embed Published Zine Monograph"
+        isConfirmed={Boolean(publication || zine.edition === 'foundational' || zine.edition === 'staple')}
+        manifest={{
+          ...manifest,
+          allowEmbed: publication?.allowEmbed ?? manifest.allowEmbed ?? true,
+        }}
+        zine={zine}
+        publication={publication}
+        activePlateIndex={activePlateIdx}
+      />
 
       {/* Full-Zine Read Aloud Player */}
       <ZineReadAloudPlayer

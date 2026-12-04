@@ -1427,6 +1427,7 @@ export interface PublicationEditionManifest {
   shareToken?: string;
   allowComments?: boolean;
   allowDownload?: boolean;
+  allowEmbed?: boolean;
   revisionId: string;
   revisionNumber: number;
   title: string;
@@ -3132,6 +3133,7 @@ export interface ZinePublication {
   allowComments: boolean;
   allowDownloadPdf?: boolean;
   allowDownload?: boolean;
+  allowEmbed?: boolean;
   publishedAt: string;
 }
 

@@ -72,7 +72,10 @@ import {
   Edit3,
   RotateCcw,
   Upload,
+  Code2,
 } from 'lucide-react';
+import { EmbedDistributionModal } from './EmbedDistributionModal';
+import { isFoundationalPublicEdition } from '../utils/embedDistribution';
 
 export type ProsceniumTab = 'field-guide' | 'stage' | 'clique' | 'circulation';
 
@@ -134,6 +137,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   });
   const [isSavingOverride, setIsSavingOverride] = useState(false);
   const [copiedSlugNotice, setCopiedSlugNotice] = useState<string | null>(null);
+  const [embedTargetZine, setEmbedTargetZine] = useState<ZineMetadata | null>(null);
   const overrideCoverInputRef = useRef<HTMLInputElement | null>(null);
 
   // Data states
@@ -782,6 +786,17 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                       )}
                     </button>
 
+                    <button
+                      type="button"
+                      data-testid="proscenium-foundational-embed-btn"
+                      onClick={() => setEmbedTargetZine(featuredFoundational)}
+                      className="px-3 py-2 rounded-xl border border-[#109E6C]/40 bg-[#E6F7F0]/60 dark:bg-emerald-950/30 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                      title="Embed Foundational Edition"
+                    >
+                      <Code2 size={12} />
+                      <span>Embed</span>
+                    </button>
+
                     {canEditFoundational && (
                       <button
                         type="button"
@@ -919,6 +934,17 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         )}
                       </button>
 
+                      <button
+                        type="button"
+                        data-testid="proscenium-secondary-embed-btn"
+                        onClick={() => setEmbedTargetZine(edition)}
+                        className="px-2.5 py-1.5 rounded-xl border border-[#109E6C]/40 bg-[#E6F7F0]/60 dark:bg-emerald-950/30 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] font-mono text-[9px] font-semibold uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                        title="Embed Foundational Edition"
+                      >
+                        <Code2 size={11} />
+                        <span>Embed</span>
+                      </button>
+
                       {canEditFoundational && (
                         <button
                           type="button"
@@ -989,6 +1015,15 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     className="px-4 py-2.5 rounded-xl border border-nous-border/80 bg-nous-base text-nous-text hover:border-nous-text font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
                   >
                     Inspect in Studio
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="proscenium-staple-embed-btn"
+                    onClick={() => setEmbedTargetZine(fieldGuide.stapleReference)}
+                    className="px-4 py-2 rounded-xl border border-[#109E6C]/40 bg-[#E6F7F0]/60 dark:bg-emerald-950/30 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Code2 size={12} />
+                    <span>Embed Edition</span>
                   </button>
                 </div>
               </div>
@@ -1076,6 +1111,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                   <PublicationCard
                     zine={featuredZine}
                     onOpen={() => onSelectZine(featuredZine)}
+                    onOpenEmbed={(target) => setEmbedTargetZine(target)}
                     isFeatured={true}
                     audience="proscenium"
                   />
@@ -1094,6 +1130,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         key={zine.id}
                         zine={zine}
                         onOpen={() => onSelectZine(zine)}
+                        onOpenEmbed={(target) => setEmbedTargetZine(target)}
                         audience="proscenium"
                       />
                     ))}
@@ -1851,6 +1888,18 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           </div>
         </div>
       )}
+      <EmbedDistributionModal
+        isOpen={Boolean(embedTargetZine)}
+        onClose={() => setEmbedTargetZine(null)}
+        heading={embedTargetZine ? `Embed — ${embedTargetZine.title}` : 'Embed Published Edition'}
+        zine={embedTargetZine}
+        isConfirmed={Boolean(
+          embedTargetZine &&
+            (isFoundationalPublicEdition(embedTargetZine) ||
+              embedTargetZine.isPublic === true ||
+              embedTargetZine.visibility === 'public')
+        )}
+      />
     </ChamberInterior>
   );
 };

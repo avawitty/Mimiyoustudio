@@ -7562,8 +7562,21 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
   const readPublication = async (key: string, embed = false) => {
     const fixture = publicZineStore.get(key);
     if (fixture && fixture.publication.visibility === 'public') {
+      if (embed && fixture.publication.allowEmbed === false) {
+        throw new PublicationError(403, 'EMBEDS_DISABLED', 'External embeds have been disabled for this edition.');
+      }
       const projected = projectPublicAperture(fixture.zine, { visibility: 'public', embed });
-      return { ...projected, publication: { slug: fixture.publication.slug, visibility: 'public', publishedAt: fixture.publication.publishedAt } };
+      return {
+        ...projected,
+        publication: {
+          slug: fixture.publication.slug,
+          visibility: 'public',
+          allowEmbed: fixture.publication.allowEmbed ?? true,
+          allowComments: fixture.publication.allowComments ?? true,
+          allowDownloadPdf: fixture.publication.allowDownloadPdf ?? true,
+          publishedAt: fixture.publication.publishedAt,
+        },
+      };
     }
     return publicationControl.read(key, embed);
   };

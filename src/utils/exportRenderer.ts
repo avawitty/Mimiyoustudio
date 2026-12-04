@@ -33,7 +33,7 @@ import {
 } from './intellectualLineage';
 import { buildEditionShareProvenanceLine } from './editorialShareCard';
 
-export type EmbedAspectPreset = '4:3' | '9:16' | '3:4';
+export type EmbedAspectPreset = '4:3' | '16:9' | '9:16' | '3:4';
 export type EmbedThemeMode = 'light' | 'dark';
 export type EmbedFormatKind = 'iframe' | 'html-card' | 'markdown';
 
@@ -43,6 +43,7 @@ export interface ImageRichEmbedOptions {
   theme?: EmbedThemeMode;
   plateIndex?: number;
   includeAllPlates?: boolean;
+  responsive?: boolean;
 }
 
 export interface ImageRichEmbedPackage {
@@ -2031,7 +2032,10 @@ export function buildImageRichEmbedPackage(
     theme,
     plate: String(plateIndex + 1),
   });
-  const readerPath = manifest.visibility === 'unlisted'
+  const embedsAllowed = manifest.allowEmbed !== false;
+  const readerPath = !embedsAllowed
+    ? ''
+    : manifest.visibility === 'unlisted'
     ? (/^shr_[A-Za-z0-9_-]{43}$/.test(manifest.shareToken || '') ? `/s/${manifest.shareToken}` : '')
     : manifest.visibility === 'public' ? `/z/${embedSlug}` : '';
   const embedUrl = readerPath ? `${origin}${readerPath}?${query.toString()}` : '';
@@ -2043,14 +2047,29 @@ export function buildImageRichEmbedPackage(
 
   const dimensions =
     aspect === '9:16'
-      ? { width: '405', height: '720' }
+      ? { width: options.responsive ? '100%' : '405', height: '720', maxWidth: '420px', cssAspect: '9 / 16' }
       : aspect === '3:4'
-      ? { width: '540', height: '720' }
-      : { width: '100%', height: '680' };
+      ? { width: options.responsive ? '100%' : '540', height: '720', maxWidth: '560px', cssAspect: '3 / 4' }
+      : aspect === '16:9'
+      ? { width: '100%', height: '520', maxWidth: '960px', cssAspect: '16 / 9' }
+      : { width: '100%', height: '680', maxWidth: '840px', cssAspect: '4 / 3' };
 
-  const iframeHtml = `<iframe src="${embedUrl}" width="${dimensions.width}" height="${dimensions.height}" frameborder="0" allowfullscreen loading="lazy" title="${escapeExportHtml(
-    manifest.title
-  )}" style="border: 1px solid ${border}; border-radius: 20px; background: ${bg}; max-width: 100%;"></iframe>`;
+  const attributionAuthor = manifest.authorCredit || (manifest.authorHandle ? `@${manifest.authorHandle}` : 'Mimi Archive');
+  const attributionText = `${manifest.title} — ${attributionAuthor} · MIMI::YOU`;
+
+  const iframeHtml = options.responsive
+    ? `<figure data-mimi-embed="${escapeExportHtml(embedSlug)}" style="margin:0 auto;width:100%;max-width:${dimensions.maxWidth};">
+  <iframe src="${escapeExportHtml(embedUrl)}" width="100%" height="${dimensions.height}" frameborder="0" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin" title="${escapeExportHtml(
+        manifest.title
+      )}" style="display:block;width:100%;aspect-ratio:${dimensions.cssAspect};min-height:420px;border:1px solid ${border};border-radius:20px;background:${bg};"></iframe>
+  <figcaption style="margin-top:8px;font-family:monospace;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:${muted};display:flex;justify-content:space-between;gap:12px;">
+    <span>${escapeExportHtml(attributionText)}</span>
+    <a href="${escapeExportHtml(canonicalUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0D7A53;text-decoration:none;">Open Canonical Edition &rarr;</a>
+  </figcaption>
+</figure>`
+    : `<iframe src="${escapeExportHtml(embedUrl)}" width="${dimensions.width}" height="${dimensions.height}" frameborder="0" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin" title="${escapeExportHtml(
+        manifest.title
+      )}" style="border: 1px solid ${border}; border-radius: 20px; background: ${bg}; max-width: 100%;"></iframe>`;
 
   const platesToRender =
     options.includeAllPlates === true ? plates : activePlate ? [activePlate] : [];

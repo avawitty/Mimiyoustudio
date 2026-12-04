@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ZineMetadata } from '../types';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
-import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building } from 'lucide-react';
+import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2 } from 'lucide-react';
 import { buildCanonicalZineUrl } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
 import { DestinationControls } from './DestinationControls';
@@ -9,6 +9,7 @@ import { DestinationControls } from './DestinationControls';
 interface PublicationCardProps {
   zine: ZineMetadata;
   onOpen: () => void;
+  onOpenEmbed?: (zine: ZineMetadata) => void;
   isFeatured?: boolean;
   audience?: 'private' | 'clique' | 'maison' | 'proscenium';
 }
@@ -16,6 +17,7 @@ interface PublicationCardProps {
 export const PublicationCard: React.FC<PublicationCardProps> = ({
   zine,
   onOpen,
+  onOpenEmbed,
   isFeatured = false,
   audience = 'proscenium',
 }) => {
@@ -174,6 +176,22 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                 >
                   {copiedLink ? <Check size={14} className="text-rose-400" /> : <Share2 size={14} />}
                 </button>
+
+                {onOpenEmbed && audience === 'proscenium' && (
+                  <button
+                    type="button"
+                    data-testid="proscenium-featured-embed-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenEmbed(zine);
+                    }}
+                    className="px-3 py-2 rounded-full border border-white/15 bg-white/5 text-zinc-300 hover:border-emerald-400/50 hover:text-emerald-300 font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title="Embed Public Edition"
+                  >
+                    <Code2 size={13} />
+                    <span>Embed</span>
+                  </button>
+                )}
               </div>
 
               <button
@@ -254,6 +272,21 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
             surfaceTone="dark"
             size="sm"
           />
+          {onOpenEmbed && audience === 'proscenium' && (
+            <button
+              type="button"
+              data-testid="proscenium-card-embed-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenEmbed(zine);
+              }}
+              aria-label="Embed public monograph"
+              title="Embed public monograph"
+              className="p-1.5 rounded-full border border-white/20 bg-white/5 text-zinc-300 hover:border-emerald-400/60 hover:text-emerald-300 transition-colors cursor-pointer"
+            >
+              <Code2 size={13} />
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpen}

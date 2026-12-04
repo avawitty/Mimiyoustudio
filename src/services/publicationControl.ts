@@ -61,7 +61,7 @@ export function createPublicationControl(backend: DistributedAiUsageBackend, res
         const previous = await tx.get<Control>(PUBLICATION_CONTROLS, controlId);
         const sourceRecord = visibility === 'private' ? null : await tx.get<SourceRecord>(sourceCollection(owner, 'issues'), input.zine.id);
         // Revocation is independent of source availability/deletion/changed grants.
-        if (visibility === 'private' && !previous) return { zine: null, publication: { shareToken: undefined as string | undefined, id: `pub_${controlId}`, zineId: input.zine.id, slug: '', visibility: 'private', livePath: null, version: 0, publishedAt: new Date().toISOString() } }; // idempotent revocation, no source needed
+        if (visibility === 'private' && !previous) return { zine: null, publication: { shareToken: undefined as string | undefined, id: `pub_${controlId}`, zineId: input.zine.id, slug: '', visibility: 'private', allowEmbed: false, livePath: null, version: 0, publishedAt: new Date().toISOString() } }; // idempotent revocation, no source needed
         const source = visibility === 'private' ? null : unpack(sourceRecord, owner);
         if (source && (source.id !== input.zine.id || source.userId !== owner || sourceRecord!.changeId !== input.sourceChangeId)) throw new PublicationError(409, 'SOURCE_REVISION_CHANGED', 'The confirmed source revision changed. Review and approve it again.');
         const slug = source ? buildZineSlug(source.title, source.id, source.slug) : previous!.slug;
@@ -85,6 +85,7 @@ export function createPublicationControl(backend: DistributedAiUsageBackend, res
           version: (previous?.version || 0) + 1,
           allowComments: input.allowComments === true,
           allowDownloadPdf: input.allowDownload === true || input.allowDownloadPdf === true,
+          allowEmbed: visibility === 'private' ? false : input.allowEmbed !== false,
           publishedAt: new Date().toISOString(),
           livePath: visibility === 'public' ? `/z/${slug}` : null,
         };
@@ -108,6 +109,9 @@ export function createPublicationControl(backend: DistributedAiUsageBackend, res
         if (!route) return null;
         const control = await tx.get<Control>(PUBLICATION_CONTROLS, route.controlId);
         if (!control || control.visibility === 'private' || (control.visibility === 'unlisted' && (route.kind !== 'token' || digest(key) !== control.tokenHash))) return null;
+        if (embed && control.publication?.allowEmbed === false) {
+          throw new PublicationError(403, 'EMBEDS_DISABLED', 'External embeds have been disabled or revoked for this edition.');
+        }
         const source = await tx.get<SourceRecord>(sourceCollection(control.ownerId, 'issues'), control.sourceId);
         if (!source || source.deleted || source.ownerId !== control.ownerId || source.changeId !== control.sourceChangeId || digest(source.payload) !== control.sourceDigest) return null;
         for (const grant of control.grants) {
