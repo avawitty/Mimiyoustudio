@@ -253,3 +253,16 @@ test('publication confirmation cannot advance to a new unreviewed local revision
   await assert.rejects(repo.confirmSynced('alice', 'issues', 'review-race', reviewed.changeId), /reviewed revision changed/);
   assert.equal((await repo.records('alice', 'issues'))[0].data.title, 'New unseen edit');
 });
+
+test('composition and intelligence records round-trip between devices with owner isolation and stale-write protection', async () => {
+  const remote=cloudStore(), a=new DurableRecordRepository(memoryStore(),remote.cloud), b=new DurableRecordRepository(memoryStore(),remote.cloud);
+  await a.save('owner','loomIntelligence',{id:'brand',revision:1,scope:'persistent',kind:'identity'});
+  await a.save('owner','loomCompositions',{id:'artifact',ownerId:'owner',elements:[{id:'title',content:'First'}],editions:[]});
+  await a.retry('owner','loomIntelligence');await a.retry('owner','loomCompositions');
+  const seen=await b.list<any>('owner','loomCompositions');assert.equal(seen[0].elements[0].content,'First');
+  assert.deepEqual(await b.list('foreign','loomCompositions'),[]);
+  const token=(await b.records('owner','loomCompositions'))[0].changeId;
+  await a.save('owner','loomCompositions',{...seen[0],elements:[{id:'title',content:'Second'}]});await a.retry('owner','loomCompositions');
+  await b.list('owner','loomCompositions');
+  await assert.rejects(()=>b.save('owner','loomCompositions',seen[0],false,{expectedChangeId:token}),/another tab/);
+});

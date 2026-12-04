@@ -179,106 +179,53 @@ test('Zero-AI local batch coherence audit scores tight series high and flags exp
   assert.ok(outlierReport.coherenceScore < tightReport.coherenceScore);
 });
 
-test('Oversized uploaded image records fall back cleanly to SHA-256-verified Firestore chunks when Storage fails', async () => {
-  const storedChunks = new Map<string, string>();
-  const largeFakeImageDataUrl = `data:image/jpeg;base64,${'A'.repeat(750_000)}`;
-  const record = {
-    id: 'pkt_large_photo_1',
-    type: 'image',
-    content: { imageUrl: largeFakeImageDataUrl, prompt: 'Oversized Plate' },
-  };
-
-  const encoded = await encodeRecordPayload(
-    record,
-    async () => {
-      throw new Error('Firebase Storage bucket unavailable (CORS / unprovisioned)');
-    },
-    {
-      saveChunk: async (chunkIndex, base64Data, sha256) => {
-        const chunkId = `chk_${sha256.slice(0, 16)}_${chunkIndex}`;
-        storedChunks.set(chunkId, base64Data);
-        return chunkId;
-      },
-    }
-  );
-
-  const envelope = JSON.parse(encoded);
-  assert.equal(envelope.format, 1);
-  assert.equal(envelope.storage, 'firestore_chunks');
-  assert.ok(Array.isArray(envelope.chunks) && envelope.chunks.length >= 2);
-  assert.ok(encoded.length < 10_000, 'parent Firestore payload envelope must stay tiny');
-
-  const decoded = await decodeRecordPayload(
-    encoded,
-    async () => {
-      throw new Error('Should not fetch Storage URL for firestore_chunks envelope');
-    },
-    {
-      loadChunk: async (chunkId) => {
-        const chunk = storedChunks.get(chunkId);
-        if (!chunk) throw new Error(`Missing chunk ${chunkId}`);
-        return chunk;
-      },
-    }
-  );
-  assert.deepEqual(decoded, record);
-
-  // Tampered chunk must fail SHA-256 verification
-  const firstChunkId = envelope.chunks[0].chunkId;
-  storedChunks.set(firstChunkId, 'BBBB' + storedChunks.get(firstChunkId)!.slice(4));
-  await assert.rejects(
-    () =>
-      decodeRecordPayload(
-        encoded,
-        async () => new Uint8Array(),
-        {
-          loadChunk: async (chunkId) => storedChunks.get(chunkId) || '',
-        }
-      ),
-    /verification failed|corrupted|integrity/i
-  );
+test('Oversized records retain their complete local source when remote media storage fails', async () => {
+  const record = { id: 'pkt_large_photo_1', type: 'image', content: { imageUrl: `data:image/jpeg;base64,${'A'.repeat(750_000)}` } };
+  const before = structuredClone(record);
+  await assert.rejects(() => encodeRecordPayload(record, async () => { throw new Error('Storage unavailable'); }), /Storage unavailable/);
+  assert.deepEqual(record, before);
 });
 
-test('Scribe worktable drafts, Darkroom recipes, and anchors sync immediately across two devices', async () => {
+test('Scribe worktable drafts, Darkroom recipes, and Pocket references sync explicitly across two devices', async () => {
   const sharedCloud = createSharedCloudStore();
   const deviceA = new DurableRecordRepository(createMemoryLocalStore(), sharedCloud);
   const deviceB = new DurableRecordRepository(createMemoryLocalStore(), sharedCloud);
   const uid = 'user_cross_device_1';
 
-  // Device A saves a Scribe draft, a Darkroom recipe, and an Anchor with immediate: true
+  // Local writes are acknowledged first; retry explicitly flushes queued account changes.
   await deviceA.save(
     uid,
     'worktable',
     { id: 'draft_scribe_1', name: 'Scribe Manuscript', prompt: 'Volumetric quietude', updatedAt: 100 },
     false,
-    { immediate: true }
+    undefined
   );
   await deviceA.save(
     uid,
     'treatmentRecipes',
     { id: 'recipe_local_1', name: 'Silver Halide Study', version: 1, updatedAt: 100 },
     false,
-    { immediate: true }
+    undefined
   );
   await deviceA.save(
     uid,
-    'anchors',
+    'pocket',
     { id: 'anchor_reading_1', label: 'Travertine Grain', updatedAt: 100 },
     false,
-    { immediate: true }
+    undefined
   );
 
-  // Wait for immediate cloud flushes to settle
+  // Flush queued saves using the supported repository contract.
   await Promise.all([
     deviceA.retry(uid, 'worktable'),
     deviceA.retry(uid, 'treatmentRecipes'),
-    deviceA.retry(uid, 'anchors'),
+    deviceA.retry(uid, 'pocket'),
   ]);
 
   // Device B (fresh empty local cache) hydrates from shared cloud
   const draftsB = await deviceB.list<{ id: string; name: string; prompt: string }>(uid, 'worktable');
   const recipesB = await deviceB.list<{ id: string; name: string }>(uid, 'treatmentRecipes');
-  const anchorsB = await deviceB.list<{ id: string; label: string }>(uid, 'anchors');
+  const anchorsB = await deviceB.list<{ id: string; label: string }>(uid, 'pocket');
 
   assert.equal(draftsB.length, 1);
   assert.equal(draftsB[0].prompt, 'Volumetric quietude');

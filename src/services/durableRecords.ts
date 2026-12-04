@@ -1,5 +1,5 @@
 /** Per-record persistence. Local writes commit before cloud work; deletions remain recoverable. */
-export type RecordFamily = 'issues' | 'revisions' | 'worktable' | 'pocket' | 'folders' | 'wardrobe' | 'capsules' | 'wardrobeDrafts' | 'editObjects' | 'editCompilations' | 'editReports' | 'editObservations' | 'treatmentRecipes' | 'semioticSlips' | 'idiolect' | 'campaigns' | 'brandDoctrines' | 'loomAudiences';
+export type RecordFamily = 'issues' | 'revisions' | 'worktable' | 'pocket' | 'folders' | 'wardrobe' | 'capsules' | 'wardrobeDrafts' | 'editObjects' | 'editCompilations' | 'editReports' | 'editObservations' | 'treatmentRecipes' | 'semioticSlips' | 'idiolect' | 'campaigns' | 'brandDoctrines' | 'loomAudiences' | 'loomIntelligence' | 'loomCompositions';
 export interface DurableRecord<T = any> {
   mutationId: string;
   uid: string;

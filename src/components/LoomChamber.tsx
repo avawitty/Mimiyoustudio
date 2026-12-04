@@ -110,8 +110,10 @@ const SECTIONS = [
 type Section = (typeof SECTIONS)[number];
 export function LoomChamber({
   onNavigate,
+  onCompose,
 }: {
   onNavigate: (view: ViewMode) => void;
+  onCompose?: (campaign: LoomCampaign, asset: LoomAsset) => void;
 }) {
   const { user, profile } = useUser();
   const uid = user?.uid || profile?.uid || "ghost_user";
@@ -1514,6 +1516,7 @@ export function LoomChamber({
                             ))}
                           </select>
                         </label>
+                        {onCompose && !a.key.startsWith('video:') && ['Create','Adapt','Write'].includes(a.action) && <button className={buttonClass} onClick={()=>onCompose(c,a)}>Compose</button>}
                         <button
                           className={buttonClass}
                           onClick={() => copy(assetBuildBrief(c, a))}

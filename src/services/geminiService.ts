@@ -3374,3 +3374,12 @@ export async function pollDeepResearchStatus(
 
 
 
+
+/** Composition imagery uses the existing protected image route and never fabricates a successful fallback. */
+export async function generateCompositionImage(prompt: string, aspectRatio: AspectRatio): Promise<string> {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const response = await fetch('/api/gemini/generate-image', {method:'POST', headers:await buildAiRequestHeaders(customApiKey), body:JSON.stringify({prompt,aspectRatio,size:'1K',studioQuality:false,customApiKey})});
+  const result = await response.json().catch(()=>({}));
+  if(!response.ok || typeof result.imageUrl!=='string' || result.fallbackDisclosed) throw new Error(redactGeminiSecrets(result.error||'Composition image generation was unavailable. Existing imagery is preserved.'));
+  return result.imageUrl;
+}

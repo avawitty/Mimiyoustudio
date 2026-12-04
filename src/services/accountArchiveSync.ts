@@ -981,6 +981,8 @@ export async function syncFullAccountArchive(
       runSafe('campaigns', () => workspaceRecords.list(uid, 'campaigns'), []),
       runSafe('brandDoctrines', () => workspaceRecords.list(uid, 'brandDoctrines'), []),
       runSafe('loomAudiences', () => workspaceRecords.list(uid, 'loomAudiences'), []),
+      runSafe('loomIntelligence', () => workspaceRecords.list(uid, 'loomIntelligence'), []),
+      runSafe('loomCompositions', () => workspaceRecords.list(uid, 'loomCompositions'), []),
     ]);
 
     // 4. Bidirectional sync of all 10 local-only archive domains via a single cloud read
