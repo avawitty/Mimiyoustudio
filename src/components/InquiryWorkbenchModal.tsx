@@ -307,14 +307,27 @@ export const InquiryWorkbenchModal: React.FC<InquiryWorkbenchModalProps> = ({
 
   const handleLaunchScry = (record: ValidatedInquiryRecord) => {
     const seed = buildStudioSeedFromInquiry(record);
+    const now = Date.now();
+    const nextQueryEntry = {
+      id: `qry_scry_${now}`,
+      queryText: seed.scrySeedQuery.slice(0, 240),
+      source: 'scry' as const,
+      mode: 'workbench_launch',
+      executedAt: now,
+      resultCount: 0,
+    };
     const updated: ValidatedInquiryRecord = {
       ...record,
+      origin: record.origin || 'studio',
       linkedScryQueries: Array.from(
         new Set([seed.scrySeedQuery, ...(record.linkedScryQueries || [])])
       ).slice(0, 12),
-      updatedAt: Date.now(),
+      queries: [...(record.queries || []), nextQueryEntry].slice(-20),
+      updatedAt: now,
     };
-    if (record.status === 'validated') {
+    const isPersisted =
+      record.status === 'validated' || savedInquiries.some((item) => item.id === record.id);
+    if (isPersisted) {
       const nextList = upsertLocalValidatedInquiry(updated, uid);
       setSavedInquiries(nextList);
       onInquiriesUpdated?.(nextList);

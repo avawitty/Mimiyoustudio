@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   assessOriginalThought,
   buildStudioSeedFromInquiry,
@@ -8,11 +10,18 @@ import {
   INQUIRY_BLUEPRINT_LIMITS,
   linkZineToInquiryRecord,
   matchSupportingContext,
+  mergeInquiryQueries,
+  mergeInquiryReceiptIds,
   mergeValidatedInquiries,
   reviseInquiryDraft,
   sanitizeValidatedInquiryForCloud,
   validateInquiryRecord,
 } from './inquiryLifecycle';
+import {
+  attachReceiptToInquiryRecord,
+  promoteScryResultToInquiry,
+  toInquiryObject,
+} from './intellectualLineage';
 import type { TasteNode, WardrobeItem, ZineMetadata } from '../types';
 
 const SAMPLE_CORPUS = {
@@ -198,3 +207,260 @@ test('sanitizeValidatedInquiryForCloud enforces blueprint bounds and round-trips
   assert.ok(merged[0].linkedZineIds.includes('zine_local_1'));
   assert.equal(merged[0].stage, 'knowledge_record');
 });
+
+test('origin, multi-query Scry history, and receiptIds sanitize, round-trip, and merge cleanly across devices', () => {
+  const firstScry = promoteScryResultToInquiry({
+    ownerId: 'user_sync_1',
+    queryText: 'The Semiotics of Mineral Surfaces',
+    mode: 'Visual Genealogy',
+    directAnswer: 'Travertine and cast plaster carry weathered temporal memory.',
+    findings: [
+      {
+        id: 'find_scarpa_01',
+        title: 'Carlo Scarpa Brion Sanctuary Plaster',
+        category: 'Architecture',
+        creatorOrEra: '1970s Italy',
+        whyItConnects: 'Stepped concrete and mineral joints.',
+      } as any,
+    ],
+  });
+
+  const extendedScry = promoteScryResultToInquiry({
+    ownerId: 'user_sync_1',
+    queryText: 'Dry-hand wool drape against honed limestone',
+    mode: 'Counterpoint',
+    findings: [
+      {
+        id: 'find_wool_02',
+        title: 'Unlined Dry-Hand Wool Tailoring',
+        category: 'Textile',
+        creatorOrEra: 'Contemporary',
+        whyItConnects: 'Matte textile counterpart to porous stone.',
+      } as any,
+    ],
+    existingRecord: {
+      ...firstScry,
+      queries: firstScry.queries?.map((q) => ({ ...q, id: 'qry_scry_001', executedAt: 1700000100000 })),
+    },
+  });
+
+  const withReceipts = attachReceiptToInquiryRecord(
+    attachReceiptToInquiryRecord(extendedScry, 'op_compose_001'),
+    'op_publish_002'
+  );
+
+  // Inject adversarial oversized/invalid entries to verify defensive cloud sanitization
+  const dirtyRecord = {
+    ...withReceipts,
+    queries: [
+      ...(withReceipts.queries || []),
+      {
+        id: '../bad id/../../attack',
+        queryText: 'Q'.repeat(350),
+        source: 'invalid_source' as any,
+        mode: 'M'.repeat(120),
+        executedAt: 999999999999999,
+        resultCount: -15,
+      },
+      {
+        id: 'qry_empty_dropped',
+        queryText: '   ',
+        source: 'scry' as const,
+        executedAt: 1700000300000,
+      },
+    ],
+    receiptIds: ['op_publish_002', 'op_compose_001', '../bad_receipt', 'op_publish_002'],
+  };
+
+  const payload = sanitizeValidatedInquiryForCloud(dirtyRecord, 'user_sync_1');
+
+  // Exact 29 payload keys (+ createdAt & updatedAt = 31 Firestore keys)
+  assert.equal(Object.keys(payload).length, 29);
+  assert.equal(payload.origin, 'scry');
+  assert.equal(payload.queries.length, 3, 'Blank queryText entry must be dropped, valid entries kept');
+  for (const q of payload.queries) {
+    assert.deepEqual(
+      Object.keys(q).sort(),
+      ['executedAt', 'id', 'mode', 'queryText', 'resultCount', 'source']
+    );
+    assert.match(q.id, /^[a-zA-Z0-9_-]{1,128}$/);
+    assert.ok(q.queryText.length >= 1 && q.queryText.length <= INQUIRY_BLUEPRINT_LIMITS.queryTextMaxLength);
+    assert.ok(['scry', 'studio', 'mimi_query'].includes(q.source));
+    assert.ok(q.mode.length <= INQUIRY_BLUEPRINT_LIMITS.queryModeMaxLength);
+    assert.ok(Number.isInteger(q.executedAt) && q.executedAt >= 0 && q.executedAt <= INQUIRY_BLUEPRINT_LIMITS.queryExecutedAtMax);
+    assert.ok(Number.isInteger(q.resultCount) && q.resultCount >= 0 && q.resultCount <= INQUIRY_BLUEPRINT_LIMITS.queryResultCountMax);
+  }
+  assert.deepEqual(payload.receiptIds, ['op_publish_002', 'op_compose_001', 'bad_receipt']);
+
+  // Round-trip hydration from Firestore snapshot shape
+  const hydrated = hydrateValidatedInquiryFromCloud(
+    {
+      ...payload,
+      createdAt: { toMillis: () => 1700000000000 },
+      updatedAt: { toMillis: () => 1700000500000 },
+    },
+    payload.id
+  );
+  assert.ok(hydrated);
+  assert.equal(hydrated!.origin, 'scry');
+  assert.equal(hydrated!.queries?.length, 3);
+  assert.equal(hydrated!.queries?.[0].mode, 'Visual Genealogy');
+  assert.deepEqual(hydrated!.receiptIds, ['op_publish_002', 'op_compose_001', 'bad_receipt']);
+
+  // Multi-device merge retains disjoint Scry queries and receipts from both devices
+  const deviceALocal = {
+    ...hydrated!,
+    queries: [
+      ...(hydrated!.queries || []).slice(0, 1),
+      {
+        id: 'qry_device_a_follow',
+        queryText: 'Device A mineral patina follow-up',
+        source: 'scry' as const,
+        mode: 'Counterpoint',
+        executedAt: 1700000600000,
+        resultCount: 4,
+      },
+    ],
+    receiptIds: ['op_device_a_99'],
+    updatedAt: 1700000600000,
+  };
+  const deviceBCloud = {
+    ...hydrated!,
+    queries: [
+      ...(hydrated!.queries || []).slice(0, 1),
+      {
+        id: 'qry_device_b_follow',
+        queryText: 'Device B plaster light refraction',
+        source: 'scry' as const,
+        mode: 'Visual Genealogy',
+        executedAt: 1700000700000,
+        resultCount: 6,
+      },
+    ],
+    receiptIds: ['op_device_b_88'],
+    updatedAt: 1700000700000,
+  };
+
+  const merged = mergeValidatedInquiries([deviceALocal], [deviceBCloud]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].origin, 'scry');
+  const mergedQueryIds = (merged[0].queries || []).map((q) => q.id);
+  assert.ok(mergedQueryIds.includes('qry_device_a_follow'));
+  assert.ok(mergedQueryIds.includes('qry_device_b_follow'));
+  assert.ok(merged[0].receiptIds?.includes('op_device_a_99'));
+  assert.ok(merged[0].receiptIds?.includes('op_device_b_88'));
+
+  const projectedObj = toInquiryObject(merged[0]);
+  assert.equal(projectedObj.origin, 'scry');
+  assert.ok(projectedObj.queries.some((q) => q.id === 'qry_device_a_follow'));
+  assert.ok(projectedObj.queries.some((q) => q.id === 'qry_device_b_follow'));
+  assert.ok(projectedObj.receipt_ids.includes('op_device_a_99'));
+  assert.ok(projectedObj.receipt_ids.includes('op_device_b_88'));
+});
+
+test('hydrateValidatedInquiryFromCloud gracefully backfills legacy 28-key Firestore documents without origin, queries, or receiptIds', () => {
+  const legacyDoc = {
+    id: 'inq_legacy_28',
+    ownerId: 'user_legacy',
+    title: 'Legacy Studio Inquiry',
+    originalThought: 'Quiet stone rooms in late afternoon light',
+    intent: 'editorial_synthesis',
+    intentRationale: 'Synthesizes archival references.',
+    stage: 'validated_inquiry',
+    status: 'validated',
+    coreThesis: 'Stone rooms hold muted light.',
+    conceptualTension: 'Weight versus softness',
+    scopeNote: 'Studio scope',
+    guidingQuestions: ['How does shadow define form?'],
+    aestheticDimensions: ['Soft Brutalism'],
+    supportingContextIds: ['zine_1'],
+    supportingContextSummary: ['zine:Stone Room — Matched'],
+    proposalSummary: 'Compose a quiet monograph.',
+    editorialAngle: 'Architectural essay',
+    researchDirections: ['Study Scarpa'],
+    suggestedNextAction: 'compose_zine',
+    generationSource: 'deterministic_archive',
+    userReviewNotes: [],
+    revisionCount: 1,
+    linkedZineIds: ['zine_1'],
+    linkedScryQueries: ['Scarpa travertine shadow'],
+    tasteEventId: 'evt_legacy_1',
+    schemaVersion: 1,
+    createdAt: { toMillis: () => 1690000000000 },
+    updatedAt: { toMillis: () => 1690000100000 },
+  };
+
+  const hydrated = hydrateValidatedInquiryFromCloud(legacyDoc, legacyDoc.id);
+  assert.ok(hydrated);
+  assert.equal(hydrated!.origin, 'scry', 'Legacy doc with linkedScryQueries defaults origin to scry');
+  assert.deepEqual(hydrated!.queries, []);
+  assert.deepEqual(hydrated!.receiptIds, []);
+
+  // Re-sanitizing legacy hydrated doc produces a complete 29-key (+ timestamps = 31) cloud payload
+  const upgraded = sanitizeValidatedInquiryForCloud(hydrated!, 'user_legacy');
+  assert.equal(upgraded.origin, 'scry');
+  assert.deepEqual(upgraded.queries, []);
+  assert.deepEqual(upgraded.receiptIds, []);
+});
+
+test('mergeInquiryQueries and mergeInquiryReceiptIds enforce blueprint caps keeping most recent Scry queries', () => {
+  const manyQueries = Array.from({ length: 26 }, (_, i) => ({
+    id: `qry_${i + 1}`,
+    queryText: `Mineral study query ${i + 1}`,
+    source: 'scry' as const,
+    mode: 'Visual Genealogy',
+    executedAt: 1700000000000 + i * 1000,
+    resultCount: i,
+  }));
+  const mergedQueries = mergeInquiryQueries(manyQueries.slice(0, 15), manyQueries.slice(12));
+  assert.equal(mergedQueries.length, INQUIRY_BLUEPRINT_LIMITS.queriesMaxCount);
+  assert.equal(mergedQueries[0].id, 'qry_7', 'Oldest overflow queries trimmed first');
+  assert.equal(mergedQueries[mergedQueries.length - 1].id, 'qry_26', 'Most recent query retained at tail');
+
+  const manyReceipts = Array.from({ length: 30 }, (_, i) => `op_rcpt_${i + 1}`);
+  const mergedReceipts = mergeInquiryReceiptIds(manyReceipts.slice(0, 15), manyReceipts.slice(10));
+  assert.equal(mergedReceipts.length, INQUIRY_BLUEPRINT_LIMITS.receiptIdsMaxCount);
+});
+
+test('firestore.rules, DRAFT_firestore.rules, and firebase-blueprint.json stay strictly synchronized on ValidatedInquiryRecord', () => {
+  const rootDir = process.cwd();
+  const prodRules = fs.readFileSync(path.join(rootDir, 'firestore.rules'), 'utf8');
+  const draftRules = fs.readFileSync(path.join(rootDir, 'DRAFT_firestore.rules'), 'utf8');
+  const blueprint = JSON.parse(fs.readFileSync(path.join(rootDir, 'firebase-blueprint.json'), 'utf8'));
+
+  assert.equal(prodRules, draftRules, 'firestore.rules and DRAFT_firestore.rules must remain synchronized');
+
+  const entity = blueprint.entities.ValidatedInquiryRecord;
+  assert.ok(entity, 'ValidatedInquiryRecord must exist in firebase-blueprint.json');
+  assert.equal(entity.required.length, 31, 'ValidatedInquiryRecord must declare all 31 required keys');
+  for (const key of ['origin', 'queries', 'receiptIds']) {
+    assert.ok(entity.properties[key], `Blueprint property ${key} must be defined`);
+    assert.ok(entity.required.includes(key), `Blueprint required must include ${key}`);
+  }
+
+  assert.ok(
+    prodRules.includes('function isValidInquiryQueryEntry(entry)'),
+    'firestore.rules must define isValidInquiryQueryEntry helper'
+  );
+  assert.ok(
+    prodRules.includes("entry.keys().hasOnly(['id', 'queryText', 'source', 'mode', 'executedAt', 'resultCount'])"),
+    'isValidInquiryQueryEntry must enforce strict 6-key allowlist'
+  );
+  assert.ok(
+    prodRules.includes("data.origin in ['scry', 'studio', 'query', 'continuum', 'manual']"),
+    'isValidValidatedInquiryRecord must validate origin enum'
+  );
+  assert.ok(
+    prodRules.includes('data.queries is list && data.queries.size() <= 20'),
+    'isValidValidatedInquiryRecord must bound queries list to <= 20'
+  );
+  assert.ok(
+    prodRules.includes('data.receiptIds is list && data.receiptIds.size() <= 24'),
+    'isValidValidatedInquiryRecord must bound receiptIds list to <= 24'
+  );
+  assert.ok(
+    prodRules.includes("(!('origin' in existing()) || incoming().origin == existing().origin)"),
+    'validated_inquiries update rule must keep origin immutable once set while allowing legacy backfill'
+  );
+});
+

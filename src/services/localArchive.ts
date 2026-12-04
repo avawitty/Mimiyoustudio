@@ -1142,6 +1142,7 @@ export const upsertLocalValidatedInquiry = (
   const existing = getLocalValidatedInquiries(uid);
   const merged = mergeValidatedInquiries([record], existing);
   saveLocalValidatedInquiries(merged, uid);
+  const mergedRecord = merged.find((r) => r.id === record.id) || record;
   if (
     !options?.skipCloudSync &&
     cloudValidatedInquirySink &&
@@ -1149,7 +1150,7 @@ export const upsertLocalValidatedInquiry = (
     !uid.startsWith('ghost_')
   ) {
     try {
-      cloudValidatedInquirySink(uid, record);
+      cloudValidatedInquirySink(uid, mergedRecord);
     } catch {
       // Non-fatal: local knowledge record remains persisted
     }

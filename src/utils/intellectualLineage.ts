@@ -162,7 +162,7 @@ export function promoteScryResultToInquiry(params: {
     const mergedQueries = [
       ...(existing.queries || []),
       queryEntry,
-    ].slice(0, 20);
+    ].slice(-20);
     const mergedScryStrings = Array.from(
       new Set([cleanQuery, ...(existing.linkedScryQueries || [])])
     ).slice(0, 12);

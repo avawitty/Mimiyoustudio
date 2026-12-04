@@ -948,6 +948,18 @@ service cloud.firestore {
     // PHASE P2 VALIDATION BLUEPRINT (INQUIRY-TO-KNOWLEDGE LIFECYCLE)
     // ============================================================================
 
+    function isValidInquiryQueryEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['id', 'queryText', 'source', 'mode', 'executedAt', 'resultCount'])
+        && entry.keys().hasOnly(['id', 'queryText', 'source', 'mode', 'executedAt', 'resultCount'])
+        && entry.id is string && entry.id.size() >= 1 && entry.id.size() <= 128 && isValidId(entry.id)
+        && entry.queryText is string && entry.queryText.size() >= 1 && entry.queryText.size() <= 240
+        && entry.source is string && entry.source in ['scry', 'studio', 'mimi_query']
+        && entry.mode is string && entry.mode.size() >= 0 && entry.mode.size() <= 64
+        && entry.executedAt is int && entry.executedAt >= 0 && entry.executedAt <= 4102444800000
+        && entry.resultCount is int && entry.resultCount >= 0 && entry.resultCount <= 1000;
+    }
+
     function isValidValidatedInquiryRecord(data, userId, inquiryId) {
       return data.keys().hasAll([
         'id', 'ownerId', 'title', 'originalThought', 'intent', 'intentRationale',
@@ -956,7 +968,8 @@ service cloud.firestore {
         'supportingContextSummary', 'proposalSummary', 'editorialAngle',
         'researchDirections', 'suggestedNextAction', 'generationSource',
         'userReviewNotes', 'revisionCount', 'linkedZineIds', 'linkedScryQueries',
-        'tasteEventId', 'schemaVersion', 'createdAt', 'updatedAt'
+        'tasteEventId', 'origin', 'queries', 'receiptIds',
+        'schemaVersion', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'id', 'ownerId', 'title', 'originalThought', 'intent', 'intentRationale',
         'stage', 'status', 'coreThesis', 'conceptualTension', 'scopeNote',
@@ -964,7 +977,8 @@ service cloud.firestore {
         'supportingContextSummary', 'proposalSummary', 'editorialAngle',
         'researchDirections', 'suggestedNextAction', 'generationSource',
         'userReviewNotes', 'revisionCount', 'linkedZineIds', 'linkedScryQueries',
-        'tasteEventId', 'schemaVersion', 'createdAt', 'updatedAt'
+        'tasteEventId', 'origin', 'queries', 'receiptIds',
+        'schemaVersion', 'createdAt', 'updatedAt'
       ])
       && data.id is string && data.id == inquiryId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
@@ -999,6 +1013,17 @@ service cloud.firestore {
       && data.linkedScryQueries is list && data.linkedScryQueries.size() <= 12
       && (data.linkedScryQueries.size() == 0 || (data.linkedScryQueries[0] is string && data.linkedScryQueries[0].size() <= 200))
       && data.tasteEventId is string && data.tasteEventId.size() >= 0 && data.tasteEventId.size() <= 128
+      && data.origin is string && data.origin in ['scry', 'studio', 'query', 'continuum', 'manual']
+      && data.queries is list && data.queries.size() <= 20
+      && (data.queries.size() == 0 || (
+        isValidInquiryQueryEntry(data.queries[0]) &&
+        isValidInquiryQueryEntry(data.queries[data.queries.size() - 1])
+      ))
+      && data.receiptIds is list && data.receiptIds.size() <= 24
+      && (data.receiptIds.size() == 0 || (
+        data.receiptIds[0] is string && data.receiptIds[0].size() <= 128 && isValidId(data.receiptIds[0]) &&
+        data.receiptIds[data.receiptIds.size() - 1] is string && data.receiptIds[data.receiptIds.size() - 1].size() <= 128 && isValidId(data.receiptIds[data.receiptIds.size() - 1])
+      ))
       && data.schemaVersion is int && data.schemaVersion == 1
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -1306,21 +1331,23 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().schemaVersion == existing().schemaVersion
         && incoming().createdAt == existing().createdAt
+        && (!('origin' in existing()) || incoming().origin == existing().origin)
         && incoming().revisionCount >= existing().revisionCount
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Owner revision, review, validation, or archive transition
+          // Action 1: Owner revision, review, validation, or archive transition (including legacy origin backfill & query/receipt history)
           incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'originalThought', 'intent', 'intentRationale', 'stage', 'status',
             'coreThesis', 'conceptualTension', 'scopeNote', 'guidingQuestions',
             'aestheticDimensions', 'supportingContextIds', 'supportingContextSummary',
             'proposalSummary', 'editorialAngle', 'researchDirections',
             'suggestedNextAction', 'generationSource', 'userReviewNotes',
-            'revisionCount', 'linkedZineIds', 'linkedScryQueries', 'tasteEventId', 'updatedAt'
+            'revisionCount', 'linkedZineIds', 'linkedScryQueries', 'tasteEventId',
+            'origin', 'queries', 'receiptIds', 'updatedAt'
           ]) ||
-          // Action 2: Knowledge record linkage (linking related zine or Scry query)
+          // Action 2: Knowledge record linkage (linking related zine, Scry query history, or authorized receipt)
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'stage', 'linkedZineIds', 'linkedScryQueries', 'updatedAt'
+            'stage', 'linkedZineIds', 'linkedScryQueries', 'origin', 'queries', 'receiptIds', 'updatedAt'
           ])
         );
       allow delete: if isVerified() && isValidId(userId) && isValidId(inquiryId)

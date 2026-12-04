@@ -19,6 +19,7 @@ import {
   getLocalZines,
   saveZineLocally,
 } from '../services/localArchive';
+import { fetchValidatedInquiriesFromCloud } from '../services/firebase';
 import {
   getAuthorizedOperationRecords,
   type AuthorizedOperationRecord,
@@ -68,16 +69,31 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
   const [motifActionFeedback, setMotifActionFeedback] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setZines(getLocalZines(uid));
-      setRecipes(getLocalTreatmentRecipes(uid));
-      setDerivatives(getLocalTreatmentDerivatives(uid));
-      setMotifs(getLocalConcordanceMotifs(uid));
-      setInquiries(getLocalValidatedInquiries(uid));
-      setTasteEvents(getLocalTasteEvents(uid));
-      setScryFindings(getLocalScryFindings(uid));
-      setOperationReceipts(getAuthorizedOperationRecords());
+    if (!isOpen) return;
+    let cancelled = false;
+    setZines(getLocalZines(uid));
+    setRecipes(getLocalTreatmentRecipes(uid));
+    setDerivatives(getLocalTreatmentDerivatives(uid));
+    setMotifs(getLocalConcordanceMotifs(uid));
+    setInquiries(getLocalValidatedInquiries(uid));
+    setTasteEvents(getLocalTasteEvents(uid));
+    setScryFindings(getLocalScryFindings(uid));
+    setOperationReceipts(getAuthorizedOperationRecords());
+
+    if (uid && !uid.startsWith('ghost_')) {
+      void fetchValidatedInquiriesFromCloud(uid)
+        .then((merged) => {
+          if (!cancelled && Array.isArray(merged)) {
+            setInquiries(merged);
+          }
+        })
+        .catch(() => {
+          // Local inquiries remain immediately usable when offline
+        });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, uid]);
 
   const handleCreateMotif = (e: React.FormEvent) => {

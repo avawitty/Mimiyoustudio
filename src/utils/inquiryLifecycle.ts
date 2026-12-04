@@ -3,7 +3,9 @@ import type {
   InquiryContextSourceChamber,
   InquiryIntentKind,
   InquiryLifecycleStage,
+  InquiryOrigin,
   InquiryProposalBrief,
+  InquiryQueryEntry,
   InquiryReviewStatus,
   InquiryStructuredAssessment,
   InquirySupportingContextItem,
@@ -50,7 +52,29 @@ export const INQUIRY_BLUEPRINT_LIMITS = {
   linkedZineIdsMaxCount: 24,
   linkedScryQueriesMaxCount: 12,
   linkedScryQueryMaxLength: 200,
+  queriesMaxCount: 20,
+  queryIdMaxLength: 128,
+  queryTextMaxLength: 240,
+  queryModeMaxLength: 64,
+  queryExecutedAtMax: 4102444800000,
+  queryResultCountMax: 1000,
+  receiptIdsMaxCount: 24,
+  receiptIdMaxLength: 128,
 } as const;
+
+export const VALID_INQUIRY_ORIGINS: readonly InquiryOrigin[] = [
+  'scry',
+  'studio',
+  'query',
+  'continuum',
+  'manual',
+] as const;
+
+export const VALID_INQUIRY_QUERY_SOURCES: readonly InquiryQueryEntry['source'][] = [
+  'scry',
+  'studio',
+  'mimi_query',
+] as const;
 
 export const INQUIRY_INTENT_CATALOG: Record<
   InquiryIntentKind,
@@ -894,6 +918,15 @@ export function buildStudioSeedFromInquiry(record: ValidatedInquiryRecord): {
 // FIRESTORE SANITIZATION, HYDRATION & CONFLICT MERGING
 // ============================================================================
 
+export interface CloudInquiryQueryEntry {
+  id: string;
+  queryText: string;
+  source: InquiryQueryEntry['source'];
+  mode: string;
+  executedAt: number;
+  resultCount: number;
+}
+
 export interface CloudValidatedInquiryPayload {
   id: string;
   ownerId: string;
@@ -920,7 +953,129 @@ export interface CloudValidatedInquiryPayload {
   linkedZineIds: string[];
   linkedScryQueries: string[];
   tasteEventId: string;
+  origin: InquiryOrigin;
+  queries: CloudInquiryQueryEntry[];
+  receiptIds: string[];
   schemaVersion: 1;
+}
+
+export function sanitizeInquiryOrigin(
+  rawOrigin: unknown,
+  fallbackLinkedScryQueries?: string[]
+): InquiryOrigin {
+  if (
+    typeof rawOrigin === 'string' &&
+    (VALID_INQUIRY_ORIGINS as readonly string[]).includes(rawOrigin)
+  ) {
+    return rawOrigin as InquiryOrigin;
+  }
+  return Array.isArray(fallbackLinkedScryQueries) && fallbackLinkedScryQueries.length > 0
+    ? 'scry'
+    : 'studio';
+}
+
+export function sanitizeInquiryQueriesForCloud(
+  rawQueries: unknown,
+  fallbackTimestamp = Date.now()
+): CloudInquiryQueryEntry[] {
+  if (!Array.isArray(rawQueries)) return [];
+  const safeFallbackTs = Math.max(
+    0,
+    Math.min(INQUIRY_BLUEPRINT_LIMITS.queryExecutedAtMax, Math.floor(Number(fallbackTimestamp) || Date.now()))
+  );
+  const byId = new Map<string, CloudInquiryQueryEntry>();
+
+  for (let i = 0; i < rawQueries.length; i++) {
+    const raw = rawQueries[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const queryText = clampStr(
+      typeof item.queryText === 'string' ? item.queryText : String(item.queryText ?? ''),
+      INQUIRY_BLUEPRINT_LIMITS.queryTextMaxLength
+    );
+    if (!queryText) continue;
+
+    const id = sanitizeBlueprintId(
+      typeof item.id === 'string' ? item.id : '',
+      `qry_${safeFallbackTs}_${i + 1}`
+    );
+    const source: InquiryQueryEntry['source'] =
+      typeof item.source === 'string' &&
+      (VALID_INQUIRY_QUERY_SOURCES as readonly string[]).includes(item.source)
+        ? (item.source as InquiryQueryEntry['source'])
+        : 'scry';
+    const mode = clampStr(
+      typeof item.mode === 'string' ? item.mode : '',
+      INQUIRY_BLUEPRINT_LIMITS.queryModeMaxLength
+    );
+    const rawTs = Number(item.executedAt);
+    const executedAt = Number.isFinite(rawTs)
+      ? Math.max(0, Math.min(INQUIRY_BLUEPRINT_LIMITS.queryExecutedAtMax, Math.floor(rawTs)))
+      : safeFallbackTs;
+    const rawCount = Number(item.resultCount);
+    const resultCount = Number.isFinite(rawCount)
+      ? Math.max(0, Math.min(INQUIRY_BLUEPRINT_LIMITS.queryResultCountMax, Math.floor(rawCount)))
+      : 0;
+
+    byId.set(id, {
+      id,
+      queryText,
+      source,
+      mode,
+      executedAt,
+      resultCount,
+    });
+  }
+
+  return Array.from(byId.values())
+    .sort((a, b) => a.executedAt - b.executedAt)
+    .slice(-INQUIRY_BLUEPRINT_LIMITS.queriesMaxCount);
+}
+
+export function sanitizeInquiryReceiptIdsForCloud(rawReceiptIds: unknown): string[] {
+  if (!Array.isArray(rawReceiptIds)) return [];
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawReceiptIds) {
+    if (typeof raw !== 'string') continue;
+    const clean = sanitizeBlueprintId(raw, '');
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    deduped.push(clean);
+    if (deduped.length >= INQUIRY_BLUEPRINT_LIMITS.receiptIdsMaxCount) break;
+  }
+  return deduped;
+}
+
+export function mergeInquiryQueries(
+  first: InquiryQueryEntry[] | CloudInquiryQueryEntry[] | undefined,
+  second: InquiryQueryEntry[] | CloudInquiryQueryEntry[] | undefined,
+  fallbackTimestamp = Date.now()
+): CloudInquiryQueryEntry[] {
+  const combined = sanitizeInquiryQueriesForCloud(
+    [...(Array.isArray(first) ? first : []), ...(Array.isArray(second) ? second : [])],
+    fallbackTimestamp
+  );
+  // Secondary semantic dedupe for identical (queryText, source, executedAt) entries
+  const seenSemantic = new Set<string>();
+  const deduped: CloudInquiryQueryEntry[] = [];
+  for (const entry of combined) {
+    const key = `${entry.source}|${entry.executedAt}|${entry.queryText.toLowerCase()}`;
+    if (seenSemantic.has(key)) continue;
+    seenSemantic.add(key);
+    deduped.push(entry);
+  }
+  return deduped.slice(-INQUIRY_BLUEPRINT_LIMITS.queriesMaxCount);
+}
+
+export function mergeInquiryReceiptIds(
+  first: unknown,
+  second: unknown
+): string[] {
+  return sanitizeInquiryReceiptIdsForCloud([
+    ...(Array.isArray(first) ? first : []),
+    ...(Array.isArray(second) ? second : []),
+  ]);
 }
 
 export function sanitizeValidatedInquiryForCloud(
@@ -945,6 +1100,18 @@ export function sanitizeValidatedInquiryForCloud(
     .map((c) => clampStr(`${c.sourceChamber}:${c.title} — ${c.reason}`, INQUIRY_BLUEPRINT_LIMITS.supportingContextSummaryMaxLength))
     .filter(Boolean)
     .slice(0, INQUIRY_BLUEPRINT_LIMITS.supportingContextSummaryMaxCount);
+
+  const linkedScryQueries = (record.linkedScryQueries || [])
+    .map((sq) => clampStr(sq, INQUIRY_BLUEPRINT_LIMITS.linkedScryQueryMaxLength))
+    .filter(Boolean)
+    .slice(0, INQUIRY_BLUEPRINT_LIMITS.linkedScryQueriesMaxCount);
+
+  const origin = sanitizeInquiryOrigin(record.origin, linkedScryQueries);
+  const queries = sanitizeInquiryQueriesForCloud(
+    record.queries,
+    record.updatedAt || record.createdAt || Date.now()
+  );
+  const receiptIds = sanitizeInquiryReceiptIdsForCloud(record.receiptIds);
 
   return {
     id: safeId,
@@ -985,11 +1152,11 @@ export function sanitizeValidatedInquiryForCloud(
       .map((zid) => sanitizeBlueprintId(zid, ''))
       .filter(Boolean)
       .slice(0, INQUIRY_BLUEPRINT_LIMITS.linkedZineIdsMaxCount),
-    linkedScryQueries: (record.linkedScryQueries || [])
-      .map((sq) => clampStr(sq, INQUIRY_BLUEPRINT_LIMITS.linkedScryQueryMaxLength))
-      .filter(Boolean)
-      .slice(0, INQUIRY_BLUEPRINT_LIMITS.linkedScryQueriesMaxCount),
+    linkedScryQueries,
     tasteEventId: record.tasteEventId ? sanitizeBlueprintId(record.tasteEventId, '') : '',
+    origin,
+    queries,
+    receiptIds,
     schemaVersion: 1,
   };
 }
@@ -1036,6 +1203,23 @@ export function hydrateValidatedInquiryFromCloud(
     };
   });
 
+  const linkedScryQueries = Array.isArray(raw.linkedScryQueries)
+    ? raw.linkedScryQueries.map(String)
+    : [];
+  const hydratedOrigin = sanitizeInquiryOrigin(raw.origin, linkedScryQueries);
+  const hydratedQueries: InquiryQueryEntry[] = sanitizeInquiryQueriesForCloud(
+    raw.queries,
+    updatedAt || createdAt
+  ).map((q) => ({
+    id: q.id,
+    queryText: q.queryText,
+    source: q.source,
+    ...(q.mode ? { mode: q.mode } : {}),
+    executedAt: q.executedAt,
+    resultCount: q.resultCount,
+  }));
+  const hydratedReceiptIds = sanitizeInquiryReceiptIdsForCloud(raw.receiptIds);
+
   return {
     id,
     ownerId,
@@ -1064,8 +1248,11 @@ export function hydrateValidatedInquiryFromCloud(
     userReviewNotes: Array.isArray(raw.userReviewNotes) ? raw.userReviewNotes.map(String) : [],
     revisionCount: Number(raw.revisionCount || 0),
     linkedZineIds: Array.isArray(raw.linkedZineIds) ? raw.linkedZineIds.map(String) : [],
-    linkedScryQueries: Array.isArray(raw.linkedScryQueries) ? raw.linkedScryQueries.map(String) : [],
+    linkedScryQueries,
     tasteEventId: raw.tasteEventId ? String(raw.tasteEventId) : undefined,
+    origin: hydratedOrigin,
+    queries: hydratedQueries,
+    receiptIds: hydratedReceiptIds,
     schemaVersion: 1,
     createdAt,
     updatedAt,
@@ -1090,6 +1277,19 @@ export function mergeValidatedInquiries(
     const mergedScry = Array.from(
       new Set([...(existing.linkedScryQueries || []), ...(rec.linkedScryQueries || [])])
     ).slice(0, INQUIRY_BLUEPRINT_LIMITS.linkedScryQueriesMaxCount);
+    const mergedQueries: InquiryQueryEntry[] = mergeInquiryQueries(
+      existing.queries,
+      rec.queries,
+      Math.max(existing.updatedAt || 0, rec.updatedAt || 0) || Date.now()
+    ).map((q) => ({
+      id: q.id,
+      queryText: q.queryText,
+      source: q.source,
+      ...(q.mode ? { mode: q.mode } : {}),
+      executedAt: q.executedAt,
+      resultCount: q.resultCount,
+    }));
+    const mergedReceiptIds = mergeInquiryReceiptIds(existing.receiptIds, rec.receiptIds);
 
     const winner =
       rec.updatedAt > existing.updatedAt ||
@@ -1097,10 +1297,18 @@ export function mergeValidatedInquiries(
         ? rec
         : existing;
 
+    const preservedOrigin =
+      existing.origin ||
+      rec.origin ||
+      sanitizeInquiryOrigin(undefined, mergedScry);
+
     byId.set(rec.id, {
       ...winner,
+      origin: preservedOrigin,
       linkedZineIds: mergedZines,
       linkedScryQueries: mergedScry,
+      queries: mergedQueries,
+      receiptIds: mergedReceiptIds,
       stage: mergedZines.length > 0 && winner.status === 'validated' ? 'knowledge_record' : winner.stage,
     });
   }

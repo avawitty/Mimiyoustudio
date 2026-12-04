@@ -2944,6 +2944,19 @@
           "minLength": 0,
           "maxLength": 128
         },
+        "origin": {
+          "type": "string",
+          "description": "Origin chamber or entry point where this durable Inquiry Object began.",
+          "enum": ["scry", "studio", "query", "continuum", "manual"]
+        },
+        "queries": {
+          "type": "array",
+          "description": "Bounded list of structured InquiryQueryEntry maps (<= 20) retaining multi-query Scry and Studio research history."
+        },
+        "receiptIds": {
+          "type": "array",
+          "description": "Bounded list of authorized Studio/Publish receipt IDs linked to this inquiry (<= 24)."
+        },
         "schemaVersion": {
           "type": "integer",
           "description": "Schema version (1)."
@@ -2985,6 +2998,9 @@
         "linkedZineIds",
         "linkedScryQueries",
         "tasteEventId",
+        "origin",
+        "queries",
+        "receiptIds",
         "schemaVersion",
         "createdAt",
         "updatedAt"

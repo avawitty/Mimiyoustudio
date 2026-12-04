@@ -105,8 +105,12 @@ import {
 } from '../utils/tasteLedger';
 import {
   hydrateValidatedInquiryFromCloud,
+  INQUIRY_BLUEPRINT_LIMITS,
+  mergeInquiryQueries,
+  mergeInquiryReceiptIds,
   mergeValidatedInquiries,
   sanitizeValidatedInquiryForCloud,
+  VALID_INQUIRY_ORIGINS,
 } from '../utils/inquiryLifecycle';
 import {
   generateNeutralSubjectHandle,
@@ -2077,6 +2081,44 @@ export async function saveValidatedInquiryToCloud(
         return false;
       }
       const existingRev = Number(existingData.revisionCount || 0);
+      const preservedOrigin =
+        typeof existingData.origin === 'string' &&
+        (VALID_INQUIRY_ORIGINS as readonly string[]).includes(existingData.origin)
+          ? existingData.origin
+          : payload.origin;
+      const mergedQueries = mergeInquiryQueries(
+        existingData.queries,
+        payload.queries,
+        record.updatedAt || Date.now()
+      );
+      const mergedReceiptIds = mergeInquiryReceiptIds(
+        existingData.receiptIds,
+        payload.receiptIds
+      );
+      const mergedLinkedZineIds = Array.from(
+        new Set([
+          ...(Array.isArray(existingData.linkedZineIds) ? existingData.linkedZineIds : []),
+          ...payload.linkedZineIds,
+        ])
+      )
+        .map((zid) => sanitizeBlueprintId(String(zid || ''), ''))
+        .filter(Boolean)
+        .slice(0, INQUIRY_BLUEPRINT_LIMITS.linkedZineIdsMaxCount);
+      const mergedLinkedScryQueries = Array.from(
+        new Set([
+          ...(Array.isArray(existingData.linkedScryQueries) ? existingData.linkedScryQueries : []),
+          ...payload.linkedScryQueries,
+        ])
+      )
+        .map((sq) =>
+          String(sq || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, INQUIRY_BLUEPRINT_LIMITS.linkedScryQueryMaxLength)
+        )
+        .filter(Boolean)
+        .slice(0, INQUIRY_BLUEPRINT_LIMITS.linkedScryQueriesMaxCount);
+
       await updateDoc(docRef, {
         title: payload.title,
         originalThought: payload.originalThought,
@@ -2098,9 +2140,12 @@ export async function saveValidatedInquiryToCloud(
         generationSource: payload.generationSource,
         userReviewNotes: payload.userReviewNotes,
         revisionCount: Math.max(existingRev, payload.revisionCount),
-        linkedZineIds: payload.linkedZineIds,
-        linkedScryQueries: payload.linkedScryQueries,
+        linkedZineIds: mergedLinkedZineIds,
+        linkedScryQueries: mergedLinkedScryQueries,
         tasteEventId: payload.tasteEventId,
+        origin: preservedOrigin,
+        queries: mergedQueries,
+        receiptIds: mergedReceiptIds,
         updatedAt: serverTimestamp(),
       });
     } else {
