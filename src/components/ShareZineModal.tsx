@@ -37,7 +37,12 @@ import {
   saveZineLocally,
   saveZinePublication,
 } from '../services/localArchive';
-import { projectPublicAperture } from '../utils/publicAperture';
+import { publishConfirmedEdition } from '../services/publicationClient';
+import {
+  getOrCreateStableShareToken,
+  isValidShareToken,
+  normalizeSharedSlug,
+} from '../services/sharedPublicationStore';
 import {
   isCloudSocialReady,
   sendDirectShareToFriends,
@@ -82,12 +87,17 @@ export function buildShareableZineUrl(
 ): ShareableZineUrlBundle {
   const existingPub =
     typeof window !== 'undefined' ? getZinePublication(zineMetadata.id) : null;
-  const slug = buildZineSlug(
+  const slug = normalizeSharedSlug(
     zineMetadata.title || 'Untitled Edition',
     zineMetadata.id,
     zineMetadata.slug || existingPub?.slug
   );
-  const shareToken = options?.shareToken || existingPub?.shareToken || `shr_${zineMetadata.id}`;
+  const preferredToken = isValidShareToken(options?.shareToken)
+    ? options?.shareToken
+    : isValidShareToken(existingPub?.shareToken)
+    ? existingPub?.shareToken
+    : undefined;
+  const shareToken = getOrCreateStableShareToken(zineMetadata.id, preferredToken);
   const rawOrigin =
     options?.origin ||
     (typeof window !== 'undefined' && window.location?.origin
@@ -184,7 +194,10 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
   });
   const [isSyncingLink, setIsSyncingLink] = useState(false);
   const [linkSynced, setLinkSynced] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [confirmedBundle, setConfirmedBundle] = useState<ShareableZineUrlBundle | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedUnlistedLink, setCopiedUnlistedLink] = useState(false);
   const [copiedHandshake, setCopiedHandshake] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
@@ -210,13 +223,21 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
     text: string;
   } | null>(null);
 
-  const urlBundle = useMemo(
+  const fallbackBundle = useMemo(
     () =>
       buildShareableZineUrl(zineMetadata, {
         visibility: linkVisibility,
       }),
     [zineMetadata, linkVisibility]
   );
+
+  const urlBundle = useMemo<ShareableZineUrlBundle>(() => {
+    if (!confirmedBundle) return fallbackBundle;
+    return {
+      ...confirmedBundle,
+      url: linkVisibility === 'unlisted' ? confirmedBundle.unlistedUrl : confirmedBundle.canonicalPublicUrl,
+    };
+  }, [confirmedBundle, fallbackBundle, linkVisibility]);
 
   const carouselSlides = useMemo(
     () => buildZineSocialCarouselSpecs(zineMetadata),
@@ -301,82 +322,117 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
       ? 'The Corps'
       : 'Reader & Local Atelier';
 
-  // Ensure the public/unlisted publication snapshot is persisted locally & on Mimi's publication server
+  // Durably persist the public Proscenium or always-accessible unlisted link in Firestore /shared_publications
   const syncShareablePublication = async (
     targetMode: 'public' | 'unlisted' = linkVisibility
   ): Promise<ShareableZineUrlBundle> => {
     setIsSyncingLink(true);
+    setSyncError(null);
     const existingPub = getZinePublication(zineMetadata.id);
-    const bundle = buildShareableZineUrl(zineMetadata, { visibility: targetMode });
+    const initialBundle = buildShareableZineUrl(zineMetadata, {
+      visibility: targetMode,
+      shareToken: confirmedBundle?.shareToken || existingPub?.shareToken,
+    });
     const targetVisibility: PublicationVisibility = targetMode;
 
-    const mergedAliases = Array.from(
-      new Set([
-        ...(Array.isArray(zineMetadata.slugAliases) ? zineMetadata.slugAliases : []),
-        ...(zineMetadata.slug && zineMetadata.slug !== bundle.slug ? [zineMetadata.slug] : []),
-      ])
-    );
-
-    const syncedZine: ZineMetadata = {
-      ...zineMetadata,
-      slug: bundle.slug,
-      ...(mergedAliases.length > 0 ? { slugAliases: mergedAliases } : {}),
-      visibility: targetVisibility,
-      isPublic: targetVisibility === 'public',
-      publicationStatus:
-        targetVisibility === 'public' ? PublicationStatus.PROSCENIUM : PublicationStatus.MAISON,
-    };
-
     try {
-      saveZineLocally(syncedZine, zineMetadata.userId || profile?.uid);
+      const confirmed = await publishConfirmedEdition(
+        {
+          ...zineMetadata,
+          slug: confirmedBundle?.slug || existingPub?.slug || zineMetadata.slug || initialBundle.slug,
+        },
+        targetVisibility,
+        {
+          allowComments: existingPub?.allowComments ?? true,
+          allowDownload: existingPub?.allowDownload ?? true,
+          allowEmbed: true,
+          existingShareToken: initialBundle.shareToken,
+          existingSlug: confirmedBundle?.slug || existingPub?.slug || zineMetadata.slug,
+        }
+      );
+
+      const confirmedSlug = confirmed.publication.slug || initialBundle.slug;
+      const confirmedToken = confirmed.publication.shareToken || initialBundle.shareToken;
+      const origin = (
+        typeof window !== 'undefined' && window.location?.origin
+          ? window.location.origin
+          : 'https://www.mimi.you'
+      ).replace(/\/+$/, '');
+      const nextBundle: ShareableZineUrlBundle = {
+        slug: confirmedSlug,
+        shareToken: confirmedToken,
+        canonicalPublicUrl: `${origin}/z/${confirmedSlug}`,
+        unlistedUrl: `${origin}/s/${confirmedToken}`,
+        url: targetVisibility === 'unlisted' ? `${origin}/s/${confirmedToken}` : `${origin}/z/${confirmedSlug}`,
+      };
+
+      const mergedAliases = Array.from(
+        new Set([
+          ...(Array.isArray(zineMetadata.slugAliases) ? zineMetadata.slugAliases : []),
+          ...(zineMetadata.slug && zineMetadata.slug !== confirmedSlug ? [zineMetadata.slug] : []),
+        ])
+      );
+
+      const syncedZine: ZineMetadata = {
+        ...zineMetadata,
+        userId: user?.uid || zineMetadata.userId,
+        slug: confirmedSlug,
+        ...(mergedAliases.length > 0 ? { slugAliases: mergedAliases } : {}),
+        visibility: targetVisibility,
+        isPublic: targetVisibility === 'public',
+        publicationStatus:
+          targetVisibility === 'public' ? PublicationStatus.PROSCENIUM : PublicationStatus.MAISON,
+      };
+
+      saveZineLocally(syncedZine, user?.uid || zineMetadata.userId || profile?.uid);
       saveZinePublication({
-        id: `pub_${zineMetadata.id}`,
+        id: confirmed.publication.id || `pub_${zineMetadata.id}`,
         zineId: zineMetadata.id,
         revisionId: `rev_${zineMetadata.revisionNumber || 1}`,
-        slug: bundle.slug,
+        slug: confirmedSlug,
         visibility: targetVisibility,
-        shareToken: bundle.shareToken,
-        canonicalUrl: bundle.canonicalPublicUrl,
-        unlistedShareUrl: bundle.unlistedUrl,
-        publishedAt: existingPub?.publishedAt || new Date().toISOString(),
+        shareToken: confirmedToken,
+        canonicalUrl: nextBundle.canonicalPublicUrl,
+        unlistedShareUrl: nextBundle.unlistedUrl,
+        publishedAt: confirmed.publication.publishedAt || existingPub?.publishedAt || new Date().toISOString(),
         allowComments: existingPub?.allowComments ?? true,
         allowDownload: existingPub?.allowDownload ?? true,
+        allowEmbed: true,
       });
 
-      if (typeof window !== 'undefined' && typeof fetch === 'function') {
-        const { zine: publicZine } = projectPublicAperture(syncedZine, {
-          visibility: targetVisibility,
-        });
-        await fetch('/api/publications/publish', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            zine: {
-              ...publicZine,
-              ...(mergedAliases.length > 0 ? { slugAliases: mergedAliases } : {}),
-            },
-            visibility: targetVisibility,
-            allowComments: existingPub?.allowComments ?? true,
-            allowDownload: existingPub?.allowDownload ?? true,
-          }),
-        }).catch(() => {});
-      }
-
+      setConfirmedBundle(nextBundle);
       setLinkSynced(true);
+      setStatusNotice(
+        targetVisibility === 'public'
+          ? 'Live on Proscenium & ready to share outside Mimi. Your unlisted link also stays active.'
+          : 'Unlisted link is live across all devices & browsers (hidden from Proscenium).'
+      );
       onPublished?.(syncedZine);
+      return nextBundle;
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Could not sync this share link to the cloud. Sign in and retry.';
+      setLinkSynced(false);
+      setSyncError(message);
+      throw err;
     } finally {
       setIsSyncingLink(false);
     }
-
-    return bundle;
   };
 
-  // Automatically ensure the public share URL resolves live when the modal opens
+  // Automatically sync when the modal opens for a signed-in publisher or when visibility toggles
   useEffect(() => {
     if (!isOpen) return;
+    if (!user || user.isAnonymous) {
+      setLinkSynced(false);
+      setSyncError('Sign in to publish live public or unlisted links that work outside this device.');
+      return;
+    }
     syncShareablePublication(linkVisibility).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, zineMetadata.id, linkVisibility]);
+  }, [isOpen, zineMetadata.id, linkVisibility, user?.uid]);
 
   if (!isOpen) return null;
 
@@ -406,18 +462,36 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
   };
 
   const handleCopyPublicLink = async () => {
-    const bundle = linkSynced ? urlBundle : await syncShareablePublication(linkVisibility);
-    const ok = await copyTextToClipboard(bundle.url);
-    if (ok) {
-      setCopiedLink(true);
-      setStatusNotice(
-        linkVisibility === 'public'
-          ? 'Public share link copied to clipboard.'
-          : 'Unlisted share link copied to clipboard.'
-      );
-      window.setTimeout(() => setCopiedLink(false), 2200);
-    } else {
-      setStatusNotice('Select the URL above to copy manually.');
+    try {
+      const bundle = linkSynced ? urlBundle : await syncShareablePublication(linkVisibility);
+      const ok = await copyTextToClipboard(bundle.url);
+      if (ok) {
+        setCopiedLink(true);
+        setStatusNotice(
+          linkVisibility === 'public'
+            ? 'Public Proscenium link copied to clipboard.'
+            : 'Always-accessible unlisted link copied to clipboard.'
+        );
+        window.setTimeout(() => setCopiedLink(false), 2200);
+      } else {
+        setStatusNotice('Select the URL above to copy manually.');
+      }
+    } catch {
+      // syncError state already displays the actionable error message
+    }
+  };
+
+  const handleCopyUnlistedBackupLink = async () => {
+    try {
+      const bundle = linkSynced ? urlBundle : await syncShareablePublication(linkVisibility);
+      const ok = await copyTextToClipboard(bundle.unlistedUrl);
+      if (ok) {
+        setCopiedUnlistedLink(true);
+        setStatusNotice('Unlisted backup link copied to clipboard.');
+        window.setTimeout(() => setCopiedUnlistedLink(false), 2200);
+      }
+    } catch {
+      // syncError displays message
     }
   };
 
@@ -513,7 +587,12 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
     `Read "${zineMetadata.title}" on Mimi::you`;
 
   const handleNativeShare = async () => {
-    const bundle = linkSynced ? urlBundle : await syncShareablePublication(linkVisibility);
+    let bundle: ShareableZineUrlBundle;
+    try {
+      bundle = linkSynced ? urlBundle : await syncShareablePublication(linkVisibility);
+    } catch {
+      return;
+    }
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
@@ -531,7 +610,12 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
   };
 
   const handleOpenLiveReader = async () => {
-    const bundle = linkSynced ? urlBundle : await syncShareablePublication(linkVisibility);
+    let bundle: ShareableZineUrlBundle;
+    try {
+      bundle = linkSynced ? urlBundle : await syncShareablePublication(linkVisibility);
+    } catch {
+      return;
+    }
     onClose();
     try {
       const parsed = new URL(bundle.url);
@@ -1187,8 +1271,8 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                 </div>
               </div>
 
-              {/* Visibility toggle: Public vs Unlisted */}
-              <div className="grid grid-cols-2 gap-2.5">
+              {/* Visibility toggle: Public (Proscenium) vs Unlisted (Always Accessible) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   data-testid="share-zine-visibility-public"
@@ -1201,10 +1285,10 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                 >
                   <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold">
                     <Globe size={12} className="text-[#109E6C]" />
-                    <span>Public Reader Link</span>
+                    <span>Public · Push to Proscenium</span>
                   </div>
                   <p className="font-sans text-[11px] text-nous-subtle mt-1 leading-snug">
-                    Canonical <code>/z/…</code> edition link anyone can open and read.
+                    Publishes to the Proscenium stage with a canonical <code>/z/…</code> share link for anyone outside Mimi.
                   </p>
                 </button>
 
@@ -1220,10 +1304,10 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                 >
                   <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold">
                     <Lock size={12} className="text-[#109E6C]" />
-                    <span>Unlisted Link</span>
+                    <span>Unlisted · Always Accessible</span>
                   </div>
                   <p className="font-sans text-[11px] text-nous-subtle mt-1 leading-snug">
-                    Private <code>/s/…</code> capability link hidden from public feeds.
+                    Permanent <code>/s/…</code> link anyone with the URL can open on any device — hidden from Proscenium &amp; search.
                   </p>
                 </button>
               </div>
@@ -1235,10 +1319,22 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                     htmlFor="share-zine-public-url-input"
                     className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle font-semibold"
                   >
-                    {linkVisibility === 'public' ? 'Public Sharable URL' : 'Unlisted Sharable URL'}
+                    {linkVisibility === 'public' ? 'Public Proscenium URL' : 'Unlisted Share URL'}
                   </label>
-                  <span className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
-                    {isSyncingLink ? 'Syncing link…' : linkSynced ? 'Live & ready' : 'Ready'}
+                  <span
+                    className={`font-mono text-[10px] ${
+                      syncError
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-[#0D7A53] dark:text-emerald-400'
+                    }`}
+                  >
+                    {isSyncingLink
+                      ? 'Publishing live…'
+                      : syncError
+                      ? 'Not yet published'
+                      : linkSynced
+                      ? 'Live across devices'
+                      : 'Pending sync'}
                   </span>
                 </div>
 
@@ -1270,7 +1366,56 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                   </button>
                 </div>
 
-                {statusNotice && (
+                {linkVisibility === 'public' && linkSynced && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-nous-panel/70 border border-nous-border/70">
+                    <div className="min-w-0">
+                      <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle block">
+                        Direct Unlisted Link (also stays active)
+                      </span>
+                      <span className="font-mono text-[11px] text-nous-text truncate block">
+                        {urlBundle.unlistedUrl}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyUnlistedBackupLink}
+                      className="px-2.5 py-1.5 rounded-lg border border-nous-border bg-nous-surface hover:border-[#109E6C] font-mono text-[10px] uppercase tracking-wider text-nous-text inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      {copiedUnlistedLink ? <Check size={11} className="text-[#109E6C]" /> : <Copy size={11} />}
+                      <span>{copiedUnlistedLink ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {syncError && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <p className="font-sans text-xs text-amber-800 dark:text-amber-200 leading-snug">
+                      {syncError}
+                    </p>
+                    {!user || user.isAnonymous ? (
+                      <button
+                        type="button"
+                        onClick={() => linkAccount().catch(() => {})}
+                        className="px-3 py-1.5 rounded-lg bg-nous-text text-nous-base font-sans text-xs font-semibold cursor-pointer shrink-0"
+                      >
+                        Sign In
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => syncShareablePublication(linkVisibility).catch(() => {})}
+                        className="px-3 py-1.5 rounded-lg border border-amber-600/40 bg-nous-surface font-sans text-xs font-semibold text-nous-text cursor-pointer shrink-0"
+                      >
+                        Retry Sync
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {statusNotice && !syncError && (
                   <p
                     role="status"
                     className="font-sans text-xs text-[#0D7A53] dark:text-emerald-400"
@@ -1280,52 +1425,94 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                 )}
               </div>
 
-              {/* Action bar */}
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-nous-border/70">
-                <button
-                  type="button"
-                  onClick={handleOpenLiveReader}
-                  className="px-3.5 py-2 rounded-xl border border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span>Open Live Reader</span>
-                  <ExternalLink size={12} />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleNativeShare}
-                  className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Share2 size={12} />
-                  <span>Share Sheet</span>
-                </button>
-
-                {onOpenEmbed && (
+              {/* Action bar & Outside Sharing Channels */}
+              <div className="space-y-2.5 pt-2 border-t border-nous-border/70">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenEmbed();
-                    }}
-                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    onClick={handleOpenLiveReader}
+                    disabled={isSyncingLink}
+                    className="px-3.5 py-2 rounded-xl border border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
                   >
-                    <Code2 size={12} />
-                    <span>Embed</span>
+                    <span>Open Live Reader</span>
+                    <ExternalLink size={12} />
                   </button>
-                )}
 
-                {onOpenPermissions && (
                   <button
                     type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenPermissions();
-                    }}
-                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    onClick={handleNativeShare}
+                    disabled={isSyncingLink}
+                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
                   >
-                    <SlidersHorizontal size={12} />
-                    <span>Permissions &amp; Export</span>
+                    <Share2 size={12} />
+                    <span>Share Sheet</span>
                   </button>
+
+                  {onOpenEmbed && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenEmbed();
+                      }}
+                      className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Code2 size={12} />
+                      <span>Embed</span>
+                    </button>
+                  )}
+
+                  {onOpenPermissions && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenPermissions();
+                      }}
+                      className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <SlidersHorizontal size={12} />
+                      <span>Permissions &amp; Export</span>
+                    </button>
+                  )}
+                </div>
+
+                {linkSynced && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle mr-1">
+                      Share Outside:
+                    </span>
+                    <a
+                      href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
+                        `${zineMetadata.title} — Mimi::you Edition`
+                      )}&url=${encodeURIComponent(urlBundle.url)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[10px] text-nous-text transition-colors"
+                    >
+                      X / Twitter ↗
+                    </a>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        `${zineMetadata.title} — ${urlBundle.url}`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[10px] text-nous-text transition-colors"
+                    >
+                      WhatsApp ↗
+                    </a>
+                    <a
+                      href={`mailto:?subject=${encodeURIComponent(
+                        `${zineMetadata.title} — Mimi::you Edition`
+                      )}&body=${encodeURIComponent(
+                        `${zineSummary.slice(0, 200)}\n\nRead here: ${urlBundle.url}`
+                      )}`}
+                      className="px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[10px] text-nous-text transition-colors"
+                    >
+                      Email ↗
+                    </a>
+                  </div>
                 )}
               </div>
             </div>

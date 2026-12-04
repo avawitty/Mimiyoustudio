@@ -8543,9 +8543,136 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     distributedBackend: publicationDistributedBackend,
     storePath: publicationStorePath,
   });
+  const hasExplicitPublicationBackend = Boolean(
+    publicationDistributedBackend ||
+    publicationStorePath ||
+    resolvedPublicationBackend.backendKind === 'firestore_rest'
+  );
   const publicationControl = createPublicationControl(
-    publicationDistributedBackend || publicationStorePath || resolvedPublicationBackend.backendKind === 'firestore_rest'
+    hasExplicitPublicationBackend
       ? resolvedPublicationBackend : createUnconfiguredFailClosedBackend('Publication requires a configured durable backend.'), reservedPublicationSlugs);
+
+  // Read-only Firestore REST fallback for /shared_publications/{routeKey}.
+  // Uses zero IAM/service credentials: Firestore security rules themselves enforce
+  // that only status=='published' public slugs and active unlisted capability tokens
+  // are readable, while private/revoked documents return 403/404.
+  const firestorePublicConfig = (() => {
+    try {
+      const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
+      if (!fs.existsSync(cfgPath)) return null;
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+      const projectId = typeof parsed?.projectId === "string" ? parsed.projectId.trim() : "";
+      const databaseId = typeof parsed?.firestoreDatabaseId === "string" && parsed.firestoreDatabaseId.trim()
+        ? parsed.firestoreDatabaseId.trim()
+        : "(default)";
+      if (!projectId || !/^[a-z0-9-]+$/.test(projectId) || !/^[a-zA-Z0-9_()\-]+$/.test(databaseId)) {
+        return null;
+      }
+      return { projectId, databaseId };
+    } catch {
+      return null;
+    }
+  })();
+
+  const SHARED_ROUTE_KEY_REGEX = /^(?:shr_[A-Za-z0-9_-]{24,96}|[a-z0-9][a-z0-9-]{1,95})$/;
+
+  const fetchPublicSharedPublicationViaFirestoreRest = async (key: string, embed = false) => {
+    if (!firestorePublicConfig) return null;
+    const trimmed = String(key || "").trim();
+    const isToken = trimmed.startsWith("shr_");
+    const lookupKey = isToken ? trimmed : trimmed.toLowerCase();
+    if (!SHARED_ROUTE_KEY_REGEX.test(lookupKey)) return null;
+
+    const endpoint =
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firestorePublicConfig.projectId)}` +
+      `/databases/${encodeURIComponent(firestorePublicConfig.databaseId)}` +
+      `/documents/shared_publications/${encodeURIComponent(lookupKey)}`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const response = await fetch(endpoint, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (!response.ok) return null;
+      const docJson = (await response.json()) as { fields?: Record<string, any> };
+      const fields = docJson?.fields;
+      if (!fields || typeof fields !== "object") return null;
+
+      const str = (name: string) =>
+        typeof fields[name]?.stringValue === "string" ? fields[name].stringValue : "";
+      const bool = (name: string, fallback = false) =>
+        typeof fields[name]?.booleanValue === "boolean" ? fields[name].booleanValue : fallback;
+      const num = (name: string, fallback = 0) => {
+        const raw = fields[name]?.integerValue ?? fields[name]?.doubleValue;
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) ? parsed : fallback;
+      };
+
+      const status = str("status");
+      const visibility = str("visibility");
+      const routeKind = str("routeKind");
+      if (status !== "published" || visibility === "private") return null;
+      if (routeKind === "slug" && visibility !== "public") return null;
+      if (routeKind === "token" && visibility !== "unlisted" && visibility !== "public") return null;
+
+      const allowEmbed = bool("allowEmbed", true);
+      if (embed && !allowEmbed) {
+        throw new PublicationError(
+          403,
+          "EMBEDS_DISABLED",
+          "External embeds have been disabled or revoked for this edition."
+        );
+      }
+
+      const payloadJson = str("payloadJson");
+      if (!payloadJson) return null;
+      const parsedZine = JSON.parse(payloadJson);
+      const effectiveVisibility: "public" | "unlisted" =
+        visibility === "unlisted" ? "unlisted" : "public";
+      const slug = str("slug") || parsedZine?.slug || lookupKey;
+      const publishedAtMs = num("publishedAtMs", Date.now());
+      const projected = projectPublicAperture(
+        {
+          ...parsedZine,
+          id: parsedZine?.id || str("zineId"),
+          slug,
+          title: parsedZine?.title || str("title") || "Untitled Edition",
+          subtitle: parsedZine?.subtitle || str("subtitle") || undefined,
+          userHandle: parsedZine?.userHandle || str("authorHandle") || "curator",
+          coverImageUrl: parsedZine?.coverImageUrl || str("coverImageUrl") || undefined,
+          visibility: effectiveVisibility,
+          isPublic: effectiveVisibility === "public",
+        },
+        { visibility: effectiveVisibility, embed }
+      );
+
+      return {
+        ...projected,
+        publication: {
+          id: `pub_${str("zineId") || slug}`,
+          zineId: str("zineId") || parsedZine?.id || slug,
+          slug,
+          visibility: effectiveVisibility,
+          version: num("version", 1),
+          allowEmbed,
+          allowComments: bool("allowComments", false),
+          allowDownloadPdf: bool("allowDownloadPdf", false),
+          publishedAt: new Date(publishedAtMs).toISOString(),
+          livePath: routeKind === "token" ? `/s/${lookupKey}` : `/z/${slug}`,
+          apertureMode: embed ? "embed" : "public",
+          cloudBacked: true,
+        },
+      };
+    } catch (error) {
+      if (error instanceof PublicationError) throw error;
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   // Immutable institution-authored fixtures remain separate from mutable account publications.
   const publicZineStore = new Map<string, any>();
   const indexPublicationRecord = (record: any) => {
@@ -8629,7 +8756,16 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         },
       };
     }
-    return publicationControl.read(key, embed);
+    if (hasExplicitPublicationBackend) {
+      const serverRecord = await publicationControl.read(key, embed);
+      if (serverRecord) return serverRecord;
+    }
+    // Live runtime fallback: resolve public slugs & unlisted tokens directly from Firestore /shared_publications
+    if (!publicationDistributedBackend && !publicationStorePath) {
+      const cloudRecord = await fetchPublicSharedPublicationViaFirestoreRest(key, embed);
+      if (cloudRecord) return cloudRecord;
+    }
+    return null;
   };
   app.get("/api/publications/:slugOrToken", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -8700,7 +8836,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     }
     const isTrustedPreviewOrLocal =
       /^(localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(rawHost) ||
-      /^[a-z0-9-]+\.(?:vercel\.app|run\.app)$/.test(rawHost);
+      /^[a-z0-9-]+(?:\.[a-z0-9-]+)?\.(?:vercel\.app|run\.app)$/.test(rawHost);
     if (!isTrustedPreviewOrLocal) {
       return CANONICAL_MIMI_ORIGIN;
     }

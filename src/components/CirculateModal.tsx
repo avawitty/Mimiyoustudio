@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   AudiencePermission,
-  PublicationStatus,
   ZineMetadata,
 } from '../types';
 import {
@@ -13,12 +12,10 @@ import {
   Check,
   Copy,
   Lock,
-  Users,
-  Building,
+  Link2,
   Globe,
-  Share2,
-  Radio,
   ExternalLink,
+  Share2,
 } from 'lucide-react';
 
 interface CirculateModalProps {
@@ -29,8 +26,10 @@ interface CirculateModalProps {
   onSuccess?: (snapshot: CirculatedPublicationSnapshot) => void;
 }
 
+type CirculateMode = 'proscenium' | 'unlisted' | 'private';
+
 const AUDIENCE_OPTIONS: Array<{
-  id: AudiencePermission;
+  id: CirculateMode;
   code: string;
   title: string;
   subtitle: string;
@@ -39,40 +38,34 @@ const AUDIENCE_OPTIONS: Array<{
   badge: string;
 }> = [
   {
-    id: 'private',
-    code: '01',
-    title: 'Private // Pocket',
-    subtitle: 'Pocket Archive Only',
-    description: 'Completely private to your local or synchronized pocket. Not visible in any social circulation.',
-    icon: <Lock size={15} className="text-nous-subtle" />,
-    badge: 'PRIVATE',
-  },
-  {
-    id: 'clique',
-    code: '02',
-    title: 'Clique // Circle',
-    subtitle: 'Private Circulation Tier',
-    description: 'Unavailable until server-side membership and audience enforcement are complete.',
-    icon: <Users size={15} className="text-[#109E6C]" />,
-    badge: 'CLIQUE TIER',
-  },
-  {
-    id: 'maison',
-    code: '03',
-    title: 'Maison // Ensemble',
-    subtitle: 'Collective Editorial Identity',
-    description: 'Unavailable until server-side membership and audience enforcement are complete.',
-    icon: <Building size={15} className="text-amber-600" />,
-    badge: 'MAISON ENSEMBLE',
-  },
-  {
     id: 'proscenium',
-    code: '04',
+    code: '01',
     title: 'Proscenium // Public',
-    subtitle: 'Public Exhibition Space',
-    description: 'Public exhibition space for selected issues, seasonal exhibitions, and featured taste discovery.',
-    icon: <Globe size={15} className="text-blue-600" />,
+    subtitle: 'Public Stage & Shareable Link',
+    description:
+      'Pushes this edition live onto the Proscenium stage with a public /z/… link for outside sharing (your unlisted link also stays active).',
+    icon: <Globe size={15} className="text-[#109E6C]" />,
     badge: 'PROSCENIUM PUBLIC',
+  },
+  {
+    id: 'unlisted',
+    code: '02',
+    title: 'Unlisted // Share Link',
+    subtitle: 'Always-Accessible Private URL',
+    description:
+      'Creates a permanent /s/… link anyone with the URL can open on any device or browser — hidden from the Proscenium stage & search engines.',
+    icon: <Link2 size={15} className="text-blue-600" />,
+    badge: 'UNLISTED LINK',
+  },
+  {
+    id: 'private',
+    code: '03',
+    title: 'Private // Pocket',
+    subtitle: 'Author Vault Only',
+    description:
+      'Revokes all public and unlisted links immediately. Visible only inside your own signed-in archive.',
+    icon: <Lock size={15} className="text-nous-subtle" />,
+    badge: 'PRIVATE VAULT',
   },
 ];
 
@@ -83,11 +76,16 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
   authorHandle = 'subject_01',
   onSuccess,
 }) => {
-  const [selectedAudience, setSelectedAudience] = useState<AudiencePermission>('private');
+  const [selectedAudience, setSelectedAudience] = useState<CirculateMode>(() => {
+    if (zine?.visibility === 'unlisted') return 'unlisted';
+    if (zine?.visibility === 'private' && zine?.isPublic === false) return 'proscenium';
+    return 'proscenium';
+  });
   const [allowAnnotations, setAllowAnnotations] = useState(true);
   const [curatorialNote, setCuratorialNote] = useState('');
   const [publishedSnapshot, setPublishedSnapshot] = useState<CirculatedPublicationSnapshot | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedUnlisted, setCopiedUnlisted] = useState(false);
 
   const [publishError, setPublishError] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
@@ -98,24 +96,62 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
     setIsPublishing(true);
     setPublishError('');
     try {
-      const snapshot = await circulateZineDraft(zine, selectedAudience, {
-        authorHandle,
-        allowAnnotations,
-        curatorialNote: curatorialNote.trim() || undefined,
-        sourceType: 'pocket',
-      });
+      const snapshot = await circulateZineDraft(
+        zine,
+        selectedAudience as AudiencePermission | 'unlisted',
+        {
+          authorHandle,
+          allowAnnotations,
+          curatorialNote: curatorialNote.trim() || undefined,
+          sourceType: 'issue',
+        }
+      );
       setPublishedSnapshot(snapshot);
       if (onSuccess) onSuccess(snapshot);
-    } catch (error) { setPublishError(error instanceof Error ? error.message : 'Circulation was not confirmed.'); }
-    finally { setIsPublishing(false); }
+    } catch (error) {
+      setPublishError(error instanceof Error ? error.message : 'Circulation was not confirmed.');
+    } finally {
+      setIsPublishing(false);
+    }
   };
 
-  const handleCopy = async () => {
-    if (!publishedSnapshot) return;
+  const handleCopy = async (url?: string, isUnlisted = false) => {
+    const target = url || publishedSnapshot?.publishedUrl;
+    if (!target) return;
     try {
-      await navigator.clipboard.writeText(publishedSnapshot.publishedUrl);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
+      await navigator.clipboard.writeText(target);
+      if (isUnlisted) {
+        setCopiedUnlisted(true);
+        setTimeout(() => setCopiedUnlisted(false), 2000);
+      } else {
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 2000);
+      }
+    } catch {}
+  };
+
+  const handleNativeShare = async () => {
+    if (!publishedSnapshot?.publishedUrl) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `${publishedSnapshot.title} — Mimi::you`,
+          text: curatorialNote.trim() || `Read "${publishedSnapshot.title}" on Mimi::you`,
+          url: publishedSnapshot.publishedUrl,
+        });
+        return;
+      } catch {}
+    }
+    await handleCopy(publishedSnapshot.publishedUrl, false);
+  };
+
+  const handleOpenLiveReader = () => {
+    if (!publishedSnapshot?.publishedUrl) return;
+    try {
+      const parsed = new URL(publishedSnapshot.publishedUrl);
+      onClose();
+      window.history.pushState({}, '', `${parsed.pathname}${parsed.search}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
     } catch {}
   };
 
@@ -139,10 +175,10 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
               </span>
             </div>
             <h2 className="font-serif italic text-2xl sm:text-3xl text-nous-text">
-              Circulate Issue
+              Circulate &amp; Push to Proscenium
             </h2>
             <p className="font-sans text-xs text-nous-subtle">
-              Map this zine draft from Pocket into curated editorial circulation with distinct audience permissions.
+              Publish live to the Proscenium stage, generate an always-accessible unlisted link, or pull back to private.
             </p>
           </div>
 
@@ -159,36 +195,37 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
         <div className="p-3.5 rounded-xl bg-white dark:bg-zinc-800/80 border border-nous-border flex items-center justify-between gap-3">
           <div className="min-w-0">
             <span className="font-mono text-[9px] uppercase text-nous-subtle block">
-              TARGET DRAFT // ISSUE
+              TARGET EDITION
             </span>
             <span className="font-serif italic text-base text-nous-text truncate block">
               {zine.title || zine.content?.zineTitle || 'Untitled Specimen'}
             </span>
           </div>
           <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] px-2.5 py-1 rounded-full bg-[#E6F7F0] shrink-0">
-            {authorHandle}
+            @{authorHandle.replace(/^@+/, '')}
           </span>
         </div>
 
         {/* Audience Selection */}
         <div className="space-y-3">
           <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle block font-semibold">
-            SELECT AUDIENCE PERMISSION
+            SELECT DISTRIBUTION MODE
           </span>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-2.5">
             {AUDIENCE_OPTIONS.map((opt) => {
               const active = selectedAudience === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
-                  disabled={isPublishing || opt.id === 'clique' || opt.id === 'maison'}
+                  disabled={isPublishing}
                   onClick={() => {
                     setSelectedAudience(opt.id);
                     setPublishedSnapshot(null);
+                    setPublishError('');
                   }}
-                  className={`p-3.5 rounded-2xl border text-left space-y-2 transition-all cursor-pointer ${
+                  className={`p-3.5 rounded-2xl border text-left space-y-1.5 transition-all cursor-pointer ${
                     active
                       ? 'border-[#109E6C] bg-[#E6F7F0]/40 shadow-xs ring-1 ring-[#109E6C]/30'
                       : 'border-nous-border bg-white dark:bg-zinc-800/80 hover:border-nous-text'
@@ -208,7 +245,7 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
                     <h3 className="font-serif italic text-sm text-nous-text leading-snug">
                       {opt.title}
                     </h3>
-                    <p className="font-sans text-[11px] text-nous-subtle line-clamp-2 leading-relaxed pt-1">
+                    <p className="font-sans text-[11px] text-nous-subtle leading-relaxed pt-0.5">
                       {opt.description}
                     </p>
                   </div>
@@ -223,10 +260,10 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
           <label className="flex items-center justify-between p-3 rounded-xl bg-white dark:bg-zinc-800/60 border border-nous-border cursor-pointer">
             <div className="space-y-0.5">
               <span className="font-sans text-xs font-semibold text-nous-text block">
-                Allow Reader's Margin Annotations (§)
+                Allow Reader&apos;s Margin Annotations (§)
               </span>
               <span className="font-sans text-[10px] text-nous-subtle block">
-                Permits permitted audience members to attach linked context notes to passages.
+                Permits readers to attach linked context notes and reflections.
               </span>
             </div>
             <input
@@ -251,40 +288,96 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
           </div>
         </div>
 
+        {/* Error Banner */}
+        {publishError && (
+          <p
+            role="alert"
+            className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200"
+          >
+            {publishError}
+          </p>
+        )}
+
         {/* Published Success Banner */}
-        {publishError && <p role="alert" className="px-6 py-3 text-sm">{publishError}</p>}
         {publishedSnapshot && (
           <div className="p-4 rounded-2xl bg-[#E6F7F0] border border-[#109E6C]/50 space-y-3">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] font-bold flex items-center gap-1.5">
                 <Check size={12} />
-                <span>CIRCULATED TO {publishedSnapshot.audience.toUpperCase()}</span>
+                <span>
+                  {publishedSnapshot.visibility === 'public'
+                    ? 'LIVE ON PROSCENIUM'
+                    : publishedSnapshot.visibility === 'unlisted'
+                    ? 'UNLISTED LINK ACTIVE'
+                    : 'REVOKED TO PRIVATE'}
+                </span>
               </span>
-              <span className="font-mono text-[9px] text-nous-subtle">
-                STATUS: {publishedSnapshot.publicationStatus.toUpperCase()}
+              <span className="font-mono text-[9px] text-nous-subtle uppercase">
+                {publishedSnapshot.visibility || publishedSnapshot.audience}
               </span>
             </div>
 
             <p className="font-serif italic text-xs text-nous-text">
-              Publication snapshot registered. Private notes and draft worktable states remain secluded in your local Pocket.
+              {publishedSnapshot.visibility === 'private'
+                ? 'External public and unlisted links have been revoked. Your edition remains safely in your private archive.'
+                : 'Edition is live across devices and outside browsers. Private notes and Studio worktable states stay hidden.'}
             </p>
 
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={publishedSnapshot.publishedUrl}
-                className="flex-1 px-3 py-1.5 rounded-lg bg-white font-mono text-[10px] text-nous-text border border-[#109E6C]/30"
-              />
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="px-3 py-1.5 rounded-lg bg-[#109E6C] text-white font-mono text-[9px] uppercase tracking-wider font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                {copiedLink ? <Check size={11} /> : <Copy size={11} />}
-                <span>{copiedLink ? 'Copied' : 'Copy'}</span>
-              </button>
-            </div>
+            {publishedSnapshot.publishedUrl && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={publishedSnapshot.publishedUrl}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-white font-mono text-[10px] text-nous-text border border-[#109E6C]/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy(publishedSnapshot.publishedUrl, false)}
+                    className="px-3 py-1.5 rounded-lg bg-[#109E6C] text-white font-mono text-[9px] uppercase tracking-wider font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    {copiedLink ? <Check size={11} /> : <Copy size={11} />}
+                    <span>{copiedLink ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+
+                {publishedSnapshot.visibility === 'public' && publishedSnapshot.unlistedUrl && (
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/80 border border-[#109E6C]/20">
+                    <span className="font-mono text-[9.5px] text-nous-subtle truncate">
+                      Unlisted link (also active): {publishedSnapshot.unlistedUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy(publishedSnapshot.unlistedUrl, true)}
+                      className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] font-semibold shrink-0 cursor-pointer"
+                    >
+                      {copiedUnlisted ? 'Copied' : 'Copy /s/'}
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleOpenLiveReader}
+                    className="px-3 py-1.5 rounded-lg bg-[#141413] text-white font-mono text-[9px] uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Open Live Reader</span>
+                    <ExternalLink size={10} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleNativeShare()}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#109E6C]/30 text-nous-text font-mono text-[9px] uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Share2 size={10} />
+                    <span>Share Outside</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -293,7 +386,7 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-full font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text"
+            className="px-4 py-2 rounded-full font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer"
           >
             {publishedSnapshot ? 'Done' : 'Cancel'}
           </button>
@@ -302,9 +395,15 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
               type="button"
               disabled={isPublishing}
               onClick={handlePublish}
-              className="px-6 py-2.5 rounded-full bg-[#141413] text-white hover:bg-[#109E6C] font-mono text-[10px] uppercase tracking-[0.2em] font-semibold transition-colors cursor-pointer"
+              className="px-6 py-2.5 rounded-full bg-[#141413] text-white hover:bg-[#109E6C] font-mono text-[10px] uppercase tracking-[0.2em] font-semibold transition-colors cursor-pointer disabled:opacity-60"
             >
-              Circulate ↗
+              {isPublishing
+                ? 'Publishing…'
+                : selectedAudience === 'proscenium'
+                ? 'Push to Proscenium ↗'
+                : selectedAudience === 'unlisted'
+                ? 'Create Unlisted Link ↗'
+                : 'Set Private'}
             </button>
           )}
         </div>

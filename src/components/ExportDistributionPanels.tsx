@@ -171,10 +171,10 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
             />
             <div>
               <span className="font-mono text-[11px] font-bold uppercase tracking-wider block text-nous-text">
-                Unlisted — Share Link (Default)
+                Unlisted — Always-Accessible Link
               </span>
               <span className="font-sans text-[11px] text-nous-subtle">
-                Anyone with the token link can read; not indexed publicly.
+                Permanent /s/… link anyone can open across devices; hidden from Proscenium &amp; search.
               </span>
             </div>
           </label>
@@ -190,29 +190,30 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
             />
             <div>
               <span className="font-mono text-[11px] font-bold uppercase tracking-wider block text-nous-text">
-                Public — Listed in Archive
+                Public — Push to Proscenium
               </span>
               <span className="font-sans text-[11px] text-nous-subtle">
-                Canonical /z/{canonicalSlug} Proscenium edition &amp; archive discovery.
+                Pushes to the Proscenium stage with canonical /z/{canonicalSlug} link &amp; keeps unlisted link alive.
               </span>
             </div>
           </label>
 
-          <label className="flex items-start gap-2.5 p-3 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text cursor-pointer transition-colors">
+          <label className="flex items-start gap-2.5 p-3 rounded-xl border border-nous-border/60 bg-nous-surface/50 opacity-60 cursor-not-allowed">
             <input
               type="radio"
               name="visibility"
               value="clique"
               checked={visibility === 'clique'}
-              onChange={() => setVisibility('clique')}
+              disabled
+              onChange={() => {}}
               className="accent-[#109E6C] mt-0.5"
             />
             <div>
               <span className="font-mono text-[11px] font-bold uppercase tracking-wider block text-nous-text">
-                Clique — Invited Circle Only
+                Clique — Circle Only (Use Friends Tab)
               </span>
               <span className="font-sans text-[11px] text-nous-subtle">
-                Restricted to authenticated members of your Clique circle.
+                Send directly to mutual friends via the Share → Friends tab or use an Unlisted link.
               </span>
             </div>
           </label>
@@ -231,7 +232,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
                 Private — Author Only
               </span>
               <span className="font-sans text-[11px] text-nous-subtle">
-                Revokes external reader access; visible only in your Studio.
+                Revokes external public &amp; unlisted access; visible only in your Studio.
               </span>
             </div>
           </label>
@@ -309,6 +310,59 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
             </button>
           )}
         </div>
+
+        {isActiveVisibilityPublished && visibility === 'public' && shareToken && (
+          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-nous-border/60">
+            <div className="min-w-0 font-mono text-[10px] text-nous-subtle truncate">
+              Direct unlisted link (also active): <span className="text-nous-text">{runtimeOrigin}/s/{shareToken}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(`${runtimeOrigin}/s/${shareToken}`);
+              }}
+              className="px-2 py-1 rounded-md border border-nous-border bg-nous-surface hover:border-[#109E6C] font-mono text-[9px] uppercase tracking-wider text-nous-text shrink-0 cursor-pointer"
+            >
+              Copy /s/
+            </button>
+          </div>
+        )}
+
+        {isActiveVisibilityPublished && (visibility === 'public' || visibility === 'unlisted') && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle mr-1">
+              Outside Share:
+            </span>
+            <a
+              href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
+                `${manifest.title || 'Mimi::you Edition'}`
+              )}&url=${encodeURIComponent(liveShareUrl)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2 py-1 rounded-md border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[9.5px] text-nous-text"
+            >
+              X ↗
+            </a>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(
+                `${manifest.title || 'Mimi::you Edition'} — ${liveShareUrl}`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2 py-1 rounded-md border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[9.5px] text-nous-text"
+            >
+              WhatsApp ↗
+            </a>
+            <a
+              href={`mailto:?subject=${encodeURIComponent(
+                `${manifest.title || 'Mimi::you Edition'}`
+              )}&body=${encodeURIComponent(`Read this edition: ${liveShareUrl}`)}`}
+              className="px-2 py-1 rounded-md border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[9.5px] text-nous-text"
+            >
+              Email ↗
+            </a>
+          </div>
+        )}
 
         {isDifferentHost && isActiveVisibilityPublished && (
           <div className="font-mono text-[10px] text-nous-subtle break-all">

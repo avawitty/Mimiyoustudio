@@ -2883,6 +2883,106 @@ service cloud.firestore {
           )
         );
     }
+
+    // ============================================================================
+    // SHARED PUBLICATIONS (/shared_publications/{routeKey})
+    // - Public Proscenium slugs (/z/{slug}) & always-accessible unlisted capability
+    //   tokens (/s/{shareToken}).
+    // - Unlisted token docs are strictly non-enumerable (blocked from anonymous list).
+    // - Private / revoked docs are strictly denied to non-owners.
+    // ============================================================================
+    function isAccountPublisher() {
+      return isSignedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isValidShareTokenKey(token) {
+      return token is string && token.matches('^shr_[A-Za-z0-9_\\-]{24,96}$');
+    }
+
+    function isValidSharedRouteKey(routeKey, routeKind) {
+      return (routeKind == 'slug' && isValidSlug(routeKey))
+        || (routeKind == 'token' && isValidShareTokenKey(routeKey));
+    }
+
+    function isValidSharedPublication(data, routeKey) {
+      return data is map
+        && data.keys().hasAll([
+          'routeKey', 'routeKind', 'zineId', 'ownerId', 'authorHandle', 'slug',
+          'visibility', 'status', 'title', 'subtitle', 'tone', 'coverImageUrl',
+          'allowComments', 'allowDownloadPdf', 'allowEmbed', 'version',
+          'payloadJson', 'publishedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'routeKey', 'routeKind', 'zineId', 'ownerId', 'authorHandle', 'slug',
+          'visibility', 'status', 'title', 'subtitle', 'tone', 'coverImageUrl',
+          'allowComments', 'allowDownloadPdf', 'allowEmbed', 'version',
+          'payloadJson', 'publishedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.routeKind is string && data.routeKind in ['slug', 'token']
+        && data.routeKey is string && data.routeKey == routeKey
+        && isValidSharedRouteKey(data.routeKey, data.routeKind)
+        && data.zineId is string && isValidId(data.zineId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.authorHandle is string && data.authorHandle.size() >= 1 && data.authorHandle.size() <= 60
+        && data.slug is string && isValidSlug(data.slug)
+        && data.visibility is string && data.visibility in ['public', 'unlisted', 'private']
+        && data.status is string && data.status in ['published', 'revoked']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.subtitle is string && data.subtitle.size() <= 240
+        && data.tone is string && data.tone.size() >= 1 && data.tone.size() <= 60
+        && data.coverImageUrl is string && data.coverImageUrl.size() <= 2000
+        && !data.coverImageUrl.matches('(?i)^(data|javascript):.*')
+        && data.allowComments is bool
+        && data.allowDownloadPdf is bool
+        && data.allowEmbed is bool
+        && data.version is int && data.version >= 1 && data.version <= 100000
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 650000
+        && containsNoCelestialPiiMarkers(data.payloadJson)
+        && data.publishedAtMs is int && data.publishedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /shared_publications/{routeKey} {
+      allow get: if (
+          (isValidSlug(routeKey) || isValidShareTokenKey(routeKey)) &&
+          existing().status == 'published' && (
+            (existing().routeKind == 'slug' && existing().visibility == 'public') ||
+            (existing().routeKind == 'token' && (existing().visibility == 'unlisted' || existing().visibility == 'public'))
+          )
+        ) || (
+          isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin())
+        );
+      allow list: if (
+          resource.data.status == 'published' &&
+          resource.data.visibility == 'public' &&
+          resource.data.routeKind == 'slug'
+        ) || (
+          isSignedIn() && resource.data.ownerId == request.auth.uid
+        );
+      allow create: if isAccountPublisher()
+        && isValidSharedPublication(incoming(), routeKey)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAccountPublisher()
+        && isValidSharedPublication(incoming(), routeKey)
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().routeKey == existing().routeKey
+        && incoming().routeKind == existing().routeKind
+        && incoming().zineId == existing().zineId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().version >= existing().version
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'authorHandle', 'slug', 'visibility', 'status', 'title', 'subtitle',
+          'tone', 'coverImageUrl', 'allowComments', 'allowDownloadPdf',
+          'allowEmbed', 'version', 'payloadJson', 'publishedAtMs', 'updatedAt'
+        ]);
+      allow delete: if isAccountPublisher()
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
   }
 }
 

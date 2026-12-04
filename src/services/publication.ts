@@ -1,7 +1,9 @@
 import { publishConfirmedEdition } from './publicationClient';
+import { auth } from './firebase';
 import {
   AudiencePermission,
   PublicationStatus,
+  PublicationVisibility,
   ZineAnnotation,
   ZineContent,
   ZineMetadata,
@@ -15,10 +17,13 @@ export interface CirculatedPublicationSnapshot {
   authorHandle: string;
   authorUid?: string;
   audience: AudiencePermission;
+  visibility?: PublicationVisibility;
   publicationStatus: PublicationStatus;
   allowAnnotations: boolean;
   publishedAt: number;
   publishedUrl: string;
+  unlistedUrl?: string;
+  shareToken?: string;
   shareSlug: string;
   curatorialNote?: string;
   contentSnapshot: ZineContent;
@@ -43,7 +48,10 @@ export const saveCirculatedPublication = (
 ): CirculatedPublicationSnapshot => {
   try {
     const existing = getCirculatedPublications();
-    const updated = [snapshot, ...existing.filter((p) => p.id !== snapshot.id)];
+    const updated = [
+      snapshot,
+      ...existing.filter((p) => p.id !== snapshot.id && p.sourceZineId !== snapshot.sourceZineId),
+    ];
     localStorage.setItem(CIRCULATED_STORAGE_KEY, JSON.stringify(updated));
     return snapshot;
   } catch (err) {
@@ -54,7 +62,7 @@ export const saveCirculatedPublication = (
 
 export const circulateZineDraft = async (
   zine: ZineMetadata | any,
-  audience: AudiencePermission,
+  audience: AudiencePermission | 'unlisted',
   options: {
     authorHandle?: string;
     allowAnnotations?: boolean;
@@ -62,10 +70,22 @@ export const circulateZineDraft = async (
     sourceType?: 'pocket' | 'studio' | 'issue';
   } = {}
 ): Promise<CirculatedPublicationSnapshot> => {
-  if (audience === 'clique' || audience === 'maison') throw new Error('Shared circulation is unavailable until server membership enforcement is implemented.');
-  const confirmed = await publishConfirmedEdition(zine, audience === 'proscenium' ? 'public' : 'private', { allowComments: options.allowAnnotations });
+  if (audience === 'clique' || audience === 'maison') {
+    throw new Error('Shared circulation is unavailable until server membership enforcement is implemented.');
+  }
+
+  const targetVisibility: PublicationVisibility =
+    audience === 'proscenium' ? 'public' : audience === 'unlisted' ? 'unlisted' : 'private';
+
+  const confirmed = await publishConfirmedEdition(zine, targetVisibility, {
+    allowComments: options.allowAnnotations,
+    allowEmbed: targetVisibility !== 'private',
+  });
+
   const zineId = zine.id || `zine_${Date.now()}`;
   const now = Date.now();
+  const normalizedAudience: AudiencePermission =
+    audience === 'proscenium' ? 'proscenium' : 'private';
   const statusMap: Record<AudiencePermission, PublicationStatus> = {
     private: PublicationStatus.PRIVATE,
     clique: PublicationStatus.CLIQUE,
@@ -82,7 +102,7 @@ export const circulateZineDraft = async (
           temporal_range: 'Contemporary',
           materials: 'Digital Plate',
           source: 'Mimi::you Studio',
-          accession_note: `CIRCULATED // ${audience.toUpperCase()}`,
+          accession_note: `CIRCULATED // ${targetVisibility.toUpperCase()}`,
         },
         oracular_mirror: zine.content?.oracular_mirror || '',
         expanded_reflection: zine.content?.expanded_reflection || '',
@@ -91,39 +111,64 @@ export const circulateZineDraft = async (
         ambientDirection: '',
       };
 
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const liveUrl = confirmed.publication.livePath ? `${origin}${confirmed.publication.livePath}` : '';
+  const unlistedUrl = confirmed.publication.unlistedPath
+    ? `${origin}${confirmed.publication.unlistedPath}`
+    : undefined;
+
   const snapshot: CirculatedPublicationSnapshot = {
-    id: `pub_${now}_${Math.random().toString(36).substring(2, 6)}`,
+    id: `pub_${zineId}`,
     sourceZineId: zineId,
-    sourceType: options.sourceType || 'pocket',
+    sourceType: options.sourceType || 'issue',
     title: zine.title || cleanContent.title || 'Untitled Publication',
     authorHandle: options.authorHandle || zine.userHandle || 'subject_01',
-    audience,
-    publicationStatus: statusMap[audience] || PublicationStatus.PRIVATE,
+    authorUid: auth.currentUser?.uid || zine.userId,
+    audience: normalizedAudience,
+    visibility: targetVisibility,
+    publicationStatus:
+      targetVisibility === 'public' ? PublicationStatus.PROSCENIUM : statusMap[normalizedAudience],
     allowAnnotations: options.allowAnnotations ?? true,
     publishedAt: now,
     shareSlug: confirmed.publication.slug,
-    publishedUrl: confirmed.publication.livePath ? `${window.location.origin}${confirmed.publication.livePath}` : '',
+    publishedUrl: liveUrl,
+    unlistedUrl,
+    shareToken: confirmed.publication.shareToken,
     curatorialNote: options.curatorialNote || undefined,
     contentSnapshot: cleanContent,
   };
 
-  saveCirculatedPublication(snapshot);
+  if (targetVisibility === 'public') {
+    saveCirculatedPublication(snapshot);
+  } else {
+    // Remove from public circulated Proscenium snapshots if set to unlisted or private
+    try {
+      const existing = getCirculatedPublications();
+      const filtered = existing.filter((p) => p.sourceZineId !== zineId && p.id !== snapshot.id);
+      localStorage.setItem(CIRCULATED_STORAGE_KEY, JSON.stringify(filtered));
+    } catch {}
+  }
 
-  // If zine object exists in local zines list, update its publication status
-  try {
-    const rawLocalZines = localStorage.getItem('mimi_local_zines_v3');
-    if (rawLocalZines) {
+  // Update both legacy and user-scoped local zines list so the Studio & Archive reflect the live visibility
+  const uid = auth.currentUser?.uid;
+  const candidateKeys = uid ? [`mimi_local_zines_v3_${uid}`, 'mimi_local_zines_v3'] : ['mimi_local_zines_v3'];
+  for (const storageKey of candidateKeys) {
+    try {
+      const rawLocalZines = localStorage.getItem(storageKey);
+      if (!rawLocalZines) continue;
       const zines = JSON.parse(rawLocalZines);
+      if (!Array.isArray(zines)) continue;
       const idx = zines.findIndex((z: any) => z.id === zineId);
       if (idx >= 0) {
-        zines[idx].publicationStatus = statusMap[audience];
-        zines[idx].audiencePermission = audience;
-        zines[idx].isPublic = audience === 'proscenium';
-        localStorage.setItem('mimi_local_zines_v3', JSON.stringify(zines));
+        zines[idx].publicationStatus = snapshot.publicationStatus;
+        zines[idx].audiencePermission = normalizedAudience;
+        zines[idx].visibility = targetVisibility;
+        zines[idx].isPublic = targetVisibility === 'public';
+        zines[idx].slug = confirmed.publication.slug;
+        localStorage.setItem(storageKey, JSON.stringify(zines));
       }
-    }
-  } catch {}
-
+    } catch {}
+  }
 
   return snapshot;
 };
@@ -158,7 +203,11 @@ export const addZineAnnotation = (
     all.unshift(newAnnotation);
     localStorage.setItem(ANNOTATIONS_STORAGE_KEY, JSON.stringify(all));
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('mimi:annotations-changed', { detail: { zineId: newAnnotation.zineId, annotation: newAnnotation } }));
+      window.dispatchEvent(
+        new CustomEvent('mimi:annotations-changed', {
+          detail: { zineId: newAnnotation.zineId, annotation: newAnnotation },
+        })
+      );
     }
   } catch (err) {
     console.warn('Failed to save annotation:', err);
@@ -176,7 +225,11 @@ export const deleteZineAnnotation = (annotationId: string): void => {
     const filtered = all.filter((a) => a.id !== annotationId);
     localStorage.setItem(ANNOTATIONS_STORAGE_KEY, JSON.stringify(filtered));
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('mimi:annotations-changed', { detail: { annotationId, zineId: target?.zineId } }));
+      window.dispatchEvent(
+        new CustomEvent('mimi:annotations-changed', {
+          detail: { annotationId, zineId: target?.zineId },
+        })
+      );
     }
   } catch (err) {
     console.warn('Failed to delete annotation:', err);

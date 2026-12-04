@@ -425,12 +425,16 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
         setDirectShares([]);
       }
     };
+    const handleProsceniumUpdated = () => {
+      refreshLocal();
+      setFieldGuideRevision((r) => r + 1);
+    };
     refreshLocal();
-    window.addEventListener('mimi:proscenium-updated', refreshLocal);
+    window.addEventListener('mimi:proscenium-updated', handleProsceniumUpdated);
 
     if (!cloudSocialActive) {
       return () => {
-        window.removeEventListener('mimi:proscenium-updated', refreshLocal);
+        window.removeEventListener('mimi:proscenium-updated', handleProsceniumUpdated);
       };
     }
 
@@ -448,7 +452,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     ];
 
     return () => {
-      window.removeEventListener('mimi:proscenium-updated', refreshLocal);
+      window.removeEventListener('mimi:proscenium-updated', handleProsceniumUpdated);
       unsubs.forEach((u) => u());
     };
   }, [uid, cloudSocialActive]);

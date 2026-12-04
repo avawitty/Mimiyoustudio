@@ -1129,25 +1129,43 @@ export const fetchUserZines = async (uid: string): Promise<ZineMetadata[]> => {
 
 export const fetchCommunityZines = async (count = 24): Promise<ZineMetadata[]> => {
   const baseline = getProsceniumPublicZines(auth.currentUser?.uid);
+  const merged = new Map<string, ZineMetadata>();
+
+  // 1. Primary cross-device Proscenium feed from /shared_publications (visibility=public, status=published, routeKind=slug)
+  try {
+    const { fetchPublicProsceniumEditionsFromCloud } = await import('./sharedPublicationStore');
+    const sharedPublic = await fetchPublicProsceniumEditionsFromCloud(count);
+    sharedPublic.forEach((z) => {
+      if (z?.id) merged.set(z.id, z);
+    });
+  } catch (error) {
+    console.warn('[Firebase] fetchCommunityZines shared_publications read skipped:', error);
+  }
+
+  // 2. Legacy public zines collection (no orderBy composite index requirement; sorted in JS)
   try {
     const q = query(
       collection(db, 'zines'),
       where('isPublic', '==', true),
-      orderBy('createdAt', 'desc'),
       limit(count)
     );
     const snap = await getDocs(q);
-    const cloud = snap.docs.map((d) => hydrateCloudZine(d.data()));
-    const merged = new Map<string, ZineMetadata>();
-    baseline.forEach((z) => merged.set(z.id, z));
+    const cloud = snap.docs
+      .map((d) => hydrateCloudZine(d.data()))
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     cloud.forEach((z) => {
       if (!merged.has(z.id)) merged.set(z.id, z);
     });
-    return Array.from(merged.values());
   } catch (error) {
-    console.warn('[Firebase] fetchCommunityZines skipped cloud query; baseline Proscenium archive active:', error);
-    return baseline;
+    console.warn('[Firebase] fetchCommunityZines legacy zines query skipped:', error);
   }
+
+  // 3. Baseline / local public editions
+  baseline.forEach((z) => {
+    if (!merged.has(z.id)) merged.set(z.id, z);
+  });
+
+  return Array.from(merged.values());
 };
 
 export const fetchPublicZineBySlugOrIdFromCloud = async (
@@ -1156,8 +1174,28 @@ export const fetchPublicZineBySlugOrIdFromCloud = async (
   const clean = String(slugOrToken || '')
     .replace(/^\/?(z|s)\//, '')
     .replace(/^#zine\//, '')
+    .split('?')[0]
     .trim();
   if (!clean) return null;
+
+  // 1. Authoritative shared_publications lookup (supports both public slugs AND unlisted shr_ tokens)
+  try {
+    const { fetchSharedPublicationFromCloud } = await import('./sharedPublicationStore');
+    const shared = await fetchSharedPublicationFromCloud(clean);
+    if (shared?.zine) {
+      return shared.zine;
+    }
+  } catch (error: any) {
+    if (error?.code === 'EMBEDS_DISABLED' || error?.status === 403) {
+      throw error;
+    }
+    console.warn('[Firebase] fetchSharedPublicationFromCloud skipped:', error);
+  }
+
+  // Unlisted tokens only resolve via shared_publications, never legacy zines fallback
+  if (clean.startsWith('shr_')) {
+    return null;
+  }
 
   try {
     const directSnap = await getDoc(doc(db, 'zines', sanitizeId(clean)));

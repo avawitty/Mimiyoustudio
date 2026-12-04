@@ -3256,6 +3256,55 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "schemaVersion", "revision", "changeId", "deleted", "payload", "updatedAt"]
+    },
+    "SharedPublicationRecord": {
+      "title": "SharedPublicationRecord",
+      "description": "Durable Public Aperture projection for public Proscenium editions (routeKind == slug) and always-accessible unguessable unlisted share links (routeKind == token). Private/revoked records are unreadable by non-owners; unlisted token records are strictly non-enumerable in list queries.",
+      "type": "object",
+      "properties": {
+        "routeKey": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "routeKind": { "type": "string", "enum": ["slug", "token"] },
+        "zineId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorHandle": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 96, "pattern": "^[a-z0-9][a-z0-9\\-]{1,95}$" },
+        "visibility": { "type": "string", "enum": ["public", "unlisted", "private"] },
+        "status": { "type": "string", "enum": ["published", "revoked"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subtitle": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "tone": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "coverImageUrl": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "allowComments": { "type": "boolean" },
+        "allowDownloadPdf": { "type": "boolean" },
+        "allowEmbed": { "type": "boolean" },
+        "version": { "type": "integer" },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 650000 },
+        "publishedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "routeKey",
+        "routeKind",
+        "zineId",
+        "ownerId",
+        "authorHandle",
+        "slug",
+        "visibility",
+        "status",
+        "title",
+        "subtitle",
+        "tone",
+        "coverImageUrl",
+        "allowComments",
+        "allowDownloadPdf",
+        "allowEmbed",
+        "version",
+        "payloadJson",
+        "publishedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -3494,6 +3543,10 @@
     "/comments/{commentId}": {
       "schema": { "$ref": "#/entities/ZineCommentRecord" },
       "description": "Public reader comments linked to published Proscenium zines by zineId (zineMetadata.id), writable by authenticated verified users and moderated by authors, zine owners, and admins."
+    },
+    "/shared_publications/{routeKey}": {
+      "schema": { "$ref": "#/entities/SharedPublicationRecord" },
+      "description": "Public Aperture published edition store supporting public Proscenium slugs (/z/{slug}) and high-entropy unlisted capability tokens (/s/{shareToken}). Unlisted token docs permit direct get by exact token only and are strictly blocked from anonymous list queries."
     }
   }
 }

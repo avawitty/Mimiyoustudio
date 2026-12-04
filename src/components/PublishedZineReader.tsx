@@ -4,6 +4,7 @@ import {
   buildEditionManifestFromZine,
   buildZineSlug,
 } from '../services/localArchive';
+import { fetchSharedPublicationFromCloud } from '../services/sharedPublicationStore';
 import {
   buildDefaultSemioticTouchpoints,
   buildDefaultCelestialPlate,
@@ -123,41 +124,114 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
 
   useEffect(() => {
     let active = true;
-    setCloudResolved(null);
-    setIsCheckingCloud(true);
+    const isInitialForSlug = cloudResolved?.requestedKey !== slugOrToken;
+    if (isInitialForSlug) {
+      setCloudResolved(null);
+      setIsCheckingCloud(true);
+    }
     setIsUnavailable(false);
     setEmbedBlockedNotice(null);
-    const cleanKey = String(slugOrToken || '').replace(/^\/?(z|s)\//, '').replace(/^#zine\//, '').trim();
+
+    const cleanKey = String(slugOrToken || '')
+      .replace(/^\/?(z|s)\//, '')
+      .replace(/^#zine\//, '')
+      .split('?')[0]
+      .trim();
     const controller = new AbortController();
     const query = isEmbedMode ? '?embed=true' : '';
-    fetch(`/api/publications/${encodeURIComponent(cleanKey)}${query}`, { cache: 'no-store', signal: controller.signal })
-      .then(async response => {
-        if (response.ok) return response.json();
-        if (response.status === 403 && isEmbedMode) {
+
+    const loadPublishedRecord = async () => {
+      let apiHitError = false;
+      try {
+        const response = await fetch(
+          `/api/publications/${encodeURIComponent(cleanKey)}${query}`,
+          { cache: 'no-store', signal: controller.signal }
+        );
+        if (response.ok) {
+          const record = await response.json();
+          if (active && record?.zine) {
+            setCloudResolved({
+              zine: record.zine,
+              publication: record.publication,
+              requestedKey: slugOrToken,
+            });
+            return;
+          }
+        } else if (response.status === 403 && isEmbedMode) {
           const body = await response.json().catch(() => null);
           if (active) {
             setEmbedBlockedNotice(
               body?.error || 'External embeds have been disabled or revoked for this edition.'
             );
+            setCloudResolved(null);
           }
-          return null;
+          return;
+        } else if (response.status >= 500) {
+          apiHitError = true;
         }
-        if (response.status === 404) return null;
-        throw new Error('Publication could not be confirmed');
-      })
-      .then(record => { if (active && record?.zine) setCloudResolved({ zine: record.zine, publication: record.publication, requestedKey: slugOrToken }); })
-      .catch(() => { if (active) setIsUnavailable(true); })
-      .finally(() => { if (active) setIsCheckingCloud(false); });
-    // A stale local/cloud V1 copy must never bypass withdrawal of a hosted projection.
-    return () => { active = false; controller.abort(); };
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+        apiHitError = true;
+      }
+
+      // Direct Firestore /shared_publications/{routeKey} fallback:
+      // Guarantees unlisted /s/{token} and public /z/{slug} links remain accessible
+      // across server cold starts, preview restarts, and outside devices.
+      try {
+        const cloudRecord = await fetchSharedPublicationFromCloud(cleanKey, {
+          embed: isEmbedMode,
+        });
+        if (!active) return;
+        if (cloudRecord?.zine) {
+          setCloudResolved({
+            zine: cloudRecord.zine,
+            publication: cloudRecord.publication as unknown as ZinePublication,
+            requestedKey: slugOrToken,
+          });
+          return;
+        }
+        // Neither API nor Firestore found an active published record -> clear any stale view
+        setCloudResolved(null);
+        if (apiHitError) {
+          setIsUnavailable(true);
+        }
+      } catch (err: any) {
+        if (!active) return;
+        if (err?.code === 'EMBEDS_DISABLED' || err?.status === 403) {
+          setEmbedBlockedNotice(
+            err.message || 'External embeds have been disabled or revoked for this edition.'
+          );
+          setCloudResolved(null);
+        } else {
+          setIsUnavailable(true);
+        }
+      }
+    };
+
+    void loadPublishedRecord().finally(() => {
+      if (active) setIsCheckingCloud(false);
+    });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slugOrToken, isEmbedMode, resolvedSyncRevision]);
 
   useEffect(() => {
-    const refresh = () => { setCloudResolved(null); setResolvedSyncRevision(value => value + 1); };
-    const visible = () => { if (document.visibilityState === 'visible') refresh(); };
+    const refresh = () => {
+      setResolvedSyncRevision((value) => value + 1);
+    };
+    const visible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', visible);
-    return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', visible); };
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', visible);
+    };
   }, []);
 
   const rawResolved = cloudResolved?.requestedKey === slugOrToken ? cloudResolved : null;
@@ -1630,7 +1704,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 />
                 <div className="px-4 py-2.5 rounded-[12px] border border-[#D8D3CA] bg-[#F4F0E8] font-mono text-[11px] flex flex-wrap items-center justify-between gap-2 text-[#524E48]">
                   <span>
-                    Published via Mimi Editorial Press · Canonical Route: https://www.mimi.you/z/{manifest.slug}
+                    Published via Mimi Editorial Press · Route: {typeof window !== 'undefined' ? window.location.origin : 'https://www.mimi.you'}{publication?.visibility === 'unlisted' ? `/s/${slugOrToken}` : `/z/${manifest.slug}`}
                   </span>
                   <span>
                     Touchpoint Key: {semioticTouchpoints.inquiry.noveltyKey || 'ver_01'}

@@ -15,8 +15,14 @@ import {
   recordLedgerAction,
   saveZinePublication,
   getZinePublication,
+  saveZineLocally,
   buildZineSlug,
 } from '../services/localArchive';
+import {
+  fetchSharedPublicationFromCloud,
+  getStoredStableShareToken,
+  isValidShareToken,
+} from '../services/sharedPublicationStore';
 import { PressProofLightbox } from './PressProofLightbox';
 import { PlateNavigator } from './PlateNavigator';
 import { DevicePreviewToggle } from './DevicePreviewToggle';
@@ -90,14 +96,52 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
   const [publishError, setPublishError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     const pub = getZinePublication(zine.id);
+    const storedToken = isValidShareToken(pub?.shareToken)
+      ? pub?.shareToken
+      : getStoredStableShareToken(zine.id);
     const updatedManifest = buildEditionManifestFromZine(
       zine,
       pub?.visibility || manifest.visibility || zine.visibility || 'unlisted'
     );
+    if (storedToken) {
+      updatedManifest.shareToken = storedToken;
+    }
+    if (pub?.slug) {
+      updatedManifest.slug = pub.slug;
+    }
     setManifest(updatedManifest);
     saveEditionManifest(updatedManifest);
-    setIsPersistedPublication(false); // local publication metadata is not a fresh server acknowledgement
+    setIsPersistedPublication(false);
+
+    // Check live Firestore /shared_publications status so previously published links show as active right away
+    const probeKey =
+      updatedManifest.visibility === 'public'
+        ? updatedManifest.slug
+        : updatedManifest.visibility === 'unlisted'
+        ? storedToken || ''
+        : '';
+    if (probeKey) {
+      void fetchSharedPublicationFromCloud(probeKey)
+        .then((record) => {
+          if (!active || !record?.publication) return;
+          setIsPersistedPublication(true);
+          setManifest((prev) => ({
+            ...prev,
+            slug: record.publication.slug || prev.slug,
+            visibility: record.publication.visibility,
+            allowComments: record.publication.allowComments,
+            allowDownload: record.publication.allowDownloadPdf,
+            allowEmbed: record.publication.allowEmbed,
+          }));
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      active = false;
+    };
   }, [zine]);
 
   if (!isOpen) return null;
@@ -124,11 +168,24 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
     const opRecord = checkpointSpec ? recordAuthorizedOperation({ spec: checkpointSpec, subjectLabel: `${zine.title} (${visibility})` }) : null;
     try {
       const effectiveAllowEmbed = visibility === 'private' ? false : (options?.allowEmbed ?? true);
-      const result = await publishConfirmedEdition(zine, visibility, { ...options, allowEmbed: effectiveAllowEmbed });
+      const currentPub = getZinePublication(zine.id);
+      const existingToken = isValidShareToken(manifest.shareToken)
+        ? manifest.shareToken
+        : isValidShareToken(currentPub?.shareToken)
+        ? currentPub?.shareToken
+        : getStoredStableShareToken(zine.id);
+
+      const result = await publishConfirmedEdition(zine, visibility, {
+        ...options,
+        allowEmbed: effectiveAllowEmbed,
+        existingShareToken: existingToken,
+        existingSlug: currentPub?.slug || manifest.slug || zine.slug,
+      });
       const publication = result.publication;
       const slug = publication.slug;
-      const shareToken = publication.shareToken || '';
+      const shareToken = publication.shareToken || existingToken || '';
       const livePath = publication.livePath;
+      const unlistedPath = publication.unlistedPath || (shareToken ? `/s/${shareToken}` : null);
       const updated: PublicationEditionManifest = {
         ...manifest,
         visibility,
@@ -143,6 +200,15 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
       saveEditionManifest(updated);
       // Remote commit is confirmed before any local publication state claims success.
       setIsPersistedPublication(visibility !== 'private');
+      saveZineLocally(
+        {
+          ...zine,
+          slug,
+          visibility,
+          isPublic: visibility === 'public',
+        },
+        zine.userId
+      );
       saveZinePublication({
         id: publication.id,
         zineId: zine.id,
@@ -151,21 +217,36 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
         visibility,
         shareToken,
         canonicalUrl: `${window.location.origin}/z/${slug}`,
-        unlistedShareUrl: livePath ? `${window.location.origin}${livePath}` : '',
+        unlistedShareUrl: unlistedPath ? `${window.location.origin}${unlistedPath}` : '',
         publishedAt: publication.publishedAt,
         allowComments: options?.allowComments ?? true,
         allowDownload: options?.allowDownload ?? true,
         allowEmbed: effectiveAllowEmbed,
       });
       recordEditionRegisterEntry(zine.userId, buildEditionRegisterEntry(zine, updated, visibility !== 'private'));
-      recordLedgerAction(zine.id, 'edition_published',
-        visibility === 'private' ? 'Server confirmed hosted publication revocation.' : `Server confirmed edition at ${livePath}`, visibility, 'link');
+      recordLedgerAction(
+        zine.id,
+        'edition_published',
+        visibility === 'private'
+          ? 'Cloud confirmed hosted publication revocation.'
+          : visibility === 'public'
+          ? `Live on Proscenium at ${livePath} (unlisted link also active)`
+          : `Unlisted link active at ${livePath}`,
+        visibility,
+        'link'
+      );
       setLedger(getPublicationLedger(zine.id));
-      if (opRecord) reconcileOperationResult(opRecord.id, { status: 'completed', actualResultSummary: 'Server confirmed publication control update.' });
-      setPublishStatusNote(visibility === 'private' ? 'Hosted access revoked. Previously downloaded copies cannot be recalled.' : 'Publication confirmed by the server.');
+      if (opRecord) reconcileOperationResult(opRecord.id, { status: 'completed', actualResultSummary: 'Cloud confirmed publication control update.' });
+      setPublishStatusNote(
+        visibility === 'private'
+          ? 'Hosted access revoked. Previously downloaded copies cannot be recalled.'
+          : visibility === 'public'
+          ? 'Live on Proscenium & ready to share. Your unlisted link remains accessible too.'
+          : 'Unlisted share link is live across all devices & outside browsers.'
+      );
       if (afterActions?.copyAfter && livePath) {
         try { await navigator.clipboard.writeText(`${window.location.origin}${livePath}`); }
-        catch { setPublishStatusNote('Publication confirmed. Clipboard unavailable; copy the server-issued route.'); }
+        catch { setPublishStatusNote('Publication confirmed. Clipboard unavailable; copy the live route above.'); }
       }
       if (afterActions?.openReaderAfter && livePath) navigateToReaderRoute(livePath);
     } catch (error) {
