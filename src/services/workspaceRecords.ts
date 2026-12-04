@@ -31,7 +31,12 @@ recordBroadcast?.addEventListener('message', event => {
   if (event.data && typeof event.data.uid === 'string') window.dispatchEvent(new CustomEvent('mimi:record-save-status', { detail: event.data }));
 });
 
-export const workspaceRecords = new DurableRecordRepository(recordLocalStore, recordCloudStore, status => {
+export const workspaceRecords = new DurableRecordRepository(
+  // Adapters are invoked after module initialization. The archive/Firebase graph imports
+  // this composition root from both directions; never read adapter constants eagerly.
+  { list: (uid, family) => recordLocalStore.list(uid, family), update: (uid, family, id, change) => recordLocalStore.update(uid, family, id, change) },
+  { available: uid => recordCloudStore.available(uid), list: (uid, family) => recordCloudStore.list(uid, family), save: record => recordCloudStore.save(record) },
+  status => {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent<RecordSaveStatus>('mimi:record-save-status', { detail: status }));
   recordBroadcast?.postMessage(status);
 }, preserveRecordMedia);
@@ -54,6 +59,8 @@ export const workspaceFamilies: RecordFamily[] = [
   'campaigns',
   'brandDoctrines',
   'loomAudiences',
+  'loomIntelligence',
+  'loomCompositions',
 ];
 export async function retryWorkspaceSync(uid: string) {
   await Promise.all(workspaceFamilies.map(family => workspaceRecords.retry(uid, family)));
