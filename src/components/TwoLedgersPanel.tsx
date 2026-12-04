@@ -10,6 +10,8 @@ import type { AuthorizedOperationRecord } from '../utils/editorialCheckpoint';
 import {
   compileEditionContextColophon,
   compileTwoLedgersSnapshot,
+  extractAuthorCuratedReferences,
+  setZineReferenceDisclosure,
   toInquiryObject,
 } from '../utils/intellectualLineage';
 import { projectPublicAperture } from '../utils/publicAperture';
@@ -24,6 +26,7 @@ interface TwoLedgersPanelProps {
   operationReceipts: AuthorizedOperationRecord[];
   publicationLedger?: PublicationLedgerRecord[];
   onRevisitInquiryInStudio?: (inquiry: ValidatedInquiryRecord) => void;
+  onUpdateZine?: (updatedZine: ZineMetadata) => void;
 }
 
 export const TwoLedgersPanel: React.FC<TwoLedgersPanelProps> = ({
@@ -34,6 +37,7 @@ export const TwoLedgersPanel: React.FC<TwoLedgersPanelProps> = ({
   operationReceipts,
   publicationLedger = [],
   onRevisitInquiryInStudio,
+  onUpdateZine,
 }) => {
   const [selectedInquiryId, setSelectedInquiryId] = useState<string | null>(null);
   const [selectedEditionId, setSelectedEditionId] = useState<string | null>(
@@ -91,25 +95,35 @@ export const TwoLedgersPanel: React.FC<TwoLedgersPanelProps> = ({
 
   const inspectedZine = selectedEditionId ? zineMap.get(selectedEditionId) || zines[0] : zines[0];
 
-  const inspectedColophon = useMemo(() => {
+  const inspectedLinkedInquiry = useMemo(() => {
     if (!inspectedZine) return null;
-    const linkedInq =
+    return (
       (inspectedZine.validatedInquiryId
         ? inquiryMap.get(inspectedZine.validatedInquiryId)
         : undefined) ||
       inquiries.find((inq) => inq.linkedZineIds.includes(inspectedZine.id)) ||
-      null;
+      null
+    );
+  }, [inspectedZine, inquiryMap, inquiries]);
+
+  const inspectedColophon = useMemo(() => {
+    if (!inspectedZine) return null;
     const aperture = projectPublicAperture(inspectedZine, {
       visibility: inspectedZine.visibility || (inspectedZine.isPublic ? 'public' : 'private'),
     });
     return compileEditionContextColophon({
       zine: inspectedZine,
-      linkedInquiry: linkedInq,
+      linkedInquiry: inspectedLinkedInquiry,
       apertureReport: aperture.apertureReport,
       operationReceipts,
       visibility: inspectedZine.visibility || (inspectedZine.isPublic ? 'public' : 'private'),
     });
-  }, [inspectedZine, inquiryMap, inquiries, operationReceipts]);
+  }, [inspectedZine, inspectedLinkedInquiry, operationReceipts]);
+
+  const inspectedAuthorReferences = useMemo(() => {
+    if (!inspectedZine) return [];
+    return extractAuthorCuratedReferences(inspectedZine, inspectedLinkedInquiry);
+  }, [inspectedZine, inspectedLinkedInquiry]);
 
   return (
     <div data-testid="continuum-two-ledgers" className="space-y-5">
@@ -330,13 +344,26 @@ export const TwoLedgersPanel: React.FC<TwoLedgersPanelProps> = ({
       </section>
 
       {/* Live Edition Context Colophon Preview */}
-      {inspectedColophon && (
+      {inspectedColophon && inspectedZine && (
         <div className="pt-2 space-y-2">
           <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500">
             <BookOpen size={11} className="text-[#0D7A53]" aria-hidden="true" />
             <span>Edition Context Colophon Preview</span>
           </div>
-          <ContextColophonCard colophon={inspectedColophon} mode="author" compact />
+          <ContextColophonCard
+            colophon={inspectedColophon}
+            mode="author"
+            compact
+            authorReferences={inspectedAuthorReferences}
+            onToggleReferenceDisclosure={
+              onUpdateZine
+                ? (ref, nextInclude) => {
+                    const updated = setZineReferenceDisclosure(inspectedZine, ref, nextInclude);
+                    onUpdateZine(updated);
+                  }
+                : undefined
+            }
+          />
         </div>
       )}
     </div>

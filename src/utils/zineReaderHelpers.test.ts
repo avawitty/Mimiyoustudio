@@ -134,18 +134,19 @@ test('buildArchivalPrintPagesPlan produces 14-15 pages for a 4-plate full issue 
   } as unknown as PublicationEditionManifest;
 
   const planWithoutCelestial = buildArchivalPrintPagesPlan(manifest, zineNoCelestial);
-  // 1 Cover + 1 Oracular + 8 Paired Visual/Commentary + 1 Semiotic + 1 Triplicate/Spec + 1 Raw Debris + 1 Provocation = 14
-  assert.equal(planWithoutCelestial.length, 14);
+  // 1 Cover + 1 Oracular + 8 Paired Visual/Commentary + 1 Semiotic + 1 Triplicate/Spec + 1 Raw Debris + 1 Provocation + 1 Context Colophon = 15
+  assert.equal(planWithoutCelestial.length, 15);
   assert.equal(
     planWithoutCelestial.some((p) => p.kind === 'celestial_biosemiotic'),
     false
   );
   assert.equal(planWithoutCelestial[0].kind, 'cover_manifest');
   assert.equal(planWithoutCelestial[1].kind, 'oracular_mirror');
-  assert.equal(planWithoutCelestial[planWithoutCelestial.length - 2].kind, 'raw_debris');
-  assert.equal(planWithoutCelestial[planWithoutCelestial.length - 1].kind, 'provocation');
+  assert.equal(planWithoutCelestial[planWithoutCelestial.length - 3].kind, 'raw_debris');
+  assert.equal(planWithoutCelestial[planWithoutCelestial.length - 2].kind, 'provocation');
+  assert.equal(planWithoutCelestial[planWithoutCelestial.length - 1].kind, 'context_colophon');
 
-  // With authorized Celestial Calibration -> 15 pages
+  // With authorized Celestial Calibration -> 16 pages
   const zineWithCelestial: ZineMetadata = {
     ...zineNoCelestial,
     content: {
@@ -160,8 +161,9 @@ test('buildArchivalPrintPagesPlan produces 14-15 pages for a 4-plate full issue 
     },
   };
   const planWithCelestial = buildArchivalPrintPagesPlan(manifest, zineWithCelestial);
-  assert.equal(planWithCelestial.length, 15);
+  assert.equal(planWithCelestial.length, 16);
   assert.equal(planWithCelestial[2].kind, 'celestial_biosemiotic');
+  assert.equal(planWithCelestial[planWithCelestial.length - 1].kind, 'context_colophon');
 });
 
 test('formatArchivalPageFooter outputs the single-line 8pt monospace archival footer format', () => {

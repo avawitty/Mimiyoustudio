@@ -31,6 +31,10 @@ import {
   sanitizeEditorialCopy,
   shouldRenderCelestialModule,
 } from './zineReaderHelpers';
+import {
+  compileEditionContextColophon,
+  stripPrivateColophonForPublicAperture,
+} from './intellectualLineage';
 
 export const PDF_MAGIC_BYTES = [0x25, 0x50, 0x44, 0x46, 0x2d] as const; // "%PDF-"
 export const PDF_WATERMARK_TEXT = 'Mimi::you' as const;
@@ -1281,6 +1285,232 @@ function renderProvocationCanvas(params: {
   return canvas;
 }
 
+function renderContextColophonCanvas(params: {
+  manifest: PublicationEditionManifest;
+  zine?: ZineMetadata | null;
+  footerMeta: ArchivalFooterMeta;
+  pageNumber: number;
+  totalPages: number;
+  paperSize: PdfPaperSize;
+  orientation: PdfOrientation;
+}): HTMLCanvasElement | null {
+  const sheet = createArchivalSheetCanvas(params.paperSize, params.orientation);
+  if (!sheet) return null;
+  const { canvas, ctx, width, height, pad, innerW, isLandscape } = sheet;
+
+  // Warm archival paper tone for the closing Public Context Colophon
+  ctx.fillStyle = '#FAF8F5';
+  ctx.fillRect(0, 0, width, height);
+
+  const safeContent = params.zine?.content
+    ? sanitizeZineProvenanceAndCitations(params.zine.content)
+    : undefined;
+  const fallbackZine: ZineMetadata =
+    params.zine ||
+    ({
+      id: params.manifest.editionId || 'edition_001',
+      title: params.manifest.title || 'Untitled Monograph',
+      slug: params.manifest.slug,
+      revisionNumber: 1,
+      visibility: 'public',
+      isPublic: true,
+      content: {
+        title: params.manifest.title || 'Untitled Monograph',
+        pages: [],
+        referenceLedger: safeContent?.referenceLedger || [],
+      },
+    } as unknown as ZineMetadata);
+
+  const publicColophon = params.manifest.contextColophon
+    ? stripPrivateColophonForPublicAperture(params.manifest.contextColophon)
+    : stripPrivateColophonForPublicAperture(
+        compileEditionContextColophon({
+          zine: fallbackZine,
+          visibility: fallbackZine.visibility || 'public',
+        })
+      );
+  const pub = publicColophon.publicLayer;
+
+  drawArchivalHeaderAndFooter({
+    ctx,
+    width,
+    height,
+    pad,
+    innerW,
+    leftTop: 'EDITION / COLOPHON',
+    rightTop: `PAGE ${String(params.pageNumber).padStart(2, '0')}`,
+    footerMeta: params.footerMeta,
+    pageNumber: params.pageNumber,
+    totalPages: params.totalPages,
+  });
+
+  let cursorY = pad + 78;
+
+  // Title & Edition Masthead
+  ctx.fillStyle = '#0D7A53';
+  ctx.font = '600 16px "JetBrains Mono", monospace';
+  ctx.fillText('PUBLIC APERTURE CONTEXT COLOPHON', pad, cursorY);
+  cursorY += 44;
+
+  const titleStr = toEditorialTitleCase(
+    sanitizeEditorialCopy(pub.editionTitle || params.manifest.title || 'Untitled Monograph')
+  );
+  const titleLines = wrapEditorialLines(titleStr, isLandscape ? 54 : 36, 2);
+  ctx.fillStyle = '#141413';
+  ctx.font = 'italic 400 44px "Cormorant Garamond", Georgia, serif';
+  for (const line of titleLines) {
+    ctx.fillText(line, pad, cursorY);
+    cursorY += 50;
+  }
+
+  ctx.fillStyle = '#6E6A63';
+  ctx.font = '500 15px "JetBrains Mono", monospace';
+  const metaLine = [pub.editionLabel, pub.editionLineage, pub.publicationIdentity]
+    .filter(Boolean)
+    .join('  ·  ')
+    .toUpperCase();
+  ctx.fillText(metaLine.slice(0, isLandscape ? 96 : 74), pad, cursorY);
+  cursorY += 22;
+
+  ctx.strokeStyle = '#D8D3CA';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(pad, cursorY);
+  ctx.lineTo(width - pad, cursorY);
+  ctx.stroke();
+  cursorY += 32;
+
+  // Public-Facing Account Box
+  const accountLines = wrapEditorialLines(pub.publicAccount, isLandscape ? 88 : 64, 4);
+  const accountBoxH = 56 + accountLines.length * 32 + (pub.disclosedInquiryTitle ? 36 : 0);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(pad, cursorY, innerW, accountBoxH);
+  ctx.strokeStyle = '#E5E0D8';
+  ctx.lineWidth = 1.25;
+  ctx.strokeRect(pad, cursorY, innerW, accountBoxH);
+  ctx.fillStyle = '#0D7A53';
+  ctx.fillRect(pad, cursorY, 4, accountBoxH);
+
+  let ay = cursorY + 30;
+  ctx.fillStyle = '#0D7A53';
+  ctx.font = '600 14px "JetBrains Mono", monospace';
+  ctx.fillText('PUBLIC-FACING ACCOUNT', pad + 24, ay);
+  ay += 32;
+
+  ctx.fillStyle = '#1F1E1C';
+  ctx.font = '400 24px "Cormorant Garamond", Georgia, serif';
+  for (const line of accountLines) {
+    ctx.fillText(line, pad + 24, ay);
+    ay += 31;
+  }
+  if (pub.disclosedInquiryTitle) {
+    ay += 8;
+    ctx.fillStyle = '#524E48';
+    ctx.font = '500 14px "JetBrains Mono", monospace';
+    ctx.fillText(
+      `VALIDATED INQUIRY // ${pub.disclosedInquiryTitle.toUpperCase()}`.slice(0, 74),
+      pad + 24,
+      ay
+    );
+  }
+  cursorY += accountBoxH + 28;
+
+  // 6-Row Production Provenance Table
+  const rows = pub.productionRows || [];
+  const rowH = isLandscape ? 42 : 52;
+  const tableBoxH = 74 + rows.length * rowH;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(pad, cursorY, innerW, tableBoxH);
+  ctx.strokeStyle = '#E5E0D8';
+  ctx.lineWidth = 1.25;
+  ctx.strokeRect(pad, cursorY, innerW, tableBoxH);
+
+  let ty = cursorY + 30;
+  ctx.fillStyle = '#0D7A53';
+  ctx.font = '600 14px "JetBrains Mono", monospace';
+  ctx.fillText('PRODUCTION PROVENANCE', pad + 24, ty);
+  ty += 28;
+
+  const colRecordW = 190;
+  ctx.fillStyle = '#78746D';
+  ctx.font = '600 13px "JetBrains Mono", monospace';
+  ctx.fillText('RECORD', pad + 24, ty);
+  ctx.fillText('CONTRIBUTION', pad + 24 + colRecordW, ty);
+  ty += 12;
+
+  ctx.strokeStyle = '#E5E0D8';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad + 24, ty);
+  ctx.lineTo(width - pad - 24, ty);
+  ctx.stroke();
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const rowMidY = ty + rowH * 0.64;
+    ctx.fillStyle = '#0D7A53';
+    ctx.font = '600 15px "JetBrains Mono", monospace';
+    ctx.fillText(row.record.toUpperCase(), pad + 24, rowMidY);
+
+    ctx.fillStyle = '#262523';
+    ctx.font = '400 22px "Cormorant Garamond", Georgia, serif';
+    const maxChars = isLandscape ? 68 : 48;
+    const contrib =
+      row.contribution.length > maxChars
+        ? `${row.contribution.slice(0, maxChars - 1)}…`
+        : row.contribution;
+    ctx.fillText(contrib, pad + 24 + colRecordW, rowMidY);
+
+    ty += rowH;
+    if (i < rows.length - 1) {
+      ctx.strokeStyle = '#F0ECE5';
+      ctx.beginPath();
+      ctx.moveTo(pad + 24, ty);
+      ctx.lineTo(width - pad - 24, ty);
+      ctx.stroke();
+    }
+  }
+  cursorY += tableBoxH + 28;
+
+  // Approved References List (if space permits)
+  const approvedRefs = (pub.approvedReferences || []).slice(0, isLandscape ? 3 : 6);
+  if (approvedRefs.length > 0 && cursorY < height - pad - 130) {
+    ctx.fillStyle = '#0D7A53';
+    ctx.font = '600 14px "JetBrains Mono", monospace';
+    ctx.fillText(`APPROVED ARCHIVAL REFERENCES (${approvedRefs.length})`, pad, cursorY);
+    cursorY += 28;
+
+    for (let i = 0; i < approvedRefs.length; i++) {
+      if (cursorY > height - pad - 96) break;
+      const ref = approvedRefs[i];
+      ctx.fillStyle = '#0D7A53';
+      ctx.font = '600 14px "JetBrains Mono", monospace';
+      ctx.fillText(String(i + 1).padStart(2, '0'), pad, cursorY);
+
+      ctx.fillStyle = '#141413';
+      ctx.font = 'italic 400 21px "Cormorant Garamond", Georgia, serif';
+      const refLabel = `${ref.title}${ref.attribution ? ` — ${ref.attribution}` : ''}`;
+      ctx.fillText(refLabel.slice(0, isLandscape ? 82 : 60), pad + 38, cursorY);
+      cursorY += 30;
+    }
+  }
+
+  // Subtle Public Aperture Seal above archival footer
+  const sealY = height - pad - 54;
+  ctx.strokeStyle = '#E5E0D8';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad, sealY - 22);
+  ctx.lineTo(width - pad, sealY - 22);
+  ctx.stroke();
+
+  ctx.fillStyle = '#6E6A63';
+  ctx.font = '500 13px "JetBrains Mono", monospace';
+  ctx.fillText('PUBLIC APERTURE VERIFIED · PRIVATE WORKSPACE NOTES WITHHELD', pad, sealY);
+
+  return canvas;
+}
+
 /**
  * Renders the complete current Zine into a clean, print-ready multi-page archival PDF Blob + File
  * (12–16 pages per full issue) along with per-page visual preview blobs for the PdfExportSheet.
@@ -1514,6 +1744,16 @@ export async function buildZinePrintReadyPdf(params: {
       });
     } else if (spec.kind === 'provocation') {
       canvas = renderProvocationCanvas({
+        manifest: params.manifest,
+        zine: params.zine,
+        footerMeta,
+        pageNumber: spec.pageNumber,
+        totalPages,
+        paperSize,
+        orientation,
+      });
+    } else if (spec.kind === 'context_colophon') {
+      canvas = renderContextColophonCanvas({
         manifest: params.manifest,
         zine: params.zine,
         footerMeta,

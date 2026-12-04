@@ -29,7 +29,12 @@ import {
   Trash2,
   Globe,
   RotateCcw,
+  Smartphone,
 } from 'lucide-react';
+import {
+  buildWardrobeSocialShareSpec,
+  openSocialShareCard9x16,
+} from '../utils/socialShareCard9x16';
 import {
   WardrobeItem,
   WardrobeCategory,
@@ -1476,18 +1481,36 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                         </button>
                       </div>
                     ) : (
-                      <button
-                        type="button"
-                        aria-label={`Delete ${item.title}`}
-                        title="Remove garment from Wardrobe"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setConfirmDeleteId(item.id);
-                        }}
-                        className="p-1 text-nous-subtle/60 hover:text-red-700 dark:hover:text-red-400 transition-colors cursor-pointer shrink-0 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+                      <div
+                        className="flex items-center gap-0.5 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <Trash2 size={12} />
-                      </button>
+                        <button
+                          type="button"
+                          data-testid={`wardrobe-card-9x16-${item.id}`}
+                          aria-label={`Share ${item.title} as 9:16 Story Card`}
+                          title="Generate 9:16 Social Share Card"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openSocialShareCard9x16(buildWardrobeSocialShareSpec(item));
+                          }}
+                          className="p-1 text-nous-subtle/70 hover:text-[#0D7A53] dark:hover:text-emerald-400 transition-colors cursor-pointer shrink-0 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+                        >
+                          <Smartphone size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${item.title}`}
+                          title="Remove garment from Wardrobe"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDeleteId(item.id);
+                          }}
+                          className="p-1 text-nous-subtle/60 hover:text-red-700 dark:hover:text-red-400 transition-colors cursor-pointer shrink-0 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1556,6 +1579,17 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
               >
                 <Globe size={12} />
                 <span>Push to Proscenium</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="wardrobe-folio-9x16-btn"
+                onClick={() => openSocialShareCard9x16(buildWardrobeSocialShareSpec(activeDossierItem))}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#109E6C]/40 bg-[#FAF8F5] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
+                title="Generate 9:16 Social Share Card for this Wardrobe specimen"
+              >
+                <Smartphone size={12} />
+                <span>9:16 Card</span>
               </button>
 
               <button

@@ -27,6 +27,11 @@ import {
   loadCorsSafeImage,
   resolveExportDimensions,
 } from './pngExportEngine';
+import {
+  compileEditionContextColophon,
+  stripPrivateColophonForPublicAperture,
+} from './intellectualLineage';
+import { buildEditionShareProvenanceLine } from './editorialShareCard';
 
 export type EmbedAspectPreset = '4:3' | '9:16' | '3:4';
 export type EmbedThemeMode = 'light' | 'dark';
@@ -233,7 +238,44 @@ export function buildA4ArchivalMonographHtml(
   const screenwrite = safeContent?.screenwritePlate;
   const conclusionPlate = safeContent?.conclusionPlate;
   const structuralConclusion = sanitizeEditorialCopy(safeContent?.structuralConclusion || '');
-  const referenceLedger = safeContent?.referenceLedger || [];
+  const referenceLedger = (safeContent?.referenceLedger || []).filter(
+    (ref: any) =>
+      ref &&
+      ref.approvedForPublic !== false &&
+      ref.isPrivate !== true &&
+      ref.visibility !== 'private'
+  );
+  const resolvedPublicColophon = (() => {
+    if (manifest.contextColophon) {
+      return stripPrivateColophonForPublicAperture(manifest.contextColophon);
+    }
+    const fallbackZine: ZineMetadata =
+      zine ||
+      ({
+        id: manifest.editionId || 'edition_001',
+        title: manifest.title || 'Untitled Monograph',
+        slug: manifest.slug,
+        revisionNumber: 1,
+        visibility: 'public',
+        isPublic: true,
+        content: {
+          title: manifest.title || 'Untitled Monograph',
+          pages: selectedPlates.map((p) => ({
+            headline: p.headline,
+            subhead: p.subhead,
+            bodyCopy: p.bodyCopy,
+            originalMediaUrl: p.imageUrl,
+          })),
+          referenceLedger: referenceLedger as any,
+        },
+      } as unknown as ZineMetadata);
+    return stripPrivateColophonForPublicAperture(
+      compileEditionContextColophon({
+        zine: fallbackZine,
+        visibility: fallbackZine.visibility || 'public',
+      })
+    );
+  })();
   const provocation = sanitizeEditorialCopy(
     safeContent?.provocation ||
       conclusionPlate?.finalEditorialObservation ||
@@ -852,8 +894,8 @@ export function buildA4ArchivalMonographHtml(
     </section>`;
         }
 
-        // Final Page: MIMI'S PROVOCATION centered
-        return `
+        if (spec.kind === 'provocation') {
+          return `
     <section class="a4-sheet a4-provocation-sheet" data-page-kind="provocation">
       <div class="a4-provocation-center">
         <div class="a4-kicker-emerald" style="justify-content: center;">&#10022; MIMI&rsquo;S PROVOCATION</div>
@@ -872,6 +914,98 @@ export function buildA4ArchivalMonographHtml(
             includeProtectedImprint ? ' &middot; PROTECTED ARCHIVAL IMPRINT' : ''
           }
         </div>
+      </div>
+
+      ${renderArchivalFooter(spec.pageNumber, totalLogicalPages)}
+    </section>`;
+        }
+
+        // Final Page: Public Context Colophon (Public Aperture Safe)
+        const pub = resolvedPublicColophon.publicLayer;
+        const pubRefs = (pub.approvedReferences || []).slice(0, 8);
+        return `
+    <section class="a4-sheet a4-colophon-sheet" data-page-kind="context_colophon">
+      <header class="a4-static-header a4-colophon-header">
+        <div class="a4-kicker-emerald">EDITION / COLOPHON &middot; PUBLIC APERTURE PROVENANCE</div>
+        <h2 class="a4-colophon-title">${escapeExportHtml(
+          toEditorialTitleCase(sanitizeEditorialCopy(pub.editionTitle || manifest.title || 'Untitled Monograph'))
+        )}</h2>
+        <div class="a4-colophon-meta-row">
+          <span>${escapeExportHtml(pub.editionLabel)}</span>
+          <span>&middot;</span>
+          <span>${escapeExportHtml(pub.editionLineage)}</span>
+          ${
+            pub.publicationIdentity
+              ? `<span>&middot;</span><span>${escapeExportHtml(pub.publicationIdentity)}</span>`
+              : ''
+          }
+        </div>
+      </header>
+
+      <div class="a4-colophon-account-card">
+        <div class="a4-colophon-subkicker">PUBLIC-FACING ACCOUNT</div>
+        <p class="a4-colophon-account-text">${escapeExportHtml(pub.publicAccount)}</p>
+        ${
+          pub.disclosedInquiryTitle
+            ? `<div class="a4-colophon-inquiry-line">VALIDATED INQUIRY // ${escapeExportHtml(
+                pub.disclosedInquiryTitle
+              )}</div>`
+            : ''
+        }
+      </div>
+
+      <div class="a4-colophon-table-wrap">
+        <div class="a4-colophon-subkicker">PRODUCTION PROVENANCE</div>
+        <table class="a4-colophon-table">
+          <thead>
+            <tr>
+              <th>RECORD</th>
+              <th>CONTRIBUTION</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${pub.productionRows
+              .map(
+                (row) => `
+            <tr>
+              <td class="a4-colophon-record-cell">${escapeExportHtml(row.record)}</td>
+              <td class="a4-colophon-contrib-cell">${escapeExportHtml(row.contribution)}</td>
+            </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+
+      ${
+        pubRefs.length > 0
+          ? `<div class="a4-colophon-refs">
+              <div class="a4-colophon-subkicker">APPROVED ARCHIVAL REFERENCES (${pubRefs.length})</div>
+              <ul class="a4-colophon-ref-list">
+                ${pubRefs
+                  .map(
+                    (ref, idx) => `
+                <li>
+                  <span class="a4-colophon-ref-idx">${String(idx + 1).padStart(2, '0')}</span>
+                  <span class="a4-colophon-ref-title">${escapeExportHtml(ref.title)}</span>
+                  ${
+                    ref.attribution
+                      ? `<span class="a4-colophon-ref-attr">&mdash; ${escapeExportHtml(
+                          ref.attribution
+                        )}</span>`
+                      : ''
+                  }
+                </li>`
+                  )
+                  .join('')}
+              </ul>
+            </div>`
+          : ''
+      }
+
+      <div class="a4-colophon-seal">
+        <span>PUBLIC APERTURE VERIFIED &middot; PRIVATE WORKSPACE NOTES WITHHELD</span>
+        <span>${provenanceCode}${includeProtectedImprint ? ' &middot; PROTECTED IMPRINT' : ''}</span>
       </div>
 
       ${renderArchivalFooter(spec.pageNumber, totalLogicalPages)}
@@ -1488,6 +1622,159 @@ export function buildA4ArchivalMonographHtml(
       text-transform: uppercase;
       color: #78746D;
     }
+    .a4-colophon-sheet {
+      background: #FAF8F5;
+    }
+    .a4-colophon-header {
+      border-bottom: 1px solid #D8D3CA;
+      padding-bottom: 16px;
+      margin-bottom: 6px;
+    }
+    .a4-colophon-title {
+      margin: 8px 0 10px 0;
+      font-style: italic;
+      font-weight: 400;
+      font-size: 32px;
+      line-height: 1.12;
+      color: #141413;
+    }
+    .a4-colophon-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #6E6A63;
+    }
+    .a4-colophon-subkicker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 8.5px;
+      font-weight: 600;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: #0D7A53;
+      margin-bottom: 10px;
+    }
+    .a4-colophon-account-card {
+      background: #FFFFFF;
+      border: 1px solid #E5E0D8;
+      border-left: 2px solid #0D7A53;
+      padding: 18px 22px;
+      break-inside: avoid;
+    }
+    .a4-colophon-account-text {
+      margin: 0;
+      font-size: 16.5px;
+      line-height: 1.62;
+      color: #1F1E1C;
+    }
+    .a4-colophon-inquiry-line {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #EFECE6;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #524E48;
+    }
+    .a4-colophon-table-wrap {
+      background: #FFFFFF;
+      border: 1px solid #E5E0D8;
+      padding: 18px 22px;
+      break-inside: avoid;
+    }
+    .a4-colophon-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .a4-colophon-table th {
+      text-align: left;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 8.5px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #78746D;
+      padding: 0 0 8px 0;
+      border-bottom: 1px solid #E5E0D8;
+    }
+    .a4-colophon-table td {
+      padding: 9px 0;
+      border-bottom: 1px solid #F0ECE5;
+      vertical-align: top;
+    }
+    .a4-colophon-table tr:last-child td {
+      border-bottom: none;
+      padding-bottom: 2px;
+    }
+    .a4-colophon-record-cell {
+      width: 120px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #0D7A53;
+      padding-right: 14px;
+    }
+    .a4-colophon-contrib-cell {
+      font-size: 14.5px;
+      line-height: 1.48;
+      color: #262523;
+    }
+    .a4-colophon-refs {
+      border-top: 1px solid #E5E0D8;
+      padding-top: 14px;
+      break-inside: avoid;
+    }
+    .a4-colophon-ref-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .a4-colophon-ref-list li {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: #262523;
+    }
+    .a4-colophon-ref-idx {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 8.5px;
+      color: #0D7A53;
+      flex-shrink: 0;
+    }
+    .a4-colophon-ref-title {
+      font-style: italic;
+      color: #141413;
+    }
+    .a4-colophon-ref-attr {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 8.5px;
+      color: #78746D;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .a4-colophon-seal {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid #E5E0D8;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 8px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #6E6A63;
+    }
     .a4-footer {
       margin-top: auto;
       padding-top: 12px;
@@ -1533,6 +1820,22 @@ export function buildVertical9x16DeckHtml(
   );
   const provenanceCode = escapeExportHtml(manifest.provenanceCode || 'NM-001');
   const handle = escapeExportHtml(zine?.userHandle || 'subject_01');
+  const predecessorCount = Array.from(
+    new Set(
+      [
+        ...(manifest.contextColophon?.publicLayer?.predecessorEditionIds || []),
+        ...(Array.isArray(zine?.relatedPublicationIds) ? zine.relatedPublicationIds : []),
+        ...(zine?.parentZineId ? [zine.parentZineId] : []),
+      ].filter(Boolean)
+    )
+  ).length;
+  const shareProvenance = buildEditionShareProvenanceLine({
+    revisionNumber: zine?.revisionNumber,
+    approvedReferencesCount: manifest.contextColophon?.publicLayer?.approvedReferences?.length ?? 0,
+    predecessorCount,
+    plateCount: allPlates.length,
+  });
+  const provenanceLineEsc = escapeExportHtml(shareProvenance.provenanceLine);
 
   const cardsHtml = selected
     .map((plate, i) => {
@@ -1570,6 +1873,7 @@ export function buildVertical9x16DeckHtml(
           <h2 class="story-headline">${headline}</h2>
           <p class="story-body">&ldquo;${body}&rdquo;</p>
         </div>
+        <div class="story-provenance">${provenanceLineEsc}</div>
         <footer class="story-foot">
           <span>@${handle}</span>
           <span>${provenanceCode}</span>
@@ -1620,7 +1924,18 @@ export function buildVertical9x16DeckHtml(
       color: #6E6A63;
     }
     .story-top { border-bottom: 1px solid #E5E0D8; padding-bottom: 10px; }
-    .story-foot { margin-top: auto; border-top: 1px solid #E5E0D8; padding-top: 10px; color: #0D7A53; font-weight: 600; }
+    .story-provenance {
+      margin-top: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 7.5px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #0D7A53;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .story-foot { border-top: 1px solid #E5E0D8; padding-top: 8px; color: #524E48; font-weight: 600; }
     .story-image-frame {
       width: 100%;
       height: 356px;

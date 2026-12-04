@@ -120,7 +120,7 @@ function isApprovedPublicDisclosureItem(item: any): boolean {
   if (item.approvedForPublic === true || vis === 'public') return true;
   // Standard bibliographic / documentary citations without private markers pass through
   if (typeof item.title === 'string' && item.title.trim().length > 0) {
-    if (item.url || item.source || item.author || item.attribution) {
+    if (item.url || item.uri || item.domain || item.source || item.author || item.attribution) {
       return true;
     }
   }
@@ -213,13 +213,13 @@ export function projectPublicAperture(
       continue;
     }
     if (isApprovedPublicDisclosureItem(entry)) {
+      const resolvedUrl = entry.url || entry.uri;
+      const resolvedAttr = entry.attribution || entry.author || entry.domain;
       const cleanEntry = {
         id: String(entry.id || `ref_${i + 1}`),
         title: String(entry.title || 'Reference').trim(),
-        ...(entry.url ? { url: String(entry.url) } : {}),
-        ...(entry.attribution || entry.author
-          ? { attribution: String(entry.attribution || entry.author) }
-          : {}),
+        ...(resolvedUrl ? { url: String(resolvedUrl), uri: String(resolvedUrl) } : {}),
+        ...(resolvedAttr ? { attribution: String(resolvedAttr) } : {}),
         ...(entry.category ? { category: String(entry.category) } : {}),
         visibility: 'public' as const,
       };
@@ -376,9 +376,18 @@ export function projectPublicAperture(
     });
 
   // External links explicitly authored for public audience
-  const publicExternalLinks = Array.isArray(zineAny.externalLinks)
-    ? zineAny.externalLinks
-        .filter((l: any) => l && typeof l.url === 'string' && !isExplicitlyPrivateItem(l))
+  const rawExternalLinks = Array.isArray(zineAny.externalLinks) ? zineAny.externalLinks : [];
+  const publicExternalLinks = rawExternalLinks.length > 0
+    ? rawExternalLinks
+        .filter((l: any) => {
+          if (!l || typeof l.url !== 'string') return false;
+          if (isExplicitlyPrivateItem(l)) {
+            withheldCount += 1;
+            redactedCategories.add('unapproved_references');
+            return false;
+          }
+          return true;
+        })
         .map((l: any) => ({ label: String(l.label || l.url), url: String(l.url) }))
     : undefined;
 

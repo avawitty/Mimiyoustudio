@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import type { EditionContextColophon } from '../types';
-import { ExternalLink, Lock, ShieldCheck } from 'lucide-react';
+import type { ColophonCuratedReference, EditionContextColophon } from '../types';
+import { ExternalLink, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 
 interface ContextColophonCardProps {
   colophon: EditionContextColophon;
@@ -8,6 +8,13 @@ interface ContextColophonCardProps {
   mode?: 'public' | 'author';
   compact?: boolean;
   onDownloadManifest?: () => void;
+  /** Author-only list of all edition references (public + private dossier) for inline disclosure curation. Ignored in 'public' mode. */
+  authorReferences?: ColophonCuratedReference[];
+  /** Author-only handler to include a reference in the public colophon or withhold it in the private dossier. Ignored in 'public' mode. */
+  onToggleReferenceDisclosure?: (
+    ref: ColophonCuratedReference,
+    includeInPublicColophon: boolean
+  ) => void;
 }
 
 export const ContextColophonCard: React.FC<ContextColophonCardProps> = ({
@@ -15,10 +22,17 @@ export const ContextColophonCard: React.FC<ContextColophonCardProps> = ({
   mode = 'public',
   compact = false,
   onDownloadManifest,
+  authorReferences,
+  onToggleReferenceDisclosure,
 }) => {
   const [showAuthorBoundary, setShowAuthorBoundary] = useState(false);
   const { publicLayer, privateLayer } = colophon;
   const canInspectPrivate = mode === 'author' && Boolean(privateLayer);
+  const canCurateReferences =
+    mode === 'author' &&
+    typeof onToggleReferenceDisclosure === 'function' &&
+    Array.isArray(authorReferences) &&
+    authorReferences.length > 0;
 
   return (
     <section
@@ -128,39 +142,135 @@ export const ContextColophonCard: React.FC<ContextColophonCardProps> = ({
         </div>
       </div>
 
-      {/* Approved Public Source Disclosures */}
-      {publicLayer.approvedReferences.length > 0 && (
-        <div className="space-y-2 pt-1">
-          <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
-            Approved References ({publicLayer.approvedReferences.length})
-          </span>
+      {/* Author-Only Per-Reference Disclosure Curator OR Public Approved Source Disclosures */}
+      {canCurateReferences && authorReferences ? (
+        <div
+          data-testid="colophon-reference-disclosure-list"
+          className="space-y-2.5 pt-1"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+              Reference Disclosure ({authorReferences.length})
+            </span>
+            <span
+              data-testid="colophon-reference-disclosure-summary"
+              className="font-mono text-[10px] tabular-nums text-nous-subtle"
+            >
+              {authorReferences.filter((r) => r.includedInPublicColophon).length} in public colophon ·{' '}
+              {authorReferences.filter((r) => !r.includedInPublicColophon).length} in private dossier
+            </span>
+          </div>
           <ul className="divide-y divide-nous-border/60 border-t border-b border-nous-border/60">
-            {publicLayer.approvedReferences.slice(0, 6).map((ref) => (
-              <li
-                key={ref.id}
-                className="py-2 flex items-center justify-between gap-3 text-xs font-sans"
-              >
-                <div className="min-w-0">
-                  <span className="text-nous-text font-medium">{ref.title}</span>
-                  {ref.attribution && (
-                    <span className="text-nous-subtle"> · {ref.attribution}</span>
-                  )}
-                </div>
-                {ref.url && (
-                  <a
-                    href={ref.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+            {authorReferences.map((ref) => {
+              const isPublic = ref.includedInPublicColophon;
+              return (
+                <li
+                  key={`${ref.bucket}_${ref.id}_${ref.index}`}
+                  data-testid={`colophon-ref-row-${ref.id}`}
+                  className="py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-xs font-sans"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <span
+                        className={
+                          isPublic
+                            ? 'text-nous-text font-medium'
+                            : 'text-nous-subtle font-normal'
+                        }
+                      >
+                        {ref.title}
+                      </span>
+                      {ref.url && (
+                        <a
+                          href={ref.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline inline-flex items-center gap-0.5 shrink-0"
+                        >
+                          <span>Source</span>
+                          <ExternalLink size={9} aria-hidden="true" />
+                        </a>
+                      )}
+                    </div>
+                    <div className="font-mono text-[10px] text-nous-subtle">
+                      <span>{ref.originLabel}</span>
+                      {ref.attribution && (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          <span>{ref.attribution}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isPublic}
+                    aria-label={
+                      isPublic
+                        ? `Keep ${ref.title} in private dossier`
+                        : `Include ${ref.title} in public colophon`
+                    }
+                    data-testid={`colophon-ref-toggle-${ref.id}`}
+                    onClick={() => onToggleReferenceDisclosure?.(ref, !isPublic)}
+                    className={`min-h-[32px] px-2.5 py-1 rounded-[8px] border font-mono text-[10px] tracking-[0.06em] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                      isPublic
+                        ? 'border-[#109E6C]/45 bg-[#E6F7F0] dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-medium'
+                        : 'border-nous-border bg-[#FAF8F5] dark:bg-zinc-900 text-nous-subtle hover:border-[#109E6C]/50 hover:text-nous-text'
+                    }`}
                   >
-                    <span>Source</span>
-                    <ExternalLink size={10} aria-hidden="true" />
-                  </a>
-                )}
-              </li>
-            ))}
+                    {isPublic ? (
+                      <>
+                        <Eye size={11} aria-hidden="true" />
+                        <span>Public Colophon</span>
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff size={11} aria-hidden="true" />
+                        <span>Private Dossier</span>
+                      </>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </div>
+      ) : (
+        publicLayer.approvedReferences.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+              Approved References ({publicLayer.approvedReferences.length})
+            </span>
+            <ul className="divide-y divide-nous-border/60 border-t border-b border-nous-border/60">
+              {publicLayer.approvedReferences.slice(0, 6).map((ref) => (
+                <li
+                  key={ref.id}
+                  className="py-2 flex items-center justify-between gap-3 text-xs font-sans"
+                >
+                  <div className="min-w-0">
+                    <span className="text-nous-text font-medium">{ref.title}</span>
+                    {ref.attribution && (
+                      <span className="text-nous-subtle"> · {ref.attribution}</span>
+                    )}
+                  </div>
+                  {ref.url && (
+                    <a
+                      href={ref.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+                    >
+                      <span>Source</span>
+                      <ExternalLink size={10} aria-hidden="true" />
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
       )}
 
       {/* Author-Only Workspace Provenance Boundary (Never rendered in Public Aperture mode) */}

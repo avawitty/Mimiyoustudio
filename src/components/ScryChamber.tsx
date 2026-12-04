@@ -105,10 +105,15 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Smartphone,
   Sparkles,
   Wand2,
   X,
 } from 'lucide-react';
+import {
+  buildScrySocialShareSpec,
+  openSocialShareCard9x16,
+} from '../utils/socialShareCard9x16';
 
 const SCRY_MODES: {
   id: ScryDiscoveryMode;
@@ -2428,6 +2433,24 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                           >
                             <Sparkles size={10} />
                             <span>{evidence.bindActionLabel}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            data-testid="scry-share-9x16-btn"
+                            onClick={() =>
+                              openSocialShareCard9x16(
+                                buildScrySocialShareSpec({
+                                  ...finding,
+                                  provenanceLabel: evidence.evidenceStatusLabel,
+                                })
+                              )
+                            }
+                            className="min-h-[40px] py-1 px-2.5 rounded-lg border border-[#109E6C]/45 bg-[#FAF8F5] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                            title="Generate 9:16 Social Share Card for this Scry specimen"
+                          >
+                            <Smartphone size={11} />
+                            <span>9:16 Card</span>
                           </button>
 
                           <button

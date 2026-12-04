@@ -43,9 +43,16 @@ import {
 import { ContextColophonCard } from './ContextColophonCard';
 import {
   compileEditionContextColophon,
+  extractAuthorCuratedReferences,
+  setZineReferenceDisclosure,
   stripPrivateColophonForPublicAperture,
 } from '../utils/intellectualLineage';
 import { getAuthorizedOperationRecords } from '../utils/editorialCheckpoint';
+import { saveZineLocally } from '../services/localArchive';
+import {
+  buildZineSocialShareSpec,
+  openSocialShareCard9x16,
+} from '../utils/socialShareCard9x16';
 
 interface LinkPublisherProps {
   manifest: PublicationEditionManifest;
@@ -82,7 +89,9 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
     manifest.allowDownload ?? true
   );
   const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
-  const [shareCardPreset, setShareCardPreset] = useState<'editorial_portrait' | 'editorial_landscape' | 'native'>('editorial_portrait');
+  const [shareCardPreset, setShareCardPreset] = useState<
+    'editorial_portrait' | 'editorial_story' | 'editorial_landscape' | 'native'
+  >('editorial_portrait');
 
   const canonicalSlug = manifest.slug || manifest.zineId || manifest.editionId || 'edition';
   const shareToken = manifest.shareToken || '';
@@ -309,10 +318,11 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
               <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle font-bold">
                 OPEN GRAPH SHARE CARD PREVIEW
               </span>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 {(
                   [
                     { id: 'editorial_portrait', label: 'Editorial 3:4' },
+                    { id: 'editorial_story', label: 'Story 9:16' },
                     { id: 'editorial_landscape', label: 'Wide OG' },
                     { id: 'native', label: 'Native Cover' },
                   ] as const
@@ -320,6 +330,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
                   <button
                     key={preset.id}
                     type="button"
+                    data-testid={`og-preset-${preset.id}`}
                     onClick={() => setShareCardPreset(preset.id)}
                     className={`px-2 py-1 rounded-md font-mono text-[9px] uppercase tracking-wider border transition-colors cursor-pointer ${
                       shareCardPreset === preset.id
@@ -336,7 +347,12 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
               const routeKey = visibility === 'public' ? canonicalSlug : shareToken;
               if (!routeKey) return null;
               const modeParam = shareCardPreset === 'native' ? 'native' : 'editorial';
-              const aspectParam = shareCardPreset === 'editorial_landscape' ? 'landscape' : 'portrait';
+              const aspectParam =
+                shareCardPreset === 'editorial_landscape'
+                  ? 'landscape'
+                  : shareCardPreset === 'editorial_story'
+                  ? 'story'
+                  : 'portrait';
               const previewSrc = `${runtimeOrigin}/api/publications/${encodeURIComponent(
                 routeKey
               )}/og-image?mode=${modeParam}&aspect=${aspectParam}`;
@@ -346,6 +362,8 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
                     className={`overflow-hidden rounded-lg border border-nous-border bg-[#FAF8F5] shrink-0 ${
                       shareCardPreset === 'editorial_landscape'
                         ? 'w-full sm:w-56 aspect-[1200/630]'
+                        : shareCardPreset === 'editorial_story'
+                        ? 'w-24 aspect-[9/16]'
                         : 'w-32 aspect-[3/4]'
                     }`}
                   >
@@ -355,13 +373,32 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
                       className="w-full h-full object-contain"
                     />
                   </div>
-                  <div className="min-w-0 space-y-1">
+                  <div className="min-w-0 space-y-2">
                     <div className="font-serif italic text-sm text-nous-text truncate">
                       {manifest.title || 'Published Edition'}
                     </div>
                     <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
-                      Shared links on Messages, WhatsApp, and social platforms render this edition&apos;s approved cover with automatic cover-version cache busting.
+                      Editorial share cards carry your edition&apos;s approved cover and a subtle Public Aperture provenance line (edition number + lineage) in 3:4, 9:16 Story, and 1.91:1 Wide formats.
                     </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <a
+                        href={previewSrc}
+                        download={`${canonicalSlug}-${aspectParam}-share-card.png`}
+                        className="px-2.5 py-1.5 rounded-lg border border-nous-border bg-nous-surface hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-wider text-nous-text inline-flex items-center gap-1.5"
+                      >
+                        <Download size={11} />
+                        <span>Download {aspectParam === 'story' ? '9:16' : aspectParam === 'landscape' ? 'Wide' : '3:4'} PNG</span>
+                      </a>
+                      <button
+                        type="button"
+                        data-testid="link-publisher-open-9x16-btn"
+                        onClick={() => openSocialShareCard9x16(buildZineSocialShareSpec(undefined, manifest))}
+                        className="px-2.5 py-1.5 rounded-lg border border-[#109E6C]/40 bg-[#E6F7F0] hover:bg-[#D5F2E6] font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[#0D7A53] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Smartphone size={11} />
+                        <span>9:16 Share Sheet</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -1000,6 +1037,19 @@ export const PDFExportPanel: React.FC<PDFExportPanelProps> = ({
               <div className="grid sm:grid-cols-2 gap-2">
                 <button
                   type="button"
+                  data-testid="export-9x16-edition-cover-btn"
+                  onClick={() => {
+                    openSocialShareCard9x16(buildZineSocialShareSpec(zine, manifest));
+                    notifyStatus('Opened 9:16 Edition Story Share Card with Public Aperture provenance.');
+                  }}
+                  className="sm:col-span-2 w-full py-2.5 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Smartphone size={13} />
+                  <span>9:16 EDITION COVER CARD (WITH PROVENANCE)</span>
+                </button>
+
+                <button
+                  type="button"
                   data-testid="export-9x16-single-btn"
                   disabled={isExportingPng}
                   onClick={() => void handleExport9x16Single(false)}
@@ -1065,6 +1115,13 @@ export const JSONBackupPanel: React.FC<JSONBackupPanelProps> = ({
 }) => {
   const [copiedSemantic, setCopiedSemantic] = useState(false);
   const [showSemanticPreview, setShowSemanticPreview] = useState(false);
+  const [curatedZine, setCuratedZine] = useState<ZineMetadata | null>(zine || null);
+
+  React.useEffect(() => {
+    setCuratedZine(zine || null);
+  }, [zine]);
+
+  const effectiveZine = curatedZine || zine || null;
 
   const eligibility = evaluateSemanticEditionEligibility({
     visibility: manifest.visibility,
@@ -1163,45 +1220,51 @@ export const JSONBackupPanel: React.FC<JSONBackupPanelProps> = ({
         </button>
       </div>
 
-      {/* 1b. Edition Context Colophon (Public-Facing Account + Author Provenance Boundary) */}
-      {(manifest.contextColophon || zine) && (
-        <ContextColophonCard
-          colophon={
-            manifest.contextColophon ||
-            compileEditionContextColophon({
-              zine: zine!,
-              apertureReport: projectPublicAperture(zine!, { visibility: manifest.visibility }).apertureReport,
+      {/* 1b. Edition Context Colophon (Public-Facing Account + Author Provenance Boundary + Reference Disclosure) */}
+      {(manifest.contextColophon || effectiveZine) && (() => {
+        const liveColophon = effectiveZine
+          ? compileEditionContextColophon({
+              zine: effectiveZine,
+              apertureReport: projectPublicAperture(effectiveZine, {
+                visibility: manifest.visibility,
+              }).apertureReport,
               operationReceipts: getAuthorizedOperationRecords(),
               visibility: manifest.visibility,
             })
-          }
-          mode="author"
-          compact
-          onDownloadManifest={() => {
-            const baseColophon =
-              manifest.contextColophon ||
-              (zine
-                ? compileEditionContextColophon({
-                    zine,
-                    apertureReport: projectPublicAperture(zine, { visibility: manifest.visibility }).apertureReport,
-                    operationReceipts: getAuthorizedOperationRecords(),
-                    visibility: manifest.visibility,
-                  })
-                : null);
-            if (!baseColophon) return;
-            const publicSafe = stripPrivateColophonForPublicAperture(baseColophon);
-            const dataStr =
-              'data:text/json;charset=utf-8,' +
-              encodeURIComponent(JSON.stringify(publicSafe, null, 2));
-            const anchor = document.createElement('a');
-            anchor.setAttribute('href', dataStr);
-            anchor.setAttribute('download', `mimi_colophon_${manifest.editionId}.json`);
-            document.body.appendChild(anchor);
-            anchor.click();
-            anchor.remove();
-          }}
-        />
-      )}
+          : manifest.contextColophon!;
+        const authorRefs = effectiveZine
+          ? extractAuthorCuratedReferences(effectiveZine)
+          : undefined;
+        return (
+          <ContextColophonCard
+            colophon={liveColophon}
+            mode="author"
+            compact
+            authorReferences={authorRefs}
+            onToggleReferenceDisclosure={
+              effectiveZine
+                ? (ref, nextInclude) => {
+                    const updated = setZineReferenceDisclosure(effectiveZine, ref, nextInclude);
+                    setCuratedZine(updated);
+                    saveZineLocally(updated, updated.userId);
+                  }
+                : undefined
+            }
+            onDownloadManifest={() => {
+              const publicSafe = stripPrivateColophonForPublicAperture(liveColophon);
+              const dataStr =
+                'data:text/json;charset=utf-8,' +
+                encodeURIComponent(JSON.stringify(publicSafe, null, 2));
+              const anchor = document.createElement('a');
+              anchor.setAttribute('href', dataStr);
+              anchor.setAttribute('download', `mimi_colophon_${manifest.editionId}.json`);
+              document.body.appendChild(anchor);
+              anchor.click();
+              anchor.remove();
+            }}
+          />
+        );
+      })()}
 
       {/* 2. Semantic Edition (.jsonld) — Canonical PublicationIssue JSON-LD */}
       <div

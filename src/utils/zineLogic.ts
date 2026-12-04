@@ -2404,6 +2404,37 @@ export const SEED_ZINES: ZineMetadata[] = [
     isDeepThinking: true,
     content: {
       title: 'The Velvet Gag',
+      referenceLedger: [
+        {
+          id: 'ref_velvet_media_arch',
+          title: 'Department of Media Archaeology — Sector 7 Tape Monograph',
+          uri: 'https://www.mimi.you/z/the-velvet-gag',
+          domain: 'mimi.you',
+          attribution: 'Media Archaeology Archive',
+          approvedForPublic: true,
+          visibility: 'public',
+          isPrivate: false,
+        },
+        {
+          id: 'ref_velvet_surveillance',
+          title: 'Notes on Composure & Fourth-Wall Rehearsal',
+          uri: 'https://www.mimi.you/field-guide',
+          domain: 'mimi.you',
+          attribution: 'Mimi Editorial Field Guide',
+          approvedForPublic: true,
+          visibility: 'public',
+          isPrivate: false,
+        },
+        {
+          id: 'ref_velvet_private_salon',
+          title: 'Unedited Salon Rehearsal Transcript (Workspace Draft)',
+          uri: '',
+          attribution: 'Private Pocket Dossier',
+          approvedForPublic: false,
+          visibility: 'private',
+          isPrivate: true,
+        },
+      ],
       archetype_identity: 'The Fourth Wall Director',
       culturalContext: 'Metagroupthink paranoia comedy and surveillance theatre.',
       provocation:

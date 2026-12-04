@@ -4,7 +4,9 @@ import {
   attachReceiptToInquiryRecord,
   compileEditionContextColophon,
   compileTwoLedgersSnapshot,
+  extractAuthorCuratedReferences,
   promoteScryResultToInquiry,
+  setZineReferenceDisclosure,
   stripPrivateColophonForPublicAperture,
   toInquiryObject,
 } from './intellectualLineage';
@@ -263,4 +265,101 @@ test('compileTwoLedgersSnapshot separates Knowledge Ledger from Edition Ledger a
   assert.equal(snapshot.linkedLineagePairs.length, 1);
   assert.equal(snapshot.linkedLineagePairs[0].inquiryId, inquiry.id);
   assert.equal(snapshot.linkedLineagePairs[0].editionId, 'zine_ed_01');
+});
+
+test('extractAuthorCuratedReferences and setZineReferenceDisclosure toggle public vs private dossier disclosure cleanly through Public Aperture', () => {
+  const inquiry = promoteScryResultToInquiry({
+    ownerId: 'user_ava',
+    queryText: 'Architectural drapery and limestone reveals',
+    mode: 'Historical Lineage',
+    findings: [SAMPLE_FINDINGS[0]],
+  });
+
+  const baseZine: ZineMetadata = {
+    id: 'zine_toggle_01',
+    slug: 'tactile-monograph',
+    userId: 'user_ava',
+    userHandle: 'ava',
+    title: 'Tactile Monograph',
+    tone: 'Editorial',
+    timestamp: 1733200000000,
+    likes: 0,
+    revisionNumber: 2,
+    visibility: 'public',
+    isPublic: true,
+    validatedInquiryId: inquiry.id,
+    externalLinks: [
+      { label: 'Venice Biennale Catalogue', url: 'https://example.org/biennale', kind: 'archive' },
+    ],
+    content: {
+      title: 'Tactile Monograph',
+      tombstone: {
+        title: 'Tactile Monograph',
+        temporal_range: '2026',
+        materials: 'Limestone, serge wool',
+        source: 'Mimi Studio',
+        accession_note: 'Edition 002',
+      },
+      oracular_mirror: 'Surface remembers pressure.',
+      expanded_reflection: 'Notes on quiet structural joints.',
+      pages: [],
+      voiceoverScript: '',
+      ambientDirection: '',
+      referenceLedger: [
+        {
+          id: 'ref_ledger_pub',
+          title: 'Scarpa Detail Plates',
+          uri: 'https://example.org/scarpa-plates',
+          domain: 'example.org',
+          approvedForPublic: true,
+          visibility: 'public',
+        },
+        {
+          id: 'ref_ledger_priv',
+          title: 'Private Pocket Field Note',
+          uri: 'https://private.internal/field-note',
+          approvedForPublic: false,
+          visibility: 'private',
+          isPrivate: true,
+        },
+      ],
+    } as any,
+  };
+
+  // Initial extraction includes all 3 buckets: 2 ledger + 1 external link + 1 inquiry evidence (private by default)
+  const initialRefs = extractAuthorCuratedReferences(baseZine, inquiry);
+  assert.equal(initialRefs.length, 4);
+  const pubLedgerRef = initialRefs.find((r) => r.id === 'ref_ledger_pub')!;
+  const privLedgerRef = initialRefs.find((r) => r.id === 'ref_ledger_priv')!;
+  const extRef = initialRefs.find((r) => r.bucket === 'externalLinks')!;
+  const inqRef = initialRefs.find((r) => r.bucket === 'inquiryContext')!;
+
+  assert.equal(pubLedgerRef.includedInPublicColophon, true);
+  assert.equal(privLedgerRef.includedInPublicColophon, false);
+  assert.equal(extRef.includedInPublicColophon, true);
+  assert.equal(inqRef.includedInPublicColophon, false);
+
+  // Initial Public Aperture discloses 2 items (ref_ledger_pub + Venice Biennale Catalogue)
+  const ap0 = projectPublicAperture(baseZine, { visibility: 'public' });
+  const col0 = compileEditionContextColophon({ zine: baseZine, linkedInquiry: inquiry, apertureReport: ap0.apertureReport });
+  assert.equal(col0.publicLayer.approvedReferences.length, 2);
+
+  // 1. Toggle Venice Biennale Catalogue OFF (Keep in private dossier)
+  const afterHideExt = setZineReferenceDisclosure(baseZine, extRef, false);
+  // Original zine must remain immutable
+  assert.equal(baseZine.externalLinks![0].approvedForPublic, undefined);
+  const ap1 = projectPublicAperture(afterHideExt, { visibility: 'public' });
+  const col1 = compileEditionContextColophon({ zine: afterHideExt, linkedInquiry: inquiry, apertureReport: ap1.apertureReport });
+  assert.equal(col1.publicLayer.approvedReferences.length, 1);
+  assert.ok(!col1.publicLayer.approvedReferences.some((r) => r.title === 'Venice Biennale Catalogue'));
+  assert.ok(ap1.apertureReport.withheldPrivateItemsCount > ap0.apertureReport.withheldPrivateItemsCount);
+
+  // 2. Toggle Private Pocket Field Note ON (Include in public colophon) + promote Inquiry evidence ON
+  const afterApprovePriv = setZineReferenceDisclosure(afterHideExt, privLedgerRef, true);
+  const afterApproveInq = setZineReferenceDisclosure(afterApprovePriv, inqRef, true);
+  const ap2 = projectPublicAperture(afterApproveInq, { visibility: 'public' });
+  const col2 = compileEditionContextColophon({ zine: afterApproveInq, linkedInquiry: inquiry, apertureReport: ap2.apertureReport });
+  assert.equal(col2.publicLayer.approvedReferences.length, 3);
+  assert.ok(col2.publicLayer.approvedReferences.some((r) => r.title === 'Private Pocket Field Note'));
+  assert.ok(col2.publicLayer.approvedReferences.some((r) => r.title === 'Carlo Scarpa Stepped Travertine Reveals'));
 });

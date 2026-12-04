@@ -1,4 +1,6 @@
 import type {
+  ColophonCuratedReference,
+  ColophonReferenceBucket,
   ContextColophonPublicLayer,
   ContextColophonPublicReference,
   ContextColophonRow,
@@ -524,6 +526,260 @@ export function stripPrivateColophonForPublicAperture(
       productionRows: colophon.publicLayer.productionRows.map((row) => ({ ...row })),
       approvedReferences: colophon.publicLayer.approvedReferences.map((ref) => ({ ...ref })),
       predecessorEditionIds: [...colophon.publicLayer.predecessorEditionIds],
+    },
+  };
+}
+
+function isReferenceMarkedPrivate(item: any): boolean {
+  if (!item || typeof item !== 'object') return true;
+  if (item.approvedForPublic === false || item.publicDisclosure === false) return true;
+  if (item.isPrivate === true || item.private === true) return true;
+  const vis = String(item.visibility || item.audience || '').trim().toLowerCase();
+  if (vis === 'private' || vis === 'workspace' || vis === 'internal' || vis === 'draft') {
+    return true;
+  }
+  const src = String(item.source || item.origin || item.kind || '').trim().toLowerCase();
+  if (
+    (src.includes('pocket') || src.includes('private') || src.includes('tailor')) &&
+    item.approvedForPublic !== true &&
+    vis !== 'public'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Extracts every author-curatable reference across an edition's reference buckets
+ * (`referenceLedger`, `researchIntelligence.sources`, `externalLinks`, and optional linked Inquiry evidence)
+ * so creators can explicitly choose per reference whether to disclose it in the Public Context Colophon
+ * or keep it strictly inside the private workspace dossier.
+ */
+export function extractAuthorCuratedReferences(
+  zine: ZineMetadata,
+  linkedInquiry?: ValidatedInquiryRecord | null
+): ColophonCuratedReference[] {
+  const results: ColophonCuratedReference[] = [];
+  const seenLedgerKeys = new Set<string>();
+
+  // 1. Reference Ledger entries
+  const rawLedger = Array.isArray(zine.content?.referenceLedger)
+    ? zine.content.referenceLedger
+    : [];
+  for (let i = 0; i < rawLedger.length; i++) {
+    const ref: any = rawLedger[i];
+    if (!ref || typeof ref !== 'object') continue;
+    const title = clampText(ref.title || ref.domain || `Reference ${i + 1}`, 120);
+    const url = ref.url || ref.uri ? String(ref.url || ref.uri) : undefined;
+    const attribution =
+      ref.attribution || ref.author || ref.domain
+        ? clampText(String(ref.attribution || ref.author || ref.domain), 80)
+        : undefined;
+    const included = !isReferenceMarkedPrivate(ref);
+    const key = `${title.toLowerCase()}|${(url || '').toLowerCase()}`;
+    seenLedgerKeys.add(key);
+    results.push({
+      id: String(ref.id || `ref_ledger_${i}`),
+      bucket: 'referenceLedger',
+      index: i,
+      title,
+      url,
+      attribution,
+      kind: 'reference',
+      originLabel: 'Archival Reference',
+      includedInPublicColophon: included,
+    });
+  }
+
+  // 2. Research Intelligence citations
+  const rawResearchSources = Array.isArray(zine.content?.researchIntelligence?.sources)
+    ? zine.content.researchIntelligence!.sources
+    : [];
+  for (let i = 0; i < rawResearchSources.length; i++) {
+    const src: any = rawResearchSources[i];
+    if (!src || typeof src !== 'object') continue;
+    const title = clampText(src.title || src.domain || `Citation ${i + 1}`, 120);
+    const url = src.url ? String(src.url) : undefined;
+    const attribution =
+      src.domain || src.publisher
+        ? clampText(String(src.domain || src.publisher), 80)
+        : undefined;
+    const included = !isReferenceMarkedPrivate(src);
+    const key = `${title.toLowerCase()}|${(url || '').toLowerCase()}`;
+    if (seenLedgerKeys.has(key)) continue;
+    seenLedgerKeys.add(key);
+    results.push({
+      id: String(src.id || `ref_research_${i}`),
+      bucket: 'researchIntelligence',
+      index: i,
+      title,
+      url,
+      attribution,
+      kind: 'citation',
+      originLabel: 'Research Citation',
+      includedInPublicColophon: included,
+    });
+  }
+
+  // 3. Edition External Links
+  const rawExternalLinks = Array.isArray(zine.externalLinks) ? zine.externalLinks : [];
+  for (let i = 0; i < rawExternalLinks.length; i++) {
+    const link: any = rawExternalLinks[i];
+    if (!link || typeof link.url !== 'string') continue;
+    const title = clampText(link.label || link.url, 120);
+    const url = String(link.url);
+    const included = !isReferenceMarkedPrivate(link);
+    const key = `${title.toLowerCase()}|${url.toLowerCase()}`;
+    if (seenLedgerKeys.has(key)) continue;
+    seenLedgerKeys.add(key);
+    results.push({
+      id: `ref_ext_${i}`,
+      bucket: 'externalLinks',
+      index: i,
+      title,
+      url,
+      attribution: link.kind ? String(link.kind) : undefined,
+      kind: 'external_link',
+      originLabel: 'Edition Link',
+      includedInPublicColophon: included,
+    });
+  }
+
+  // 4. Linked Inquiry Supporting Context (private by default until explicitly approved into referenceLedger)
+  const inquiryItems = Array.isArray(linkedInquiry?.supportingContext)
+    ? linkedInquiry!.supportingContext.filter((c) => c.included)
+    : [];
+  for (let i = 0; i < inquiryItems.length; i++) {
+    const item = inquiryItems[i];
+    const title = clampText(item.title, 120);
+    const key = `${title.toLowerCase()}|`;
+    const alreadyInLedger = results.some(
+      (r) => r.title.toLowerCase() === title.toLowerCase() || r.id === `inq_ctx_${item.sourceId}`
+    );
+    if (alreadyInLedger || seenLedgerKeys.has(key)) continue;
+    results.push({
+      id: `inq_ctx_${item.sourceId}`,
+      bucket: 'inquiryContext',
+      index: i,
+      title,
+      attribution: item.sourceChamber ? `${item.sourceChamber} evidence` : 'Inquiry dossier',
+      kind: 'reference',
+      originLabel: 'Inquiry Evidence',
+      includedInPublicColophon: false,
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Immutably toggles whether a single edition reference is disclosed in the Public Context Colophon
+ * (`approvedForPublic: true, visibility: 'public', isPrivate: false`) or withheld inside the
+ * private workspace dossier (`approvedForPublic: false, visibility: 'private', isPrivate: true`).
+ */
+export function setZineReferenceDisclosure(
+  zine: ZineMetadata,
+  target: {
+    bucket: ColophonReferenceBucket;
+    index: number;
+    id?: string;
+    title?: string;
+    url?: string;
+    attribution?: string;
+  },
+  includeInPublicColophon: boolean
+): ZineMetadata {
+  const disclosurePatch = includeInPublicColophon
+    ? { approvedForPublic: true, visibility: 'public' as const, isPrivate: false }
+    : { approvedForPublic: false, visibility: 'private' as const, isPrivate: true };
+
+  if (target.bucket === 'referenceLedger') {
+    const ledger = Array.isArray(zine.content?.referenceLedger)
+      ? [...zine.content.referenceLedger]
+      : [];
+    if (target.index >= 0 && target.index < ledger.length) {
+      ledger[target.index] = {
+        ...ledger[target.index],
+        ...disclosurePatch,
+      };
+    }
+    return {
+      ...zine,
+      content: {
+        ...zine.content,
+        referenceLedger: ledger,
+      },
+    };
+  }
+
+  if (target.bucket === 'researchIntelligence') {
+    const existingRI = zine.content?.researchIntelligence;
+    if (!existingRI || !Array.isArray(existingRI.sources)) return zine;
+    const sources = [...existingRI.sources];
+    if (target.index >= 0 && target.index < sources.length) {
+      sources[target.index] = {
+        ...(sources[target.index] as any),
+        ...disclosurePatch,
+      };
+    }
+    return {
+      ...zine,
+      content: {
+        ...zine.content,
+        researchIntelligence: {
+          ...existingRI,
+          sources,
+        },
+      },
+    };
+  }
+
+  if (target.bucket === 'externalLinks') {
+    const links = Array.isArray(zine.externalLinks) ? [...zine.externalLinks] : [];
+    if (target.index >= 0 && target.index < links.length) {
+      links[target.index] = {
+        ...links[target.index],
+        ...disclosurePatch,
+      };
+    }
+    return {
+      ...zine,
+      externalLinks: links,
+    };
+  }
+
+  // 'inquiryContext': promote into referenceLedger on toggle ON (or mark private if present)
+  const existingLedger = Array.isArray(zine.content?.referenceLedger)
+    ? [...zine.content.referenceLedger]
+    : [];
+  const targetId = target.id || `inq_ctx_${target.index}`;
+  const existingIdx = existingLedger.findIndex(
+    (entry) =>
+      entry.id === targetId ||
+      (target.title && entry.title.toLowerCase() === target.title.toLowerCase())
+  );
+
+  if (existingIdx >= 0) {
+    existingLedger[existingIdx] = {
+      ...existingLedger[existingIdx],
+      ...disclosurePatch,
+    };
+  } else if (includeInPublicColophon && target.title) {
+    existingLedger.push({
+      id: targetId,
+      title: clampText(target.title, 120),
+      uri: target.url || '',
+      ...(target.url ? { url: target.url } : {}),
+      ...(target.attribution ? { attribution: clampText(target.attribution, 80) } : {}),
+      ...disclosurePatch,
+    });
+  }
+
+  return {
+    ...zine,
+    content: {
+      ...zine.content,
+      referenceLedger: existingLedger,
     },
   };
 }

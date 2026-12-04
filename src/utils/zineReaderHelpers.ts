@@ -253,7 +253,8 @@ export type ArchivalPrintPageKind =
   | 'semiotic_touchpoints'
   | 'triplicate_and_spec'
   | 'raw_debris'
-  | 'provocation';
+  | 'provocation'
+  | 'context_colophon';
 
 export interface ArchivalPrintPageSpec {
   pageNumber: number;
@@ -432,6 +433,13 @@ export function buildArchivalPrintPagesPlan(
     kind: 'provocation',
     title: "Mimi's Provocation",
     sectionCode: 'PROVOCATION',
+  });
+
+  // Final Page — Public Context Colophon (Public Aperture Provenance)
+  specs.push({
+    kind: 'context_colophon',
+    title: 'Edition Context Colophon',
+    sectionCode: 'EDITION / COLOPHON',
   });
 
   const totalPages = specs.length;

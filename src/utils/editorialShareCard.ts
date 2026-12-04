@@ -3,7 +3,7 @@ import { projectPublicAperture } from './publicAperture';
 import { CANONICAL_MIMI_ORIGIN, normalizeCanonicalPublicationSlug } from './semanticGraph';
 
 export type ShareCardRenderMode = 'editorial' | 'native';
-export type ShareCardAspect = 'portrait' | 'landscape';
+export type ShareCardAspect = 'portrait' | 'landscape' | 'story';
 
 export const GLOBAL_FALLBACK_OG_IMAGE = `${CANONICAL_MIMI_ORIGIN}/opengraph.png`;
 export const GLOBAL_FALLBACK_OG_WIDTH = 2400;
@@ -17,6 +17,7 @@ export const SHARE_CARD_DIMENSIONS: Record<
 > = {
   portrait: { width: 1200, height: 1600 },
   landscape: { width: 1200, height: 630 },
+  story: { width: 1080, height: 1920 },
 };
 
 export interface PublicationRecordLike {
@@ -38,6 +39,9 @@ export interface ResolvedEditionShareMetadata {
   description: string;
   creatorAttribution: string;
   editionLabel: string;
+  editionNumberLabel: string;
+  lineageSummary: string;
+  provenanceLine: string;
   approvedCoverUrl: string | null;
   hasApprovedCover: boolean;
   coverVersion: string;
@@ -63,6 +67,9 @@ export function normalizeShareCardAspect(raw?: unknown): ShareCardAspect {
   const val = String(raw || '').trim().toLowerCase();
   if (val === 'landscape' || val === '1200x630' || val === 'og' || val === 'wide') {
     return 'landscape';
+  }
+  if (val === 'story' || val === '9:16' || val === '9x16' || val === 'vertical' || val === '1080x1920') {
+    return 'story';
   }
   return 'portrait';
 }
@@ -167,6 +174,7 @@ export function computeCoverVersion(input: {
   creatorAttribution: string;
   revision?: number | string | null;
   publicationVersion?: number | null;
+  provenanceLine?: string | null;
 }): string {
   const payload = [
     input.coverUrl || 'global-fallback',
@@ -174,6 +182,7 @@ export function computeCoverVersion(input: {
     input.creatorAttribution || '',
     String(input.revision ?? ''),
     String(input.publicationVersion ?? ''),
+    String(input.provenanceLine ?? ''),
   ].join('\u001f');
 
   let h1 = 0x811c9dc5;
@@ -220,6 +229,48 @@ function resolveEditionLabel(zine: ZineMetadata, publicationState: 'public' | 'u
   return tone ? `${tone.toUpperCase()} EDITION` : 'EDITORIAL EDITION';
 }
 
+/**
+ * Formats a concise, strictly public-safe provenance line (edition number + lineage/reference counts)
+ * so edition lineage travels cleanly on off-platform Editorial Share Cards without exposing private data.
+ */
+export function buildEditionShareProvenanceLine(params: {
+  revisionNumber?: number | null;
+  approvedReferencesCount?: number;
+  predecessorCount?: number;
+  plateCount?: number;
+}): {
+  editionNumberLabel: string;
+  lineageSummary: string;
+  provenanceLine: string;
+} {
+  const rev =
+    typeof params.revisionNumber === 'number' && params.revisionNumber > 0
+      ? Math.floor(params.revisionNumber)
+      : 1;
+  const editionNumberLabel = `EDITION ${String(rev).padStart(3, '0')}`;
+  const lineageParts: string[] = [];
+
+  const refs = Math.max(0, Math.floor(params.approvedReferencesCount || 0));
+  const preds = Math.max(0, Math.floor(params.predecessorCount || 0));
+  const plates = Math.max(0, Math.floor(params.plateCount || 0));
+
+  if (refs > 0) {
+    lineageParts.push(`${refs} APPROVED ${refs === 1 ? 'REFERENCE' : 'REFERENCES'}`);
+  }
+  if (preds > 0) {
+    lineageParts.push(`CONTINUES ${preds} ${preds === 1 ? 'EDITION' : 'EDITIONS'}`);
+  }
+  if (lineageParts.length === 0) {
+    lineageParts.push(
+      plates > 0 ? `${plates} SEQUENCED ${plates === 1 ? 'PLATE' : 'PLATES'}` : 'ORIGINAL MONOGRAPH'
+    );
+  }
+
+  const lineageSummary = lineageParts.join(' · ');
+  const provenanceLine = sanitizeShareText(`${editionNumberLabel} · ${lineageSummary}`, 76);
+  return { editionNumberLabel, lineageSummary, provenanceLine };
+}
+
 function normalizeOrigin(rawOrigin?: string | null): string {
   const trimmed = String(rawOrigin || '').trim().replace(/\/+$/, '');
   if (/^https?:\/\/[^/\s]+$/i.test(trimmed)) return trimmed;
@@ -256,10 +307,11 @@ export function resolveEditionShareMetadata(params: {
     rawVisibility === 'unlisted' ? 'unlisted' : 'public';
 
   // Enforce Public Aperture projection defense-in-depth so private workspace fields can never leak
+  const apertureProjection = projectPublicAperture(rawZine, { visibility: publicationState });
   const projectedZine =
     (rawZine as any).userId === 'public_edition'
       ? (rawZine as ZineMetadata)
-      : projectPublicAperture(rawZine, { visibility: publicationState }).zine;
+      : apertureProjection.zine;
 
   const cleanRouteKey = String(params.routeKey || '')
     .replace(/^\/?(z|s)\//, '')
@@ -298,12 +350,26 @@ export function resolveEditionShareMetadata(params: {
   const approvedCoverUrl = resolveApprovedCoverUrl(projectedZine);
   const hasApprovedCover = Boolean(approvedCoverUrl);
 
+  const predecessorCount = Array.isArray(projectedZine.relatedPublicationIds)
+    ? projectedZine.relatedPublicationIds.filter(Boolean).length
+    : 0;
+  const { editionNumberLabel, lineageSummary, provenanceLine } =
+    buildEditionShareProvenanceLine({
+      revisionNumber: projectedZine.revisionNumber ?? publication?.version ?? 1,
+      approvedReferencesCount: apertureProjection.apertureReport.disclosedSourcesCount,
+      predecessorCount,
+      plateCount: Array.isArray(projectedZine.content?.pages)
+        ? projectedZine.content.pages.length
+        : 0,
+    });
+
   const coverVersion = computeCoverVersion({
     coverUrl: approvedCoverUrl,
     title,
     creatorAttribution,
     revision: projectedZine.revisionNumber ?? (projectedZine as any).revisionId ?? null,
     publicationVersion: publication?.version ?? null,
+    provenanceLine,
   });
 
   const renderMode = normalizeShareCardMode(params.mode);
@@ -327,14 +393,10 @@ export function resolveEditionShareMetadata(params: {
     : GLOBAL_FALLBACK_OG_IMAGE;
 
   const ogImageWidth = hasApprovedCover
-    ? renderMode === 'editorial'
-      ? dims.width
-      : dims.width
+    ? dims.width
     : GLOBAL_FALLBACK_OG_WIDTH;
   const ogImageHeight = hasApprovedCover
-    ? renderMode === 'editorial'
-      ? dims.height
-      : dims.height
+    ? dims.height
     : GLOBAL_FALLBACK_OG_HEIGHT;
 
   const ogImageAlt = hasApprovedCover
@@ -352,6 +414,9 @@ export function resolveEditionShareMetadata(params: {
     description,
     creatorAttribution,
     editionLabel,
+    editionNumberLabel,
+    lineageSummary,
+    provenanceLine,
     approvedCoverUrl,
     hasApprovedCover,
     coverVersion,

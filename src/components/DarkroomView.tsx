@@ -46,8 +46,13 @@ import {
   Archive,
   Upload,
   BookmarkPlus,
+  Smartphone,
   X,
 } from 'lucide-react';
+import {
+  buildDarkroomSocialShareSpec,
+  openSocialShareCard9x16,
+} from '../utils/socialShareCard9x16';
 import {
   describeDarkroomWorkbenchState,
   PocketObjectHandoff,
@@ -1477,6 +1482,30 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                   uid={uid}
                 />
               )}
+              <button
+                type="button"
+                data-testid="darkroom-share-9x16-btn"
+                onClick={() =>
+                  openSocialShareCard9x16(
+                    buildDarkroomSocialShareSpec({
+                      id: activeRecipe?.id || 'darkroom_study',
+                      title: activeRecipe?.name || 'Darkroom Optical Study',
+                      treatmentCode: activeRecipe?.catalogueCode || `TN-${String(activeRecipe?.version || 1).padStart(3, '0')}`,
+                      treatmentName: activeRecipe?.mode || 'Archival Treatment',
+                      prompt: activeRecipe?.description || activeRecipe?.modelTransformPrompt || '',
+                      imageUrl:
+                        synthFile?.url ||
+                        '/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg',
+                      createdAt: activeRecipe?.updatedAt || Date.now(),
+                    })
+                  )
+                }
+                className="min-h-[40px] px-3.5 py-2 rounded-full border border-[#109E6C]/45 bg-[#FAF8F5] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                title="Generate 9:16 Social Share Card for this Darkroom study"
+              >
+                <Smartphone size={13} />
+                <span>9:16 Card</span>
+              </button>
               <button
                 type="button"
                 data-testid="darkroom-save-to-pocket-btn"

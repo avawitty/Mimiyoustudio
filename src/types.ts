@@ -334,7 +334,18 @@ export type EditorialTitleStyle = 'masthead' | 'broadsheet' | 'avant-garde' | 'p
 export interface ZineContent {
   editorialBaton?: import('./utils/editorialBaton').EditorialBatonPacket;
   usedContextReceipt?: import('./utils/editorialBaton').UsedContextReceipt;
-  referenceLedger?: { title: string; uri: string; domain?: string; snippet?: string }[];
+  referenceLedger?: {
+    id?: string;
+    title: string;
+    uri: string;
+    url?: string;
+    domain?: string;
+    attribution?: string;
+    snippet?: string;
+    approvedForPublic?: boolean;
+    visibility?: 'public' | 'private';
+    isPrivate?: boolean;
+  }[];
   generationMode?: 'ai' | 'local-template';
   generationMetrics?: GenerationMetrics;
   fallbackReason?: string;
@@ -756,6 +767,9 @@ export interface ZineMetadata {
     label: string;
     url: string;
     kind?: 'website' | 'video' | 'audio' | 'archive';
+    approvedForPublic?: boolean;
+    visibility?: 'public' | 'private';
+    isPrivate?: boolean;
   }>;
   mediaBindings?: {
     coverPlateUrl?: string;
@@ -5323,4 +5337,22 @@ export interface TwoLedgersSnapshot {
     editionTitle: string;
   }>;
   compiledAt: string;
+}
+
+export type ColophonReferenceBucket =
+  | 'referenceLedger'
+  | 'researchIntelligence'
+  | 'externalLinks'
+  | 'inquiryContext';
+
+export interface ColophonCuratedReference {
+  id: string;
+  bucket: ColophonReferenceBucket;
+  index: number;
+  title: string;
+  url?: string;
+  attribution?: string;
+  kind: 'reference' | 'citation' | 'external_link';
+  originLabel: string;
+  includedInPublicColophon: boolean;
 }

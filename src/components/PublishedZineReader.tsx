@@ -64,6 +64,10 @@ import {
   compileEditionContextColophon,
   stripPrivateColophonForPublicAperture,
 } from '../utils/intellectualLineage';
+import {
+  buildZineSocialShareSpec,
+  openSocialShareCard9x16,
+} from '../utils/socialShareCard9x16';
 
 interface PublishedZineReaderProps {
   slugOrToken: string;
@@ -810,6 +814,18 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               </button>
               <button
                 type="button"
+                data-testid="reader-share-9x16-btn"
+                onClick={() =>
+                  openSocialShareCard9x16(buildZineSocialShareSpec(zine, manifest))
+                }
+                className="px-3 py-1.5 border border-[#109E6C]/50 bg-[#FAF8F5] hover:border-[#109E6C] text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                title="Generate 9:16 Social Share Card with Public Aperture provenance"
+              >
+                <Smartphone size={12} />
+                <span>STORY 9:16</span>
+              </button>
+              <button
+                type="button"
                 data-testid="reader-9x16-png-btn"
                 onClick={() =>
                   void exportSinglePlatePng({
@@ -824,7 +840,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 title="Export or Share Active Plate as Story PNG (Portrait 9:16 or Landscape 16:9)"
               >
                 <Smartphone size={12} />
-                <span>9:16</span>
+                <span>PLATE 9:16</span>
               </button>
               <button
                 type="button"

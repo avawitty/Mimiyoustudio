@@ -17,6 +17,7 @@ import {
   getLocalTreatmentRecipes,
   getLocalValidatedInquiries,
   getLocalZines,
+  saveZineLocally,
 } from '../services/localArchive';
 import {
   getAuthorizedOperationRecords,
@@ -626,6 +627,12 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
                     }
                   : undefined
               }
+              onUpdateZine={(updatedZine) => {
+                saveZineLocally(updatedZine, uid);
+                setZines((prev) =>
+                  prev.map((z) => (z.id === updatedZine.id ? updatedZine : z))
+                );
+              }}
             />
           )}
         </div>

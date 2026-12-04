@@ -372,7 +372,8 @@ async function renderEditorialPortraitComposition(
   <line x1="${padX}" y1="1232" x2="${width - padX}" y2="1232" stroke="#141413" stroke-opacity="0.22" stroke-width="1.5" />
   ${titleSvg}
   <text x="${padX}" y="${creatorY}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="20" fill="#57544E" letter-spacing="2.4">${escapeXml(meta.creatorAttribution.toUpperCase())}</text>
-  <text x="${padX}" y="1526" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="15" fill="#6E6B64" letter-spacing="2.2">SOVEREIGN EDITION  ·  MIMI STUDIO</text>
+  <text x="${padX}" y="1496" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="14.5" fill="#0D7A53" letter-spacing="1.8">${escapeXml(meta.provenanceLine || 'EDITION 001 · MIMI STUDIO')}</text>
+  <text x="${padX}" y="1532" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="14" fill="#6E6B64" letter-spacing="2.2">MIMI STUDIO  ·  ARCHIVAL PROVENANCE</text>
 
   ${
     wordmarkPath
@@ -456,6 +457,7 @@ async function renderEditorialLandscapeComposition(
 
   ${titleSvg}
   <text x="${padX}" y="${creatorY}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="16" fill="#57544E" letter-spacing="2.0">${escapeXml(meta.creatorAttribution.toUpperCase())}</text>
+  <text x="${padX}" y="472" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="11.5" fill="#0D7A53" letter-spacing="1.2">${escapeXml((meta.provenanceLine || 'EDITION 001 · MIMI STUDIO').slice(0, 74))}</text>
 
   <line x1="${padX}" y1="494" x2="640" y2="494" stroke="#141413" stroke-opacity="0.18" stroke-width="1.5" />
   ${
@@ -468,6 +470,102 @@ async function renderEditorialLandscapeComposition(
   <!-- Right Archival Cover Mat -->
   <rect x="${frameX}" y="${frameY}" width="${frameW}" height="${frameH}" fill="#F2EFE8" stroke="#141413" stroke-opacity="0.12" stroke-width="1.5" />
   <rect x="${coverLeft - 1}" y="${coverTop - 1}" width="${coverW + 2}" height="${coverH + 2}" fill="none" stroke="#141413" stroke-opacity="0.18" stroke-width="1.5" />
+</svg>`.trim();
+
+  const composed = await sharp(Buffer.from(svgOverlay))
+    .composite([
+      {
+        input: resizedCover.data,
+        left: coverLeft,
+        top: coverTop,
+      },
+    ])
+    .png({ compressionLevel: 8 })
+    .toBuffer();
+
+  return { buffer: composed, width, height };
+}
+
+/**
+ * Renders the 9:16 Vertical Story (1080×1920) Mimi Editorial Share Composition
+ * for Instagram Stories, TikTok, Messages, and social sharing across mobile platforms.
+ */
+async function renderEditorialStoryComposition(
+  coverBuffer: Buffer,
+  meta: ResolvedEditionShareMetadata,
+  publicDir: string
+): Promise<{ buffer: Buffer; width: number; height: number }> {
+  const { width, height } = SHARE_CARD_DIMENSIONS.story; // 1080 x 1920
+  const padX = 64;
+  const frameX = padX;
+  const frameY = 176;
+  const frameW = width - padX * 2; // 952
+  const frameH = 1144;
+
+  const innerMaxW = frameW - 44;
+  const innerMaxH = frameH - 44;
+  const resizedCover = await sharp(coverBuffer, { failOn: 'none' })
+    .rotate()
+    .resize(innerMaxW, innerMaxH, {
+      fit: 'inside',
+      withoutEnlargement: false,
+    })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+
+  const coverW = resizedCover.info.width;
+  const coverH = resizedCover.info.height;
+  const coverLeft = Math.round(frameX + (frameW - coverW) / 2);
+  const coverTop = Math.round(frameY + (frameH - coverH) / 2);
+
+  const titleLines = wrapEditorialLines(meta.title, 22, 3);
+  const titleFontSize = titleLines.length >= 3 ? 48 : titleLines.length === 2 ? 54 : 62;
+  const titleLineHeight = titleLines.length >= 3 ? 58 : 66;
+  const titleStartY = titleLines.length >= 3 ? 1446 : 1476;
+
+  const titleSvg = titleLines
+    .map(
+      (line, idx) =>
+        `<text x="${padX}" y="${titleStartY + idx * titleLineHeight}" font-family="'Liberation Serif', 'DejaVu Serif', Georgia, serif" font-style="italic" font-size="${titleFontSize}" fill="#141413" letter-spacing="-0.4">${escapeXml(line)}</text>`
+    )
+    .join('\n');
+
+  const creatorY = titleStartY + (titleLines.length - 1) * titleLineHeight + 54;
+  const wordmarkPath = getWordmarkPathSvg(publicDir);
+
+  const wmScale = 1.05;
+  const wmWidth = 114 * wmScale;
+  const wmX = width - padX - wmWidth;
+  const wmY = 1742;
+
+  const svgOverlay = `
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  <rect width="${width}" height="${height}" fill="#FAF8F5" />
+  <rect x="24" y="24" width="${width - 48}" height="${height - 48}" fill="none" stroke="#141413" stroke-opacity="0.10" stroke-width="1.5" />
+
+  <!-- Top running head -->
+  <text x="${padX}" y="108" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="17" fill="#57544E" letter-spacing="3.0">${escapeXml(`MIMI STUDIO  ·  ${meta.editionLabel}`)}</text>
+  <text x="${width - padX}" y="108" text-anchor="end" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="17" fill="#57544E" letter-spacing="2.2">9:16</text>
+  <line x1="${padX}" y1="136" x2="${width - padX}" y2="136" stroke="#141413" stroke-opacity="0.22" stroke-width="1.5" />
+
+  <!-- Archival gallery mat behind cover -->
+  <rect x="${frameX}" y="${frameY}" width="${frameW}" height="${frameH}" fill="#F2EFE8" stroke="#141413" stroke-opacity="0.12" stroke-width="1.5" />
+  <rect x="${coverLeft - 1}" y="${coverTop - 1}" width="${coverW + 2}" height="${coverH + 2}" fill="none" stroke="#141413" stroke-opacity="0.18" stroke-width="1.5" />
+
+  <!-- Editorial title & provenance footer -->
+  <line x1="${padX}" y1="1366" x2="${width - padX}" y2="1366" stroke="#141413" stroke-opacity="0.22" stroke-width="1.5" />
+  ${titleSvg}
+  <text x="${padX}" y="${creatorY}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="19" fill="#57544E" letter-spacing="2.2">${escapeXml(meta.creatorAttribution.toUpperCase())}</text>
+
+  <line x1="${padX}" y1="1712" x2="${width - padX}" y2="1712" stroke="#141413" stroke-opacity="0.14" stroke-width="1.5" />
+  <text x="${padX}" y="1772" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="13.5" fill="#0D7A53" letter-spacing="1.3">${escapeXml((meta.provenanceLine || 'EDITION 001 · MIMI STUDIO').slice(0, 74))}</text>
+  <text x="${padX}" y="1808" font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-size="14" fill="#6E6B64" letter-spacing="2.0">${escapeXml(meta.canonicalUrl.replace(/^https?:\/\//i, '').slice(0, 48))}</text>
+
+  ${
+    wordmarkPath
+      ? `<g transform="translate(${wmX.toFixed(1)}, ${wmY.toFixed(1)}) scale(${wmScale})"><path fill="#141413" d="${wordmarkPath}" /></g>`
+      : `<text x="${width - padX}" y="1806" text-anchor="end" font-family="'Liberation Serif', Georgia, serif" font-style="italic" font-size="38" fill="#141413">Mimi::you</text>`
+  }
 </svg>`.trim();
 
   const composed = await sharp(Buffer.from(svgOverlay))
@@ -540,6 +638,8 @@ export async function renderEditorialShareCard(params: {
       ? await renderNativeCover(coverBuffer)
       : aspect === 'landscape'
       ? await renderEditorialLandscapeComposition(coverBuffer, params.meta, publicDir)
+      : aspect === 'story'
+      ? await renderEditorialStoryComposition(coverBuffer, params.meta, publicDir)
       : await renderEditorialPortraitComposition(coverBuffer, params.meta, publicDir);
 
   const etag = `"mimi-og-${params.meta.coverVersion}-${mode}-${aspect}"`;

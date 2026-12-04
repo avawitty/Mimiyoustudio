@@ -46,7 +46,11 @@ import {
   getLocalValidatedInquiries,
 } from '../services/localArchive';
 import { projectPublicAperture } from '../utils/publicAperture';
-import { compileEditionContextColophon } from '../utils/intellectualLineage';
+import {
+  compileEditionContextColophon,
+  extractAuthorCuratedReferences,
+  setZineReferenceDisclosure,
+} from '../utils/intellectualLineage';
 import { getAuthorizedOperationRecords } from '../utils/editorialCheckpoint';
 import { ContextColophonCard } from './ContextColophonCard';
 import { saveCheckpointWithControlledOverflow } from '../services/controlledOverflow';
@@ -3929,30 +3933,59 @@ export const AnalysisDisplay: React.FC<{
                       data-testid="colophon-session-provenance"
                       className="pt-4 border-t border-nous-border/70 space-y-4"
                     >
-                      <ContextColophonCard
-                        colophon={(() => {
-                          const ownerKey = metadata.userId || 'ghost_user';
-                          const inquiries = getLocalValidatedInquiries(ownerKey);
-                          const linkedInq =
-                            (metadata.validatedInquiryId
-                              ? inquiries.find((i) => i.id === metadata.validatedInquiryId)
-                              : undefined) ||
-                            inquiries.find((i) => i.linkedZineIds.includes(metadata.id)) ||
-                            null;
-                          const aperture = projectPublicAperture(metadata, {
-                            visibility: metadata.visibility || (metadata.isPublic ? 'public' : 'private'),
-                          });
-                          return compileEditionContextColophon({
-                            zine: metadata,
-                            linkedInquiry: linkedInq,
-                            apertureReport: aperture.apertureReport,
-                            operationReceipts: getAuthorizedOperationRecords(),
-                            visibility: metadata.visibility || (metadata.isPublic ? 'public' : 'private'),
-                          });
-                        })()}
-                        mode="author"
-                        compact
-                      />
+                      {(() => {
+                        const ownerKey = metadata.userId || profile?.uid || 'ghost_user';
+                        const inquiries = getLocalValidatedInquiries(ownerKey);
+                        const linkedInq =
+                          (metadata.validatedInquiryId
+                            ? inquiries.find((i) => i.id === metadata.validatedInquiryId)
+                            : undefined) ||
+                          inquiries.find((i) => i.linkedZineIds.includes(metadata.id)) ||
+                          null;
+                        const effectiveVisibility =
+                          metadata.visibility || (metadata.isPublic ? 'public' : 'private');
+                        const aperture = projectPublicAperture(metadata, {
+                          visibility: effectiveVisibility,
+                        });
+                        const compiledColophon = compileEditionContextColophon({
+                          zine: metadata,
+                          linkedInquiry: linkedInq,
+                          apertureReport: aperture.apertureReport,
+                          operationReceipts: getAuthorizedOperationRecords(),
+                          visibility: effectiveVisibility,
+                        });
+                        const authorRefs = extractAuthorCuratedReferences(metadata, linkedInq);
+                        return (
+                          <ContextColophonCard
+                            colophon={compiledColophon}
+                            mode="author"
+                            compact
+                            authorReferences={authorRefs}
+                            onToggleReferenceDisclosure={
+                              !isReadingMode
+                                ? (ref, nextInclude) => {
+                                    const updated = setZineReferenceDisclosure(
+                                      metadata,
+                                      ref,
+                                      nextInclude
+                                    );
+                                    setMetadata(updated);
+                                    saveZineLocally(updated, ownerKey);
+                                    saveZineToProfile(
+                                      uid,
+                                      updated.userHandle || profile?.handle || 'subject_01',
+                                      updated.userAvatar || profile?.photoURL,
+                                      updated.content,
+                                      updated.tone,
+                                      updated.id,
+                                      updated.isDeepThinking
+                                    ).catch(() => {});
+                                  }
+                                : undefined
+                            }
+                          />
+                        );
+                      })()}
 
                       <div className="font-mono text-[10.5px] text-nous-subtle space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">

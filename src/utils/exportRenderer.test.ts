@@ -192,14 +192,15 @@ test('buildA4ArchivalMonographHtml formats multi-page archival packet with clean
   assert.match(html, /https:\/\/cdn\.example\.com\/plate-01\.jpg/);
   assert.match(html, /https:\/\/cdn\.example\.com\/plate-02\.jpg/);
 
-  // Single-line 8pt monospace archival footer format on every page
+  // Single-line 8pt monospace archival footer format on every page (including final Context Colophon page)
+  assert.match(html, /EDITION \/ COLOPHON/);
   assert.match(
     html,
-    /MIMI::YOU \/\/ @AVAWITTY \| LOG_0X8339 \| mimi\.you\/z\/the-architecture-of-absence — PAGE 01 OF 11/
+    /MIMI::YOU \/\/ @AVAWITTY \| LOG_0X8339 \| mimi\.you\/z\/the-architecture-of-absence — PAGE 01 OF 12/
   );
   assert.match(
     html,
-    /MIMI::YOU \/\/ @AVAWITTY \| LOG_0X8339 \| mimi\.you\/z\/the-architecture-of-absence — PAGE 11 OF 11/
+    /MIMI::YOU \/\/ @AVAWITTY \| LOG_0X8339 \| mimi\.you\/z\/the-architecture-of-absence — PAGE 12 OF 12/
   );
 
   // Zero diagonal watermark layers and zero interactive toolbar controls

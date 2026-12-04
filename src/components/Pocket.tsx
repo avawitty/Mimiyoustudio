@@ -37,6 +37,10 @@ import {
   upsertAscensionSelection,
 } from '../utils/assetTranslation';
 import {
+  buildPocketSocialShareSpec,
+  openSocialShareCard9x16,
+} from '../utils/socialShareCard9x16';
+import {
   Loader2,
   Trash2,
   Sparkles,
@@ -53,6 +57,7 @@ import {
   ChevronRight,
   CheckSquare,
   Square,
+  Smartphone,
   Edit2,
   Compass,
   BookmarkCheck,
@@ -871,6 +876,24 @@ export const Pocket: React.FC<{
                 Circulate ↗
               </button>
             )}
+            <button
+              type="button"
+              data-testid="pocket-share-9x16-btn"
+              onClick={() =>
+                openSocialShareCard9x16(
+                  buildPocketSocialShareSpec(item, {
+                    title: desc.title,
+                    subtitle: desc.artifactTypeLabel,
+                    imageUrl: canonicalRef.mediaUrl,
+                  })
+                )
+              }
+              className="min-h-[44px] px-4 py-2 rounded-full border border-[#109E6C]/45 bg-[#FAF8F5] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Generate 9:16 Social Share Card for this Pocket fragment"
+            >
+              <Smartphone size={13} aria-hidden="true" />
+              <span>9:16 Card</span>
+            </button>
           </div>
 
           {!isConfirmingDelete ? (
