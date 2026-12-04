@@ -77,9 +77,11 @@ import {
   RotateCcw,
   Upload,
   Code2,
+  MessageSquare,
 } from 'lucide-react';
 import { EmbedDistributionModal } from './EmbedDistributionModal';
 import { DirectShareModal, type DirectShareTarget } from './DirectShareModal';
+import { ZineCommentSection } from './ZineCommentSection';
 import { isFoundationalPublicEdition } from '../utils/embedDistribution';
 import {
   acceptCloudFriendRequest,
@@ -173,6 +175,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   const [isSavingOverride, setIsSavingOverride] = useState(false);
   const [copiedSlugNotice, setCopiedSlugNotice] = useState<string | null>(null);
   const [embedTargetZine, setEmbedTargetZine] = useState<ZineMetadata | null>(null);
+  const [commentTargetZine, setCommentTargetZine] = useState<ZineMetadata | null>(null);
   const overrideCoverInputRef = useRef<HTMLInputElement | null>(null);
 
   // Data states
@@ -1174,6 +1177,17 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
                     <button
                       type="button"
+                      data-testid="proscenium-foundational-comments-btn"
+                      onClick={() => setCommentTargetZine(featuredFoundational)}
+                      className="px-3 py-2 rounded-xl border border-nous-border/80 bg-nous-base text-nous-text hover:border-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                      title="Open Reader Comments"
+                    >
+                      <MessageSquare size={12} />
+                      <span>Comments</span>
+                    </button>
+
+                    <button
+                      type="button"
                       data-testid="proscenium-foundational-embed-btn"
                       onClick={() => setEmbedTargetZine(featuredFoundational)}
                       className="px-3 py-2 rounded-xl border border-[#109E6C]/40 bg-[#E6F7F0]/60 dark:bg-emerald-950/30 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
@@ -1322,6 +1336,17 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
                       <button
                         type="button"
+                        data-testid="proscenium-secondary-comments-btn"
+                        onClick={() => setCommentTargetZine(edition)}
+                        className="px-2.5 py-1.5 rounded-xl border border-nous-border/80 bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[9px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                        title="Open Reader Comments"
+                      >
+                        <MessageSquare size={11} />
+                        <span>Comments</span>
+                      </button>
+
+                      <button
+                        type="button"
                         data-testid="proscenium-secondary-embed-btn"
                         onClick={() => setEmbedTargetZine(edition)}
                         className="px-2.5 py-1.5 rounded-xl border border-[#109E6C]/40 bg-[#E6F7F0]/60 dark:bg-emerald-950/30 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] font-mono text-[9px] font-semibold uppercase tracking-wider flex items-center gap-1 cursor-pointer"
@@ -1401,6 +1426,15 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     className="px-4 py-2.5 rounded-xl border border-nous-border/80 bg-nous-base text-nous-text hover:border-nous-text font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
                   >
                     Inspect in Studio
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="proscenium-staple-comments-btn"
+                    onClick={() => setCommentTargetZine(fieldGuide.stapleReference)}
+                    className="px-4 py-2 rounded-xl border border-nous-border/80 bg-nous-base text-nous-text hover:border-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <MessageSquare size={12} />
+                    <span>Reader Comments</span>
                   </button>
                   <button
                     type="button"
@@ -1665,6 +1699,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     zine={featuredZine}
                     onOpen={() => onSelectZine(featuredZine)}
                     onOpenEmbed={(target) => setEmbedTargetZine(target)}
+                    onOpenComments={(target) => setCommentTargetZine(target)}
                     onShareToFriends={openShareModalForZine}
                     isFollowingAuthor={followedUidSet.has(featuredZine.userId)}
                     onToggleFollowAuthor={(z) =>
@@ -1694,6 +1729,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         zine={zine}
                         onOpen={() => onSelectZine(zine)}
                         onOpenEmbed={(target) => setEmbedTargetZine(target)}
+                        onOpenComments={(target) => setCommentTargetZine(target)}
                         onShareToFriends={openShareModalForZine}
                         isFollowingAuthor={followedUidSet.has(zine.userId)}
                         onToggleFollowAuthor={(z) =>
@@ -2881,6 +2917,27 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           setIsPeersDrawerOpen(true);
         }}
       />
+      {commentTargetZine && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Comments on ${commentTargetZine.title}`}
+          data-testid="proscenium-comments-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 sm:p-6"
+          onClick={() => setCommentTargetZine(null)}
+        >
+          <div
+            className="w-full max-w-2xl border border-charcoal/20 bg-[#FBF9F5] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <ZineCommentSection
+              zineMetadata={commentTargetZine}
+              variant="modal"
+              onClose={() => setCommentTargetZine(null)}
+            />
+          </div>
+        </div>
+      )}
     </ChamberInterior>
   );
 };

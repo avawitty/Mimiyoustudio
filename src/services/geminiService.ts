@@ -40,7 +40,10 @@ import {
 } from '../types';
 import { reconcileMaterialIndexWithZineOutput } from '../utils/materialReferenceResolver';
 import { reconcileConcordanceManifestWithOutput } from '../utils/universalReferenceCompiler';
-import { getActiveByokRequestHeaders } from '../utils/byokVault';
+import {
+  ensureAccountByokHydrated,
+  getActiveByokRequestHeaders,
+} from '../utils/byokVault';
 import {
   compileEditorialThesis,
   validateEditorialRelevance,
@@ -211,27 +214,36 @@ function createClientRequestId(): string {
 
 async function buildAiRequestHeaders(
   explicitCustomKey?: string,
-  options?: { forceRefreshAuth?: boolean }
+  options?: { forceRefreshAuth?: boolean; forceManaged?: boolean }
 ): Promise<Record<string, string>> {
-  const byokHeaders = getActiveByokRequestHeaders(explicitCustomKey);
   const baseHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
     'x-mimi-request-id': createClientRequestId(),
-    ...byokHeaders,
   };
   if (typeof window !== 'undefined') {
     try {
-      const { getAuthenticatedBearerHeaders } = await import('./commerceClient');
+      const [{ getAuthenticatedBearerHeaders }, { auth }] = await Promise.all([
+        import('./commerceClient'),
+        import('./firebase'),
+      ]);
       const authHeaders = await getAuthenticatedBearerHeaders({
         forceRefresh: options?.forceRefreshAuth,
       });
       if (authHeaders) {
         Object.assign(baseHeaders, authHeaders);
       }
+      const currentUser = auth.currentUser;
+      if (!options?.forceManaged && currentUser && !currentUser.isAnonymous && currentUser.uid) {
+        await ensureAccountByokHydrated(currentUser.uid);
+      }
     } catch {
       // Safe fallback in unit tests or offline shell
     }
   }
+  const byokHeaders = getActiveByokRequestHeaders(explicitCustomKey, {
+    forceManaged: options?.forceManaged,
+  });
+  Object.assign(baseHeaders, byokHeaders);
   return baseHeaders;
 }
 
@@ -246,6 +258,17 @@ async function canRetryWithFreshFirebaseToken(): Promise<boolean> {
 }
 
 function isUnauthenticatedAiResponse(status: number, errCode: string, message: string): boolean {
+  const normalizedCode = String(errCode || '').toUpperCase();
+  if (
+    [
+      'BYOK_PROVIDER_REJECTED',
+      'BYOK_VAULT_REENTER_REQUIRED',
+      'INVALID_BYOK_ENVELOPE',
+      'INVALID_BYOK_KEY',
+    ].includes(normalizedCode)
+  ) {
+    return false;
+  }
   if (status === 401) return true;
   if (['missing_token', 'UNAUTHENTICATED', 'token_expired', 'invalid_signature'].includes(errCode)) {
     return true;
@@ -378,6 +401,8 @@ export const createZine = async (
   });
 
   const customApiKey = readIsolatedGeminiByokKey();
+  const requestHeaders = await buildAiRequestHeaders(customApiKey);
+  const hasActiveByok = requestHeaders['x-mimi-funding-mode'] === 'byok';
   const requestBodyString = JSON.stringify({
     text,
     mediaFiles: analyzableFiles.map((f) => ({
@@ -408,10 +433,9 @@ export const createZine = async (
     entropySeed,
     allowFallbackDraft: Boolean(options.allowFallbackDraft),
     customApiKey,
-    fundingMode: customApiKey ? 'byok' : 'managed',
+    fundingMode: hasActiveByok ? 'byok' : 'managed',
   });
-  const requestHeaders = await buildAiRequestHeaders(customApiKey);
-  const isUnsignedManagedVisitor = !customApiKey && !requestHeaders.Authorization;
+  const isUnsignedManagedVisitor = !hasActiveByok && !requestHeaders.Authorization;
   const startedAt = Date.now();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -450,7 +474,7 @@ export const createZine = async (
           signal: controller.signal,
           body: requestBodyString,
         });
-      } else if (response.status === 401 && !customApiKey) {
+      } else if (response.status === 401 && !hasActiveByok) {
         usedGuestPreviewRoute = true;
         response = await fetch('/api/guest/text-preview', {
           method: 'POST',
@@ -512,7 +536,7 @@ export const createZine = async (
     );
     const errCode = String(errPayload?.code || '');
     const isExplicitAccessOrByokError =
-      Boolean(customApiKey) ||
+      hasActiveByok ||
       [
         'INTRO_ALLOWANCE_EXHAUSTED',
         'DAILY_BUDGET_EXHAUSTED',
@@ -528,6 +552,8 @@ export const createZine = async (
         'TIER_UPGRADE_OR_BYOK_REQUIRED',
         'DEEP_MODE_REQUIRES_ATELIER_OR_BYOK',
         'INVALID_BYOK_KEY',
+        'INVALID_BYOK_ENVELOPE',
+        'BYOK_VAULT_REENTER_REQUIRED',
         'BYOK_PROVIDER_REJECTED',
         'EMAIL_VERIFICATION_REQUIRED',
         'BILLING_ACTION_REQUIRED',
@@ -1056,7 +1082,8 @@ export const generateFastSpark = async (
       brandLikenessOverlay?.enabled ?? tailorGuide?.applyBrandLikeness
     );
     const headers = await buildAiRequestHeaders(customApiKey);
-    const isUnsignedVisitor = !customApiKey && !headers.Authorization;
+    const hasActiveByok = headers['x-mimi-funding-mode'] === 'byok';
+    const isUnsignedVisitor = !hasActiveByok && !headers.Authorization;
     let response: Response;
     if (isUnsignedVisitor) {
       response = await fetch('/api/guest/text-preview', {
@@ -1081,7 +1108,7 @@ export const generateFastSpark = async (
           customApiKey,
         }),
       });
-      if (response.status === 401 && !customApiKey && !(await canRetryWithFreshFirebaseToken())) {
+      if (response.status === 401 && !hasActiveByok && !(await canRetryWithFreshFirebaseToken())) {
         response = await fetch('/api/guest/text-preview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1336,15 +1363,18 @@ export const generateZineImage = async (
   studioQuality: boolean = false
 ): Promise<string> => {
   const customApiKey = readIsolatedGeminiByokKey();
+  let hasActiveByok = Boolean(customApiKey);
   try {
+    const headers = await buildAiRequestHeaders(customApiKey);
+    hasActiveByok = headers['x-mimi-funding-mode'] === 'byok';
     const response = await fetch('/api/gemini/generate-image', {
       method: 'POST',
-      headers: await buildAiRequestHeaders(customApiKey),
+      headers,
       body: JSON.stringify({ prompt, aspectRatio, size, studioQuality, customApiKey }),
     });
     if (!response.ok) {
       const errPayload = await response.json().catch(() => ({}));
-      if (customApiKey && (response.status === 400 || response.status === 401 || response.status === 402 || response.status === 403)) {
+      if (hasActiveByok && (response.status === 400 || response.status === 401 || response.status === 402 || response.status === 403 || response.status === 429)) {
         throw new Error(redactGeminiSecrets(errPayload?.error || `BYOK image generation rejected (${response.status})`));
       }
       throw new Error('Image generation failed');
@@ -1352,7 +1382,7 @@ export const generateZineImage = async (
     const data = await response.json();
     return data.imageUrl;
   } catch (err) {
-    if (customApiKey) {
+    if (hasActiveByok) {
       throw err;
     }
     return createEditorialSvgDataUri(
@@ -1494,10 +1524,13 @@ const triggerBrowserSpeechFallback = (text: string): string | null => {
 
 export const generateSpeechAudioUrl = async (text: string, voiceName = 'Aoede'): Promise<string> => {
   const customApiKey = readIsolatedGeminiByokKey();
+  let hasActiveByok = Boolean(customApiKey);
   try {
+    const headers = await buildAiRequestHeaders(customApiKey);
+    hasActiveByok = headers['x-mimi-funding-mode'] === 'byok';
     const response = await fetch('/api/gemini/tts', {
       method: 'POST',
-      headers: await buildAiRequestHeaders(customApiKey),
+      headers,
       body: JSON.stringify({
         text,
         voiceName: voiceName === 'Mimi' ? 'Aoede' : voiceName,
@@ -1508,7 +1541,7 @@ export const generateSpeechAudioUrl = async (text: string, voiceName = 'Aoede'):
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
       const canFallbackLocally =
-        !customApiKey &&
+        !hasActiveByok &&
         (response.status === 401 ||
           response.status === 402 ||
           response.status === 429 ||
@@ -1526,7 +1559,7 @@ export const generateSpeechAudioUrl = async (text: string, voiceName = 'Aoede'):
     const data = await response.json();
     return data.audioDataUrl;
   } catch (err) {
-    if (!customApiKey) {
+    if (!hasActiveByok) {
       const localFallback = triggerBrowserSpeechFallback(text);
       if (localFallback) return localFallback;
     }
@@ -1541,10 +1574,12 @@ export const generateAmbientMusic = async (params: {
   imageBase64?: string;
 }): Promise<{ audioDataUrl: string; lyrics: string; model: string }> => {
   const customApiKey = readIsolatedGeminiByokKey();
+  const headers = await buildAiRequestHeaders(customApiKey);
+  const hasActiveByok = headers['x-mimi-funding-mode'] === 'byok';
   const payload = JSON.stringify({ ...params, customApiKey });
   let response = await fetch('/api/gemini/music', {
     method: 'POST',
-    headers: await buildAiRequestHeaders(customApiKey),
+    headers,
     body: payload,
   });
   if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
@@ -1563,7 +1598,7 @@ export const generateAmbientMusic = async (params: {
       (authError as Error & { code?: string }).code = 'AUTH_REQUIRED';
       throw authError;
     }
-    if (!customApiKey && (err.code === 'credits_depleted' || (response.status === 402 && /RESOURCE_EXHAUSTED|prepayment credits/i.test(String(errMsg))))) {
+    if (!hasActiveByok && (err.code === 'credits_depleted' || (response.status === 402 && /RESOURCE_EXHAUSTED|prepayment credits/i.test(String(errMsg))))) {
       console.warn('[Mimi Engine] Music generation credits depleted (402). Engaging local fallback ambient soundscape.');
       const silentWavBase64 = "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
       return {
@@ -2279,7 +2314,8 @@ export const discoverWithScry = async (params: {
   try {
     const customApiKey = readIsolatedGeminiByokKey();
     const authHeaders = await buildAiRequestHeaders(customApiKey);
-    const isUnsignedVisitor = !customApiKey && !authHeaders.Authorization;
+    const hasActiveByok = authHeaders['x-mimi-funding-mode'] === 'byok';
+    const isUnsignedVisitor = !hasActiveByok && !authHeaders.Authorization;
 
     let data: {
       directAnswer?: string;
@@ -2308,7 +2344,7 @@ export const discoverWithScry = async (params: {
       try {
         data = await requestEditorial<typeof data>('scry-discover', params);
       } catch (authErr) {
-        if (!customApiKey && !(await canRetryWithFreshFirebaseToken())) {
+        if (!hasActiveByok && !(await canRetryWithFreshFirebaseToken())) {
           const guestResp = await fetch('/api/guest/text-preview', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2784,14 +2820,17 @@ export const scrapeOpenGraphLink = async (url: string): Promise<OpenGraphScraped
 
   let response = await fetch('/api/scrape/opengraph', {
     method: 'POST',
-    headers: await buildAiRequestHeaders(''),
+    headers: await buildAiRequestHeaders(undefined, { forceManaged: true }),
     body: payload,
   });
 
   if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
     response = await fetch('/api/scrape/opengraph', {
       method: 'POST',
-      headers: await buildAiRequestHeaders('', { forceRefreshAuth: true }),
+      headers: await buildAiRequestHeaders(undefined, {
+        forceRefreshAuth: true,
+        forceManaged: true,
+      }),
       body: payload,
     });
   }

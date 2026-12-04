@@ -1,4 +1,8 @@
 import { auth } from './firebase';
+import {
+  ensureAccountByokHydrated,
+  getActiveByokRequestHeaders,
+} from '../utils/byokVault';
 import type { BillingInterval, PatronagePlanId } from '../data/patronageData';
 import type {
   CommerceOperationalUiState,
@@ -62,21 +66,20 @@ export async function getAuthenticatedBearerHeaders(
 
 export async function buildAuthenticatedAiHeaders(
   customApiKey?: string | null,
-  options?: { forceRefresh?: boolean }
+  options?: { forceRefresh?: boolean; forceManaged?: boolean }
 ): Promise<Record<string, string>> {
-  const cleanKey = (customApiKey || '').trim();
   const authHeaders = (await getAuthenticatedBearerHeaders(options)) || {};
+  const currentUser = auth.currentUser;
+  if (!options?.forceManaged && currentUser && !currentUser.isAnonymous && currentUser.uid) {
+    await ensureAccountByokHydrated(currentUser.uid);
+  }
+  const byokHeaders = getActiveByokRequestHeaders(customApiKey || undefined, {
+    forceManaged: options?.forceManaged,
+  });
   return {
     'Content-Type': 'application/json',
     ...authHeaders,
-    ...(cleanKey
-      ? {
-          'x-gemini-api-key': cleanKey,
-          'x-mimi-funding-mode': 'byok',
-        }
-      : {
-          'x-mimi-funding-mode': 'managed',
-        }),
+    ...byokHeaders,
   };
 }
 

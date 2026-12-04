@@ -78,6 +78,8 @@ interface VolatileAccountEnvelopeCache {
 
 // In-memory cache mirrors sessionStorage so restricted iframes still retain hydrated account envelopes.
 let inMemoryAccountEnvelope: VolatileAccountEnvelopeCache | null = null;
+let pendingAccountHydration: { uid: string; promise: Promise<ByokSessionState> } | null = null;
+const hydratedAccountUids = new Set<string>();
 
 function getSessionStorageSafe(): Storage | null {
   try {
@@ -345,21 +347,26 @@ export function getByokSessionState(): ByokSessionState {
 
 /**
  * Returns the exact funding and credential headers for any Mimi backend AI call:
- * - Uses explicit raw key when provided
+ * - Returns `{ 'x-mimi-funding-mode': 'managed' }` when `options.forceManaged` is true
+ * - Uses explicit non-empty raw key when provided
  * - Uses volatile session key when connected in session-only mode
  * - Uses opaque AES-256-GCM account envelope (`x-mimi-byok-envelope`) when saved to account
  * - Returns `{ 'x-mimi-funding-mode': 'managed' }` when paused or disconnected
  */
-export function getActiveByokRequestHeaders(explicitRawKey?: string): Record<string, string> {
-  if (explicitRawKey !== undefined) {
-    const cleanExplicit = explicitRawKey.trim();
-    if (cleanExplicit && !isMimiSovereignToken(cleanExplicit)) {
-      return {
-        'x-mimi-funding-mode': 'byok',
-        'x-gemini-api-key': cleanExplicit,
-      };
-    }
+export function getActiveByokRequestHeaders(
+  explicitRawKey?: string,
+  options?: { forceManaged?: boolean }
+): Record<string, string> {
+  if (options?.forceManaged) {
     return { 'x-mimi-funding-mode': 'managed' };
+  }
+
+  const cleanExplicit = typeof explicitRawKey === 'string' ? explicitRawKey.trim() : '';
+  if (cleanExplicit && !isMimiSovereignToken(cleanExplicit)) {
+    return {
+      'x-mimi-funding-mode': 'byok',
+      'x-gemini-api-key': cleanExplicit,
+    };
   }
 
   if (isByokPaused()) {
@@ -383,6 +390,13 @@ export function getActiveByokRequestHeaders(explicitRawKey?: string): Record<str
   }
 
   return { 'x-mimi-funding-mode': 'managed' };
+}
+
+export function hasActiveByokRouting(
+  explicitRawKey?: string,
+  options?: { forceManaged?: boolean }
+): boolean {
+  return getActiveByokRequestHeaders(explicitRawKey, options)['x-mimi-funding-mode'] === 'byok';
 }
 
 /**
@@ -488,28 +502,75 @@ export async function hydrateAccountByokVault(uid: string): Promise<ByokSessionS
     return getByokSessionState();
   }
 
-  const record = await loadUserByokSettings(uid);
-  if (record && BYOK_ENVELOPE_TOKEN_CLIENT_REGEX.test(record.envelopeToken)) {
-    writeEnvelopeToSessionCache({
-      uid,
-      token: record.envelopeToken,
-      maskedKey: record.maskedKey,
-      enabled: record.enabled,
-      verified: record.verified,
-      verifiedAt: record.verifiedAt || null,
-      modelChecked: record.modelChecked || null,
-      latencyMs: record.latencyMs ?? null,
-    });
-    emitByokStateChanged();
-    return getByokSessionState();
+  if (pendingAccountHydration && pendingAccountHydration.uid === uid) {
+    return pendingAccountHydration.promise;
   }
 
-  // If a stale envelope belonged to a different account UID, clear it
-  const existing = readStoredByokEnvelope();
-  if (existing.token && existing.uid && existing.uid !== uid) {
-    clearByokSessionKey();
+  const task = (async (): Promise<ByokSessionState> => {
+    const record = await loadUserByokSettings(uid);
+    hydratedAccountUids.add(uid);
+    if (record && BYOK_ENVELOPE_TOKEN_CLIENT_REGEX.test(record.envelopeToken)) {
+      writeEnvelopeToSessionCache({
+        uid,
+        token: record.envelopeToken,
+        maskedKey: record.maskedKey,
+        enabled: record.enabled,
+        verified: record.verified,
+        verifiedAt: record.verifiedAt || null,
+        modelChecked: record.modelChecked || null,
+        latencyMs: record.latencyMs ?? null,
+      });
+      emitByokStateChanged();
+      return getByokSessionState();
+    }
+
+    // If a stale envelope belonged to a different account UID, clear it
+    const existing = readStoredByokEnvelope();
+    if (existing.token && existing.uid && existing.uid !== uid) {
+      clearByokSessionKey();
+    }
+    return getByokSessionState();
+  })();
+
+  pendingAccountHydration = { uid, promise: task };
+  try {
+    return await task;
+  } finally {
+    if (pendingAccountHydration?.promise === task) {
+      pendingAccountHydration = null;
+    }
   }
-  return getByokSessionState();
+}
+
+/**
+ * Ensures any account-saved encrypted BYOK envelope for `uid` is hydrated from Firestore
+ * before dispatching an AI request (prevents early-load race conditions right after login/reload).
+ */
+export async function ensureAccountByokHydrated(
+  uid?: string | null
+): Promise<ByokSessionState> {
+  const current = getByokSessionState();
+  if (!uid || uid.startsWith('ghost_')) {
+    return current;
+  }
+  if (current.hasKey && (!current.accountUid || current.accountUid === uid)) {
+    return current;
+  }
+  if (pendingAccountHydration && pendingAccountHydration.uid === uid) {
+    try {
+      return await pendingAccountHydration.promise;
+    } catch {
+      return getByokSessionState();
+    }
+  }
+  if (hydratedAccountUids.has(uid)) {
+    return current;
+  }
+  try {
+    return await hydrateAccountByokVault(uid);
+  } catch {
+    return getByokSessionState();
+  }
 }
 
 export function setByokFundingEnabled(enabled: boolean): ByokSessionState {
@@ -555,6 +616,8 @@ export async function setAccountAwareByokEnabled(
  */
 export function clearByokSessionKey(): ByokSessionState {
   inMemoryAccountEnvelope = null;
+  pendingAccountHydration = null;
+  hydratedAccountUids.clear();
   const sess = getSessionStorageSafe();
   const local = getLocalStorageSafe();
   try {

@@ -290,13 +290,10 @@ const runTieredDeepTextCall = async (params: {
   contents: any;
   config: Record<string, any>;
 }): Promise<{ response: any; modelUsed: string }> => {
-  const isPaid = isPaidTierContext(params.aiCtx);
-  const candidateModels =
-    params.aiCtx?.fundingMode === "byok"
-      ? [isPaid ? "gemini-4-argon" : "gemini-4-hydrogen"]
-      : isPaid
-      ? ["gemini-4-argon", "gemini-4-hydrogen"]
-      : ["gemini-4-hydrogen"];
+  const isPaid = isPaidTierContext(params.aiCtx) || params.aiCtx?.fundingMode === "byok";
+  const candidateModels = isPaid
+    ? ["gemini-4-argon", "gemini-4-hydrogen"]
+    : ["gemini-4-hydrogen"];
 
   let lastErr: any = null;
   for (const model of candidateModels) {
@@ -310,7 +307,13 @@ const runTieredDeepTextCall = async (params: {
     } catch (err: any) {
       lastErr = err;
       if (params.aiCtx?.fundingMode === "byok") {
-        throw err;
+        const errStatus = Number(err?.status || err?.code || err?.error?.code || 0);
+        const errMsg = String(err?.message || "");
+        const isModelNotFound =
+          errStatus === 404 || /NOT_FOUND|not found|not supported/i.test(errMsg);
+        if (!isModelNotFound) {
+          throw err;
+        }
       }
       console.warn(
         `Flagship text model ${model} failed, trying baseline fallback:`,
@@ -1088,8 +1091,10 @@ export async function createMimiServer({
     const safeMsg = redactSecrets(rawMsg) || "BYOK Gemini provider rejected the request.";
     const rawStatus = Number(err?.status || err?.code || err?.error?.code || 0);
     const httpStatus =
-      rawStatus === 402 || /402|RESOURCE_EXHAUSTED|prepayment credits|quota/i.test(safeMsg)
+      rawStatus === 402 || /402|prepayment credits|billing/i.test(safeMsg)
         ? 402
+        : rawStatus === 429 || /429|RESOURCE_EXHAUSTED|rate limit|quota/i.test(safeMsg)
+        ? 429
         : rawStatus === 403 || /PERMISSION_DENIED/i.test(safeMsg)
         ? 403
         : rawStatus === 401 || /API_KEY_INVALID|UNAUTHENTICATED|not valid|invalid api key/i.test(safeMsg)
@@ -1099,7 +1104,7 @@ export async function createMimiServer({
     return res.status(httpStatus).json({
       error: safeMsg,
       code: "BYOK_PROVIDER_REJECTED",
-      retryable: false,
+      retryable: httpStatus === 429,
     });
   };
 
@@ -1623,14 +1628,23 @@ export async function createMimiServer({
           });
         } catch (modelErr: any) {
           lastError = modelErr;
-          if (isProviderRejectionError(modelErr)) {
+          const status = Number(modelErr?.status || modelErr?.code || modelErr?.error?.code || 0);
+          const msg = String(modelErr?.message || "");
+          const isHardAuthOrBillingError =
+            status === 401 ||
+            status === 402 ||
+            status === 403 ||
+            /401|402|403|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|prepayment credits|not valid|invalid api key/i.test(
+              msg
+            );
+          if (isHardAuthOrBillingError) {
             break;
           }
-          const msg = String(modelErr?.message || "");
-          const isModelNotFound =
-            Number(modelErr?.status || modelErr?.code || 0) === 404 ||
-            /NOT_FOUND|not found|not supported/i.test(msg);
-          if (!isModelNotFound) {
+          const isModelUnavailableOrQuota =
+            status === 404 ||
+            status === 429 ||
+            /NOT_FOUND|not found|not supported|RESOURCE_EXHAUSTED|quota/i.test(msg);
+          if (!isModelUnavailableOrQuota) {
             break;
           }
         }
@@ -2645,9 +2659,9 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
       const useDeepThinking = Boolean(
         compositionMode === "deep" || options.deepThinking
       );
-      const isPaidTier = isPaidTierContext(aiCtx);
-      // Paid tiers (corps/atelier/patron) unlock flagship gemini-4-argon for Deep mode with automatic fallback to gemini-4-hydrogen -> gemini-3.1-flash-lite.
-      // Baseline tier (free_reader) runs on free-tier gemini-4-hydrogen & gemini-3.1-flash-lite.
+      const isPaidTier = isPaidTierContext(aiCtx) || aiCtx?.fundingMode === "byok";
+      // Paid tiers & self-funded BYOK unlock flagship gemini-4-argon for Deep mode with automatic fallback to gemini-4-hydrogen -> gemini-3.1-flash-lite.
+      // Baseline managed tier (free_reader) runs on gemini-4-hydrogen & gemini-3.1-flash-lite.
       const primaryModel = useLite
         ? "gemini-3.1-flash-lite"
         : useDeepThinking && isPaidTier
@@ -3052,10 +3066,9 @@ ${obsidianMirrorBlock}
         ...sanitizedMedia.inlineParts,
       ];
 
-      const candidateModels =
-        aiCtx?.fundingMode === "byok"
-          ? [primaryModel]
-          : Array.from(new Set([primaryModel, "gemini-4-hydrogen", "gemini-3.1-flash-lite"]));
+      const candidateModels = Array.from(
+        new Set([primaryModel, "gemini-4-hydrogen", "gemini-3.1-flash-lite"])
+      );
 
       // Digest the exact composition parts, including bytes, without persisting source bodies.
       const pocketManifestDigest = pocketPacket ? await sha256(JSON.stringify(parts)) : undefined;
@@ -4865,9 +4878,7 @@ ${corpusContext}`;
       : "gemini-3.1-flash-lite-image";
 
     const imageModels =
-      params.aiCtx?.fundingMode === "byok"
-        ? [preferredModel]
-        : isPaidTier
+      isPaidTier || params.aiCtx?.fundingMode === "byok"
         ? Array.from(new Set([preferredModel, "gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"]))
         : Array.from(new Set([preferredModel, "gemini-3.1-flash-lite-image"]));
 

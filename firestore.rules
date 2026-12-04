@@ -2557,6 +2557,68 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidZineComment(data, commentId) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'zineId', 'zineTitle', 'authorUid', 'authorHandle',
+          'authorDisplayName', 'authorAvatarUrl', 'body', 'visibility',
+          'edited', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'zineId', 'zineTitle', 'authorUid', 'authorHandle',
+          'authorDisplayName', 'authorAvatarUrl', 'body', 'visibility',
+          'edited', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == commentId && isValidId(data.id)
+        && data.zineId is string && isValidId(data.zineId)
+        && data.zineTitle is string && data.zineTitle.size() >= 1 && data.zineTitle.size() <= 180
+        && data.authorUid is string && isValidId(data.authorUid)
+        && data.authorHandle is string && data.authorHandle.size() >= 1 && data.authorHandle.size() <= 40
+        && data.authorDisplayName is string && data.authorDisplayName.size() >= 1 && data.authorDisplayName.size() <= 80
+        && data.authorAvatarUrl is string && data.authorAvatarUrl.size() <= 2000
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 1200
+        && data.visibility is string && data.visibility == 'public'
+        && data.edited is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isCuratedPublicEditionId(zineId) {
+      return zineId is string && zineId in [
+        'edition_mimi_you_01',
+        'edition_psyche_feed_01',
+        'edition_solitairia_01',
+        'zine_seed_velvet_gag_01',
+        'zine_seed_limestone_01',
+        'zine_seed_nocturne_02'
+      ];
+    }
+
+    function canCommentOnZine(zineId) {
+      return isValidId(zineId) && (
+        isCuratedPublicEditionId(zineId) ||
+        (
+          exists(/databases/$(database)/documents/zines/$(zineId)) &&
+          (
+            get(/databases/$(database)/documents/zines/$(zineId)).data.isPublic == true ||
+            get(/databases/$(database)/documents/zines/$(zineId)).data.userId == request.auth.uid
+          )
+        ) ||
+        (
+          exists(/databases/$(database)/documents/public_projections_v2/$(zineId)) &&
+          get(/databases/$(database)/documents/public_projections_v2/$(zineId)).data.visibility == 'public' &&
+          get(/databases/$(database)/documents/public_projections_v2/$(zineId)).data.status == 'published'
+        ) ||
+        (
+          exists(/databases/$(database)/documents/publications_v2/$(zineId)) &&
+          (
+            get(/databases/$(database)/documents/publications_v2/$(zineId)).data.visibility == 'public' ||
+            get(/databases/$(database)/documents/publications_v2/$(zineId)).data.ownerId == request.auth.uid
+          )
+        )
+      );
+    }
+
     function isAcceptedRequestMatchingPair(rawReq, pairData, acceptorUid) {
       let req = rawReq;
       return req != null
@@ -2769,6 +2831,55 @@ service cloud.firestore {
         );
       allow delete: if isVerified() && isValidId(shareId)
         && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid || isAdmin());
+    }
+
+    // ============================================================================
+    // PROSCENIUM ZINE COMMENTS (/comments/{commentId})
+    // ============================================================================
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId)
+        && (
+          existing().visibility == 'public' ||
+          (isSignedIn() && (existing().authorUid == request.auth.uid || isAdmin()))
+        );
+      allow list: if resource.data.visibility == 'public'
+        || (isSignedIn() && resource.data.authorUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(commentId)
+        && isValidZineComment(incoming(), commentId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().visibility == 'public'
+        && incoming().edited == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canCommentOnZine(incoming().zineId);
+      allow update: if isVerified() && isValidId(commentId)
+        && isValidZineComment(incoming(), commentId)
+        && incoming().id == existing().id
+        && incoming().zineId == existing().zineId
+        && incoming().authorUid == existing().authorUid
+        && incoming().visibility == existing().visibility
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().authorUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['body', 'edited', 'updatedAt'])
+            && incoming().edited == true
+          )
+        );
+      allow delete: if isVerified() && isValidId(commentId)
+        && (
+          existing().authorUid == request.auth.uid ||
+          isAdmin() ||
+          (
+            exists(/databases/$(database)/documents/zines/$(existing().zineId)) &&
+            get(/databases/$(database)/documents/zines/$(existing().zineId)).data.userId == request.auth.uid
+          ) ||
+          (
+            exists(/databases/$(database)/documents/publications_v2/$(existing().zineId)) &&
+            get(/databases/$(database)/documents/publications_v2/$(existing().zineId)).data.ownerId == request.auth.uid
+          )
+        );
     }
   }
 }

@@ -157,6 +157,9 @@ export function enrichSemioticTouchpointsWithGroundingLinks(
   plate: SemioticTouchpointsPlate,
   groundingSources: ExternalGroundingSourceRef[] = []
 ): SemioticTouchpointsPlate {
+  if (!plate || typeof plate !== 'object' || !plate.object || !plate.lexicon || !plate.inquiry) {
+    return plate;
+  }
   const usedUris = new Set<string>();
 
   const existingObjUri = sanitizeExternalGroundingUrl(

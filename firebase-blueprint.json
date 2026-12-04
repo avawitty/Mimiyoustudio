@@ -3212,6 +3212,26 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "provider", "envelopeVersion", "envelopeToken", "maskedKey", "enabled", "verified", "verifiedAt", "modelChecked", "latencyMs", "createdAt", "updatedAt"]
+    },
+    "ZineCommentRecord": {
+      "title": "Zine Comment Record",
+      "description": "Public reader comments linked to published Proscenium zines via zineId (zineMetadata.id). Zero PII stored; authenticated verified users may author, edit, or delete their own comments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "zineId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "zineTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorHandle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 2000 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "edited": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "zineId", "zineTitle", "authorUid", "authorHandle", "authorDisplayName", "authorAvatarUrl", "body", "visibility", "edited", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -3442,6 +3462,10 @@
     "/direct_shares_v2/{shareId}": {
       "schema": { "$ref": "#/entities/DirectShareV2Record" },
       "description": "Friend-gated direct shares and friends-only circulation dispatches between mutually connected friends."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ZineCommentRecord" },
+      "description": "Public reader comments linked to published Proscenium zines by zineId (zineMetadata.id), writable by authenticated verified users and moderated by authors, zine owners, and admins."
     }
   }
 }

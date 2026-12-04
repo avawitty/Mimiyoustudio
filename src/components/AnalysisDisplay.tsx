@@ -54,6 +54,8 @@ import {
 import { getAuthorizedOperationRecords } from '../utils/editorialCheckpoint';
 import { ContextColophonCard } from './ContextColophonCard';
 import { ShareZineModal } from './ShareZineModal';
+import { ZineCommentSection } from './ZineCommentSection';
+import { isZineEligibleForComments } from '../utils/zineComments';
 import { saveCheckpointWithControlledOverflow } from '../services/controlledOverflow';
 import { sanitizeZineProvenanceAndCitations } from '../utils/zineResearchIntelligence';
 import { buildArchetypeAnchorList } from '../utils/tombstoneAnchors';
@@ -4115,6 +4117,13 @@ export const AnalysisDisplay: React.FC<{
         <div className="no-print">
           <EchoChamber zineId={metadata.id} />
         </div>
+
+        {/* Proscenium Reader Comments */}
+        {isZineEligibleForComments(metadata) && (
+          <div className="no-print" data-testid="zine-reader-comments-section">
+            <ZineCommentSection zineMetadata={metadata} variant="inline" />
+          </div>
+        )}
       </div>
 
       {/* PERSISTENT BOTTOM FLOATING ACTION PILL (SHARE · VOICE · SAVE · CONTINUUM) */}

@@ -6,13 +6,16 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import {
   clearByokSessionKey,
+  getActiveByokRequestHeaders,
   getByokSessionState,
+  hasActiveByokRouting,
   isByokOrQuotaError,
   maskGeminiApiKey,
   saveByokSessionKey,
   setByokFundingEnabled,
   validateGeminiByokFormat,
 } from '../src/utils/byokVault';
+import { sealByokKeyForUser } from '../src/server/byokEnvelopeCrypto';
 import { readIsolatedGeminiByokKey } from '../src/services/geminiService';
 import { LEGACY_GEMINI_BYOK_KEY } from '../src/utils/sovereignApiVault';
 import { createPublicationFixtureServer as createMimiServer } from './publication-fixtures';
@@ -251,3 +254,227 @@ test('POST /api/ai/byok/verify enforces auth, syntax validation, live verificati
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('getActiveByokRequestHeaders routes account-saved encrypted envelopes even when explicitRawKey is empty string', () => {
+  const prevSess = (globalThis as any).sessionStorage;
+  const prevLocal = (globalThis as any).localStorage;
+  const prevWindow = (globalThis as any).window;
+
+  const mockSess = createMemoryStorage();
+  const mockLocal = createMemoryStorage();
+  (globalThis as any).sessionStorage = mockSess;
+  (globalThis as any).localStorage = mockLocal;
+  (globalThis as any).window = {
+    sessionStorage: mockSess,
+    localStorage: mockLocal,
+    dispatchEvent: () => true,
+  };
+
+  try {
+    const sealed = sealByokKeyForUser('AIzaSyAccountSavedKey1234567890abcd', 'uid_account_saver', {
+      secretOverride: 'test_byok_envelope_secret_min_32_bytes_value',
+    });
+
+    // Simulate an account-saved envelope in sessionStorage (raw key purged, only opaque envelope present)
+    mockSess.setItem('mimi_byok_sealed_envelope', sealed.token);
+    mockSess.setItem('mimi_byok_account_uid', 'uid_account_saver');
+    mockSess.setItem('mimi_byok_enabled', 'true');
+    mockSess.setItem(
+      'mimi_byok_verification_meta',
+      JSON.stringify({ verified: true, maskedKey: 'AIza…abcd' })
+    );
+
+    // Raw key reader intentionally returns '' when key is saved encrypted to account
+    assert.equal(readIsolatedGeminiByokKey(), '');
+
+    // Passing '' (as geminiService callers do) MUST still route via the sealed account envelope!
+    const headersFromEmptyString = getActiveByokRequestHeaders(readIsolatedGeminiByokKey());
+    assert.equal(headersFromEmptyString['x-mimi-funding-mode'], 'byok');
+    assert.equal(headersFromEmptyString['x-mimi-byok-envelope'], sealed.token);
+    assert.equal(headersFromEmptyString['x-gemini-api-key'], undefined);
+    assert.equal(hasActiveByokRouting(''), true);
+
+    // Explicit forceManaged override returns managed
+    const forcedManaged = getActiveByokRequestHeaders('', { forceManaged: true });
+    assert.deepEqual(forcedManaged, { 'x-mimi-funding-mode': 'managed' });
+    assert.equal(hasActiveByokRouting('', { forceManaged: true }), false);
+
+    // Pausing BYOK returns managed even with envelope present
+    setByokFundingEnabled(false);
+    assert.deepEqual(getActiveByokRequestHeaders(''), { 'x-mimi-funding-mode': 'managed' });
+    assert.equal(hasActiveByokRouting(''), false);
+
+    // Resuming BYOK restores envelope routing
+    setByokFundingEnabled(true);
+    const resumedHeaders = getActiveByokRequestHeaders('');
+    assert.equal(resumedHeaders['x-mimi-funding-mode'], 'byok');
+    assert.equal(resumedHeaders['x-mimi-byok-envelope'], sealed.token);
+
+    clearByokSessionKey();
+  } finally {
+    (globalThis as any).sessionStorage = prevSess;
+    (globalThis as any).localStorage = prevLocal;
+    (globalThis as any).window = prevWindow;
+  }
+});
+
+test('Account-saved BYOK envelope unlocks deep zine generation on free_reader, maps 429 cleanly, and falls back on verify 404', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mimi-byok-envelope-e2e-'));
+  const verifyToken = async (authHeader?: string | null): Promise<TokenVerificationResult> => {
+    if (authHeader === 'Bearer free-reader-token') {
+      return {
+        ok: true,
+        caller: {
+          uid: 'uid_free_byok_reader',
+          email: 'reader@example.com',
+          emailVerified: true,
+          authMode: 'server_id_token_verified',
+          issuer: 'https://securetoken.google.com/mimiyou',
+          audience: 'mimiyou',
+          issuedAtSec: 1700000000,
+          expiresAtSec: 1900000000,
+          authTimeSec: 1700000000,
+          rawToken: 'free-reader-token',
+          customClaims: { admin: false, role: null },
+        },
+      };
+    }
+    return {
+      ok: false,
+      error: { reason: 'missing_token', message: 'Missing Bearer token.' },
+    };
+  };
+
+  let mockBehavior: 'verify_404_fallback' | 'zine_success' | 'rate_limit_429' = 'verify_404_fallback';
+  const mockAiClient = {
+    models: {
+      async generateContent(args: any) {
+        const model = String(args?.model || '');
+        if (mockBehavior === 'verify_404_fallback') {
+          if (model === 'gemini-4-hydrogen') {
+            const err: any = new Error('models/gemini-4-hydrogen is not found for API version v1beta');
+            err.status = 404;
+            throw err;
+          }
+          return { text: 'OK' };
+        }
+        if (mockBehavior === 'rate_limit_429') {
+          const err: any = new Error('RESOURCE_EXHAUSTED: Rate limit exceeded for requests per minute');
+          err.status = 429;
+          throw err;
+        }
+        return {
+          text: JSON.stringify({
+            title: 'Limestone Nocturne',
+            archetype_identity: 'The Neo-Brutalist Archivist',
+            oracular_mirror: 'Stone remembers light long after sunset.',
+            expanded_reflection: 'An architectural study in quiet endurance.',
+            tombstone: {
+              edition: '01',
+              date: '2026',
+              medium: 'Archival Zine',
+            },
+            pages: [
+              {
+                pageNumber: 1,
+                title: 'Opening Plate',
+                content: 'Travertine geometry under pale morning glass.',
+                layout: 'editorial',
+              },
+            ],
+          }),
+        };
+      },
+    },
+  };
+
+  const httpServer = await createMimiServer({
+    serveFrontend: false,
+    publicationStorePath: path.join(dir, 'publications.json'),
+    commerceStorePath: path.join(dir, 'commerce.json'),
+    aiUsageStorePath: path.join(dir, 'ai-usage.json'),
+    commerceEnvOverride: { NODE_ENV: 'production' },
+    commerceTokenVerifier: verifyToken,
+    aiClientOverride: mockAiClient,
+  });
+
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = httpServer.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Verify + seal key even when gemini-4-hydrogen returns 404 -> falls back cleanly to gemini-3.1-flash-lite
+    const verifyRes = await fetch(`${baseUrl}/api/ai/byok/verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer free-reader-token',
+        'x-gemini-api-key': 'AIzaSyFundedUserTestKey1234567890abcd',
+      },
+      body: JSON.stringify({ fundingMode: 'byok', sealForAccount: true }),
+    });
+    assert.equal(verifyRes.status, 200);
+    const verifyBody = await verifyRes.json();
+    assert.equal(verifyBody.valid, true);
+    assert.equal(verifyBody.modelChecked, 'gemini-3.1-flash-lite');
+    assert.ok(verifyBody.sealedEnvelope?.token, 'Expected server-sealed envelope token');
+
+    const envelopeToken = verifyBody.sealedEnvelope.token as string;
+
+    // 2. Call /api/gemini/zine in Deep Mode on a free_reader account using the sealed envelope -> MUST succeed (no funding/upgrade block!)
+    mockBehavior = 'zine_success';
+    const zineRes = await fetch(`${baseUrl}/api/gemini/zine`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer free-reader-token',
+        'x-mimi-funding-mode': 'byok',
+        'x-mimi-byok-envelope': envelopeToken,
+      },
+      body: JSON.stringify({
+        fundingMode: 'byok',
+        deepMode: true,
+        tone: 'Archival',
+        userContext: 'Limestone courtyard, raw linen, quiet winter sun.',
+        items: [
+          {
+            id: 'item_1',
+            type: 'note',
+            content: 'Travertine plinth and brushed pewter vessel.',
+            tags: ['stone', 'minimal'],
+          },
+        ],
+      }),
+    });
+    assert.equal(zineRes.status, 200, `Expected 200 from BYOK sealed-envelope zine call, got ${zineRes.status}`);
+    const zineBody = await zineRes.json();
+    assert.equal(zineBody.title, 'Limestone Nocturne');
+
+    // 3. Upstream 429 RESOURCE_EXHAUSTED under BYOK -> returns HTTP 429 (retryable: true), NOT 402 ("needs funding")
+    mockBehavior = 'rate_limit_429';
+    const rlRes = await fetch(`${baseUrl}/api/gemini/zine`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer free-reader-token',
+        'x-mimi-funding-mode': 'byok',
+        'x-mimi-byok-envelope': envelopeToken,
+      },
+      body: JSON.stringify({
+        fundingMode: 'byok',
+        deepMode: true,
+        tone: 'Archival',
+        userContext: 'Rate limit test.',
+        items: [{ id: 'item_2', type: 'note', content: 'Velvet study.' }],
+      }),
+    });
+    assert.equal(rlRes.status, 429);
+    const rlBody = await rlRes.json();
+    assert.equal(rlBody.code, 'BYOK_PROVIDER_REJECTED');
+    assert.equal(rlBody.retryable, true);
+  } finally {
+    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+

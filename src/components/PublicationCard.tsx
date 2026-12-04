@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ZineMetadata } from '../types';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
-import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2 } from 'lucide-react';
+import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2, MessageSquare } from 'lucide-react';
 import { buildCanonicalZineUrl } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
 import { DestinationControls } from './DestinationControls';
@@ -10,6 +10,7 @@ interface PublicationCardProps {
   zine: ZineMetadata;
   onOpen: () => void;
   onOpenEmbed?: (zine: ZineMetadata) => void;
+  onOpenComments?: (zine: ZineMetadata) => void;
   onShareToFriends?: (zine: ZineMetadata) => void;
   isFollowingAuthor?: boolean;
   onToggleFollowAuthor?: (zine: ZineMetadata) => void;
@@ -22,6 +23,7 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
   zine,
   onOpen,
   onOpenEmbed,
+  onOpenComments,
   onShareToFriends,
   isFollowingAuthor = false,
   onToggleFollowAuthor,
@@ -206,6 +208,22 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                   {copiedLink ? <Check size={14} className="text-rose-400" /> : <Share2 size={14} />}
                 </button>
 
+                {onOpenComments && audience === 'proscenium' && (
+                  <button
+                    type="button"
+                    data-testid="proscenium-featured-comments-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenComments(zine);
+                    }}
+                    className="px-3 py-2 rounded-full border border-white/15 bg-white/5 text-zinc-300 hover:border-white/40 hover:text-white font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title="Open Reader Comments"
+                  >
+                    <MessageSquare size={13} />
+                    <span>Comments</span>
+                  </button>
+                )}
+
                 {onOpenEmbed && audience === 'proscenium' && (
                   <button
                     type="button"
@@ -329,6 +347,21 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
           >
             {copiedLink ? <Check size={13} className="text-emerald-400" /> : <Share2 size={13} />}
           </button>
+          {onOpenComments && audience === 'proscenium' && (
+            <button
+              type="button"
+              data-testid="proscenium-card-comments-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenComments(zine);
+              }}
+              aria-label="Open reader comments"
+              title="Open reader comments"
+              className="p-1.5 rounded-full border border-white/20 bg-white/5 text-zinc-300 hover:border-white/50 hover:text-white transition-colors cursor-pointer"
+            >
+              <MessageSquare size={13} />
+            </button>
+          )}
           {onOpenEmbed && audience === 'proscenium' && (
             <button
               type="button"
