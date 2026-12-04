@@ -127,8 +127,17 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
   const [isTasteApprovalModalOpen, setIsTasteApprovalModalOpen] = useState(false);
   const [isMobileChecklistOpen, setIsMobileChecklistOpen] = useState(false);
 
+  // Live Ecosystem Data
+  const [liveWardrobeItems, setLiveWardrobeItems] = useState<WardrobeItem[]>([]);
+  const [liveSavedLooks, setLiveSavedLooks] = useState<WardrobeLook[]>([]);
+  const [liveSpecimens, setLiveSpecimens] = useState<EvidenceItem[]>([]);
+  const [liveZines, setLiveZines] = useState<EvidenceItem[]>([]);
+
   // Curatorial Set Intelligence (Canonical Wardrobe links + Approved Relationships)
-  const canonicalWardrobeItems = useMemo(() => getLocalWardrobeItems(uid), [uid]);
+  const canonicalWardrobeItems = useMemo(
+    () => (liveWardrobeItems.length > 0 ? liveWardrobeItems : getLocalWardrobeItems(uid)),
+    [liveWardrobeItems, uid]
+  );
   const [editAlias, setEditAlias] = useState<string>('');
   const [curatorialMembers, setCuratorialMembers] = useState<EditCuratorialMember[]>(() =>
     getLocalWardrobeItems(uid)
@@ -150,12 +159,6 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
   // Notifications & UI feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
-
-  // Live Ecosystem Data
-  const [liveWardrobeItems, setLiveWardrobeItems] = useState<WardrobeItem[]>([]);
-  const [liveSavedLooks, setLiveSavedLooks] = useState<WardrobeLook[]>([]);
-  const [liveSpecimens, setLiveSpecimens] = useState<EvidenceItem[]>([]);
-  const [liveZines, setLiveZines] = useState<EvidenceItem[]>([]);
 
   // Motifs and Tensions editor inputs
   const [newTensionInput, setNewTensionInput] = useState('');

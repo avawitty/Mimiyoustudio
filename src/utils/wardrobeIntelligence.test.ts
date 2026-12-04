@@ -11,6 +11,7 @@ import {
   synthesizeAuditableClaimStatement,
   formatObservationForMimi,
 } from './wardrobeIntelligence';
+import { SPILLED_DENIM_SEED_IDS } from './wardrobeCuratorialSeed';
 import { buildStarTagCatalog } from './starTagLedger';
 
 test('normalizeOwnershipStatus converts legacy wishlist to considering', () => {
@@ -29,12 +30,17 @@ test('canReportLongTermWear blocks considering items from reporting wear history
 
 test('computeEconomicCostPerWear returns null for all seeded Thimble items and calculates accurately for acquired garments', () => {
   const items = buildDefaultWardrobeItems();
-  assert.equal(items.length, 5);
+  assert.equal(items.length, 7);
+  const spilledIds = new Set<string>(SPILLED_DENIM_SEED_IDS);
 
   for (const item of items) {
     assert.equal(item.status, 'considering');
     assert.equal(item.wearCount, 0);
-    assert.equal(item.purchasePrice, undefined);
+    if (spilledIds.has(item.id)) {
+      assert.equal(item.purchasePrice, 385);
+    } else {
+      assert.equal(item.purchasePrice, undefined);
+    }
     assert.equal(
       computeEconomicCostPerWear(item.purchasePrice, item.wearCount, item.status),
       null
@@ -127,28 +133,38 @@ test('synthesizeAuditableClaimStatement separates unverified listing details, do
   assert.match(ownedStatement, /Current cost-per-wear is \$40/);
 });
 
-test('buildStarTagCatalog indexes all five canonical Wardrobe specimens with unique *name-tags and Cryptographic Ledger', () => {
+test('buildStarTagCatalog indexes all seven canonical Wardrobe specimens with unique *name-tags and Cryptographic Ledger', () => {
   const items = buildDefaultWardrobeItems();
   const catalog = buildStarTagCatalog({
     specimens: [],
     anchors: [],
     wardrobeItems: items,
   });
-  assert.equal(catalog.length, 5);
+  assert.equal(catalog.length, 7);
   const tags = new Set(catalog.map((c) => c.starTag));
-  assert.equal(tags.size, 5, 'All five seeded garments must expose unique *name-tags');
+  assert.equal(tags.size, 7, 'All seven seeded garments must expose unique *name-tags');
   const knitEntry = catalog.find((c) => c.starTag === '*knitwear');
   assert.ok(knitEntry);
   assert.equal(knitEntry.kind, 'wardrobe_garment');
   assert.ok(knitEntry.ledger.sha256.length > 10);
+  assert.ok(catalog.some((c) => c.starTag === '*aire-top'));
+  assert.ok(catalog.some((c) => c.starTag === '*muse-top'));
 });
 
-test('buildDefaultWardrobeItems returns the five canonical curatorial seed specimens with honest Thimble defaults', () => {
+test('buildDefaultWardrobeItems returns the seven canonical curatorial seed specimens with honest Thimble defaults', () => {
   const items = buildDefaultWardrobeItems();
-  assert.equal(items.length, 5);
+  assert.equal(items.length, 7);
   assert.deepEqual(
     items.map((i) => i.id),
-    ['mimi_seed_rohe', 'mimi_seed_julia', 'mimi_seed_maxmara', 'mimi_seed_stagni', 'mimi_seed_ichi']
+    [
+      'mimi_seed_rohe',
+      'mimi_seed_julia',
+      'mimi_seed_maxmara',
+      'mimi_seed_stagni',
+      'mimi_seed_ichi',
+      'mimi_seed_spilled_aire',
+      'mimi_seed_spilled_muse',
+    ]
   );
   for (const item of items) {
     assert.equal(item.isDemoRecord, true, `Item ${item.id} must be marked as demo record`);

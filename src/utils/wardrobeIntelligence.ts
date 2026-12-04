@@ -5,6 +5,7 @@ import {
   GarmentObservation,
   GarmentWearEvent,
   ObservationCategory,
+  SpecimenRecord,
   WardrobeCapsule,
   WardrobeItem,
   WardrobeOwnershipStatus,
@@ -124,11 +125,140 @@ export function computeEconomicCostPerWear(
   return Math.round(purchasePrice / wears);
 }
 
+function buildDefaultAliasForGarment(title: string, fallbackId: string): string {
+  const camel = String(title || fallbackId)
+    .split(/[^a-zA-Z0-9]+/)
+    .filter(Boolean)
+    .slice(0, 4)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join('');
+  return `@${camel || fallbackId.replace(/[^a-zA-Z0-9_-]+/g, '') || 'Specimen'}`;
+}
+
+export function ensureUniqueWardrobeStarTag(
+  preferredRaw: string,
+  existingItems: Array<Pick<WardrobeItem, 'id' | 'starTag'>>,
+  excludeItemId?: string
+): string {
+  const base = formatStarTag(preferredRaw || 'specimen', excludeItemId || 'specimen');
+  const taken = new Set(
+    (existingItems || [])
+      .filter((item) => !excludeItemId || item.id !== excludeItemId)
+      .map((item) => (item.starTag || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (!taken.has(base.toLowerCase())) return base;
+  let suffix = 2;
+  while (taken.has(`${base}-${suffix}`.toLowerCase())) {
+    suffix++;
+  }
+  return `${base}-${suffix}`;
+}
+
+export function buildSpecimenRecordFromWardrobeItem(
+  ownerId: string,
+  item: WardrobeItem
+): SpecimenRecord {
+  const now = Date.now();
+  const starTag = formatStarTag(item.starTag || item.title, item.id);
+  const rawPreview =
+    item.images?.find((img) => img.isPrimary)?.url ||
+    item.imageUrl ||
+    item.assetDataUrl ||
+    '';
+  // Keep lightweight URLs (/assets/..., https://...) and small inline images (<140 KB) so Specimen Cabinet localStorage stays safe
+  const safePreview =
+    rawPreview &&
+    (!rawPreview.startsWith('data:') || rawPreview.length <= 140_000)
+      ? rawPreview
+      : undefined;
+
+  const descParts = [
+    item.brandOrMaker ? `${item.brandOrMaker} — ${item.title}` : item.title,
+    item.color ? `Color: ${item.color}` : '',
+    item.materials || item.fiber ? `Materials: ${item.materials || item.fiber}` : '',
+    item.silhouette ? `Silhouette: ${item.silhouette}` : '',
+    item.care ? `Care: ${item.care}` : '',
+    typeof item.purchasePrice === 'number' ? `Price: $${item.purchasePrice}` : '',
+  ].filter(Boolean);
+  const description = descParts.join(' · ');
+
+  const structuredSpec: Record<string, string> = {
+    Brand: item.brandOrMaker || 'Independent Atelier',
+    Category: item.category,
+    Color: item.color || 'Archival Neutral',
+    SpecimenTag: starTag,
+    Alias: item.aliases?.[0] || buildDefaultAliasForGarment(item.title, item.id),
+  };
+  if (item.materials || item.fiber) {
+    structuredSpec.Materials = item.materials || item.fiber || '';
+  }
+  if (item.care) structuredSpec.Care = item.care;
+  if (typeof item.purchasePrice === 'number') structuredSpec.Price = `$${item.purchasePrice}`;
+  if (item.sourceUrl || item.affiliateUrl) {
+    structuredSpec.Source = item.sourceUrl || item.affiliateUrl || '';
+  }
+
+  const tags = Array.from(
+    new Set(
+      [
+        starTag,
+        item.category.toLowerCase(),
+        (item.brandOrMaker || '').toLowerCase(),
+        (item.color || '').toLowerCase(),
+        'wardrobe',
+        ...(item.aestheticTags || []).map((t) => t.toLowerCase()),
+      ].filter(Boolean)
+    )
+  );
+
+  const specimenId = `spec_wardrobe_${item.id}`;
+  const ledger =
+    item.ledger ||
+    computeCryptographicLedger({
+      id: specimenId,
+      starTag,
+      title: item.title,
+      category: item.category,
+      description,
+      assetPayload: safePreview,
+      timestampMs: now,
+      isApproved: true,
+    });
+
+  return {
+    id: specimenId,
+    ownerId: ownerId || 'ghost_user',
+    createdAt: Date.parse(item.createdAt) || now,
+    updatedAt: Date.parse(item.updatedAt) || now,
+    schemaVersion: 1,
+    source: 'user_stated',
+    approvalState: 'approved',
+    visibility: item.visibility || 'private',
+    title: item.title,
+    code: item.specimenCode || `WARDROBE // ${starTag.replace(/^\*/, '').toUpperCase()}`,
+    starTag,
+    category: item.category === 'Objects & Accessories' ? 'Object' : 'Garment',
+    description,
+    notes: item.stylingNotes || item.makerProvenanceNotes || description,
+    tags,
+    structuredSpec,
+    imageUrl: safePreview,
+    assetName: item.assetName,
+    mimeType: item.assetMimeType || 'image/jpeg',
+    ledger,
+  };
+}
+
 export function hydrateWardrobeItemLedger(item: WardrobeItem, index: number = 0): WardrobeItem {
   const normalizedStatus = normalizeOwnershipStatus(item.status);
   const starTag = formatStarTag(item.starTag || item.title, item.id);
   const specimenCode =
     item.specimenCode || `WARDROBE / SPECIMEN ${String(index + 1).padStart(3, '0')}`;
+  const aliases =
+    Array.isArray(item.aliases) && item.aliases.some((a) => a && a.trim().length > 0)
+      ? item.aliases
+      : [buildDefaultAliasForGarment(item.title, item.id)];
   const obsSummary = (item.observations || [])
     .map((o) => `${o.category}:${o.note}`)
     .join('|');
@@ -156,6 +286,7 @@ export function hydrateWardrobeItemLedger(item: WardrobeItem, index: number = 0)
     ...item,
     status: normalizedStatus,
     starTag,
+    aliases,
     specimenCode,
     condition: item.condition || (normalizedStatus === 'considering' ? 'Pristine' : 'Good'),
     ledger,

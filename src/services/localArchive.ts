@@ -1592,6 +1592,9 @@ export const saveLocalSpecimens = (
   uid: string = 'ghost_user'
 ) => {
   safeStorageSet(scopedKey(LOCAL_SPECIMENS_KEY, uid), JSON.stringify(specimens));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('mimi:specimens-updated', { detail: { uid } }));
+  }
 };
 
 export const saveLocalSpecimen = (

@@ -2,6 +2,9 @@ import { ChamberInterior, ChamberInstruments, MobileBottomSheet } from './Chambe
 import { describeStudioContinuity } from '../utils/interiorContinuity';
 import { useRecordDraft } from '../hooks/useRecordDraft';
 import { fetchCompleteDrafts, fetchCompleteTreatmentRecipes, saveCompleteDraft, workspaceRecords } from '../services/workspaceRecords';
+import { fetchAuthoredCollection } from '../services/collectionPersistence';
+import { buildDefaultWardrobeItems } from '../utils/wardrobeIntelligence';
+import { runWardrobeCuratorialSeedMigration } from '../utils/wardrobeCuratorialSeed';
 import { getLocalPocket } from '../services/localArchive';
 import { compilePocketBaton } from '../utils/editorialBaton';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
@@ -815,11 +818,48 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     'sonic' | 'layout' | 'brand' | null
   >(null);
 
+  const refreshWardrobeAndEditsFromStore = async (targetUid: string) => {
+    try {
+      const [authoredWardrobe, rawRecords, authoredEdits] = await Promise.all([
+        fetchAuthoredCollection<WardrobeItem>(targetUid, 'wardrobe'),
+        workspaceRecords.records(targetUid, 'wardrobe'),
+        fetchAuthoredCollection<EditReport>(targetUid, 'editReports'),
+      ]);
+      const baseWardrobe = rawRecords.length
+        ? rawRecords.filter((r) => !r.deleted).map((r) => r.data as WardrobeItem)
+        : authoredWardrobe.length
+        ? authoredWardrobe
+        : buildDefaultWardrobeItems();
+      const observed = new Map<string, string | null>();
+      rawRecords.forEach((r) => observed.set(r.id, r.changeId));
+      const { items: migratedWardrobe } = await runWardrobeCuratorialSeedMigration(
+        targetUid,
+        baseWardrobe,
+        buildDefaultWardrobeItems(),
+        observed
+      );
+      setWardrobeLibrary(migratedWardrobe);
+      if (authoredEdits.length > 0) {
+        setSavedEditLibrary(authoredEdits);
+      } else {
+        setSavedEditLibrary(getLocalSavedEdits(targetUid));
+      }
+      refreshStarTagCatalog(migratedWardrobe);
+      setConcordanceRefreshTick((t) => t + 1);
+    } catch {
+      const fallback = getLocalWardrobeItems(targetUid);
+      setWardrobeLibrary(fallback);
+      setSavedEditLibrary(getLocalSavedEdits(targetUid));
+      refreshStarTagCatalog(fallback);
+    }
+  };
+
   useEffect(() => {
     setEditionPresentation(loadTailorPresentationDefault(uid));
     setWardrobeLibrary(getLocalWardrobeItems(uid));
     setSavedEditLibrary(getLocalSavedEdits(uid));
     setConcordanceRefreshTick((t) => t + 1);
+    void refreshWardrobeAndEditsFromStore(uid);
   }, [uid]);
 
   useEffect(() => {
@@ -890,6 +930,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       setWardrobeLibrary(getLocalWardrobeItems(uid));
       setSavedEditLibrary(getLocalSavedEdits(uid));
       setConcordanceRefreshTick((t) => t + 1);
+      void refreshWardrobeAndEditsFromStore(uid);
     }
   }, [isMaterialRefDrawerOpen, isReceiptOpen, uid]);
 
@@ -1101,15 +1142,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const facadeInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
 
-  const refreshStarTagCatalog = () => {
+  const refreshStarTagCatalog = (overrideWardrobeItems?: WardrobeItem[]) => {
     const allAnchors = getLocalAnchors(uid);
-    const allSpecimens = getLocalSpecimens(uid);
+    const localSpecimens = getLocalSpecimens(uid);
     const allRecipes = getLocalTreatmentRecipes(uid);
     const allDolls = getLocalDolls(uid);
-    const wardrobeItems = getLocalWardrobeItems(uid);
+    const wardrobeItems = overrideWardrobeItems || wardrobeLibrary || getLocalWardrobeItems(uid);
+    setAllSpecimens(localSpecimens);
     setStarTagCatalog(
       buildStarTagCatalog({
-        specimens: allSpecimens,
+        specimens: localSpecimens,
         anchors: allAnchors,
         recipes: allRecipes,
         dolls: allDolls,
@@ -1141,16 +1183,48 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       if (!detail?.uid || detail.uid === uid) refreshStarTagCatalog();
     };
     window.addEventListener('mimi:treatments-changed', handleTreatmentsChanged);
+    const handleSpecimensUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ uid?: string }>).detail;
+      if (!detail?.uid || detail.uid === uid) {
+        refreshStarTagCatalog();
+      }
+    };
+    window.addEventListener('mimi:specimens-updated', handleSpecimensUpdated);
+    let syncRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleWardrobeRefresh = () => {
+      if (syncRefreshTimer) clearTimeout(syncRefreshTimer);
+      syncRefreshTimer = setTimeout(() => {
+        void refreshWardrobeAndEditsFromStore(uid);
+      }, 150);
+    };
     const handleCollectionHydrated = (event: Event) => {
       const detail = (event as CustomEvent).detail;
-      if (detail?.uid === uid && ['wardrobe', 'capsules'].includes(detail.family)) refreshStarTagCatalog();
+      if (detail?.uid === uid && ['wardrobe', 'capsules', 'editReports'].includes(detail.family)) {
+        scheduleWardrobeRefresh();
+      }
     };
     window.addEventListener('mimi:collections-hydrated', handleCollectionHydrated);
+    const handleRecordSaveStatus = (event: Event) => {
+      const status = (event as CustomEvent).detail;
+      if (
+        status?.uid === uid &&
+        status.id &&
+        status.id !== 'collection' &&
+        ['wardrobe', 'capsules', 'editReports'].includes(status.family) &&
+        ['local', 'synced'].includes(status.state)
+      ) {
+        scheduleWardrobeRefresh();
+      }
+    };
+    window.addEventListener('mimi:record-save-status', handleRecordSaveStatus);
 
     return () => {
+      if (syncRefreshTimer) clearTimeout(syncRefreshTimer);
       window.removeEventListener('mimi:vault-overflow-hydrated', handleOverflowHydrated);
       window.removeEventListener('mimi:treatments-changed', handleTreatmentsChanged);
+      window.removeEventListener('mimi:specimens-updated', handleSpecimensUpdated);
       window.removeEventListener('mimi:collections-hydrated', handleCollectionHydrated);
+      window.removeEventListener('mimi:record-save-status', handleRecordSaveStatus);
     };
   }, [uid]);
 
@@ -5805,8 +5879,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           saveLocalSpecimen(uid, newSpec);
           refreshStarTagCatalog();
         }}
-        wardrobeItems={getLocalWardrobeItems(uid)}
-        cabinetSpecimens={getLocalSpecimens(uid)}
+        wardrobeItems={wardrobeLibrary}
+        cabinetSpecimens={allSpecimens}
       />
 
       {/* Visual Treatments Drawer (Archival tactile recipes & darkroom shaders) */}

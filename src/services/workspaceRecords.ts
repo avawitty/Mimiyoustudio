@@ -110,7 +110,8 @@ export async function fetchCompleteDrafts(uid: string): Promise<WorktableDraft[]
   return records.filter(
     (item) =>
       item?.id !== 'mimi_destination_registry_v1' &&
-      item?.id !== 'mimi_migration_wardrobe_curatorial_seed_v1'
+      item?.id !== 'mimi_migration_wardrobe_curatorial_seed_v1' &&
+      item?.id !== 'mimi_migration_wardrobe_curatorial_seed_v2'
   );
 }
 export async function saveCompleteDraft(uid: string, draft: WorktableDraft): Promise<WorktableDraft[]> {

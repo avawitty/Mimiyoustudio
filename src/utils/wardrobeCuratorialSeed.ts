@@ -12,6 +12,13 @@ import { safeStorageSet } from '../services/localArchive';
 
 export const WARDROBE_SEED_MIGRATION_VERSION = 'wardrobe_curatorial_seed_v1' as const;
 export const WARDROBE_SEED_MIGRATION_RECORD_ID = 'mimi_migration_wardrobe_curatorial_seed_v1' as const;
+export const WARDROBE_SEED_MIGRATION_V2_VERSION = 'wardrobe_curatorial_seed_v2' as const;
+export const WARDROBE_SEED_MIGRATION_V2_RECORD_ID = 'mimi_migration_wardrobe_curatorial_seed_v2' as const;
+
+export const SPILLED_DENIM_SEED_IDS = [
+  'mimi_seed_spilled_aire',
+  'mimi_seed_spilled_muse',
+] as const;
 
 export const MIMI_CURATORIAL_SEED_IDS = [
   'mimi_seed_rohe',
@@ -19,6 +26,8 @@ export const MIMI_CURATORIAL_SEED_IDS = [
   'mimi_seed_maxmara',
   'mimi_seed_stagni',
   'mimi_seed_ichi',
+  'mimi_seed_spilled_aire',
+  'mimi_seed_spilled_muse',
 ] as const;
 
 export type MimiCuratorialSeedId = (typeof MIMI_CURATORIAL_SEED_IDS)[number];
@@ -253,6 +262,127 @@ export const CURATORIAL_SEED_IMAGE_MAP: Record<MimiCuratorialSeedId, GarmentImag
       assetRef: 'ICHI Asymmetrical Blazer in Black at Nordstrom, Size 36 (back).jpeg',
     },
   ],
+  mimi_seed_spilled_aire: [
+    {
+      id: 'img_seed_spilled_aire_front',
+      role: 'front',
+      url: '/assets/aistudio/IMG_7234_5c312510.jpeg',
+      label: 'Front — Sculptural Curved Seam & Diagonal Zip',
+      caption: 'Spilled Denim Aire Top in Midnight (front three-quarter view)',
+      isPrimary: true,
+      isFactualSource: true,
+      fallbackSource: 'custom',
+      credit: 'Spilled Denim (spilleddenim.com)',
+      rightsStatus: 'curatorial_reference_unverified',
+      assetRef: 'IMG_7234_5c312510.jpeg',
+    },
+    {
+      id: 'img_seed_spilled_aire_full',
+      role: 'on_body',
+      url: '/assets/aistudio/IMG_7232_eaf447bb.jpeg',
+      label: 'On-Body — Full Front Proportion',
+      caption: 'Spilled Denim Aire Top in Midnight styled full-length with matching midnight denim',
+      isPrimary: false,
+      isFactualSource: true,
+      fallbackSource: 'custom',
+      credit: 'Spilled Denim (spilleddenim.com)',
+      rightsStatus: 'curatorial_reference_unverified',
+      assetRef: 'IMG_7232_eaf447bb.jpeg',
+    },
+    {
+      id: 'img_seed_spilled_aire_detail',
+      role: 'detail',
+      url: '/assets/aistudio/IMG_7240_89a2b896.jpeg',
+      label: 'Detail — Bodice Panelling & Cuff Zippers',
+      caption: 'Spilled Denim Aire Top in Midnight close-up showing curved front seam, shoulder zip, and silver cuff zippers',
+      isPrimary: false,
+      isFactualSource: true,
+      fallbackSource: 'custom',
+      credit: 'Spilled Denim (spilleddenim.com)',
+      rightsStatus: 'curatorial_reference_unverified',
+      assetRef: 'IMG_7240_89a2b896.jpeg',
+    },
+    {
+      id: 'img_seed_spilled_aire_profile',
+      role: 'on_body',
+      url: '/assets/aistudio/IMG_7241_672d9686.jpeg',
+      label: 'Profile — Sculptural Front Volume',
+      caption: 'Spilled Denim Aire Top in Midnight side profile showing architectural front drape',
+      isPrimary: false,
+      isFactualSource: true,
+      fallbackSource: 'custom',
+      credit: 'Spilled Denim (spilleddenim.com)',
+      rightsStatus: 'curatorial_reference_unverified',
+      assetRef: 'IMG_7241_672d9686.jpeg',
+    },
+    {
+      id: 'img_seed_spilled_aire_back',
+      role: 'back',
+      url: '/assets/aistudio/IMG_7236_2741338c.jpeg',
+      label: 'Back — Diagonal Yoke & Center Box Pleat',
+      caption: 'Spilled Denim Aire Top in Midnight back view showing diagonal yoke seam and pleated hem volume',
+      isPrimary: false,
+      isFactualSource: true,
+      fallbackSource: 'custom',
+      credit: 'Spilled Denim (spilleddenim.com)',
+      rightsStatus: 'curatorial_reference_unverified',
+      assetRef: 'IMG_7236_2741338c.jpeg',
+    },
+  ],
+  mimi_seed_spilled_muse: [
+    {
+      id: 'img_seed_spilled_muse_front',
+      role: 'front',
+      url: '/assets/aistudio/IMG_7233_9fe60488.jpeg',
+      label: 'Front — Funnel Neck & Two-Way Zip',
+      caption: 'Spilled Denim Muse Top in Midnight (front three-quarter view)',
+      isPrimary: true,
+      isFactualSource: true,
+      fallbackSource: 'custom',
+      credit: 'Spilled Denim (spilleddenim.com)',
+      rightsStatus: 'curatorial_reference_unverified',
+      assetRef: 'IMG_7233_9fe60488.jpeg',
+    },
+    {
+      id: 'img_seed_spilled_muse_detail',
+      role: 'detail',
+      url: '/assets/aistudio/IMG_7237_8d3e7a8c.jpeg',
+      label: 'Detail — Sculpted Bodice Seams & Cuff Zip',
+      caption: 'Spilled Denim Muse Top in Midnight angled view showing two-way silver zipper, rivet stud, and cuff hardware',
+      isPrimary: false,
+      isFactualSource: true,
+      fallbackSource: 'custom',
+      credit: 'Spilled Denim (spilleddenim.com)',
+      rightsStatus: 'curatorial_reference_unverified',
+      assetRef: 'IMG_7237_8d3e7a8c.jpeg',
+    },
+    {
+      id: 'img_seed_spilled_muse_full',
+      role: 'on_body',
+      url: '/assets/aistudio/IMG_7239_899f59df.jpeg',
+      label: 'On-Body — Full Front Proportion',
+      caption: 'Spilled Denim Muse Top in Midnight full-length view showing cropped structured silhouette',
+      isPrimary: false,
+      isFactualSource: true,
+      fallbackSource: 'custom',
+      credit: 'Spilled Denim (spilleddenim.com)',
+      rightsStatus: 'curatorial_reference_unverified',
+      assetRef: 'IMG_7239_899f59df.jpeg',
+    },
+    {
+      id: 'img_seed_spilled_muse_back',
+      role: 'back',
+      url: '/assets/aistudio/IMG_7238_61d939d1.jpeg',
+      label: 'Back — Waist Hardware Tab & Tailored Line',
+      caption: 'Spilled Denim Muse Top in Midnight back view showing cropped rear waist hardware tab',
+      isPrimary: false,
+      isFactualSource: true,
+      fallbackSource: 'custom',
+      credit: 'Spilled Denim (spilleddenim.com)',
+      rightsStatus: 'curatorial_reference_unverified',
+      assetRef: 'IMG_7238_61d939d1.jpeg',
+    },
+  ],
 };
 
 /**
@@ -265,6 +395,8 @@ export function buildCanonicalCuratorialWardrobeBaseItems(): WardrobeItem[] {
   const maxMaraImages = CURATORIAL_SEED_IMAGE_MAP.mimi_seed_maxmara;
   const stAgniImages = CURATORIAL_SEED_IMAGE_MAP.mimi_seed_stagni;
   const ichiImages = CURATORIAL_SEED_IMAGE_MAP.mimi_seed_ichi;
+  const spilledAireImages = CURATORIAL_SEED_IMAGE_MAP.mimi_seed_spilled_aire;
+  const spilledMuseImages = CURATORIAL_SEED_IMAGE_MAP.mimi_seed_spilled_muse;
 
   return [
     {
@@ -482,6 +614,100 @@ export function buildCanonicalCuratorialWardrobeBaseItems(): WardrobeItem[] {
       createdAt: SEED_TIMESTAMP_ISO,
       updatedAt: SEED_TIMESTAMP_ISO,
     },
+    {
+      id: 'mimi_seed_spilled_aire',
+      specimenCode: 'WARDROBE / SPECIMEN 006',
+      starTag: '*aire-top',
+      aliases: ['@SpilledDenimAireTop'],
+      title: 'Aire Top',
+      category: 'Tops',
+      brandOrMaker: 'Spilled Denim',
+      status: 'considering',
+      condition: 'Pristine',
+      isDemoRecord: true,
+      placeholderStatus: 'custom',
+      imageUrl: spilledAireImages[0].url,
+      images: spilledAireImages.map((img) => ({ ...img })),
+      materials: 'Midnight indigo denim (verify exact fiber label)',
+      fiber: 'Midnight indigo denim (verify exact fiber label)',
+      weight: undefined,
+      silhouette:
+        'Asymmetrical sculptural curved-seam pullover with diagonal shoulder zipper, silver wrist cuff zippers, gathered hem, and back box pleat',
+      color: 'Midnight',
+      care: 'Machine wash cold or dry clean only. Wash with like colors',
+      season: 'All-Season',
+      purchasePrice: 385,
+      wearCount: 0,
+      sourceUrl: 'https://spilleddenim.com/products/aire-top-midnight',
+      affiliateUrl: 'https://spilleddenim.com/products/aire-top-midnight',
+      stylingNotes:
+        'Sculptural Midnight denim pullover from Spilled Denim (spilleddenim.com) featuring curved front panelling, diagonal neckline zip, zip-slit cuffs, and architectural back pleat.',
+      provenance: 'Spilled Denim (spilleddenim.com) — featured default Wardrobe specimen',
+      makerProvenanceNotes:
+        'Spilled Denim Aire Top in Midnight ($385). Care: Machine wash cold or dry clean only. Wash with like colors. Product page: https://spilleddenim.com/products/aire-top-midnight',
+      aestheticTags: ['*aire-top', 'spilled-denim', 'midnight', 'sculptural-denim', 'architectural'],
+      scope: 'personal',
+      visibility: 'private',
+      generationAuthorized: true,
+      publicationAuthorized: false,
+      version: 1,
+      sourcingHistory: {
+        consideredAt: SEED_TIMESTAMP_ISO,
+        sourceChannel: 'spilleddenim.com',
+        receiptVerified: false,
+      },
+      observations: [],
+      wearEvents: [],
+      createdAt: SEED_TIMESTAMP_ISO,
+      updatedAt: SEED_TIMESTAMP_ISO,
+    },
+    {
+      id: 'mimi_seed_spilled_muse',
+      specimenCode: 'WARDROBE / SPECIMEN 007',
+      starTag: '*muse-top',
+      aliases: ['@SpilledDenimMuseTop'],
+      title: 'Muse Top',
+      category: 'Tops',
+      brandOrMaker: 'Spilled Denim',
+      status: 'considering',
+      condition: 'Pristine',
+      isDemoRecord: true,
+      placeholderStatus: 'custom',
+      imageUrl: spilledMuseImages[0].url,
+      images: spilledMuseImages.map((img) => ({ ...img })),
+      materials: 'Midnight indigo denim (verify exact fiber label)',
+      fiber: 'Midnight indigo denim (verify exact fiber label)',
+      weight: undefined,
+      silhouette:
+        'Cropped funnel-neck structured denim top with full two-way silver front zipper, curved bodice panelling, metal rivet accents, blouson sleeves with cuff zippers, and rear waist hardware tab',
+      color: 'Midnight',
+      care: 'Machine wash cold or dry clean only. Wash with like colors',
+      season: 'All-Season',
+      purchasePrice: 385,
+      wearCount: 0,
+      sourceUrl: 'https://spilleddenim.com/products/muse-top-midnight',
+      affiliateUrl: 'https://spilleddenim.com/products/muse-top-midnight',
+      stylingNotes:
+        'Structured Midnight denim zip top from Spilled Denim (spilleddenim.com) featuring a high funnel neck, full two-way silver front zipper, sculpted bodice seams, and rear waist hardware tab.',
+      provenance: 'Spilled Denim (spilleddenim.com) — featured default Wardrobe specimen',
+      makerProvenanceNotes:
+        'Spilled Denim Muse Top in Midnight ($385). Care: Machine wash cold or dry clean only. Wash with like colors. Product page: https://spilleddenim.com/products/muse-top-midnight',
+      aestheticTags: ['*muse-top', 'spilled-denim', 'midnight', 'funnel-neck', 'two-way-zip'],
+      scope: 'personal',
+      visibility: 'private',
+      generationAuthorized: true,
+      publicationAuthorized: false,
+      version: 1,
+      sourcingHistory: {
+        consideredAt: SEED_TIMESTAMP_ISO,
+        sourceChannel: 'spilleddenim.com',
+        receiptVerified: false,
+      },
+      observations: [],
+      wearEvents: [],
+      createdAt: SEED_TIMESTAMP_ISO,
+      updatedAt: SEED_TIMESTAMP_ISO,
+    },
   ];
 }
 
@@ -592,13 +818,16 @@ function parseCsvBoolean(raw: string, fallback: boolean): boolean {
   return fallback;
 }
 
-function resolveCanonicalSeedIdFromRow(brandOrMaker: string, index: number): string {
+function resolveCanonicalSeedIdFromRow(brandOrMaker: string, index: number, title: string = ''): string {
   const brand = String(brandOrMaker || '').trim().toLowerCase();
+  const normTitle = String(title || '').trim().toLowerCase();
   if (brand.includes('róhe') || brand.includes('rohe')) return 'mimi_seed_rohe';
   if (brand.includes('julia allert')) return 'mimi_seed_julia';
   if (brand.includes('max mara')) return 'mimi_seed_maxmara';
   if (brand.includes('st. agni') || brand.includes('st agni')) return 'mimi_seed_stagni';
   if (brand === 'ichi' || brand.includes('ichi')) return 'mimi_seed_ichi';
+  if (brand.includes('spilled denim') && normTitle.includes('aire')) return 'mimi_seed_spilled_aire';
+  if (brand.includes('spilled denim') && normTitle.includes('muse')) return 'mimi_seed_spilled_muse';
   return `mimi_seed_custom_${index + 1}`;
 }
 
@@ -614,6 +843,10 @@ function resolveCanonicalAliasFromSeedId(seedId: string, title: string): string 
       return '@StAgniBodice';
     case 'mimi_seed_ichi':
       return '@IchiAsymmetricJacket';
+    case 'mimi_seed_spilled_aire':
+      return '@SpilledDenimAireTop';
+    case 'mimi_seed_spilled_muse':
+      return '@SpilledDenimMuseTop';
     default: {
       const compact = title
         .split(/[^a-zA-Z0-9]+/)
@@ -675,7 +908,7 @@ export function parseWardrobeSeedCsv(
     const rawReceiptVerified = get('Receipt verified & documented', 16);
     const rawIsDemo = get('Mark as demo specimen', 17);
 
-    const id = resolveCanonicalSeedIdFromRow(brandOrMaker, items.length);
+    const id = resolveCanonicalSeedIdFromRow(brandOrMaker, items.length, title);
     const category = mapCsvCategoryToWardrobeCategory(rawCategory);
     const status = mapCsvOwnershipToStatus(rawOwnership);
     const semanticTag = formatStarTag(rawNameTag || title, id);
@@ -770,7 +1003,9 @@ export function parseWardrobeSeedCsv(
 // ---------------------------------------------------------------------------
 
 export interface WardrobeSeedMigrationPlan {
-  version: typeof WARDROBE_SEED_MIGRATION_VERSION;
+  version:
+    | typeof WARDROBE_SEED_MIGRATION_VERSION
+    | typeof WARDROBE_SEED_MIGRATION_V2_VERSION;
   migrated: boolean;
   nextItems: WardrobeItem[];
   replacedLegacyIds: string[];
@@ -925,17 +1160,21 @@ export function planWardrobeSeedMigration(
   };
 }
 
-function migrationCacheKey(uid: string): string {
-  return `mimi_migration_v1_${encodeURIComponent(uid)}_${WARDROBE_SEED_MIGRATION_VERSION}`;
+function migrationCacheKey(uid: string, version: string = WARDROBE_SEED_MIGRATION_VERSION): string {
+  return `mimi_migration_v1_${encodeURIComponent(uid)}_${version}`;
 }
 
-export async function hasCompletedWardrobeSeedMigration(uid: string): Promise<boolean> {
+export async function hasCompletedWardrobeSeedMigration(
+  uid: string,
+  version: string = WARDROBE_SEED_MIGRATION_VERSION,
+  recordId: string = WARDROBE_SEED_MIGRATION_RECORD_ID
+): Promise<boolean> {
   try {
     const records = await workspaceRecords.records(uid, 'worktable', false);
     const marker = records.find(
-      (record) => !record.deleted && record.id === WARDROBE_SEED_MIGRATION_RECORD_ID
+      (record) => !record.deleted && record.id === recordId
     );
-    if (marker && (marker.data as WardrobeSeedMigrationMarker | undefined)?.version === WARDROBE_SEED_MIGRATION_VERSION) {
+    if (marker && (marker.data as WardrobeSeedMigrationMarker | undefined)?.version === version) {
       return true;
     }
   } catch {
@@ -943,15 +1182,62 @@ export async function hasCompletedWardrobeSeedMigration(uid: string): Promise<bo
   }
   try {
     if (typeof localStorage !== 'undefined') {
-      return localStorage.getItem(migrationCacheKey(uid)) === WARDROBE_SEED_MIGRATION_VERSION;
+      return localStorage.getItem(migrationCacheKey(uid, version)) === version;
     }
   } catch {}
   return false;
 }
 
 /**
- * Executes the versioned `wardrobe_curatorial_seed_v1` migration for an account using
- * canonical `workspaceRecords` + `saveCollectionChanges` persistence (never wiping user records).
+ * Non-destructively plans inserting only the newly introduced Spilled Denim default specimens
+ * (`mimi_seed_spilled_aire`, `mimi_seed_spilled_muse`) for accounts that already completed v1,
+ * without re-inserting any v1 defaults the user intentionally removed and without touching
+ * user-uploaded garments.
+ */
+export function planSpilledDenimSeedAddition(
+  currentItems: WardrobeItem[],
+  canonicalSeedItems: WardrobeItem[],
+  alreadyCompletedV2: boolean
+): WardrobeSeedMigrationPlan {
+  if (alreadyCompletedV2) {
+    return {
+      version: WARDROBE_SEED_MIGRATION_V2_VERSION,
+      migrated: false,
+      nextItems: currentItems,
+      replacedLegacyIds: [],
+      protectedLegacyIds: [],
+      insertedSeedIds: [],
+      preservedUserIds: currentItems
+        .filter((item) => !MIMI_CURATORIAL_SEED_IDS.includes(item.id as MimiCuratorialSeedId))
+        .map((item) => item.id),
+    };
+  }
+
+  const existingIds = new Set(currentItems.map((item) => item.id));
+  const spilledSet = new Set<string>(SPILLED_DENIM_SEED_IDS);
+  const toInsert = canonicalSeedItems.filter(
+    (seed) => spilledSet.has(seed.id) && !existingIds.has(seed.id)
+  );
+  const insertedSeedIds = toInsert.map((item) => item.id);
+  const nextItems = toInsert.length > 0 ? [...currentItems, ...toInsert] : currentItems;
+
+  return {
+    version: WARDROBE_SEED_MIGRATION_V2_VERSION,
+    migrated: toInsert.length > 0,
+    nextItems,
+    replacedLegacyIds: [],
+    protectedLegacyIds: [],
+    insertedSeedIds,
+    preservedUserIds: currentItems
+      .filter((item) => !MIMI_CURATORIAL_SEED_IDS.includes(item.id as MimiCuratorialSeedId))
+      .map((item) => item.id),
+  };
+}
+
+/**
+ * Executes the versioned curatorial seed migration (`v1` + `v2` Spilled Denim defaults) for an
+ * account using canonical `workspaceRecords` + `saveCollectionChanges` persistence (never wiping
+ * user records or resurrecting defaults deleted after migration).
  */
 export async function runWardrobeCuratorialSeedMigration(
   uid: string,
@@ -959,30 +1245,58 @@ export async function runWardrobeCuratorialSeedMigration(
   canonicalSeedItems: WardrobeItem[],
   observed?: Map<string, string | null>
 ): Promise<{ items: WardrobeItem[]; plan: WardrobeSeedMigrationPlan }> {
-  const alreadyCompleted = await hasCompletedWardrobeSeedMigration(uid);
-  const plan = planWardrobeSeedMigration(currentItems, canonicalSeedItems, alreadyCompleted);
-
-  if (alreadyCompleted) {
-    return { items: currentItems, plan };
+  const completedV2 = await hasCompletedWardrobeSeedMigration(
+    uid,
+    WARDROBE_SEED_MIGRATION_V2_VERSION,
+    WARDROBE_SEED_MIGRATION_V2_RECORD_ID
+  );
+  if (completedV2) {
+    return {
+      items: currentItems,
+      plan: planWardrobeSeedMigration(currentItems, canonicalSeedItems, true),
+    };
   }
 
-  // Only persist wardrobe diffs if items actually changed OR if the account was seeded fresh without records yet
+  const completedV1 = await hasCompletedWardrobeSeedMigration(
+    uid,
+    WARDROBE_SEED_MIGRATION_VERSION,
+    WARDROBE_SEED_MIGRATION_RECORD_ID
+  );
+
+  const plan = completedV1
+    ? planSpilledDenimSeedAddition(currentItems, canonicalSeedItems, false)
+    : planWardrobeSeedMigration(currentItems, canonicalSeedItems, false);
+
   if (plan.migrated) {
     await saveCollectionChanges(uid, 'wardrobe', currentItems, plan.nextItems, observed);
   }
 
-  const marker: WardrobeSeedMigrationMarker = {
-    id: WARDROBE_SEED_MIGRATION_RECORD_ID,
-    version: WARDROBE_SEED_MIGRATION_VERSION,
-    completedAt: new Date().toISOString(),
+  const completedAt = new Date().toISOString();
+  if (!completedV1) {
+    const v1Marker: WardrobeSeedMigrationMarker = {
+      id: WARDROBE_SEED_MIGRATION_RECORD_ID,
+      version: WARDROBE_SEED_MIGRATION_VERSION,
+      completedAt,
+      replacedLegacyIds: plan.replacedLegacyIds,
+      protectedLegacyIds: plan.protectedLegacyIds,
+      insertedSeedIds: plan.insertedSeedIds,
+      preservedUserIds: plan.preservedUserIds,
+    };
+    await workspaceRecords.save(uid, 'worktable', v1Marker, false);
+    safeStorageSet(migrationCacheKey(uid, WARDROBE_SEED_MIGRATION_VERSION), WARDROBE_SEED_MIGRATION_VERSION);
+  }
+
+  const v2Marker = {
+    id: WARDROBE_SEED_MIGRATION_V2_RECORD_ID,
+    version: WARDROBE_SEED_MIGRATION_V2_VERSION,
+    completedAt,
     replacedLegacyIds: plan.replacedLegacyIds,
     protectedLegacyIds: plan.protectedLegacyIds,
     insertedSeedIds: plan.insertedSeedIds,
     preservedUserIds: plan.preservedUserIds,
   };
-
-  await workspaceRecords.save(uid, 'worktable', marker, false);
-  safeStorageSet(migrationCacheKey(uid), WARDROBE_SEED_MIGRATION_VERSION);
+  await workspaceRecords.save(uid, 'worktable', v2Marker, false);
+  safeStorageSet(migrationCacheKey(uid, WARDROBE_SEED_MIGRATION_V2_VERSION), WARDROBE_SEED_MIGRATION_V2_VERSION);
 
   return { items: plan.nextItems, plan };
 }

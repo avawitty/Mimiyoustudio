@@ -54,6 +54,8 @@ import {
   canReportLongTermWear,
   computeEconomicCostPerWear,
   hydrateWardrobeItemLedger,
+  ensureUniqueWardrobeStarTag,
+  buildSpecimenRecordFromWardrobeItem,
   synthesizeAuditableClaimStatement,
   transitionSourcingToAcquired,
   appendGarmentObservation,
@@ -74,7 +76,11 @@ import {
   getCategoryPlaceholder,
   isWardrobeDefaultUrl,
 } from '../utils/wardrobeDefaults';
-import { getLocalZines } from '../services/localArchive';
+import {
+  deleteLocalSpecimen,
+  getLocalZines,
+  saveLocalSpecimen,
+} from '../services/localArchive';
 import {
   buildWardrobeAlias,
   deriveMaterialPassport,
@@ -502,7 +508,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
 
     const index = items.length;
     const specimenCode = `WARDROBE / SPECIMEN ${String(index + 1).padStart(3, '0')}`;
-    const starTag = formatStarTag(newStarTag.trim() || newTitle.trim());
+    const starTag = ensureUniqueWardrobeStarTag(newStarTag.trim() || newTitle.trim(), items);
     const nowIso = new Date().toISOString();
     const garmentId = `wardrobe_${crypto.randomUUID()}`;
 
@@ -578,6 +584,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     const hydrated = hydrateWardrobeItemLedger(baseItem, index);
     try { await itemPersistence.flush([hydrated, ...items]); }
     catch { return; }
+    saveLocalSpecimen(uid, buildSpecimenRecordFromWardrobeItem(uid, hydrated));
     setItems(previous => [hydrated, ...previous]);
     setActiveDossierId(hydrated.id);
     setIsAddModalOpen(false);
@@ -612,9 +619,32 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     optionalCapsule?: WardrobeCapsule
   ) => {
     if (newItems.length === 0) return;
-    const nextItems = [...newItems, ...items];
+    const accumulated: WardrobeItem[] = [...items];
+    const normalizedItems: WardrobeItem[] = [];
+    for (let i = 0; i < newItems.length; i++) {
+      const raw = newItems[i];
+      const uniqueTag = ensureUniqueWardrobeStarTag(
+        raw.starTag || raw.title,
+        accumulated,
+        raw.id
+      );
+      const hydratedItem = hydrateWardrobeItemLedger(
+        {
+          ...raw,
+          starTag: uniqueTag,
+        },
+        accumulated.length
+      );
+      accumulated.push(hydratedItem);
+      normalizedItems.push(hydratedItem);
+    }
+
+    const nextItems = [...normalizedItems, ...items];
     await itemPersistence.flush(nextItems);
-    setItems((previous) => [...newItems, ...previous]);
+    for (const item of normalizedItems) {
+      saveLocalSpecimen(uid, buildSpecimenRecordFromWardrobeItem(uid, item));
+    }
+    setItems((previous) => [...normalizedItems, ...previous]);
 
     if (optionalCapsule) {
       const nextCapsules = [optionalCapsule, ...capsules];
@@ -622,13 +652,13 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
       setCapsules((previous) => [optionalCapsule, ...previous]);
     }
 
-    setActiveDossierId(newItems[0].id);
+    setActiveDossierId(normalizedItems[0].id);
     setActiveDossierImageIndex(0);
     setPrimaryFilter('all');
     setSelectedCategory('All');
     setSearchQuery('');
     setBatchImportNotice({
-      count: newItems.length,
+      count: normalizedItems.length,
       capsuleTitle: optionalCapsule?.title,
     });
   };
@@ -712,6 +742,9 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     if (idsToDelete.length === 0) return;
     const deleteSet = new Set(idsToDelete);
     const remaining = items.filter((item) => !deleteSet.has(item.id));
+    for (const deletedId of idsToDelete) {
+      deleteLocalSpecimen(uid, `spec_wardrobe_${deletedId}`);
+    }
     setItems(remaining);
     setSelectedItemIds((prev) => prev.filter((id) => !deleteSet.has(id)));
     setLookItemIds((prev) => prev.filter((id) => !deleteSet.has(id)));
@@ -729,6 +762,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     if (exists) {
       handleDeleteGarments([seedItem.id]);
     } else {
+      saveLocalSpecimen(uid, buildSpecimenRecordFromWardrobeItem(uid, seedItem));
       setItems((prev) => {
         if (prev.some((item) => item.id === seedItem.id)) return prev;
         return [...prev, seedItem];
@@ -749,6 +783,9 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
       const existingIds = new Set(prev.map((item) => item.id));
       const missing = omniDefaultCatalog.filter((seed) => !existingIds.has(seed.id));
       if (missing.length === 0) return prev;
+      for (const seed of missing) {
+        saveLocalSpecimen(uid, buildSpecimenRecordFromWardrobeItem(uid, seed));
+      }
       return [...prev, ...missing];
     });
     if (!activeDossierId && omniDefaultCatalog[0]) {

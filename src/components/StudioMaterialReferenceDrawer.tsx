@@ -22,6 +22,7 @@ import {
   ConcordanceLibrarySnapshot,
   createUniversalReference,
 } from '../utils/universalReferenceCompiler';
+import { formatStarTag } from '../utils/starTagLedger';
 import { Check, Layers, Search, Shirt, Sliders, X } from 'lucide-react';
 
 interface StudioMaterialReferenceDrawerProps {
@@ -75,6 +76,7 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
       if (categoryFilter !== 'All' && item.category !== categoryFilter) return false;
       if (!q) return true;
       const passport = deriveMaterialPassport(item);
+      const starTag = formatStarTag(item.starTag || item.title, item.id);
       const haystack = [
         item.title,
         item.brandOrMaker,
@@ -82,6 +84,9 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
         item.materials,
         item.color,
         item.silhouette,
+        item.care,
+        item.specimenCode,
+        starTag,
         buildWardrobeAlias(item),
         ...(item.aliases || []),
         ...(item.aestheticTags || []),
@@ -231,7 +236,7 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={
                     tab === 'wardrobe'
-                      ? 'Search by name, brand, material, color, or @alias…'
+                      ? 'Search by name, brand, material, color, *specimen-tag, or @alias…'
                       : 'Search saved Edits by title, thesis, motif, or @alias…'
                   }
                   aria-label="Search material references"
@@ -271,10 +276,19 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
                 filteredWardrobe.map((item) => {
                   const bound = findActiveRef('wardrobe_item', item.id);
                   const alias = buildWardrobeAlias(item);
+                  const starTag = formatStarTag(item.starTag || item.title, item.id);
                   const passport = deriveMaterialPassport(item);
+                  const primaryThumb =
+                    item.assetDataUrl ||
+                    item.images?.find((img) => img.isPrimary)?.url ||
+                    item.images?.[0]?.url ||
+                    item.imageUrl ||
+                    '';
+                  const isUserUpload = !item.isDemoRecord;
                   return (
                     <div
                       key={item.id}
+                      data-testid={`studio-wardrobe-item-${item.id}`}
                       className={`p-4 rounded-xl border transition-colors ${
                         bound
                           ? 'border-[#0D7A53] bg-[#0D7A53]/[0.06] dark:bg-emerald-950/30'
@@ -283,16 +297,22 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
-                          {(item.assetDataUrl || item.imageUrl) && (
+                          {primaryThumb ? (
                             <img
-                              src={item.assetDataUrl || item.imageUrl}
+                              src={primaryThumb}
                               alt={item.title}
-                              className="w-12 h-12 rounded-lg object-cover border border-black/10 dark:border-white/10 shrink-0"
+                              referrerPolicy="no-referrer"
+                              className="w-12 h-14 rounded-lg object-cover border border-black/10 dark:border-white/10 shrink-0 bg-stone-100 dark:bg-zinc-800"
                             />
+                          ) : (
+                            <div className="w-12 h-14 rounded-lg border border-black/10 dark:border-white/10 shrink-0 bg-stone-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400">
+                              <Shirt size={16} />
+                            </div>
                           )}
                           <div className="min-w-0 space-y-0.5">
-                            <div className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
-                              {alias} · {item.category} · v{item.version || 1}
+                            <div className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400 truncate">
+                              {starTag} · {alias} · {item.category}
+                              {isUserUpload ? ' · Uploaded' : ''}
                             </div>
                             <h3 className="font-serif italic text-base font-medium truncate">
                               {item.title}
@@ -300,8 +320,9 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
                             <p className="text-[11px] text-zinc-600 dark:text-zinc-400 truncate">
                               {[
                                 item.brandOrMaker,
-                                passport.materials.slice(0, 2).join(', '),
+                                typeof item.purchasePrice === 'number' ? `$${item.purchasePrice}` : '',
                                 passport.colors.slice(0, 2).join('/'),
+                                passport.materials.slice(0, 1).join(', '),
                               ]
                                 .filter(Boolean)
                                 .join(' · ')}
@@ -311,19 +332,34 @@ export const StudioMaterialReferenceDrawer: React.FC<StudioMaterialReferenceDraw
 
                         <div className="flex items-center gap-1.5 shrink-0">
                           {onInsertAliasIntoPrompt && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onInsertAliasIntoPrompt(alias);
-                                if (!bound) {
-                                  onAddReference(createWardrobeMaterialReference(item));
-                                }
-                              }}
-                              title={`Insert ${alias} in prompt`}
-                              className="px-2.5 py-1.5 rounded-lg border border-black/15 dark:border-white/15 font-mono text-[10px] hover:border-[#0D7A53] cursor-pointer"
-                            >
-                              @Mention
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onInsertAliasIntoPrompt(starTag);
+                                  if (!bound) {
+                                    onAddReference(createWardrobeMaterialReference(item));
+                                  }
+                                }}
+                                title={`Insert specimen tag ${starTag} in prompt`}
+                                className="px-2 py-1.5 rounded-lg border border-black/15 dark:border-white/15 font-mono text-[10px] hover:border-[#0D7A53] cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                *Tag
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onInsertAliasIntoPrompt(alias);
+                                  if (!bound) {
+                                    onAddReference(createWardrobeMaterialReference(item));
+                                  }
+                                }}
+                                title={`Insert ${alias} in prompt`}
+                                className="px-2.5 py-1.5 rounded-lg border border-black/15 dark:border-white/15 font-mono text-[10px] hover:border-[#0D7A53] cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                @Mention
+                              </button>
+                            </>
                           )}
                           <button
                             type="button"

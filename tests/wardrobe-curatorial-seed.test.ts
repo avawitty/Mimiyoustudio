@@ -5,21 +5,28 @@ import path from 'node:path';
 import type { WardrobeItem } from '../src/types';
 import {
   MIMI_CURATORIAL_SEED_IDS,
+  SPILLED_DENIM_SEED_IDS,
   WARDROBE_SEED_MIGRATION_VERSION,
+  WARDROBE_SEED_MIGRATION_V2_VERSION,
   buildCanonicalCuratorialWardrobeBaseItems,
   parseWardrobeSeedCsv,
   isUnmodifiedLegacyDemoRecord,
   planWardrobeSeedMigration,
+  planSpilledDenimSeedAddition,
 } from '../src/utils/wardrobeCuratorialSeed';
 import {
   buildDefaultWardrobeItems,
+  buildSpecimenRecordFromWardrobeItem,
   computeEconomicCostPerWear,
+  ensureUniqueWardrobeStarTag,
   logGarmentWearEvent,
   transitionSourcingToAcquired,
   synthesizeAuditableClaimStatement,
 } from '../src/utils/wardrobeIntelligence';
 import { OMNI_WARDROBE_DEFAULTS } from '../src/utils/wardrobeDefaults';
 import { buildUnifiedSpecimenIndex } from '../src/utils/referenceCompiler';
+import { buildStarTagCatalog } from '../src/utils/starTagLedger';
+import { compactCollectionForLocalCache } from '../src/services/collectionPersistence';
 import {
   buildWardrobeAlias,
   createWardrobeMaterialReference,
@@ -83,18 +90,18 @@ const makeLegacyDefaultRecord = (overrides: Partial<WardrobeItem> = {}): Wardrob
 // A. Migration & Preservation Acceptance Tests
 // ---------------------------------------------------------------------------
 
-test('A1: Fresh account initializes with exact 5 canonical specimens in curated order with zero duplicates', () => {
+test('A1: Fresh account initializes with exact 7 canonical specimens in curated order with zero duplicates', () => {
   const items = buildDefaultWardrobeItems();
-  assert.equal(items.length, 5);
+  assert.equal(items.length, 7);
   assert.deepEqual(
     items.map((i) => i.id),
     [...MIMI_CURATORIAL_SEED_IDS]
   );
 
   // Unique IDs, unique *name-tags, unique @aliases
-  assert.equal(new Set(items.map((i) => i.id)).size, 5);
-  assert.equal(new Set(items.map((i) => i.starTag)).size, 5);
-  assert.equal(new Set(items.map((i) => buildWardrobeAlias(i))).size, 5);
+  assert.equal(new Set(items.map((i) => i.id)).size, 7);
+  assert.equal(new Set(items.map((i) => i.starTag)).size, 7);
+  assert.equal(new Set(items.map((i) => buildWardrobeAlias(i))).size, 7);
 });
 
 test('A2: Untouched legacy demo defaults are replaced while user-authored garments and modified demo records are preserved', () => {
@@ -161,25 +168,82 @@ test('A2: Untouched legacy demo defaults are replaced while user-authored garmen
   assert.deepEqual(secondRun.nextItems, plan.nextItems);
 });
 
+test('A3: Spilled Denim v2 migration appends only missing Spilled Denim defaults without resurrecting deleted v1 seeds', () => {
+  const canonicalSeeds = buildDefaultWardrobeItems();
+  const keptV1Seed = canonicalSeeds.find((i) => i.id === 'mimi_seed_rohe')!;
+  const userUploadedGarment: WardrobeItem = {
+    id: 'user_uploaded_jacket_77',
+    title: 'Raw Selvedge Work Jacket',
+    category: 'Outerwear',
+    brandOrMaker: 'Studio Archive',
+    status: 'owned',
+    isDemoRecord: false,
+    imageUrl: 'data:image/jpeg;base64,/9j/4AAQ',
+    materials: '14oz Japanese selvedge denim',
+    silhouette: 'Boxy chore silhouette',
+    color: 'Indigo',
+    wearCount: 3,
+    createdAt: '2026-10-01T00:00:00.000Z',
+    updatedAt: '2026-10-02T00:00:00.000Z',
+  };
+
+  // Existing v1 account deleted 4 of the 5 original seeds and uploaded their own piece
+  const v2Plan = planSpilledDenimSeedAddition(
+    [keptV1Seed, userUploadedGarment],
+    canonicalSeeds,
+    false
+  );
+  assert.equal(v2Plan.version, WARDROBE_SEED_MIGRATION_V2_VERSION);
+  assert.equal(v2Plan.migrated, true);
+  assert.deepEqual(v2Plan.insertedSeedIds, [...SPILLED_DENIM_SEED_IDS]);
+  assert.deepEqual(
+    v2Plan.nextItems.map((i) => i.id),
+    ['mimi_seed_rohe', 'user_uploaded_jacket_77', ...SPILLED_DENIM_SEED_IDS]
+  );
+
+  // Strictly idempotent once v2 migration is marked complete
+  const v2Repeat = planSpilledDenimSeedAddition(v2Plan.nextItems, canonicalSeeds, true);
+  assert.equal(v2Repeat.migrated, false);
+  assert.deepEqual(v2Repeat.nextItems, v2Plan.nextItems);
+});
+
 // ---------------------------------------------------------------------------
 // B. Garment Data Integrity & Anti-Fabrication Acceptance Tests
 // ---------------------------------------------------------------------------
 
-test('B: All 5 canonical pieces belong to Thimble with zero fabricated ownership, pricing, wears, or ICHI fiber', () => {
+test('B: All 7 canonical pieces belong to Thimble with honest pricing, Spilled Denim details, zero fabricated wears, and unknown ICHI fiber', () => {
   const items = buildDefaultWardrobeItems();
+  const spilledIds = new Set<string>(SPILLED_DENIM_SEED_IDS);
 
   for (const item of items) {
     assert.equal(item.status, 'considering', `${item.id} must start in Thimble (considering)`);
     assert.equal(item.wearCount, 0);
     assert.deepEqual(item.wearEvents, []);
     assert.deepEqual(item.observations, []);
-    assert.equal(item.purchasePrice, undefined);
+    if (spilledIds.has(item.id)) {
+      assert.equal(item.purchasePrice, 385, `${item.id} must carry brand-provided $385 retail price`);
+      assert.equal(item.brandOrMaker, 'Spilled Denim');
+      assert.equal(item.color, 'Midnight');
+      assert.equal(item.care, 'Machine wash cold or dry clean only. Wash with like colors');
+      assert.equal(item.sourcingHistory?.sourceChannel, 'spilleddenim.com');
+    } else {
+      assert.equal(item.purchasePrice, undefined);
+    }
     assert.equal(item.sourcingHistory?.receiptVerified, false);
     assert.equal(item.sourcingHistory?.acquiredAt, undefined);
     assert.equal(item.isDemoRecord, true);
     assert.equal(computeEconomicCostPerWear(item.purchasePrice, item.wearCount, item.status), null);
     assert.equal(logGarmentWearEvent(item, { occasion: 'Test' }).wearCount, 0);
   }
+
+  const aire = items.find((i) => i.id === 'mimi_seed_spilled_aire')!;
+  const muse = items.find((i) => i.id === 'mimi_seed_spilled_muse')!;
+  assert.equal(aire.title, 'Aire Top');
+  assert.equal(aire.starTag, '*aire-top');
+  assert.equal(aire.sourceUrl, 'https://spilleddenim.com/products/aire-top-midnight');
+  assert.equal(muse.title, 'Muse Top');
+  assert.equal(muse.starTag, '*muse-top');
+  assert.equal(muse.sourceUrl, 'https://spilleddenim.com/products/muse-top-midnight');
 
   // JULIA ALLERT maps Knitwear -> Tops while retaining *knitwear semantic tag
   const julia = items.find((i) => i.id === 'mimi_seed_julia')!;
@@ -220,7 +284,7 @@ test('C: CSV manifest parser maps all 18 columns of mimi_wardrobe_seed_items_d23
   assert.equal(parsed.length, 5);
   assert.deepEqual(
     parsed.map((i) => i.id),
-    [...MIMI_CURATORIAL_SEED_IDS]
+    [...MIMI_CURATORIAL_SEED_IDS.slice(0, 5)]
   );
 
   // Knitwear -> Tops + *knitwear preserved
@@ -248,7 +312,7 @@ test('C: CSV manifest parser maps all 18 columns of mimi_wardrobe_seed_items_d23
 // D. Image Assets & Missing-Image UI Resilience Acceptance Tests
 // ---------------------------------------------------------------------------
 
-test('D: Four photographed pieces map front primary + secondary slots to existing local files; RÓHE remains clean pending_photo', () => {
+test('D: Six photographed pieces map front primary + secondary slots to existing local files; RÓHE remains clean pending_photo', () => {
   const items = buildCanonicalCuratorialWardrobeBaseItems();
 
   const rohe = items.find((i) => i.id === 'mimi_seed_rohe')!;
@@ -256,20 +320,22 @@ test('D: Four photographed pieces map front primary + secondary slots to existin
   assert.deepEqual(rohe.images, []);
   assert.equal(rohe.placeholderStatus, 'pending_photo');
 
-  const expectedSecondaryRoles: Record<string, string> = {
-    mimi_seed_julia: 'on_body',
-    mimi_seed_maxmara: 'back',
-    mimi_seed_stagni: 'detail',
-    mimi_seed_ichi: 'back',
+  const expectedPhotographedSpecs: Record<string, { count: number; secondRole: string }> = {
+    mimi_seed_julia: { count: 2, secondRole: 'on_body' },
+    mimi_seed_maxmara: { count: 2, secondRole: 'back' },
+    mimi_seed_stagni: { count: 2, secondRole: 'detail' },
+    mimi_seed_ichi: { count: 2, secondRole: 'back' },
+    mimi_seed_spilled_aire: { count: 5, secondRole: 'on_body' },
+    mimi_seed_spilled_muse: { count: 4, secondRole: 'detail' },
   };
 
-  for (const [id, secondaryRole] of Object.entries(expectedSecondaryRoles)) {
+  for (const [id, spec] of Object.entries(expectedPhotographedSpecs)) {
     const item = items.find((i) => i.id === id)!;
     assert.ok(item.imageUrl.startsWith('/assets/aistudio/'), `${id} must point to local uploaded asset`);
-    assert.equal(item.images?.length, 2, `${id} must include front + secondary slot`);
+    assert.equal(item.images?.length, spec.count, `${id} must include expected photo slots`);
     assert.equal(item.images![0].role, 'front');
     assert.equal(item.images![0].isPrimary, true);
-    assert.equal(item.images![1].role, secondaryRole);
+    assert.equal(item.images![1].role, spec.secondRole);
 
     for (const img of item.images!) {
       assert.ok(img.credit, `${id} image ${img.id} should include credit metadata`);
@@ -293,13 +359,15 @@ test('D: Four photographed pieces map front primary + secondary slots to existin
 // E. Cross-Chamber Synchronization & Studio @ Reference Tests
 // ---------------------------------------------------------------------------
 
-test('E: All five canonical pieces resolve via @ aliases in both referenceCompiler and materialReferenceResolver', () => {
+test('E: All seven canonical pieces resolve via @ aliases in both referenceCompiler and materialReferenceResolver', () => {
   const expectedAliases: Record<string, string> = {
     mimi_seed_rohe: '@RoheDoubleFacedJacket',
     mimi_seed_julia: '@JuliaAllertKnit',
     mimi_seed_maxmara: '@MaxMaraSilkBlouse',
     mimi_seed_stagni: '@StAgniBodice',
     mimi_seed_ichi: '@IchiAsymmetricJacket',
+    mimi_seed_spilled_aire: '@SpilledDenimAireTop',
+    mimi_seed_spilled_muse: '@SpilledDenimMuseTop',
   };
 
   // 1. referenceCompiler.ts no longer defines duplicate DEFAULT_WARDROBE_FOR_INDEX
@@ -309,27 +377,27 @@ test('E: All five canonical pieces resolve via @ aliases in both referenceCompil
   );
   assert.equal(compilerSrc.includes('DEFAULT_WARDROBE_FOR_INDEX'), false);
 
-  // 2. Unified Specimen Index resolves all 5 handles
+  // 2. Unified Specimen Index resolves all 7 handles
   const index = buildUnifiedSpecimenIndex('fresh_test_user');
   const wardrobeSpecimens = index.filter((s) => s.sourceChamber === 'wardrobe');
-  assert.equal(wardrobeSpecimens.length, 5);
+  assert.equal(wardrobeSpecimens.length, 7);
   for (const [id, alias] of Object.entries(expectedAliases)) {
     const found = wardrobeSpecimens.find((s) => s.id === id);
     assert.ok(found, `Unified index missing ${id}`);
     assert.equal(`@${found!.handle}`, alias);
   }
 
-  // 3. Material Reference Resolver resolves all 5 canonical items via inline @ aliases in Studio prompt text
+  // 3. Material Reference Resolver resolves all 7 canonical items via inline @ aliases in Studio prompt text
   const canonicalItems = buildDefaultWardrobeItems();
   const promptWithAliases =
-    'Compose an architectural study combining @RoheDoubleFacedJacket, @JuliaAllertKnit, @MaxMaraSilkBlouse, @StAgniBodice, and @IchiAsymmetricJacket.';
+    'Compose an architectural study combining @RoheDoubleFacedJacket, @JuliaAllertKnit, @MaxMaraSilkBlouse, @StAgniBodice, @IchiAsymmetricJacket, @SpilledDenimAireTop, and @SpilledDenimMuseTop.';
   const compiledFromPrompt = resolveMaterialReferences({
     references: [],
     promptText: promptWithAliases,
     wardrobeItems: canonicalItems,
     edits: [],
   });
-  assert.equal(compiledFromPrompt.resolved.length, 5);
+  assert.equal(compiledFromPrompt.resolved.length, 7);
   assert.equal(compiledFromPrompt.missingReferences.length, 0);
   for (const r of compiledFromPrompt.resolved) {
     assert.equal(r.aliasToken, expectedAliases[r.reference.sourceId]);
@@ -344,7 +412,7 @@ test('E: All five canonical pieces resolve via @ aliases in both referenceCompil
     wardrobeItems: canonicalItems,
     edits: [],
   });
-  assert.equal(compiledDirect.resolved.length, 5);
+  assert.equal(compiledDirect.resolved.length, 7);
 });
 
 // ---------------------------------------------------------------------------
@@ -365,7 +433,7 @@ test('F: Wardrobe shows all items without truncation, removes Corporate Relics b
 
   assert.equal(edition.title, 'Curatorial Five-Piece Study');
   assert.equal(edition.isPublic, true);
-  assert.equal(edition.content.pages.length, 5);
+  assert.equal(edition.content.pages.length, 7);
   assert.match(edition.content.tombstone.accession_note, /Thimble/);
   assert.match(edition.content.tombstone.accession_note, /0 personal wears/);
 
@@ -402,4 +470,80 @@ test('F: Wardrobe shows all items without truncation, removes Corporate Relics b
     'WardrobeChamber must wire Proscenium staging bridge'
   );
 });
+
+// ---------------------------------------------------------------------------
+// G. Auto-Created Specimen Tags, Deduplication & Studio Upload Visibility
+// ---------------------------------------------------------------------------
+
+test('G: Uploaded Wardrobe garments auto-create unique *specimen-tags and SpecimenRecords without duplicate collisions and survive local cache compaction', () => {
+  const existing = buildDefaultWardrobeItems();
+  const uniqueTag = ensureUniqueWardrobeStarTag('Aire Top', existing);
+  assert.equal(uniqueTag, '*aire-top-2', 'Colliding *aire-top should auto-suffix cleanly');
+
+  const uploadedItem: WardrobeItem = {
+    id: 'wardrobe_upload_custom_01',
+    title: 'Raw Indigo Overshirt',
+    category: 'Outerwear',
+    brandOrMaker: 'Spilled Denim',
+    status: 'owned',
+    isDemoRecord: false,
+    starTag: ensureUniqueWardrobeStarTag('Raw Indigo Overshirt', existing),
+    specimenCode: 'WARDROBE / SPECIMEN 008',
+    aliases: ['@RawIndigoOvershirt'],
+    imageUrl: '/assets/aistudio/IMG_7234_5c312510.jpeg',
+    materials: '100% raw cotton denim',
+    silhouette: 'Relaxed cropped blouson',
+    color: 'Midnight',
+    care: 'Machine wash cold or dry clean only. Wash with like colors',
+    wearCount: 0,
+    createdAt: '2026-10-15T10:00:00.000Z',
+    updatedAt: '2026-10-15T10:00:00.000Z',
+  };
+
+  const mirrorSpecimen = buildSpecimenRecordFromWardrobeItem('test_uid', uploadedItem);
+  assert.equal(mirrorSpecimen.id, 'spec_wardrobe_wardrobe_upload_custom_01');
+  assert.equal(mirrorSpecimen.starTag, '*raw-indigo-overshirt');
+  assert.equal(mirrorSpecimen.imageUrl, '/assets/aistudio/IMG_7234_5c312510.jpeg');
+
+  // StarTagCatalog deduplicates mirror SpecimenRecord when live WardrobeItem is present (no -2 duplicate)
+  const catalog = buildStarTagCatalog({
+    specimens: [mirrorSpecimen],
+    anchors: [],
+    wardrobeItems: [...existing, uploadedItem],
+  });
+  const matchingCatalogEntries = catalog.filter(
+    (entry) => entry.starTag === '*raw-indigo-overshirt' || entry.starTag === '*raw-indigo-overshirt-2'
+  );
+  assert.equal(matchingCatalogEntries.length, 1);
+  assert.equal(matchingCatalogEntries[0].starTag, '*raw-indigo-overshirt');
+  assert.equal(matchingCatalogEntries[0].kind, 'wardrobe_garment');
+
+  // UnifiedSpecimenIndex also deduplicates mirror SpecimenRecord when live WardrobeItem is present
+  const index = buildUnifiedSpecimenIndex('test_uid', {
+    wardrobeItems: [...existing, uploadedItem],
+    specimens: [mirrorSpecimen],
+  });
+  const matchingIndexEntries = index.filter((entry) =>
+    entry.displayName.startsWith('Raw Indigo Overshirt')
+  );
+  assert.equal(matchingIndexEntries.length, 1);
+  assert.equal(matchingIndexEntries[0].sourceChamber, 'wardrobe');
+
+  // Quota-safe local cache compaction preserves uploaded item metadata even when inline base64 photo is huge
+  const hugeInlinePhoto = `data:image/jpeg;base64,${'A'.repeat(250_000)}`;
+  const heavyUploadedItem: WardrobeItem = {
+    ...uploadedItem,
+    id: 'wardrobe_heavy_upload',
+    imageUrl: hugeInlinePhoto,
+    assetDataUrl: hugeInlinePhoto,
+    images: [{ id: 'img_heavy', url: hugeInlinePhoto, role: 'front', isPrimary: true }],
+  };
+  const compacted = compactCollectionForLocalCache('wardrobe', [heavyUploadedItem]);
+  assert.equal(compacted.length, 1);
+  assert.equal(compacted[0].id, 'wardrobe_heavy_upload');
+  assert.equal(compacted[0].starTag, '*raw-indigo-overshirt');
+  assert.equal(compacted[0].title, 'Raw Indigo Overshirt');
+  assert.ok(JSON.stringify(compacted).length < 10_000, 'Compacted fallback must strip oversized inline data URLs');
+});
+
 

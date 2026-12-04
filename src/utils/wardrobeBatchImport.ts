@@ -8,7 +8,11 @@ import type {
 } from '../types';
 import { formatStarTag } from './starTagLedger';
 import { getCategoryPlaceholder } from './wardrobeDefaults';
-import { canReportLongTermWear, hydrateWardrobeItemLedger } from './wardrobeIntelligence';
+import {
+  canReportLongTermWear,
+  ensureUniqueWardrobeStarTag,
+  hydrateWardrobeItemLedger,
+} from './wardrobeIntelligence';
 
 export const WARDROBE_IMPORT_CATEGORIES: WardrobeCategory[] = [
   'Outerwear',
@@ -460,11 +464,17 @@ export function buildBatchWardrobeItems(params: {
   const nowIso = params.nowIso || new Date().toISOString();
   const sharedTags = params.sharedTags || [];
 
-  return params.drafts.map((draft, offset) => {
+  const produced: WardrobeItem[] = [];
+
+  for (let offset = 0; offset < params.drafts.length; offset++) {
+    const draft = params.drafts[offset];
     const sequenceIndex = params.existingCount + offset;
     const cleanTitle = draft.title.trim() || `Archive Specimen ${sequenceIndex + 1}`;
     const specimenCode = `WARDROBE / SPECIMEN ${String(sequenceIndex + 1).padStart(3, '0')}`;
-    const starTag = formatStarTag(draft.starTag.trim() || cleanTitle);
+    const starTag = ensureUniqueWardrobeStarTag(
+      draft.starTag.trim() || cleanTitle,
+      produced
+    );
     const garmentId = `wardrobe_${crypto.randomUUID()}`;
     const hasUploadedPhoto = Boolean(draft.assetDataUrl);
     const resolvedImage = hasUploadedPhoto
@@ -531,8 +541,10 @@ export function buildBatchWardrobeItems(params: {
       updatedAt: nowIso,
     };
 
-    return hydrateWardrobeItemLedger(baseItem, sequenceIndex);
-  });
+    produced.push(hydrateWardrobeItemLedger(baseItem, sequenceIndex));
+  }
+
+  return produced;
 }
 
 export function buildBatchCapsuleFromItems(params: {

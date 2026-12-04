@@ -180,8 +180,18 @@ export function buildStarTagCatalog(params: {
     return candidate;
   };
 
+  const liveWardrobeIdSet = new Set(
+    (params.wardrobeItems || []).map((g) => g.id).filter(Boolean)
+  );
+
   // 1. Specimen Cabinet Items
   for (const sp of params.specimens || []) {
+    if (
+      sp.id.startsWith('spec_wardrobe_') &&
+      liveWardrobeIdSet.has(sp.id.slice('spec_wardrobe_'.length))
+    ) {
+      continue;
+    }
     const resolvedTitle = sp.title || (sp as any).name || 'Untitled Specimen';
     const resolvedCategory = sp.category || 'Specimen';
     const starTag = claimUniqueStarTag(sp.starTag || resolvedTitle, sp.id);

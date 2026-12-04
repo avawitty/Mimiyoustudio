@@ -37,9 +37,45 @@ function readScoped<T>(uid: string, family: string): T[] {
   const raw = localStorage.getItem(scopedCollectionKey(uid, family));
   return raw ? JSON.parse(raw) : [];
 }
+const MAX_INLINE_CACHE_CHARS = 1_600_000;
+const MAX_INLINE_IMAGE_FOR_CACHE = 40_000;
+
+export function compactCollectionForLocalCache<T>(family: string, values: T[]): T[] {
+  if (family !== 'wardrobe') return values;
+  return values.map((entry: any) => {
+    if (!entry || typeof entry !== 'object') return entry;
+    const compactImage = (val: unknown): string | undefined => {
+      if (typeof val !== 'string' || !val) return undefined;
+      if (val.startsWith('data:') && val.length > MAX_INLINE_IMAGE_FOR_CACHE) return undefined;
+      return val;
+    };
+    const nextImages = Array.isArray(entry.images)
+      ? entry.images.map((img: any) => ({
+          ...img,
+          url: compactImage(img?.url) || '',
+        }))
+      : entry.images;
+    return {
+      ...entry,
+      imageUrl: compactImage(entry.imageUrl) || '',
+      assetDataUrl: compactImage(entry.assetDataUrl),
+      images: nextImages,
+    };
+  });
+}
+
 function cacheCollection(uid: string, family: string, values: unknown[]) {
   // Compatibility caches are never authoritative and never overwrite unscoped originals.
-  safeStorageSet(scopedCollectionKey(uid, family), JSON.stringify(values));
+  const key = scopedCollectionKey(uid, family);
+  const fullJson = JSON.stringify(values);
+  let writeResult =
+    fullJson.length <= MAX_INLINE_CACHE_CHARS
+      ? safeStorageSet(key, fullJson)
+      : { ok: false as const };
+  if (!writeResult.ok) {
+    const compacted = compactCollectionForLocalCache(family, values);
+    safeStorageSet(key, JSON.stringify(compacted));
+  }
   if (family === 'editReports') safeStorageSet(`mimi_saved_edits_v1_${uid}`, JSON.stringify(values));
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mimi:collections-hydrated', { detail: { uid, family } }));
 }

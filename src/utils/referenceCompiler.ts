@@ -8,6 +8,7 @@ import {
   NoveltyThreshold,
   ZinePage,
   WardrobeItem,
+  SpecimenRecord,
 } from '../types';
 import {
   getLocalSpecimens,
@@ -45,7 +46,10 @@ export function getIndexedWardrobeItems(uid?: string): WardrobeItem[] {
  * 2. Wardrobe pieces (`wardrobe`)
  * 3. Saved Pocket items (`pocket`)
  */
-export function buildUnifiedSpecimenIndex(uid: string = 'ghost_user'): Specimen[] {
+export function buildUnifiedSpecimenIndex(
+  uid: string = 'ghost_user',
+  overrides?: { wardrobeItems?: WardrobeItem[]; specimens?: SpecimenRecord[] }
+): Specimen[] {
   const results: Specimen[] = [];
   const seenIds = new Set<string>();
 
@@ -78,9 +82,17 @@ export function buildUnifiedSpecimenIndex(uid: string = 'ghost_user'): Specimen[
   }
 
   // 2. Specimen Cabinet records (e.g. @LimestoneMonolith, @SilverHalideGrain)
-  const cabinetItems = getLocalSpecimens(uid);
+  const wardrobeItemsForDedup = overrides?.wardrobeItems ?? getIndexedWardrobeItems(uid);
+  const liveWardrobeIds = new Set(wardrobeItemsForDedup.map((item) => item.id));
+  const cabinetItems = overrides?.specimens ?? getLocalSpecimens(uid);
   for (const spec of cabinetItems) {
     if (seenIds.has(spec.id)) continue;
+    if (
+      spec.id.startsWith('spec_wardrobe_') &&
+      liveWardrobeIds.has(spec.id.slice('spec_wardrobe_'.length))
+    ) {
+      continue;
+    }
     seenIds.add(spec.id);
     const handle = toSpecimenHandle(spec.title);
     const kindMap: Record<string, SpecimenKind> = {
@@ -161,7 +173,7 @@ export function buildUnifiedSpecimenIndex(uid: string = 'ghost_user'): Specimen[
   }
 
   // 4. Wardrobe Items (`wardrobe`)
-  const wardrobeItems = getIndexedWardrobeItems(uid);
+  const wardrobeItems = overrides?.wardrobeItems ?? getIndexedWardrobeItems(uid);
   for (const item of wardrobeItems) {
     if (seenIds.has(item.id)) continue;
     seenIds.add(item.id);
