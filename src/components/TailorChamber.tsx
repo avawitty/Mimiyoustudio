@@ -26,6 +26,7 @@ import { executeMimiQuery } from '../services/mimiQueryEngine';
 import type { QueryableSwatch } from '../types/mimiQuery';
 import {
   derivePresentationFromTailorCalibration,
+  resolveEditorialPresentationTokens,
   saveTailorPresentationDefault,
 } from '../utils/editorialPresentation';
 import {
@@ -578,6 +579,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     await persistTailor.save({ ...draft, versions: nextVersions }).catch(() => {});
     setActiveProofId(approvedVersion.id);
     setLoadedHistoricalProofCode(null);
+    saveTailorPresentationDefault(
+      derivePresentationFromTailorCalibration(approvedVersion.calibration),
+      uid
+    );
     recordLocalTasteDecision(
       {
         id: `dec_${Date.now()}`,
@@ -717,6 +722,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   };
   const persistTailor = useTailorPersistence(uid, draft, saved => {
     setCalibration(saved.calibration);
+    saveTailorPresentationDefault(
+      derivePresentationFromTailorCalibration(saved.calibration),
+      uid
+    );
     setCommencerSlots(createInitialCommencerSlots(saved.calibration.commencerSlots));
     setVersions(saved.versions || []);
     try { saveLocalTasteVersions(saved.versions || [], uid); } catch { /* Canonical vault copy remains intact. */ }
@@ -1520,9 +1529,12 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   if (!persistTailor.ready) return <p role="status" className="p-6">{persistTailor.status}</p>;
 
   return (
-    <ChamberInterior chamber="tailor" className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-8 pb-48 space-y-8">
+    <ChamberInterior
+      chamber="tailor"
+      className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-6 lg:py-8 pb-44 lg:pb-36 space-y-6 lg:space-y-7"
+    >
       {/* Chamber Header */}
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-nous-border pb-6">
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-nous-border pb-5 lg:pb-6">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/30 font-mono text-[9px] font-semibold uppercase tracking-[0.2em]">
@@ -2704,11 +2716,17 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       </section>
 
       {/* Split-Screen Tailor Layout: Left = Calibration Fields + Detailing + Celestial; Right = Living Visual Manifestation */}
-      <div className="grid lg:grid-cols-12 gap-8 items-start">
-        {/* LEFT COLUMN (7 cols): 8 Calibration Sections + Celestial Calibration */}
-        <div className="lg:col-span-7 space-y-6">
+      <div
+        data-testid="tailor-desktop-workspace"
+        className="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start"
+      >
+        {/* LEFT COLUMN: 8 Calibration Sections + Celestial Calibration */}
+        <div
+          data-testid="tailor-calibration-column"
+          className="lg:col-span-7 2xl:col-span-8 min-w-0 space-y-5 xl:space-y-6"
+        >
           {/* 01. Visual Vocabulary */}
-          <section id="tailor-axis-01" className="porcelain-card rounded-3xl p-6 space-y-4">
+          <section id="tailor-axis-01" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle block">
@@ -3136,14 +3154,14 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             </div>
           </section>
 
-          {/* 03. Materiality & 04. Composition */}
-          <div className="grid sm:grid-cols-2 gap-6">
-            <section id="tailor-axis-03" className="porcelain-card rounded-3xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
+          {/* 03. Materiality & 04.5 Foundry Typography (balanced 2-col row on xl desktop) */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 xl:gap-6 items-stretch">
+            <section id="tailor-axis-03" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
                   03 // MATERIALITY & TEXTURE
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-1.5 py-0.5 rounded font-bold">[PL-03]</span>
                   <button type="button" onClick={() => handleAnchorPlate('PL-03', 'Materiality')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Anchor</span></button>
                 </div>
@@ -3184,13 +3202,13 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                   );
                 })}
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 mt-auto pt-1 min-w-0">
                 <input
                   type="text"
                   value={newMaterial}
                   onChange={(e) => setNewMaterial(e.target.value)}
                   placeholder="Custom texture..."
-                  className="flex-1 rounded-full bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3.5 py-1.5 text-xs font-serif"
+                  className="flex-1 min-w-0 rounded-full bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3.5 py-1.5 text-xs font-serif"
                 />
                 <button
                   type="button"
@@ -3202,67 +3220,20 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     }));
                     setNewMaterial('');
                   }}
-                  className="px-3 py-1.5 rounded-full bg-[#141413] text-white text-[9px] font-mono uppercase"
+                  className="px-3 py-1.5 rounded-full bg-[#141413] text-white text-[9px] font-mono uppercase shrink-0"
                 >
                   Add
                 </button>
               </div>
             </section>
 
-            <section className="porcelain-card rounded-3xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                  04 // COMPOSITION & TYPOGRAPHY
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-1.5 py-0.5 rounded font-bold">[PL-04]</span>
-                  <button type="button" onClick={() => handleAnchorPlate('PL-04', 'Composition')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Anchor</span></button>
-                </div>
-              </div>
-
-              <EditorialPresentationControl
-                compact
-                source="tailor-default"
-                title="Default Editorial Presentation"
-                subtitle="Propagates automatically into new Studio editions. Existing issues can be restyled non-destructively at any time."
-                value={derivePresentationFromTailorCalibration(calibration)}
-                onChange={(nextPresentation) => {
-                  saveTailorPresentationDefault(nextPresentation, uid);
-                  setCalibration((prev) => ({
-                    ...prev,
-                    editorialPresentation: nextPresentation,
-                    composition: {
-                      ...prev.composition,
-                      symmetry: nextPresentation.symmetry,
-                      imageToTextRatio: nextPresentation.imageToTextRatio,
-                      spacing:
-                        nextPresentation.spacing === 'compact'
-                          ? 'Compressed'
-                          : nextPresentation.spacing === 'balanced'
-                          ? 'Balanced'
-                          : 'Generous',
-                      typography:
-                        nextPresentation.typography === 'atelier-sans'
-                          ? 'Swiss Sans'
-                          : nextPresentation.typography === 'archival-mono'
-                          ? 'Indexical Mono'
-                          : 'Editorial Serif',
-                      imageCadence: nextPresentation.imageCadence,
-                      layoutPreset: nextPresentation.preset,
-                      readingMode: nextPresentation.readingMode,
-                    },
-                  }));
-                }}
-              />
-            </section>
-
             {/* 04.5 // Typography & Foundry Studio (Fetch & Upload) */}
-            <section className="porcelain-card rounded-3xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
+            <section className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                  04.5 // FOUNDRY · FETCH & UPLOAD TYPOGRAPHY
+                  04.5 // FOUNDRY · TYPOGRAPHY
                 </span>
-                <span className="font-mono text-[8.5px] text-[#0D7A53] font-bold">
+                <span className="font-mono text-[8.5px] text-[#0D7A53] font-bold shrink-0">
                   {customFonts.length} ACTIVE FONTS
                 </span>
               </div>
@@ -3318,10 +3289,63 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             </section>
           </div>
 
+          {/* 04 // Composition & Typography Layout Plate — full width across calibration rail */}
+          <section
+            id="tailor-axis-04"
+            data-testid="tailor-layout-plate"
+            className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
+                04 // COMPOSITION &amp; TYPOGRAPHY · LAYOUT PLATE
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] dark:bg-emerald-950/60 dark:text-emerald-300 px-1.5 py-0.5 rounded font-bold">[PL-04]</span>
+                <button type="button" onClick={() => handleAnchorPlate('PL-04', 'Composition')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Anchor</span></button>
+              </div>
+            </div>
+
+            <EditorialPresentationControl
+              compact
+              source="tailor-default"
+              title="Default Editorial Presentation"
+              subtitle="Propagates automatically into new Studio editions and live zine spreads. Existing issues can be restyled non-destructively at any time."
+              value={derivePresentationFromTailorCalibration(calibration)}
+              onChange={(nextPresentation) => {
+                saveTailorPresentationDefault(nextPresentation, uid);
+                setCalibration((prev) => ({
+                  ...prev,
+                  editorialPresentation: nextPresentation,
+                  composition: {
+                    ...prev.composition,
+                    symmetry: nextPresentation.symmetry,
+                    imageToTextRatio: nextPresentation.imageToTextRatio,
+                    spacing:
+                      nextPresentation.spacing === 'compact'
+                        ? 'Compressed'
+                        : nextPresentation.spacing === 'balanced'
+                        ? 'Balanced'
+                        : 'Generous',
+                    typography:
+                      nextPresentation.typography === 'atelier-sans'
+                        ? 'Swiss Sans'
+                        : nextPresentation.typography === 'archival-mono'
+                        ? 'Indexical Mono'
+                        : 'Editorial Serif',
+                    imageCadence: nextPresentation.imageCadence,
+                    layoutPreset: nextPresentation.preset,
+                    readingMode: nextPresentation.readingMode,
+                  },
+                }));
+                setApprovalStatus('draft');
+              }}
+            />
+          </section>
+
           {/* 05. Narrative Register & 06. Cultural Lineage */}
-          <div className="grid sm:grid-cols-2 gap-6">
-            <section id="tailor-axis-05" className="porcelain-card rounded-3xl p-6 space-y-4">
-              <div className="flex items-center justify-between border-b border-nous-border/60 pb-3">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 xl:gap-6 items-stretch">
+            <section id="tailor-axis-05" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/60 pb-3">
                 <div className="flex items-center gap-2">
                   <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
                     05 // NARRATIVE REGISTER
@@ -3542,12 +3566,12 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
               />
             </section>
 
-            <section id="tailor-axis-06" className="porcelain-card rounded-3xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
+            <section id="tailor-axis-06" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
                   06 // CULTURAL LINEAGE (MOVEMENTS & ERAS)
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-1.5 py-0.5 rounded font-bold">[PL-06]</span>
                   <button type="button" onClick={() => handleAnchorPlate('PL-06', 'Lineage')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Tear Off</span></button>
                 </div>
@@ -3680,13 +3704,13 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           </div>
 
           {/* 07. Creative Boundaries & 08. Editorial Intent */}
-          <div className="grid sm:grid-cols-2 gap-6">
-            <section id="tailor-axis-07" className="porcelain-card rounded-3xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 xl:gap-6 items-stretch">
+            <section id="tailor-axis-07" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
                   07 // CREATIVE BOUNDARIES (EXCLUSIONS)
                 </span>
-                <span className="font-mono text-[8px] uppercase text-red-600">
+                <span className="font-mono text-[8px] uppercase text-red-600 shrink-0">
                   HARD EXCLUSION
                 </span>
               </div>
@@ -3714,13 +3738,13 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                   </div>
                 ))}
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 mt-auto pt-1 min-w-0">
                 <input
                   type="text"
                   value={newBoundary}
                   onChange={(e) => setNewBoundary(e.target.value)}
                   placeholder="Prohibit motif or convention..."
-                  className="flex-1 rounded-full bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3.5 py-1.5 text-xs font-serif"
+                  className="flex-1 min-w-0 rounded-full bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3.5 py-1.5 text-xs font-serif"
                 />
                 <button
                   type="button"
@@ -3735,14 +3759,14 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     }));
                     setNewBoundary('');
                   }}
-                  className="px-3 py-1.5 rounded-full bg-[#141413] text-white text-[9px] font-mono uppercase"
+                  className="px-3 py-1.5 rounded-full bg-[#141413] text-white text-[9px] font-mono uppercase shrink-0"
                 >
                   Exclude
                 </button>
               </div>
             </section>
 
-            <section id="tailor-axis-08" className="porcelain-card rounded-3xl p-6 space-y-4">
+            <section id="tailor-axis-08" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
               <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
                 08 // EDITORIAL INTENT
               </span>
@@ -3758,23 +3782,21 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 }}
                 rows={4}
                 placeholder="What should your work communicate, and to whom?"
-                className="w-full rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border p-3.5 font-serif italic text-base text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full flex-1 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border p-3.5 font-serif italic text-base text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </section>
           </div>
 
-
-
           {/* 08.5 // 5-Axis Editorial Frequency Sliders */}
-          <section id="tailor-axis-08b" className="porcelain-card rounded-3xl p-6 sm:p-8 space-y-4">
-            <div className="flex items-center justify-between">
+          <section id="tailor-axis-08b" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0">
+            <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
                 08.5 // 5-AXIS EDITORIAL FREQUENCY SLIDERS
               </span>
-              <Sliders size={13} className="text-[#109E6C]" />
+              <Sliders size={13} className="text-[#109E6C] shrink-0" />
             </div>
 
-            <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3.5">
               {(
                 [
                   { key: 'melancholy', label: 'MELANCHOLY (NOCTURNAL / ELEGIAC)' },
@@ -4779,21 +4801,24 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           </section>
         </div>
 
-        {/* RIGHT COLUMN (5 cols): Living Visual Manifestation + A/B Comparison + Version History */}
-        <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-24">
+        {/* RIGHT COLUMN: Sticky, Viewport-Bounded Living Visual Manifestation + A/B Comparison + Version History */}
+        <aside
+          data-testid="tailor-visualizer-column"
+          className="lg:col-span-5 2xl:col-span-4 min-w-0 space-y-5 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-7.5rem)] lg:overflow-y-auto lg:pr-1"
+        >
           <div
             data-testid="tailor-illustrative-preview"
-            className="porcelain-card rounded-3xl p-6 space-y-5"
+            className="porcelain-card rounded-3xl p-5 xl:p-6 space-y-4 min-w-0"
           >
             <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle">
+              <div className="space-y-1 min-w-0">
+                <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle truncate">
                   LIVING VISUAL MANIFESTATION
                 </span>
-                <h2 className="font-serif italic text-2xl text-nous-text">
+                <h2 className="font-serif italic text-2xl text-nous-text leading-tight">
                   Style DNA Plate Preview
                 </h2>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-nous-surface border border-nous-border font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-nous-surface border border-nous-border font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle max-w-full truncate">
                   {tailorLifecycle.previewLabel}
                 </span>
               </div>
@@ -4802,7 +4827,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 type="button"
                 onClick={handleRegenerateManifestation}
                 disabled={isGenerating}
-                className="min-h-[44px] px-4 py-2 rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+                className="min-h-[42px] px-3.5 py-2 rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shrink-0 whitespace-nowrap"
               >
                 {isGenerating ? (
                   <Loader2 size={12} className="animate-spin" />
@@ -4820,11 +4845,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             {/* Single or A/B Comparison Canvas */}
             {compareMode && previousVersion ? (
               <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                <div className="space-y-1.5 min-w-0">
+                  <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle truncate">
                     PREVIOUS ({(previousVersion.label || 'Version').slice(0, 14)})
                   </span>
-                  <div className="aspect-[3/4] rounded-2xl overflow-hidden border border-nous-border bg-[#F7F4EE]">
+                  <div className="aspect-[3/4] max-h-[320px] rounded-2xl overflow-hidden border border-nous-border bg-[#F7F4EE]">
                     <img
                       src={previousVersion.manifestationImageUrl}
                       alt="Previous Style DNA"
@@ -4832,11 +4857,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     />
                   </div>
                 </div>
-                <div className="space-y-1.5">
-                  <span className="block font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] font-semibold">
+                <div className="space-y-1.5 min-w-0">
+                  <span className="block font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] font-semibold truncate">
                     CURRENT WORKING DNA
                   </span>
-                  <div className="aspect-[3/4] rounded-2xl overflow-hidden border-2 border-[#109E6C] bg-[#F7F4EE]">
+                  <div className="aspect-[3/4] max-h-[320px] rounded-2xl overflow-hidden border-2 border-[#109E6C] bg-[#F7F4EE]">
                     <img
                       src={manifestationUrl}
                       alt="Current Working Style DNA"
@@ -4846,14 +4871,14 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="relative aspect-[3/4] rounded-2xl overflow-hidden border border-nous-border bg-[#F7F4EE]">
+              <div className="relative aspect-[3/4] max-h-[380px] xl:max-h-[430px] w-full rounded-2xl overflow-hidden border border-nous-border bg-[#F7F4EE]">
                 <img
                   src={manifestationUrl}
                   alt="Living Visual Manifestation"
                   className="w-full h-full object-cover"
                 />
-                <div className="absolute bottom-3 left-3 right-3 p-3 rounded-xl bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border border-black/10 flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
+                <div className="absolute bottom-3 left-3 right-3 p-2.5 rounded-xl bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border border-black/10 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {compiledDna.paletteHexes.slice(0, 5).map((hex, idx) => (
                       <span
                         key={idx}
@@ -4862,12 +4887,36 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                       />
                     ))}
                   </div>
-                  <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                  <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle truncate">
                     {compiledDna.typographicCadence}
                   </span>
                 </div>
               </div>
             )}
+
+            {/* Active Layout Plate Translation Readout */}
+            {(() => {
+              const activeLayout = derivePresentationFromTailorCalibration(calibration);
+              const layoutTokens = resolveEditorialPresentationTokens(activeLayout);
+              const spread = layoutTokens.getPlateGridSpans(0);
+              return (
+                <div
+                  data-testid="tailor-preview-layout-summary"
+                  className="p-3 rounded-xl bg-nous-surface border border-nous-border/80 flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.14em]"
+                >
+                  <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                    {layoutTokens.presetDef.name}
+                  </span>
+                  <span className="text-nous-subtle tabular-nums">
+                    {spread.isFullPlate
+                      ? '12/12 Plate'
+                      : `${spread.mediaSpan}/${spread.proseSpan} Split`}{' '}
+                    · {activeLayout.spacing} ·{' '}
+                    {activeLayout.readingMode === 'spread' ? 'Lightbox' : 'Scroll'}
+                  </span>
+                </div>
+              );
+            })()}
 
             {/* Toggleable Prompt Preview */}
             <div className="space-y-2">
@@ -5006,7 +5055,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
               </div>
             )}
           </div>
-        </div>
+        </aside>
       </div>
 
       {/* Bottom Proof State Summary Bar & Approve / Apply Controls */}

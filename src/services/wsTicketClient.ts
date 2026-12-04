@@ -1,5 +1,5 @@
 import { getAuthenticatedBearerHeaders } from './commerceClient';
-import { readIsolatedGeminiByokKey } from './geminiService';
+import { getActiveByokRequestHeaders } from '../utils/byokVault';
 
 export type ClientWsTargetPath = '/live' | '/live-translate';
 
@@ -12,8 +12,8 @@ export interface RequestWsTicketResult {
 
 /**
  * Requests a short-lived, single-use, server-issued WebSocket ticket over HTTPS.
- * Authentication tokens and BYOK keys are sent exclusively via request headers,
- * never appended to WebSocket URL query strings.
+ * Authentication tokens and BYOK credentials (raw session key or encrypted account envelope)
+ * are sent exclusively via request headers, never appended to WebSocket URL query strings.
  */
 export async function requestRealtimeWsTicket(params: {
   targetPath: ClientWsTargetPath;
@@ -24,15 +24,12 @@ export async function requestRealtimeWsTicket(params: {
     throw new Error('Sign in with a verified cloud account before starting a live audio session.');
   }
 
-  const byok = readIsolatedGeminiByokKey();
+  const byokHeaders = getActiveByokRequestHeaders();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...authHeaders,
+    ...byokHeaders,
   };
-  if (byok) {
-    headers['x-gemini-api-key'] = byok;
-    headers['x-mimi-funding-mode'] = 'byok';
-  }
 
   const response = await fetch('/api/realtime/ws-ticket', {
     method: 'POST',

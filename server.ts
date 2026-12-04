@@ -8,6 +8,11 @@ import {
   AccountDeletionError,
 } from "./src/services/accountDeletionService";
 import {
+  isValidByokEnvelopeToken,
+  sealByokKeyForUser,
+  unsealByokKeyForUser,
+} from "./src/server/byokEnvelopeCrypto";
+import {
   NEURAL_EMBEDDING_SPACE_ID,
   DETERMINISTIC_FALLBACK_EMBEDDING_SPACE_ID,
 } from "./src/services/aiCapabilityRegistry";
@@ -946,19 +951,102 @@ export async function createMimiServer({
     }
   };
 
-  const extractByokKeyFromRequest = (req: express.Request): string => {
+  interface ExtractedByokResult {
+    customKey: string;
+    hasEnvelope: boolean;
+    viaEnvelope: boolean;
+    envelopeError?: { code: string; error: string };
+  }
+
+  const extractByokHeaderOrBodyEnvelope = (req: express.Request): string => {
+    const headerEnv =
+      typeof req.headers["x-mimi-byok-envelope"] === "string"
+        ? req.headers["x-mimi-byok-envelope"].trim()
+        : "";
+    const bodyEnv =
+      typeof req.body?.byokEnvelope === "string" ? req.body.byokEnvelope.trim() : "";
+    return headerEnv || bodyEnv;
+  };
+
+  const resolveByokKeyFromRequest = (
+    req: express.Request,
+    callerUid?: string | null
+  ): ExtractedByokResult => {
     const headerKey =
       typeof req.headers["x-gemini-api-key"] === "string"
         ? req.headers["x-gemini-api-key"].trim()
         : "";
     const bodyKey =
       typeof req.body?.customApiKey === "string" ? req.body.customApiKey.trim() : "";
-    return headerKey || bodyKey;
+    const rawKey = headerKey || bodyKey;
+    if (rawKey) {
+      return { customKey: rawKey, hasEnvelope: false, viaEnvelope: false };
+    }
+
+    const envelope = extractByokHeaderOrBodyEnvelope(req);
+    if (!envelope) {
+      return { customKey: "", hasEnvelope: false, viaEnvelope: false };
+    }
+
+    if (!callerUid) {
+      return {
+        customKey: "",
+        hasEnvelope: true,
+        viaEnvelope: true,
+        envelopeError: {
+          code: "UNAUTHENTICATED",
+          error: "Sign in with a verified account to unlock your saved BYOK Gemini key.",
+        },
+      };
+    }
+
+    const unsealed = unsealByokKeyForUser(envelope, callerUid);
+    if (!unsealed.ok) {
+      return {
+        customKey: "",
+        hasEnvelope: true,
+        viaEnvelope: true,
+        envelopeError: {
+          code: unsealed.code,
+          error: unsealed.error,
+        },
+      };
+    }
+
+    return {
+      customKey: unsealed.apiKey,
+      hasEnvelope: true,
+      viaEnvelope: true,
+    };
+  };
+
+  const extractByokKeyFromRequest = (
+    req: express.Request,
+    callerUid?: string | null
+  ): string => {
+    return resolveByokKeyFromRequest(req, callerUid).customKey;
+  };
+
+  const resolveBestEffortCallerUidForByok = async (
+    req: express.Request
+  ): Promise<string | null> => {
+    const authHeader =
+      typeof req.headers.authorization === "string" ? req.headers.authorization.trim() : "";
+    if (!authHeader) return null;
+    try {
+      const verified = commerceTokenVerifier
+        ? await commerceTokenVerifier(authHeader)
+        : await verifyFirebaseIdToken(authHeader, { requireEmailVerified: false });
+      return verified?.ok ? verified.caller?.uid || null : null;
+    } catch {
+      return null;
+    }
   };
 
   const determineFundingMode = (
     req: express.Request,
-    customKey: string
+    customKey: string,
+    hasEnvelope = false
   ): AiFundingMode => {
     const rawHeader = String(req.headers["x-mimi-funding-mode"] || "")
       .trim()
@@ -966,7 +1054,7 @@ export async function createMimiServer({
     const rawBody = String(req.body?.fundingMode || "")
       .trim()
       .toLowerCase();
-    if (rawHeader === "byok" || rawBody === "byok" || Boolean(customKey)) {
+    if (rawHeader === "byok" || rawBody === "byok" || Boolean(customKey) || hasEnvelope) {
       return "byok";
     }
     return "managed";
@@ -1101,8 +1189,20 @@ export async function createMimiServer({
         });
       }
 
-      const customKey = extractByokKeyFromRequest(req);
-      const fundingMode = determineFundingMode(req, customKey);
+      const byokResolved = resolveByokKeyFromRequest(req, callerContext.caller.uid);
+      const fundingMode = determineFundingMode(
+        req,
+        byokResolved.customKey,
+        byokResolved.hasEnvelope
+      );
+      if (fundingMode === "byok" && byokResolved.envelopeError) {
+        return res.status(401).json({
+          error: byokResolved.envelopeError.error,
+          code: byokResolved.envelopeError.code,
+          retryable: false,
+        });
+      }
+      const customKey = byokResolved.customKey;
       const hasValidByokKey =
         fundingMode === "byok"
           ? validateGeminiApiKey(customKey, { allowPlatformFallback: false }).isValid
@@ -1454,7 +1554,16 @@ export async function createMimiServer({
       if (oldestKey) byokVerifyAttempts.delete(oldestKey);
     }
 
-    const customKey = extractByokKeyFromRequest(req);
+    const byokResolved = resolveByokKeyFromRequest(req, callerContext.caller.uid);
+    if (byokResolved.envelopeError) {
+      return res.status(401).json({
+        valid: false,
+        error: byokResolved.envelopeError.error,
+        code: byokResolved.envelopeError.code,
+      });
+    }
+
+    const customKey = byokResolved.customKey;
     const syntaxCheck = validateGeminiApiKey(customKey, { allowPlatformFallback: false });
     if (!syntaxCheck.isValid || !syntaxCheck.key) {
       return res.status(400).json({
@@ -1466,6 +1575,7 @@ export async function createMimiServer({
       });
     }
 
+    const shouldSealForAccount = req.body?.sealForAccount !== false;
     const startedAt = Date.now();
     const candidateModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
     let lastError: any = null;
@@ -1479,6 +1589,9 @@ export async function createMimiServer({
             contents: "Respond with OK.",
           });
           const latencyMs = Math.max(1, Date.now() - startedAt);
+          const sealedEnvelope = shouldSealForAccount
+            ? sealByokKeyForUser(syntaxCheck.key, callerContext.caller.uid)
+            : null;
           return res.json({
             valid: true,
             provider: "google-gemini",
@@ -1488,6 +1601,14 @@ export async function createMimiServer({
             latencyMs,
             verifiedAt: new Date().toISOString(),
             tier: callerContext.entitlement.activeTier,
+            ...(sealedEnvelope
+              ? {
+                  sealedEnvelope: {
+                    version: sealedEnvelope.version,
+                    token: sealedEnvelope.token,
+                  },
+                }
+              : {}),
             unlockedWorkflows: [
               "Deep Think (Argon) Monographs",
               "High-Res 2K/4K Studio Plates",
@@ -2275,7 +2396,10 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
 
       if (pendingStrings.length > 0) {
         const langMeta = getTranslationLanguage(targetLang);
-        const customKey = extractByokKeyFromRequest(req);
+        const byokUid = extractByokHeaderOrBodyEnvelope(req)
+          ? await resolveBestEffortCallerUidForByok(req)
+          : null;
+        const customKey = extractByokKeyFromRequest(req, byokUid);
         const ai = resolveAiClient(
           customKey || undefined,
           customKey ? "byok" : "managed"
@@ -2384,7 +2508,10 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
       }
 
       const normalizedLang = normalizeLanguageCode(languageCode) || "en";
-      const customKey = extractByokKeyFromRequest(req);
+      const byokUid = extractByokHeaderOrBodyEnvelope(req)
+        ? await resolveBestEffortCallerUidForByok(req)
+        : null;
+      const customKey = extractByokKeyFromRequest(req, byokUid);
       const ttsAi = resolveTtsAiClient(customKey || undefined);
 
       const candidateModels = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];
@@ -5397,7 +5524,7 @@ ${corpusContext}`;
 
       const ai =
         aiCtx?.fundingMode === "byok"
-          ? resolveTtsAiClient(extractByokKeyFromRequest(req) || undefined)
+          ? resolveTtsAiClient(aiCtx.customKey || undefined)
           : resolveTtsAiClient(undefined);
       const ttsModels = isPaidTierContext(aiCtx)
         ? ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
@@ -8667,15 +8794,19 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       });
     }
 
-    const customKey =
-      typeof req.headers["x-gemini-api-key"] === "string"
-        ? req.headers["x-gemini-api-key"].trim()
-        : "";
-    const requestedMode = String(req.headers["x-mimi-funding-mode"] || "")
-      .trim()
-      .toLowerCase();
-    const fundingMode: AiFundingMode =
-      requestedMode === "byok" || Boolean(customKey) ? "byok" : "managed";
+    const byokResolved = resolveByokKeyFromRequest(req, callerContext.caller.uid);
+    const fundingMode = determineFundingMode(
+      req,
+      byokResolved.customKey,
+      byokResolved.hasEnvelope
+    );
+    if (fundingMode === "byok" && byokResolved.envelopeError) {
+      return res.status(401).json({
+        error: byokResolved.envelopeError.error,
+        code: byokResolved.envelopeError.code,
+      });
+    }
+    const customKey = byokResolved.customKey;
     const hasValidByokKey =
       fundingMode === "byok"
         ? validateGeminiApiKey(customKey, { allowPlatformFallback: false }).isValid
@@ -8914,14 +9045,34 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         billingActionRequired = callerContext.entitlement.billingActionRequired;
         mimiKeyValidation = callerContext.mimiKeyValidation;
 
-        customKey =
+        const rawWsKey =
           typeof request.headers["x-gemini-api-key"] === "string"
             ? request.headers["x-gemini-api-key"].trim()
             : "";
+        const wsEnvelope =
+          typeof request.headers["x-mimi-byok-envelope"] === "string"
+            ? request.headers["x-mimi-byok-envelope"].trim()
+            : "";
+        if (rawWsKey) {
+          customKey = rawWsKey;
+        } else if (wsEnvelope && isValidByokEnvelopeToken(wsEnvelope)) {
+          const unsealedWs = unsealByokKeyForUser(wsEnvelope, caller.uid);
+          if (!unsealedWs.ok) {
+            socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+            socket.destroy();
+            return;
+          }
+          customKey = unsealedWs.apiKey;
+        } else {
+          customKey = "";
+        }
         const requestedMode = String(request.headers["x-mimi-funding-mode"] || "")
           .trim()
           .toLowerCase();
-        fundingMode = requestedMode === "byok" || Boolean(customKey) ? "byok" : "managed";
+        fundingMode =
+          requestedMode === "byok" || Boolean(customKey) || Boolean(wsEnvelope)
+            ? "byok"
+            : "managed";
         hasValidByokKey =
           fundingMode === "byok"
             ? validateGeminiApiKey(customKey, { allowPlatformFallback: false }).isValid

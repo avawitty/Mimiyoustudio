@@ -19,7 +19,8 @@ import {
   NarrationChapter,
 } from '../utils/zineNarration';
 import { useLiveTranslation } from '../contexts/LiveTranslationContext';
-import { readIsolatedGeminiByokKey } from '../services/geminiService';
+import { getActiveByokRequestHeaders } from '../utils/byokVault';
+import { getAuthenticatedBearerHeaders } from '../services/commerceClient';
 
 const NARRATION_VOICES = [
   { id: 'Aoede', label: 'Mimi (Aoede)' },
@@ -163,12 +164,16 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
           const spokenText = await resolveChunkText(chunkIdx, langCode);
           if (!spokenText) return null;
 
-          const byok = readIsolatedGeminiByokKey();
+          const byokHeaders = getActiveByokRequestHeaders();
+          const authHeaders = byokHeaders['x-mimi-byok-envelope']
+            ? (await getAuthenticatedBearerHeaders().catch(() => null)) || {}
+            : {};
           const response = await fetch('/api/read-aloud/tts', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              ...(byok ? { 'x-gemini-api-key': byok } : {}),
+              ...authHeaders,
+              ...byokHeaders,
             },
             body: JSON.stringify({
               text: spokenText,

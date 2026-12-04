@@ -40,6 +40,7 @@ import {
 } from '../types';
 import { reconcileMaterialIndexWithZineOutput } from '../utils/materialReferenceResolver';
 import { reconcileConcordanceManifestWithOutput } from '../utils/universalReferenceCompiler';
+import { getActiveByokRequestHeaders } from '../utils/byokVault';
 import {
   compileEditorialThesis,
   validateEditorialRelevance,
@@ -212,12 +213,11 @@ async function buildAiRequestHeaders(
   explicitCustomKey?: string,
   options?: { forceRefreshAuth?: boolean }
 ): Promise<Record<string, string>> {
-  const customKey = (explicitCustomKey !== undefined ? explicitCustomKey : readIsolatedGeminiByokKey()).trim();
+  const byokHeaders = getActiveByokRequestHeaders(explicitCustomKey);
   const baseHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
-    'x-mimi-funding-mode': customKey ? 'byok' : 'managed',
     'x-mimi-request-id': createClientRequestId(),
-    ...(customKey ? { 'x-gemini-api-key': customKey } : {}),
+    ...byokHeaders,
   };
   if (typeof window !== 'undefined') {
     try {

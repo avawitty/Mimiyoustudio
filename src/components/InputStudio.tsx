@@ -146,6 +146,7 @@ import {
   EDITORIAL_LAYOUT_PRESETS,
   EditorialPresentation,
   loadTailorPresentationDefault,
+  MIMI_TAILOR_PRESENTATION_UPDATED_EVENT,
 } from '../utils/editorialPresentation';
 import { ContinuumPrelude } from './ContinuumPrelude';
 import { ContinuumAdapter } from '../utils/continuumAdapter';
@@ -819,6 +820,29 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setWardrobeLibrary(getLocalWardrobeItems(uid));
     setSavedEditLibrary(getLocalSavedEdits(uid));
     setConcordanceRefreshTick((t) => t + 1);
+  }, [uid]);
+
+  useEffect(() => {
+    const handleTailorPresentationUpdate = (event: Event) => {
+      const custom = event as CustomEvent<{
+        ownerId?: string;
+        presentation?: EditorialPresentation;
+      }>;
+      if (custom.detail?.ownerId && custom.detail.ownerId !== uid) return;
+      const nextDefault = custom.detail?.presentation || loadTailorPresentationDefault(uid);
+      setEditionPresentation((prev) =>
+        prev.source === 'studio-override' ? prev : nextDefault
+      );
+    };
+    window.addEventListener(
+      MIMI_TAILOR_PRESENTATION_UPDATED_EVENT,
+      handleTailorPresentationUpdate
+    );
+    return () =>
+      window.removeEventListener(
+        MIMI_TAILOR_PRESENTATION_UPDATED_EVENT,
+        handleTailorPresentationUpdate
+      );
   }, [uid]);
 
   useEffect(() => {
@@ -3440,16 +3464,28 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name ||
                         'Asymmetric Monograph'}{' '}
                       · {editionPresentation.readingMode === 'spread' ? 'Spread / Lightbox' : 'Scroll'}
+                      {editionPresentation.source === 'studio-override' ? ' · Issue Override' : ' · Tailor Default'}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveStudioInstrumentPanel(null)}
-                    aria-label="Close Editorial Layout panel"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer shrink-0"
-                  >
-                    <X size={15} />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {editionPresentation.source === 'studio-override' && (
+                      <button
+                        type="button"
+                        onClick={() => setEditionPresentation(loadTailorPresentationDefault(uid))}
+                        className="px-2.5 py-1 border border-nous-border bg-nous-base font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Reset to Tailor
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveStudioInstrumentPanel(null)}
+                      aria-label="Close Editorial Layout panel"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer shrink-0"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
                 </div>
                 <div className="pt-2.5 border-t border-nous-border/70">
                   <EditorialPresentationControl

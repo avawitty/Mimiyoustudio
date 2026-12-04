@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  Cloud,
   Eye,
   EyeOff,
   KeyRound,
   Loader2,
+  Lock,
   Pause,
   Play,
   RefreshCw,
@@ -14,9 +16,11 @@ import {
 } from 'lucide-react';
 import { useUser } from '../contexts/UserContext';
 import {
-  clearByokSessionKey,
+  disconnectAccountByokVault,
+  hydrateAccountByokVault,
+  saveAccountByokEnvelope,
   saveByokSessionKey,
-  setByokFundingEnabled,
+  setAccountAwareByokEnabled,
   useByokStatus,
   validateGeminiByokFormat,
   verifyByokKeyWithServer,
@@ -25,6 +29,7 @@ import {
 export interface ByokVaultPanelProps {
   variant?: 'vault' | 'modal';
   onStatusNotice?: (message: string) => void;
+  isSyncingFromAccount?: boolean;
 }
 
 const BYOK_UNLOCKED_ITEMS = [
@@ -44,6 +49,7 @@ const PLATFORM_LICENSED_ITEMS = [
 export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
   variant = 'vault',
   onStatusNotice,
+  isSyncingFromAccount = false,
 }) => {
   const { user, activeTier, linkAccount } = useUser();
   const byok = useByokStatus();
@@ -53,13 +59,32 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
 
   const [draftKey, setDraftKey] = useState('');
   const [showDraftKey, setShowDraftKey] = useState(false);
+  const [rememberOnAccount, setRememberOnAccount] = useState(true);
   const [isReplacing, setIsReplacing] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [isMutating, setIsMutating] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [isLocalHydrating, setIsLocalHydrating] = useState(false);
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'error' | 'info';
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!isSignedInAccount || !uid || byok.savedToAccount) return;
+    let active = true;
+    setIsLocalHydrating(true);
+    hydrateAccountByokVault(uid)
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLocalHydrating(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSignedInAccount, uid, byok.savedToAccount]);
+
+  const isLoadingAccountVault = isSyncingFromAccount || isLocalHydrating;
 
   const notify = (tone: 'success' | 'error' | 'info', text: string) => {
     setFeedback({ tone, text });
@@ -73,7 +98,7 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
     setFeedback(null);
     try {
       await linkAccount();
-      notify('info', 'Account verified. You can now verify and connect your Gemini API key.');
+      notify('info', 'Account verified. You can now verify and save your Gemini API key.');
     } catch (err: any) {
       notify(
         'error',
@@ -97,21 +122,72 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
 
     setIsVerifying(true);
     try {
-      const result = await verifyByokKeyWithServer(trimmed);
+      const shouldPersistToAccount = isSignedInAccount && rememberOnAccount;
+      const result = await verifyByokKeyWithServer(trimmed, {
+        sealForAccount: shouldPersistToAccount,
+      });
       if (!result.ok || !result.valid) {
         notify(
           'error',
-          result.error || 'Google Gemini rejected this API key. Check key permissions and billing.'
+          result.error ||
+            'Google Gemini rejected this API key. Check key permissions and billing.'
         );
         return;
       }
 
+      const verifiedAt = result.verifiedAt || new Date().toISOString();
+      const modelChecked = result.modelChecked || 'gemini-4-hydrogen';
+      const maskedKey = result.maskedKey || undefined;
+
+      if (shouldPersistToAccount && result.sealedEnvelope?.token) {
+        try {
+          const next = await saveAccountByokEnvelope(uid, {
+            envelopeToken: result.sealedEnvelope.token,
+            maskedKey: maskedKey || 'AIza…saved',
+            enabled: true,
+            verified: true,
+            verifiedAt,
+            modelChecked,
+            latencyMs: result.latencyMs ?? 0,
+          });
+          setDraftKey('');
+          setShowDraftKey(false);
+          setIsReplacing(false);
+          notify(
+            'success',
+            `BYOK key ${next.maskedKey} verified and saved encrypted to your account (${modelChecked}${
+              result.latencyMs ? ` · ${result.latencyMs}ms` : ''
+            }). You will not need to re-enter it on future visits.`
+          );
+          return;
+        } catch (persistErr: any) {
+          // Graceful fallback to volatile session storage if Firestore write fails
+          const fallbackState = saveByokSessionKey(trimmed, {
+            verified: true,
+            verifiedAt,
+            modelChecked,
+            latencyMs: result.latencyMs ?? null,
+            maskedKey: maskedKey || null,
+          });
+          setDraftKey('');
+          setShowDraftKey(false);
+          setIsReplacing(false);
+          notify(
+            'info',
+            `BYOK key ${fallbackState.maskedKey} verified for this session, though encrypted account saving could not complete (${
+              persistErr?.message || 'Firestore unavailable'
+            }).`
+          );
+          return;
+        }
+      }
+
       const next = saveByokSessionKey(trimmed, {
         verified: true,
-        verifiedAt: result.verifiedAt || new Date().toISOString(),
-        modelChecked: result.modelChecked || 'gemini-4-hydrogen',
+        verifiedAt,
+        modelChecked,
         latencyMs: result.latencyMs ?? null,
-        maskedKey: result.maskedKey || null,
+        maskedKey: maskedKey || null,
       });
 
       setDraftKey('');
@@ -119,7 +195,7 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
       setIsReplacing(false);
       notify(
         'success',
-        `BYOK key ${next.maskedKey} verified (${result.modelChecked || 'gemini-4-hydrogen'}${
+        `BYOK key ${next.maskedKey} verified for this browser session (${modelChecked}${
           result.latencyMs ? ` · ${result.latencyMs}ms` : ''
         }). Studio and AI tools are now self-funded.`
       );
@@ -132,31 +208,54 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
     setIsVerifying(true);
     setFeedback(null);
     try {
-      const result = await verifyByokKeyWithServer();
+      const result = await verifyByokKeyWithServer(undefined, {
+        sealForAccount: byok.savedToAccount,
+      });
       if (!result.ok || !result.valid) {
         notify(
           'error',
-          result.error || 'Stored BYOK key failed verification. Replace or disconnect it below.'
+          result.error ||
+            'Stored BYOK key failed verification. Replace or disconnect it below.'
         );
         return;
       }
-      // Refresh stored verification metadata without touching key value
-      const currentRaw =
-        typeof sessionStorage !== 'undefined'
-          ? sessionStorage.getItem('mimi_custom_gemini_api_key') || ''
-          : '';
-      if (currentRaw) {
-        saveByokSessionKey(currentRaw, {
-          verified: true,
-          verifiedAt: result.verifiedAt || new Date().toISOString(),
-          modelChecked: result.modelChecked || 'gemini-4-hydrogen',
-          latencyMs: result.latencyMs ?? null,
-          maskedKey: result.maskedKey || byok.maskedKey,
-        });
+
+      const verifiedAt = result.verifiedAt || new Date().toISOString();
+      const modelChecked = result.modelChecked || 'gemini-4-hydrogen';
+
+      if (byok.savedToAccount && isSignedInAccount && result.sealedEnvelope?.token) {
+        try {
+          await saveAccountByokEnvelope(uid, {
+            envelopeToken: result.sealedEnvelope.token,
+            maskedKey: result.maskedKey || byok.maskedKey,
+            enabled: byok.enabled,
+            verified: true,
+            verifiedAt,
+            modelChecked,
+            latencyMs: result.latencyMs ?? 0,
+          });
+        } catch {
+          // Non-fatal metadata refresh failure
+        }
+      } else {
+        const currentRaw =
+          typeof sessionStorage !== 'undefined'
+            ? sessionStorage.getItem('mimi_custom_gemini_api_key') || ''
+            : '';
+        if (currentRaw) {
+          saveByokSessionKey(currentRaw, {
+            verified: true,
+            verifiedAt,
+            modelChecked,
+            latencyMs: result.latencyMs ?? null,
+            maskedKey: result.maskedKey || byok.maskedKey,
+          });
+        }
       }
+
       notify(
         'success',
-        `Key ${result.maskedKey || byok.maskedKey} verified cleanly (${result.modelChecked || 'gemini-4-hydrogen'}${
+        `Key ${result.maskedKey || byok.maskedKey} verified cleanly (${modelChecked}${
           result.latencyMs ? ` · ${result.latencyMs}ms` : ''
         }).`
       );
@@ -165,25 +264,40 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
     }
   };
 
-  const handleToggleEnabled = () => {
-    const next = setByokFundingEnabled(!byok.enabled);
-    notify(
-      'info',
-      next.active
-        ? `BYOK routing resumed (${next.maskedKey}). AI requests will bill your Google AI key.`
-        : 'BYOK paused for this session. AI requests now use your Mimi managed allowance.'
-    );
+  const handleToggleEnabled = async () => {
+    setIsMutating(true);
+    try {
+      const next = await setAccountAwareByokEnabled(
+        isSignedInAccount ? uid : null,
+        !byok.enabled
+      );
+      notify(
+        'info',
+        next.active
+          ? `BYOK routing resumed (${next.maskedKey}). AI requests will bill your Google AI key.`
+          : 'BYOK paused. AI requests now use your Mimi managed allowance until resumed.'
+      );
+    } finally {
+      setIsMutating(false);
+    }
   };
 
-  const handleDisconnect = () => {
-    clearByokSessionKey();
-    setDraftKey('');
-    setShowDraftKey(false);
-    setIsReplacing(false);
-    notify(
-      'info',
-      'BYOK key wiped from this browser session. AI requests have returned to Mimi managed allowance.'
-    );
+  const handleDisconnect = async () => {
+    setIsMutating(true);
+    try {
+      await disconnectAccountByokVault(isSignedInAccount ? uid : null);
+      setDraftKey('');
+      setShowDraftKey(false);
+      setIsReplacing(false);
+      notify(
+        'info',
+        byok.savedToAccount
+          ? 'Encrypted BYOK key removed from your account and this session. AI requests have returned to Mimi managed allowance.'
+          : 'BYOK key wiped from this browser session. AI requests have returned to Mimi managed allowance.'
+      );
+    } finally {
+      setIsMutating(false);
+    }
   };
 
   const showForm = !byok.hasKey || isReplacing;
@@ -224,7 +338,9 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
                   : 'text-nous-subtle'
               }
             >
-              {byok.active
+              {isLoadingAccountVault && !byok.hasKey
+                ? 'Syncing account vault…'
+                : byok.active
                 ? `Active (${byok.maskedKey})`
                 : byok.hasKey
                 ? `Paused (${byok.maskedKey})`
@@ -253,7 +369,8 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
               type="button"
               data-testid="byok-toggle-routing-btn"
               onClick={handleToggleEnabled}
-              className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              disabled={isMutating || isVerifying}
+              className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
             >
               {byok.active ? <Pause size={13} /> : <Play size={13} />}
               <span>{byok.active ? 'Pause BYOK' : 'Resume BYOK'}</span>
@@ -263,7 +380,7 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
               type="button"
               data-testid="byok-reverify-btn"
               onClick={handleReverifyStored}
-              disabled={isVerifying || !isSignedInAccount}
+              disabled={isVerifying || isMutating || !isSignedInAccount}
               className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
             >
               {isVerifying ? (
@@ -278,7 +395,8 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
               type="button"
               data-testid="byok-disconnect-btn"
               onClick={handleDisconnect}
-              className="px-3.5 py-2 rounded-xl border border-rose-500/40 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              disabled={isMutating || isVerifying}
+              className="px-3.5 py-2 rounded-xl border border-rose-500/40 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
             >
               <Trash2 size={13} />
               <span>Disconnect</span>
@@ -287,7 +405,7 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
         )}
       </div>
 
-      {/* Connected Session Summary */}
+      {/* Connected Session / Account Vault Summary */}
       {byok.hasKey && (
         <div
           data-testid="byok-connected-summary"
@@ -296,6 +414,25 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tabular-nums">
               <span className="text-nous-text font-semibold">{byok.maskedKey}</span>
+              <span aria-hidden="true" className="text-nous-subtle">
+                ·
+              </span>
+              <span
+                data-testid="byok-storage-scope-label"
+                className="inline-flex items-center gap-1 text-nous-text font-medium"
+              >
+                {byok.savedToAccount ? (
+                  <>
+                    <Cloud size={11} className="text-[#109E6C]" aria-hidden="true" />
+                    <span>Account-Saved (Encrypted)</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock size={11} className="text-nous-subtle" aria-hidden="true" />
+                    <span>Session Only</span>
+                  </>
+                )}
+              </span>
               <span aria-hidden="true" className="text-nous-subtle">
                 ·
               </span>
@@ -317,14 +454,17 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
                   </span>
                   <span className="text-nous-subtle">
                     Verified{byok.modelChecked ? ` (${byok.modelChecked})` : ''}
-                    {typeof byok.latencyMs === 'number' ? ` · ${byok.latencyMs}ms` : ''}
+                    {typeof byok.latencyMs === 'number' && byok.latencyMs > 0
+                      ? ` · ${byok.latencyMs}ms`
+                      : ''}
                   </span>
                 </>
               )}
             </div>
             <p className="font-sans text-xs text-nous-subtle">
-              Stored in volatile browser session storage only. Zero silent fallback to platform
-              credits while BYOK routing is active.
+              {byok.savedToAccount
+                ? 'Sealed server-side with AES-256-GCM locked to your account UID. Automatically restored on sign-in — never stored in plaintext, with zero silent fallback to platform credits while active.'
+                : 'Stored in volatile browser session storage only. Zero silent fallback to platform credits while BYOK routing is active.'}
             </p>
           </div>
 
@@ -346,11 +486,11 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
         <div className="p-4 rounded-xl bg-nous-surface border border-nous-border/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <p className="font-sans text-xs font-medium text-nous-text">
-              Verified account required to proxy BYOK requests
+              Verified account required to verify &amp; save BYOK keys
             </p>
             <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-              Sign in with Google or email first so Mimi’s server proxy can authenticate and verify
-              your Gemini key safely.
+              Sign in with Google or email first so Mimi’s server proxy can authenticate, encrypt,
+              and remember your Gemini key safely across sessions.
             </p>
           </div>
           <button
@@ -403,12 +543,40 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
               ) : (
                 <ShieldCheck size={13} />
               )}
-              <span>{isVerifying ? 'Verifying Key…' : 'Verify & Connect Key'}</span>
+              <span>
+                {isVerifying
+                  ? 'Verifying Key…'
+                  : rememberOnAccount && isSignedInAccount
+                  ? 'Verify & Save to Account'
+                  : 'Verify & Connect Key'}
+              </span>
             </button>
           </div>
+
+          {isSignedInAccount && (
+            <label className="flex items-start gap-2.5 cursor-pointer select-none pt-0.5">
+              <input
+                type="checkbox"
+                data-testid="byok-remember-account-checkbox"
+                checked={rememberOnAccount}
+                onChange={(e) => setRememberOnAccount(e.target.checked)}
+                disabled={isVerifying}
+                className="mt-0.5 h-3.5 w-3.5 rounded border-nous-border accent-[#109E6C] cursor-pointer"
+              />
+              <span className="font-sans text-xs text-nous-text leading-relaxed">
+                Save encrypted to my account so I don’t have to re-enter this key on future visits
+                or devices
+                <span className="block text-[11px] text-nous-subtle">
+                  Encrypted server-side (AES-256-GCM bound to your account UID) before storing in
+                  your owner-only cloud vault. Uncheck for this browser tab only.
+                </span>
+              </span>
+            </label>
+          )}
+
           <p className="font-sans text-[11.5px] text-nous-subtle leading-relaxed">
             Mimi sends a minimal test ping to Google Gemini through our backend proxy to confirm
-            your key works before routing generations. Your raw key is never saved to Firestore or
+            your key works before routing generations. Your raw key is never stored in plaintext or
             server logs.
           </p>
         </form>
@@ -467,8 +635,8 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
             ))}
           </ul>
           <p className="pt-1 font-mono text-[10.5px] text-nous-subtle leading-relaxed">
-            Session security: volatile browser session only · cleared on tab close or sign-out ·
-            never persisted in Mimi’s cloud database.
+            Vault security: account-saved keys are AES-256-GCM encrypted &amp; UID-bound · never
+            stored in plaintext · disconnect wipes cloud and session instantly.
           </p>
         </div>
       </div>

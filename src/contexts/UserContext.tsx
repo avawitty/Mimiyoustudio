@@ -40,7 +40,7 @@ import {
   isPrivilegedCuratorSnapshot,
   resolveEffectivePlanTier,
 } from '../utils/founderAndTierDiscernment';
-import { clearByokSessionKey } from '../utils/byokVault';
+import { clearByokSessionKey, hydrateAccountByokVault } from '../utils/byokVault';
 
 export interface CheckoutStatusBanner {
   tone: 'success' | 'info' | 'warning' | 'error';
@@ -411,6 +411,20 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isSignedInCloudAccount = Boolean(
     user && !user.isAnonymous && !user.uid.startsWith('ghost_')
   );
+
+  // Restore account-saved encrypted BYOK envelope on verified cloud sign-in so users never re-enter keys
+  useEffect(() => {
+    if (!isSignedInCloudAccount || !user?.uid) return;
+    let active = true;
+    hydrateAccountByokVault(user.uid).catch((err) => {
+      if (active) {
+        console.warn('[BYOK Vault] Account hydration skipped:', err);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isSignedInCloudAccount, user?.uid]);
 
   const refreshCommerceSnapshot = useCallback(async (): Promise<UserCommerceSnapshot | null> => {
     const reqEpoch = ++commerceRefreshEpoch.current;

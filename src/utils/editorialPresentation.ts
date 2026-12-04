@@ -422,9 +422,102 @@ export function resolveEditorialPresentationTokens(
     },
   };
 
-  const isCenteredMasthead = p.symmetry >= 65 || p.preset === 'balanced-folio';
-  const mediaWidthPct = Math.min(72, Math.max(32, p.imageToTextRatio));
+  const isCenteredMasthead = p.symmetry >= 65;
+  const mediaWidthPct = Math.min(76, Math.max(28, p.imageToTextRatio));
   const textWidthPct = 100 - mediaWidthPct;
+
+  type SplitSpanKey = 4 | 5 | 6 | 7 | 8;
+  const resolveSplitSpans = (ratio: number): { mediaSpan: SplitSpanKey; proseSpan: SplitSpanKey } => {
+    if (ratio < 38) return { mediaSpan: 4, proseSpan: 8 };
+    if (ratio < 47) return { mediaSpan: 5, proseSpan: 7 };
+    if (ratio < 55) return { mediaSpan: 6, proseSpan: 6 };
+    if (ratio < 68) return { mediaSpan: 7, proseSpan: 5 };
+    return { mediaSpan: 8, proseSpan: 4 };
+  };
+
+  // Static class maps so Tailwind JIT compiles every 12-column span and order class
+  const MD_SPAN_CLASS: Record<SplitSpanKey, string> = {
+    4: 'md:col-span-4',
+    5: 'md:col-span-5',
+    6: 'md:col-span-6',
+    7: 'md:col-span-7',
+    8: 'md:col-span-8',
+  };
+  const LG_SPAN_CLASS: Record<SplitSpanKey, string> = {
+    4: 'lg:col-span-4',
+    5: 'lg:col-span-5',
+    6: 'lg:col-span-6',
+    7: 'lg:col-span-7',
+    8: 'lg:col-span-8',
+  };
+
+  const getPlateLayoutVariant = (
+    plateIndex: number
+  ): 'asymmetric-left' | 'asymmetric-right' | 'full-plate' | 'paired' | 'essay-first' => {
+    if (p.imageCadence === 'plate-led') {
+      return 'full-plate';
+    }
+    if (p.imageCadence === 'essay-led') {
+      return 'essay-first';
+    }
+    if (p.imageCadence === 'paired-spread') {
+      return 'paired';
+    }
+    // cinematic-alternating
+    return plateIndex % 2 === 0 ? 'asymmetric-left' : 'asymmetric-right';
+  };
+
+  const getPlateGridSpans = (plateIndex: number) => {
+    const variant = getPlateLayoutVariant(plateIndex);
+    if (variant === 'full-plate') {
+      return {
+        variant,
+        isFullPlate: true,
+        mediaSpan: 12 as const,
+        proseSpan: 12 as const,
+        mediaOrder: 1 as const,
+        proseOrder: 2 as const,
+        mediaColClass: 'md:col-span-12',
+        proseColClass: isCenteredMasthead
+          ? 'md:col-span-12 max-w-3xl mx-auto text-center'
+          : 'md:col-span-12 max-w-3xl',
+        lgMediaColClass: 'lg:col-span-12',
+        lgProseColClass: isCenteredMasthead
+          ? 'lg:col-span-12 max-w-3xl mx-auto text-center'
+          : 'lg:col-span-12 max-w-3xl',
+        mediaAspectRatio: '16:9' as const,
+        proseAlignClass: isCenteredMasthead ? 'text-center items-center mx-auto' : 'text-left items-start',
+      };
+    }
+
+    const { mediaSpan, proseSpan } = resolveSplitSpans(p.imageToTextRatio);
+    const mediaFirst = variant === 'asymmetric-left' || variant === 'paired';
+    const mediaOrder = mediaFirst ? (1 as const) : (2 as const);
+    const proseOrder = mediaFirst ? (2 as const) : (1 as const);
+    const mdMediaOrder = mediaFirst ? 'md:order-1' : 'md:order-2';
+    const mdProseOrder = mediaFirst ? 'md:order-2' : 'md:order-1';
+    const lgMediaOrder = mediaFirst ? 'lg:order-1' : 'lg:order-2';
+    const lgProseOrder = mediaFirst ? 'lg:order-2' : 'lg:order-1';
+    const mediaAspectRatio: '4:3' | '3:4' =
+      variant === 'essay-first' || mediaSpan >= 8 ? '4:3' : '3:4';
+
+    return {
+      variant,
+      isFullPlate: false,
+      mediaSpan,
+      proseSpan,
+      mediaOrder,
+      proseOrder,
+      mediaColClass: `${MD_SPAN_CLASS[mediaSpan]} ${mdMediaOrder}`,
+      proseColClass: `${MD_SPAN_CLASS[proseSpan]} ${mdProseOrder}`,
+      lgMediaColClass: `${LG_SPAN_CLASS[mediaSpan]} ${lgMediaOrder}`,
+      lgProseColClass: `${LG_SPAN_CLASS[proseSpan]} ${lgProseOrder}`,
+      mediaAspectRatio,
+      proseAlignClass: isCenteredMasthead && variant === 'paired'
+        ? 'text-center items-center'
+        : 'text-left items-start',
+    };
+  };
 
   return {
     presentation: p,
@@ -437,24 +530,15 @@ export function resolveEditorialPresentationTokens(
       p.preset === 'dossier-broadsheet' ? 'max-w-3xl' : 'max-w-2xl',
     mediaWidthPct,
     textWidthPct,
-    /** Determines plate grid class for a given 0-based plate index */
-    getPlateLayoutVariant: (plateIndex: number): 'asymmetric-left' | 'asymmetric-right' | 'full-plate' | 'paired' | 'essay-first' => {
-      if (p.imageCadence === 'plate-led' || p.preset === 'gallery-plate') {
-        return 'full-plate';
-      }
-      if (p.imageCadence === 'essay-led' || p.preset === 'dossier-broadsheet') {
-        return 'essay-first';
-      }
-      if (p.imageCadence === 'paired-spread' || p.preset === 'balanced-folio') {
-        return 'paired';
-      }
-      // cinematic-alternating / asymmetric-monograph
-      return plateIndex % 2 === 0 ? 'asymmetric-left' : 'asymmetric-right';
-    },
+    /** Determines plate grid variant for a given 0-based plate index */
+    getPlateLayoutVariant,
+    /** Resolves exact 12-column desktop spans, order, and aspect ratio for a plate */
+    getPlateGridSpans,
   };
 }
 
 const TAILOR_PRESENTATION_STORAGE_PREFIX = 'mimi_tailor_presentation_v1:';
+export const MIMI_TAILOR_PRESENTATION_UPDATED_EVENT = 'mimi:tailor-presentation-updated';
 
 export function loadTailorPresentationDefault(ownerId = 'ghost_user'): EditorialPresentation {
   try {
@@ -484,6 +568,13 @@ export function saveTailorPresentationDefault(
       localStorage.setItem(
         `${TAILOR_PRESENTATION_STORAGE_PREFIX}${ownerId}`,
         JSON.stringify(normalized)
+      );
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent(MIMI_TAILOR_PRESENTATION_UPDATED_EVENT, {
+          detail: { ownerId, presentation: normalized },
+        })
       );
     }
   } catch {

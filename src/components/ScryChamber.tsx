@@ -23,6 +23,7 @@ import {
 import { hasSignedInFirebaseSession } from '../services/commerceClient';
 import {
   addToPocket,
+  fetchCommunityZines,
   fetchPocketItems,
   fetchSemanticEmbeddingsFromCloud,
   fetchTasteEventsFromCloud,
@@ -43,6 +44,7 @@ import {
   getLocalWardrobeItems,
   getLocalWorktableDrafts,
   getLocalZines,
+  getProsceniumPublicZines,
   recordLocalTasteDecision,
   saveLocalAnchors,
   saveLocalScryFindings,
@@ -90,6 +92,7 @@ import { describeScryFindingEvidence } from '../utils/interiorContinuity';
 import { DestinationControls } from './DestinationControls';
 import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
 import { DeepResearchPanel } from './DeepResearchPanel';
+import { ScryArchetypeTracker } from './ScryArchetypeTracker';
 import {
   ArrowUpRight,
   BarChart3,
@@ -209,6 +212,10 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   } | null>(null);
   const [resultsTab, setResultsTab] = useState<'latest' | 'archive'>('archive');
   const [cloudZines, setCloudZines] = useState<ZineMetadata[]>([]);
+  const [communityZines, setCommunityZines] = useState<ZineMetadata[]>(() =>
+    getProsceniumPublicZines()
+  );
+  const [isLoadingCommunityZines, setIsLoadingCommunityZines] = useState(false);
   const [cloudPocket, setCloudPocket] = useState<PocketItem[]>([]);
   const [cloudTasteEvents, setCloudTasteEvents] = useState<TasteEventRecord[]>([]);
   const [cloudValidatedInquiries, setCloudValidatedInquiries] = useState<
@@ -294,6 +301,28 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
       cancelled = true;
     };
   }, [uid]);
+
+  const refreshCommunityArchetypes = React.useCallback(async () => {
+    setIsLoadingCommunityZines(true);
+    try {
+      const remote = await fetchCommunityZines(60).catch(() => [] as ZineMetadata[]);
+      const localPublic = getProsceniumPublicZines();
+      const merged = new Map<string, ZineMetadata>();
+      for (const z of localPublic) {
+        if (z?.id) merged.set(z.id, z);
+      }
+      for (const z of Array.isArray(remote) ? remote : []) {
+        if (z?.id) merged.set(z.id, z);
+      }
+      setCommunityZines(Array.from(merged.values()));
+    } finally {
+      setIsLoadingCommunityZines(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshCommunityArchetypes().catch(() => {});
+  }, [refreshCommunityArchetypes]);
 
   useEffect(() => {
     if (initialQuery && initialQuery.trim()) {
@@ -1723,15 +1752,28 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
 
       {/* 2. TWO-COLUMN TELEMETRY & FINDINGS WORKBENCH */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-        {/* LEFT RAIL (5 Cols): Zine Keyword Frequency Graph, Emergent Themes, and Composite Taste Vector */}
+        {/* LEFT RAIL (5 Cols): Zine Archetype Tracker, Keyword Frequency Graph, Emergent Themes, and Composite Taste Vector */}
         <aside className="lg:col-span-5 space-y-6">
-          {/* Panel A: Zine Keyword Frequency Graph */}
+          {/* Panel 02: Zine Archetype Tracker */}
+          <ScryArchetypeTracker
+            personalZines={archiveCorpus.zines}
+            communityZines={communityZines}
+            currentUid={uid}
+            isLoadingCommunity={isLoadingCommunityZines}
+            onRefreshCommunity={refreshCommunityArchetypes}
+            onInjectArchetypeVector={(archetypeName, mode) =>
+              handleInjectKeywordIntoVectors(archetypeName, mode)
+            }
+            onSeedStudioFromArchetype={handleSeedStudioFromScry}
+          />
+
+          {/* Panel 03: Zine Keyword Frequency Graph */}
           <section className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-2 border-b border-nous-border pb-3.5">
               <div className="space-y-1">
                 <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] text-[#0D7A53]">
                   <BarChart3 size={13} />
-                  <span>02. Zine Keyword Frequency Graph</span>
+                  <span>03. Zine Keyword Frequency Graph</span>
                 </div>
                 <p className="font-sans text-[11px] text-nous-subtle">
                   Recurring Scry motifs surfaced across your Zines, plates, and Pocket. Click any bar to inject into <code className="font-mono">INPUT :: INPUT</code>.
@@ -1876,7 +1918,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             <div className="space-y-1 border-b border-nous-border pb-3.5">
               <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] text-[#0D7A53]">
                 <Layers size={13} />
-                <span>03. Emergent Zine Theme Clusters</span>
+                <span>04. Emergent Zine Theme Clusters</span>
               </div>
               <p className="font-sans text-[11px] text-nous-subtle">
                 Co-occurring motif constellations synthesized across your published Zines and saved Pocket specimens.
@@ -1977,7 +2019,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] text-[#0D7A53]">
                   <Cpu size={13} />
-                  <span>04. Composite Taste Vector Centroid</span>
+                  <span>05. Composite Taste Vector Centroid</span>
                 </div>
                 <p className="font-mono text-[9px] text-nous-subtle" data-testid="scry-vector-model-label">
                   Engine: {tasteVectorSummary.modelId}

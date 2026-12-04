@@ -2256,6 +2256,227 @@ if (typeof queueMicrotask === 'function') {
   setTimeout(wireCloudTastePersistenceSinks, 0);
 }
 
+// ============================================================================
+// BYOK (Bring Your Own Key) Encrypted Account Vault Persistence
+// Strictly owner-only subcollection: users/{uid}/private_vault/byok_gemini
+// Plaintext Gemini API keys are rejected client-side and by firestore.rules.
+// ============================================================================
+
+export const PRIVATE_BYOK_VAULT_SUBCOLLECTION = 'private_vault';
+export const PRIVATE_BYOK_GEMINI_DOC_ID = 'byok_gemini';
+
+export const BYOK_ENVELOPE_TOKEN_CLIENT_REGEX =
+  /^v1\.[A-Za-z0-9_-]{12,32}\.[A-Za-z0-9_-]{16,32}\.[A-Za-z0-9_-]{16,512}$/;
+
+export interface UserByokSettings {
+  ownerId: string;
+  provider: 'google-gemini';
+  envelopeVersion: 1;
+  envelopeToken: string;
+  maskedKey: string;
+  enabled: boolean;
+  verified: boolean;
+  verifiedAt: string;
+  modelChecked: string;
+  latencyMs: number;
+}
+
+export interface SaveUserByokSettingsInput {
+  envelopeVersion?: 1;
+  envelopeToken: string;
+  maskedKey: string;
+  enabled?: boolean;
+  verified?: boolean;
+  verifiedAt?: string;
+  modelChecked?: string;
+  latencyMs?: number;
+}
+
+function isCloudByokUid(uid?: string | null): uid is string {
+  return Boolean(
+    uid &&
+      typeof uid === 'string' &&
+      !uid.startsWith('ghost_') &&
+      /^[a-zA-Z0-9_-]{1,128}$/.test(uid)
+  );
+}
+
+function getByokVaultPath(uid: string): string {
+  return `users/${uid}/${PRIVATE_BYOK_VAULT_SUBCOLLECTION}/${PRIVATE_BYOK_GEMINI_DOC_ID}`;
+}
+
+function sanitizeByokSettingsInput(
+  input: SaveUserByokSettingsInput
+): Required<SaveUserByokSettingsInput> {
+  const token = String(input.envelopeToken || '').trim();
+  if (!BYOK_ENVELOPE_TOKEN_CLIENT_REGEX.test(token) || token.length > 1024) {
+    throw new Error(
+      'Encrypted BYOK envelope token is malformed and cannot be saved to Firestore.'
+    );
+  }
+  const maskedKey = String(input.maskedKey || '').trim().slice(0, 32);
+  if (!maskedKey || maskedKey.length < 3) {
+    throw new Error('Masked key preview is required to save account BYOK settings.');
+  }
+  const verifiedAt = String(input.verifiedAt || new Date().toISOString()).trim().slice(0, 64);
+  const modelChecked = String(input.modelChecked || 'gemini-4-hydrogen').trim().slice(0, 80);
+  const latencyMs =
+    typeof input.latencyMs === 'number' && Number.isFinite(input.latencyMs) && input.latencyMs >= 0
+      ? Math.min(120000, Math.round(input.latencyMs))
+      : 0;
+
+  return {
+    envelopeVersion: 1,
+    envelopeToken: token,
+    maskedKey,
+    enabled: input.enabled !== false,
+    verified: input.verified !== false,
+    verifiedAt,
+    modelChecked,
+    latencyMs,
+  };
+}
+
+/**
+ * Loads the signed-in user's encrypted BYOK Gemini settings from their owner-only
+ * Firestore profile vault (`users/{uid}/private_vault/byok_gemini`).
+ */
+export async function loadUserByokSettings(uid: string): Promise<UserByokSettings | null> {
+  if (!isCloudByokUid(uid) || !auth.currentUser || auth.currentUser.uid !== uid) {
+    return null;
+  }
+  const ref = doc(db, 'users', uid, PRIVATE_BYOK_VAULT_SUBCOLLECTION, PRIVATE_BYOK_GEMINI_DOC_ID);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    const data = snap.data() as Record<string, unknown>;
+    const token = typeof data.envelopeToken === 'string' ? data.envelopeToken.trim() : '';
+    const maskedKey = typeof data.maskedKey === 'string' ? data.maskedKey.trim() : '';
+    if (!BYOK_ENVELOPE_TOKEN_CLIENT_REGEX.test(token) || !maskedKey) {
+      return null;
+    }
+    return {
+      ownerId: uid,
+      provider: 'google-gemini',
+      envelopeVersion: 1,
+      envelopeToken: token,
+      maskedKey,
+      enabled: data.enabled !== false,
+      verified: Boolean(data.verified),
+      verifiedAt: typeof data.verifiedAt === 'string' ? data.verifiedAt : '',
+      modelChecked:
+        typeof data.modelChecked === 'string' ? data.modelChecked : 'gemini-4-hydrogen',
+      latencyMs:
+        typeof data.latencyMs === 'number' && Number.isFinite(data.latencyMs) ? data.latencyMs : 0,
+    };
+  } catch (error) {
+    console.warn(
+      '[BYOK Vault] Unable to load user BYOK settings:',
+      error instanceof Error ? error.message : String(error)
+    );
+    return null;
+  }
+}
+
+/**
+ * Saves a user's server-sealed AES-256-GCM BYOK settings to their owner-only Firestore
+ * vault (`users/{uid}/private_vault/byok_gemini`). Never writes plaintext API keys.
+ */
+export async function saveUserByokSettings(
+  uid: string,
+  settings: SaveUserByokSettingsInput
+): Promise<UserByokSettings> {
+  if (!isCloudByokUid(uid) || !auth.currentUser || auth.currentUser.uid !== uid) {
+    throw new Error('Sign in with a verified cloud account to save your BYOK settings.');
+  }
+
+  const sanitized = sanitizeByokSettingsInput(settings);
+  const path = getByokVaultPath(uid);
+  const ref = doc(db, 'users', uid, PRIVATE_BYOK_VAULT_SUBCOLLECTION, PRIVATE_BYOK_GEMINI_DOC_ID);
+
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        envelopeVersion: sanitized.envelopeVersion,
+        envelopeToken: sanitized.envelopeToken,
+        maskedKey: sanitized.maskedKey,
+        enabled: sanitized.enabled,
+        verified: sanitized.verified,
+        verifiedAt: sanitized.verifiedAt,
+        modelChecked: sanitized.modelChecked,
+        latencyMs: sanitized.latencyMs,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ownerId: uid,
+        provider: 'google-gemini',
+        envelopeVersion: sanitized.envelopeVersion,
+        envelopeToken: sanitized.envelopeToken,
+        maskedKey: sanitized.maskedKey,
+        enabled: sanitized.enabled,
+        verified: sanitized.verified,
+        verifiedAt: sanitized.verifiedAt,
+        modelChecked: sanitized.modelChecked,
+        latencyMs: sanitized.latencyMs,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    return {
+      ownerId: uid,
+      provider: 'google-gemini',
+      ...sanitized,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Persists only the `enabled` routing preference on the user's Firestore BYOK settings.
+ */
+export async function updateUserByokSettingsEnabled(
+  uid: string,
+  enabled: boolean
+): Promise<boolean> {
+  if (!isCloudByokUid(uid) || !auth.currentUser || auth.currentUser.uid !== uid) {
+    return false;
+  }
+  const path = getByokVaultPath(uid);
+  const ref = doc(db, 'users', uid, PRIVATE_BYOK_VAULT_SUBCOLLECTION, PRIVATE_BYOK_GEMINI_DOC_ID);
+  try {
+    const existing = await getDoc(ref);
+    if (!existing.exists()) return false;
+    await updateDoc(ref, {
+      enabled: Boolean(enabled),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Permanently removes the user's encrypted BYOK settings document from Firestore.
+ */
+export async function clearUserByokSettings(uid: string): Promise<void> {
+  if (!isCloudByokUid(uid) || !auth.currentUser || auth.currentUser.uid !== uid) {
+    return;
+  }
+  const path = getByokVaultPath(uid);
+  const ref = doc(db, 'users', uid, PRIVATE_BYOK_VAULT_SUBCOLLECTION, PRIVATE_BYOK_GEMINI_DOC_ID);
+  try {
+    await deleteDoc(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+
 
 
 

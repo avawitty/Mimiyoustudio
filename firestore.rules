@@ -1180,6 +1180,73 @@ service cloud.firestore {
         && incoming().revision == existing().revision + 1;
     }
 
+    // Strictly owner-only encrypted BYOK Gemini key envelope (never plaintext; list forbidden; zero admin read).
+    match /users/{userId}/private_vault/{vaultId} {
+      function isValidPrivateByokVaultRecord(data) {
+        return data.keys().hasAll([
+            'ownerId', 'provider', 'envelopeVersion', 'envelopeToken',
+            'maskedKey', 'enabled', 'verified', 'verifiedAt',
+            'modelChecked', 'latencyMs', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'ownerId', 'provider', 'envelopeVersion', 'envelopeToken',
+            'maskedKey', 'enabled', 'verified', 'verifiedAt',
+            'modelChecked', 'latencyMs', 'createdAt', 'updatedAt'
+          ])
+          && data.ownerId == userId
+          && data.provider == 'google-gemini'
+          && data.envelopeVersion == 1
+          && data.envelopeToken is string
+          && data.envelopeToken.size() >= 48
+          && data.envelopeToken.size() <= 1024
+          && data.envelopeToken.matches('^v1\\.[A-Za-z0-9_\\-]{12,32}\\.[A-Za-z0-9_\\-]{16,32}\\.[A-Za-z0-9_\\-]{16,512}$')
+          && data.maskedKey is string
+          && data.maskedKey.size() >= 3
+          && data.maskedKey.size() <= 32
+          && data.enabled is bool
+          && data.verified is bool
+          && data.verifiedAt is string
+          && data.verifiedAt.size() <= 64
+          && data.modelChecked is string
+          && data.modelChecked.size() >= 1
+          && data.modelChecked.size() <= 80
+          && data.latencyMs is int
+          && data.latencyMs >= 0
+          && data.latencyMs <= 120000
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isSignedIn() && isValidId(userId)
+        && request.auth.uid == userId
+        && vaultId == 'byok_gemini';
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId)
+        && request.auth.uid == userId
+        && vaultId == 'byok_gemini'
+        && isValidPrivateByokVaultRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId)
+        && request.auth.uid == userId
+        && vaultId == 'byok_gemini'
+        && isValidPrivateByokVaultRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().provider == existing().provider
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'envelopeVersion', 'envelopeToken', 'maskedKey', 'enabled',
+            'verified', 'verifiedAt', 'modelChecked', 'latencyMs', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerified() && isValidId(userId)
+        && request.auth.uid == userId
+        && vaultId == 'byok_gemini';
+    }
+
     match /users/{userId}/records/{family}/items/{itemId} {
       function ownsRecord() { return isSignedIn() && request.auth.uid == userId; }
       function validFamily() { return family in ['issues', 'revisions', 'worktable', 'pocket', 'folders', 'wardrobe', 'capsules', 'wardrobeDrafts', 'editObjects', 'editCompilations', 'editReports', 'editObservations']; }

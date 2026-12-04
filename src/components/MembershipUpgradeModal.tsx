@@ -39,6 +39,7 @@ import {
 } from '../utils/editorialCheckpoint';
 import { EditorialCheckpointModal } from './EditorialCheckpointModal';
 import { ByokVaultPanel } from './ByokVaultPanel';
+import { hydrateAccountByokVault } from '../utils/byokVault';
 
 export interface MembershipUpgradeModalProps {
   isOpen: boolean;
@@ -83,12 +84,29 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
     spec: EditorialCheckpointSpec;
   } | null>(null);
 
+  const [isHydratingByok, setIsHydratingByok] = useState(false);
+
   useEffect(() => {
     if (!isOpen) return;
     setActiveTab(initialTab);
     setStatusNotice(null);
     refreshCommerceSnapshot().catch(() => {});
   }, [isOpen, initialTab, isSignedInAccount, refreshCommerceSnapshot]);
+
+  // Load persisted encrypted BYOK settings from Firestore via services/firebase.ts
+  useEffect(() => {
+    if (!isOpen || !isSignedInAccount || !uid) return;
+    let active = true;
+    setIsHydratingByok(true);
+    hydrateAccountByokVault(uid)
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsHydratingByok(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, activeTab, isSignedInAccount, uid]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -843,7 +861,17 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
           ) : activeTab === 'byok' ? (
             /* TAB 03: BYOK (SELF-FUNDED GEMINI API KEY) */
             <div data-testid="membership-byok-panel">
-              <ByokVaultPanel variant="modal" />
+              <ByokVaultPanel
+                variant="modal"
+                isSyncingFromAccount={isHydratingByok}
+                onStatusNotice={(message) =>
+                  setStatusNotice({
+                    tone: 'info',
+                    title: 'BYOK Account Vault Updated',
+                    detail: message,
+                  })
+                }
+              />
             </div>
           ) : (
             /* TAB 02: MIMI KEY & IDENTITY */

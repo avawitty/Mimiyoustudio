@@ -1350,25 +1350,14 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           {/* All Compiled Plates in Adaptive Editorial Sequence */}
           <div className={editionPresentationTokens.spacing.sectionGapClass}>
             {manifest.plates.map((plate, plateIdx) => {
-              const variant = editionPresentationTokens.getPlateLayoutVariant(plateIdx);
-              const isSplit = variant === 'asymmetric-left' || variant === 'asymmetric-right' || variant === 'paired' || variant === 'essay-first';
-              const mediaFirst = variant === 'asymmetric-left' || variant === 'paired';
-              const mediaColSpan =
-                variant === 'essay-first'
-                  ? 'lg:col-span-5'
-                  : variant === 'paired'
-                  ? 'lg:col-span-6'
-                  : 'lg:col-span-7';
-              const textColSpan =
-                variant === 'essay-first'
-                  ? 'lg:col-span-7'
-                  : variant === 'paired'
-                  ? 'lg:col-span-6'
-                  : 'lg:col-span-5';
+              const plateGrid = editionPresentationTokens.getPlateGridSpans(plateIdx);
+              const isSplit = !plateGrid.isFullPlate;
 
               return (
                 <article
                   key={plate.plateCode || plate.plateNumber}
+                  data-plate-variant={plateGrid.variant}
+                  data-media-span={plateGrid.mediaSpan}
                   className={`${editionPresentationTokens.spacing.cardPaddingClass} rounded-[15px] border border-[#D8D3CA] bg-white space-y-6`}
                 >
                   <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] border-b border-[#E5E0D8] pb-3">
@@ -1427,12 +1416,12 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                     </div>
                   ) : isSplit && plate.imageUrl ? (
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-                      <figure
-                        className={`${mediaColSpan} space-y-2 ${
-                          mediaFirst ? 'lg:order-1' : 'lg:order-2'
-                        }`}
-                      >
-                        <div className="overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] aspect-[4/3]">
+                      <figure className={`${plateGrid.lgMediaColClass} space-y-2`}>
+                        <div
+                          className={`overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] ${
+                            plateGrid.mediaAspectRatio === '4:3' ? 'aspect-[4/3]' : 'aspect-[3/4]'
+                          }`}
+                        >
                           <img
                             src={plate.imageUrl}
                             alt={plate.headline}
@@ -1447,18 +1436,18 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                       </figure>
 
                       <div
-                        className={`${textColSpan} space-y-4 ${
-                          mediaFirst ? 'lg:order-2' : 'lg:order-1'
-                        }`}
+                        className={`${plateGrid.lgProseColClass} space-y-4 flex flex-col ${plateGrid.proseAlignClass}`}
                       >
                         <h2
+                          style={{ fontFamily: editionPresentationTokens.fonts.heading }}
                           className={`${editionPresentationTokens.fonts.headingClass} text-3xl sm:text-4xl text-[#141413] leading-tight`}
                         >
                           {toEditorialTitleCase(sanitizeEditorialCopy(plate.headline))}
                         </h2>
                         <p
+                          style={{ fontFamily: editionPresentationTokens.fonts.body }}
                           className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-lg text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${
-                            plateIdx === 0
+                            plateIdx === 0 && !plateGrid.proseAlignClass.includes('center')
                               ? 'first-letter:text-5xl first-letter:font-serif first-letter:float-left first-letter:mr-3 first-letter:leading-none'
                               : ''
                           }`}
@@ -1468,15 +1457,16 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-5">
+                    <div className={`space-y-5 flex flex-col ${plateGrid.proseAlignClass}`}>
                       <h2
+                        style={{ fontFamily: editionPresentationTokens.fonts.heading }}
                         className={`${editionPresentationTokens.fonts.headingClass} text-3xl sm:text-4xl text-[#141413]`}
                       >
                         {toEditorialTitleCase(sanitizeEditorialCopy(plate.headline))}
                       </h2>
 
                       {plate.imageUrl && (
-                        <figure className="space-y-2">
+                        <figure className="space-y-2 w-full">
                           <div className="overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] aspect-[16/10]">
                             <img
                               src={plate.imageUrl}
@@ -1493,6 +1483,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                       )}
 
                       <p
+                        style={{ fontFamily: editionPresentationTokens.fonts.body }}
                         className={`${editionPresentationTokens.fonts.bodyClass} text-lg sm:text-xl text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
                       >
                         {normalizeEditorialSentenceCase(sanitizeEditorialCopy(plate.bodyCopy))}

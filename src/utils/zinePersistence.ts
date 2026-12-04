@@ -19,6 +19,7 @@ export function prepareZineSave(
   const previous = options.existing;
   if (previous && previous.userId !== uid) throw new Error('Only the author can edit this issue.');
   const validatedInquiryId = options.validatedInquiryId || previous?.validatedInquiryId;
+  const editorialPresentation = content.editorialPresentation || previous?.editorialPresentation;
   return {
     ...previous,
     id: sanitizeId(options.existingId || previous?.id || `${uid.startsWith('ghost_') ? 'local' : `zine_${sanitizeId(uid)}`}_${Date.now()}`),
@@ -38,6 +39,7 @@ export function prepareZineSave(
     revisionNumber: options.revisionNumber || previous?.revisionNumber || 1,
     parentZineId: options.parentZineId ?? previous?.parentZineId ?? null,
     branchLabel: options.branchLabel || previous?.branchLabel,
+    ...(editorialPresentation ? { editorialPresentation } : {}),
     ...(validatedInquiryId ? { validatedInquiryId } : {}),
   };
 }

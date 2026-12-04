@@ -53,6 +53,7 @@ import {
 } from '../utils/intellectualLineage';
 import { getAuthorizedOperationRecords } from '../utils/editorialCheckpoint';
 import { ContextColophonCard } from './ContextColophonCard';
+import { ShareZineModal } from './ShareZineModal';
 import { saveCheckpointWithControlledOverflow } from '../services/controlledOverflow';
 import { sanitizeZineProvenanceAndCitations } from '../utils/zineResearchIntelligence';
 import { buildArchetypeAnchorList } from '../utils/tombstoneAnchors';
@@ -198,6 +199,7 @@ const ActSpread: React.FC<{
   fontSizeScale: 'normal' | 'large';
   isReadingMode: boolean;
   editorialPresentation?: EditorialPresentation;
+  activeCustomFont?: string;
   annotations: ZineAnnotation[];
   treatmentPresentation?: VisualTreatmentPresentation | null;
   treatment?: TreatmentRecipe | null;
@@ -232,6 +234,7 @@ const ActSpread: React.FC<{
   fontSizeScale,
   isReadingMode,
   editorialPresentation,
+  activeCustomFont,
   annotations,
   treatmentPresentation,
   treatment,
@@ -247,21 +250,11 @@ const ActSpread: React.FC<{
   const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
   const actRoman = romanNumerals[index] || String(index + 1);
   const tokens = resolveEditorialPresentationTokens(editorialPresentation);
-  const variant = tokens.getPlateLayoutVariant(index);
-  // Alternating Left/Right editorial spreads on desktop (matching video_1.mov), stacked cleanly on mobile
-  const isRightMedia = index % 2 === 1;
-  const mediaColClass =
-    variant === 'full-plate'
-      ? 'md:col-span-12'
-      : isRightMedia
-      ? 'md:col-span-6 lg:col-span-6 md:order-2'
-      : 'md:col-span-6 lg:col-span-6 md:order-1';
-  const proseColClass =
-    variant === 'full-plate'
-      ? 'md:col-span-12 max-w-3xl'
-      : isRightMedia
-      ? 'md:col-span-6 lg:col-span-6 md:order-1'
-      : 'md:col-span-6 lg:col-span-6 md:order-2';
+  const plateGrid = tokens.getPlateGridSpans(index);
+  const mediaColClass = plateGrid.mediaColClass;
+  const proseColClass = plateGrid.proseColClass;
+  const headingFontStyle = activeCustomFont ? undefined : { fontFamily: tokens.fonts.heading };
+  const bodyFontStyle = activeCustomFont ? undefined : { fontFamily: tokens.fonts.body };
 
   const cleanHeadline = sanitizeEditorialCopy(page.headline);
   const cleanSubhead = sanitizeEditorialCopy(page.subhead);
@@ -274,6 +267,8 @@ const ActSpread: React.FC<{
     <section
       data-testid={`editorial-plate-spread-${index + 1}`}
       data-editorial-preset={tokens.presentation.preset}
+      data-plate-variant={plateGrid.variant}
+      data-media-span={plateGrid.mediaSpan}
       className={`${
         tokens.presentation.spacing === 'compact'
           ? 'py-8 md:py-12'
@@ -289,7 +284,7 @@ const ActSpread: React.FC<{
             <Visualizer
               prompt={page.imagePrompt}
               initialImageUrl={page.originalMediaUrl}
-              defaultAspectRatio="3:4"
+              defaultAspectRatio={plateGrid.mediaAspectRatio}
               zineId={zineId}
               zineTitle={zineTitle}
               zineTone={zineTone}
@@ -348,9 +343,13 @@ const ActSpread: React.FC<{
         </div>
 
         {/* Clean Literary Prose Spread (zero hardware ledgers or confidence noise) */}
-        <div className={`${proseColClass} space-y-6`}>
-          <div className="border-b border-nous-border/60 pb-5 space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2.5">
+        <div className={`${proseColClass} space-y-6 flex flex-col ${plateGrid.proseAlignClass}`}>
+          <div className={`border-b border-nous-border/60 pb-5 space-y-2.5 w-full ${plateGrid.proseAlignClass}`}>
+            <div
+              className={`flex flex-wrap items-center gap-2.5 ${
+                plateGrid.proseAlignClass.includes('center') ? 'justify-center' : 'justify-start'
+              }`}
+            >
               <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-[#8B1E24] dark:text-red-400 font-semibold tabular-nums">
                 PLATE_0{index + 1} // ACT {actRoman}
               </span>
@@ -362,6 +361,7 @@ const ActSpread: React.FC<{
             </div>
             {cleanHeadline && (
               <h3
+                style={headingFontStyle}
                 className={`${tokens.fonts.headingClass} text-3xl sm:text-4xl md:text-5xl text-nous-text tracking-tight leading-[1.08]`}
               >
                 {toEditorialTitleCase(cleanHeadline)}
@@ -375,12 +375,13 @@ const ActSpread: React.FC<{
           </div>
 
           {cleanBodyCopy && (
-            <div className="space-y-4">
+            <div className={`space-y-4 w-full ${tokens.proseMeasureClass}`}>
               {normalizeEditorialSentenceCase(cleanBodyCopy)
                 .split(/\n\n+/)
                 .map((paragraph, pIdx) => (
                   <p
                     key={pIdx}
+                    style={bodyFontStyle}
                     className={`${tokens.fonts.bodyClass} text-nous-text ${tokens.spacing.proseLeadingClass} ${
                       fontSizeScale === 'large'
                         ? 'text-xl md:text-2xl'
@@ -681,6 +682,11 @@ export const AnalysisDisplay: React.FC<{
     [metadata.editorialPresentation, metadata.content.editorialPresentation, uid]
   );
 
+  const activePresentationTokens = useMemo(
+    () => resolveEditorialPresentationTokens(activePresentation),
+    [activePresentation]
+  );
+
   const handleNonDestructiveRestyle = (next: EditorialPresentation) => {
     const normalized = normalizeEditorialPresentation({
       ...next,
@@ -706,8 +712,13 @@ export const AnalysisDisplay: React.FC<{
       updated.userAvatar || profile?.photoURL,
       updated.content,
       updated.tone,
-      updated.id,
-      updated.isDeepThinking
+      updated.coverImageUrl || undefined,
+      updated.isDeepThinking,
+      {
+        existing: updated,
+        existingId: updated.id,
+        lifecycleState: updated.lifecycleState,
+      }
     ).catch(() => {});
   };
 
@@ -1040,30 +1051,7 @@ export const AnalysisDisplay: React.FC<{
   };
 
   const handleShareZineMetadata = async () => {
-    setIsPublishingShare(true);
-    let liveUrl = recordedPublicUrl;
-    try {
-      liveUrl = await ensureLiveShareLink();
-    } finally {
-      setIsPublishingShare(false);
-    }
-
-    const outcome = await executeZineWebShare({
-      zine: metadata,
-      publishedUrl: liveUrl,
-    });
-
-    if (outcome.status === 'shared') {
-      setShareFeedback('shared');
-      setShowSocialFallbackMenu(false);
-      setTimeout(() => setShareFeedback('idle'), 2600);
-    } else if (outcome.status === 'fallback-copied') {
-      setShareFeedback('copied');
-      setShowSocialFallbackMenu(true);
-      setTimeout(() => setShareFeedback('idle'), 2600);
-    } else if (outcome.status === 'fallback-only') {
-      setShowSocialFallbackMenu(true);
-    }
+    setShowSocialFallbackMenu(true);
   };
 
   // Initialize Semiotic Touchpoints, Celestial, Screenwrite & Conclusion Plates
@@ -2936,23 +2924,36 @@ export const AnalysisDisplay: React.FC<{
                 </div>
               )}
 
-              <EditorialZineMasthead
-                title={sanitizeEditorialCopy(
-                  showTitleComposer ? draftTitleText || metadata.title : metadata.title
-                )}
-                subtitle={sanitizeEditorialCopy(
-                  showTitleComposer ? draftSubtitleText : metadata.subtitle
-                )}
-                style={showTitleComposer ? draftTitleStyle : metadata.content.editorialTitleStyle}
-                tone={metadata.tone}
-                issueNumber={metadata.content.coverComposite?.issueNumeral || '01'}
-                variant="hero"
-                className="text-nous-text"
-              />
+              <div className={`flex flex-col space-y-6 ${activePresentationTokens.mastheadAlignClass}`}>
+                <EditorialZineMasthead
+                  title={sanitizeEditorialCopy(
+                    showTitleComposer ? draftTitleText || metadata.title : metadata.title
+                  )}
+                  subtitle={sanitizeEditorialCopy(
+                    showTitleComposer ? draftSubtitleText : metadata.subtitle
+                  )}
+                  style={showTitleComposer ? draftTitleStyle : metadata.content.editorialTitleStyle}
+                  tone={metadata.tone}
+                  issueNumber={metadata.content.coverComposite?.issueNumeral || '01'}
+                  variant="hero"
+                  className={`text-nous-text ${
+                    activePresentationTokens.isCenteredMasthead ? 'text-center items-center' : ''
+                  }`}
+                />
 
-              <blockquote className="font-serif italic text-xl sm:text-2xl md:text-4xl text-nous-subtle leading-relaxed max-w-3xl">
-                “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(metadata.content.oracular_mirror))}”
-              </blockquote>
+                <blockquote
+                  style={
+                    activeCustomFont
+                      ? undefined
+                      : { fontFamily: activePresentationTokens.fonts.heading }
+                  }
+                  className={`${activePresentationTokens.fonts.headingClass} text-xl sm:text-2xl md:text-4xl text-nous-subtle leading-relaxed max-w-3xl ${
+                    activePresentationTokens.isCenteredMasthead ? 'text-center mx-auto' : ''
+                  }`}
+                >
+                  “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(metadata.content.oracular_mirror))}”
+                </blockquote>
+              </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4 sm:gap-6 pt-4 border-t border-nous-border">
                 <div className="flex flex-wrap items-center gap-3">
@@ -3085,102 +3086,6 @@ export const AnalysisDisplay: React.FC<{
                       <Code2 size={14} />
                       <span>Embed</span>
                     </button>
-
-                    {showSocialFallbackMenu && (
-                      <div
-                        data-testid="zine-share-fallback-popover"
-                        className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] z-40 rounded-2xl border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900 shadow-xl p-4 space-y-3"
-                      >
-                        <div className="flex items-center justify-between gap-2 border-b border-nous-border/70 pb-2">
-                          <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#0D7A53] font-bold">
-                            LIVE SHAREABLE ZINE LINK
-                          </span>
-                          <button
-                            type="button"
-                            aria-label="Close share menu"
-                            onClick={() => setShowSocialFallbackMenu(false)}
-                            className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
-                          >
-                            <X size={13} />
-                          </button>
-                        </div>
-
-                        <div className="flex items-center gap-2 p-2 rounded-xl border border-nous-border bg-white dark:bg-black/30">
-                          <span className="flex-1 min-w-0 font-mono text-[10px] text-nous-text truncate select-all">
-                            {publicZineUrl}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label="Copy public URL"
-                            onClick={async () => {
-                              try {
-                                await navigator.clipboard?.writeText(publicZineUrl);
-                                setShareFeedback('copied');
-                                setTimeout(() => setShareFeedback('idle'), 2200);
-                              } catch {}
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-[#141413] text-white font-mono text-[9px] uppercase tracking-wider flex items-center gap-1 shrink-0 cursor-pointer"
-                          >
-                            {shareFeedback === 'copied' ? <Check size={10} /> : <Copy size={10} />}
-                            <span>{shareFeedback === 'copied' ? 'Copied' : 'Copy'}</span>
-                          </button>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowSocialFallbackMenu(false);
-                              try {
-                                const parsed = new URL(publicZineUrl);
-                                window.history.pushState({}, '', `${parsed.pathname}${parsed.search}`);
-                                window.dispatchEvent(new PopStateEvent('popstate'));
-                              } catch {}
-                            }}
-                            className="flex-1 px-3 py-2 rounded-lg border border-[#109E6C] bg-[#E6F7F0] text-[#0D7A53] hover:bg-[#109E6C] hover:text-white font-mono text-[9.5px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                          >
-                            <span>Open Live Reader</span>
-                            <ExternalLink size={11} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowSocialFallbackMenu(false);
-                              setShowEmbedModal(true);
-                            }}
-                            className="px-3 py-2 rounded-lg border border-[#109E6C]/45 bg-[#E6F7F0]/60 text-[#0D7A53] hover:border-[#109E6C] font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1 cursor-pointer"
-                          >
-                            <Code2 size={11} />
-                            <span>Embed</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowSocialFallbackMenu(false);
-                              setShowExportModal(true);
-                            }}
-                            className="px-3 py-2 rounded-lg border border-nous-border bg-white/80 dark:bg-white/5 hover:border-nous-text font-mono text-[9.5px] uppercase tracking-wider text-nous-text cursor-pointer"
-                          >
-                            Permissions
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {socialShareTargets.map((target) => (
-                            <a
-                              key={target.id}
-                              href={target.href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-2.5 py-1.5 rounded-lg border border-nous-border bg-white/80 dark:bg-white/5 hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-wider text-nous-text flex items-center justify-between gap-1 transition-colors"
-                            >
-                              <span>{target.label}</span>
-                              <ExternalLink size={10} className="text-[#0D7A53]" />
-                            </a>
-                          ))}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 </div>
               </div>
@@ -3714,6 +3619,7 @@ export const AnalysisDisplay: React.FC<{
                 fontSizeScale={fontSizeScale}
                 isReadingMode={isReadingMode}
                 editorialPresentation={activePresentation}
+                activeCustomFont={activeCustomFont}
                 onEdit={(idx) => setStructuredEditingIndex(idx)}
                 onSavePlateToPocket={handleSavePlateToPocket}
                 isPlateSaved={savedPlateIndices.has(spreadPageCursor)}
@@ -3734,7 +3640,7 @@ export const AnalysisDisplay: React.FC<{
             )}
           </section>
         ) : (
-          <div className="space-y-4">
+          <div className={activePresentationTokens.spacing.sectionGapClass}>
             {metadata.content.pages.map((page, i) => {
               if (readerTab !== 'continuum' && readerTab !== i) return null;
               return (
@@ -3750,6 +3656,7 @@ export const AnalysisDisplay: React.FC<{
                   fontSizeScale={fontSizeScale}
                   isReadingMode={isReadingMode}
                   editorialPresentation={activePresentation}
+                  activeCustomFont={activeCustomFont}
                   onEdit={(idx) => setStructuredEditingIndex(idx)}
                   onSavePlateToPocket={handleSavePlateToPocket}
                   isPlateSaved={savedPlateIndices.has(i)}
@@ -4347,6 +4254,16 @@ export const AnalysisDisplay: React.FC<{
           setShowEmbedModal(false);
           setShowExportModal(true);
         }}
+      />
+
+      {/* Public Link & Friend-Gated Share Zine Modal */}
+      <ShareZineModal
+        isOpen={showSocialFallbackMenu}
+        onClose={() => setShowSocialFallbackMenu(false)}
+        zineMetadata={metadata}
+        onPublished={() => setPublicationVersion((v) => v + 1)}
+        onOpenEmbed={() => setShowEmbedModal(true)}
+        onOpenPermissions={() => setShowExportModal(true)}
       />
 
       {/* Inline Sticky Note Composer Modal */}

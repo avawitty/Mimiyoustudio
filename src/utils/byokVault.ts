@@ -5,9 +5,18 @@ import {
   migrateLegacySovereignTokenCollision,
 } from './sovereignApiVault';
 import { getAuthenticatedBearerHeaders } from '../services/commerceClient';
+import {
+  BYOK_ENVELOPE_TOKEN_CLIENT_REGEX,
+  clearUserByokSettings,
+  loadUserByokSettings,
+  saveUserByokSettings,
+  updateUserByokSettingsEnabled,
+} from '../services/firebase';
 
 export const BYOK_ENABLED_KEY = 'mimi_byok_funding_enabled';
 export const BYOK_META_KEY = 'mimi_byok_session_meta';
+export const BYOK_ENVELOPE_KEY = 'mimi_byok_sealed_envelope';
+export const BYOK_ACCOUNT_UID_KEY = 'mimi_byok_account_uid';
 export const BYOK_STATE_EVENT = 'mimi:byok-state-updated';
 
 export interface ByokVerificationMeta {
@@ -19,11 +28,11 @@ export interface ByokVerificationMeta {
 }
 
 export interface ByokSessionState {
-  /** Whether a non-empty Gemini BYOK key is currently stored in this browser session */
+  /** Whether a Gemini BYOK credential (account-saved encrypted envelope or session key) is present */
   hasKey: boolean;
   /** Whether the user currently wants AI requests routed through their BYOK key (vs paused/managed) */
   enabled: boolean;
-  /** True only when a valid key is present AND routing is enabled */
+  /** True only when a valid credential is present AND routing is enabled */
   active: boolean;
   /** Redacted preview suitable for UI display, e.g. AIza…9xQ2 */
   maskedKey: string;
@@ -32,7 +41,11 @@ export interface ByokSessionState {
   verifiedAt: string | null;
   modelChecked: string | null;
   latencyMs: number | null;
-  storageScope: 'session' | 'legacy_local' | 'none';
+  storageScope: 'account_encrypted' | 'session' | 'legacy_local' | 'none';
+  /** True when persisted encrypted to the signed-in user's Firestore account vault */
+  savedToAccount: boolean;
+  /** Owner UID when loaded from Firestore account vault */
+  accountUid: string | null;
 }
 
 export interface ByokVerificationResult {
@@ -44,9 +57,27 @@ export interface ByokVerificationResult {
   modelChecked?: string;
   latencyMs?: number;
   verifiedAt?: string;
+  sealedEnvelope?: {
+    version: 1;
+    token: string;
+  };
   unlockedWorkflows?: string[];
   platformTierOnlyWorkflows?: string[];
 }
+
+interface VolatileAccountEnvelopeCache {
+  uid: string;
+  token: string;
+  maskedKey: string;
+  enabled: boolean;
+  verified: boolean;
+  verifiedAt: string | null;
+  modelChecked: string | null;
+  latencyMs: number | null;
+}
+
+// In-memory cache mirrors sessionStorage so restricted iframes still retain hydrated account envelopes.
+let inMemoryAccountEnvelope: VolatileAccountEnvelopeCache | null = null;
 
 function getSessionStorageSafe(): Storage | null {
   try {
@@ -109,7 +140,8 @@ export function validateGeminiByokFormat(rawKey: string): { ok: boolean; error?:
   ) {
     return {
       ok: false,
-      error: 'This key appears incomplete or malformed. Google Gemini API keys are typically 39 characters long.',
+      error:
+        'This key appears incomplete or malformed. Google Gemini API keys are typically 39 characters long.',
     };
   }
   return { ok: true };
@@ -118,10 +150,16 @@ export function validateGeminiByokFormat(rawKey: string): { ok: boolean; error?:
 export function isByokPaused(): boolean {
   const sess = getSessionStorageSafe();
   try {
-    return sess?.getItem(BYOK_ENABLED_KEY) === 'false';
+    const val = sess?.getItem(BYOK_ENABLED_KEY);
+    if (val === 'false') return true;
+    if (val === 'true') return false;
   } catch {
-    return false;
+    // Ignore
   }
+  if (inMemoryAccountEnvelope) {
+    return !inMemoryAccountEnvelope.enabled;
+  }
+  return false;
 }
 
 function readStoredRawByokKey(): { key: string; scope: 'session' | 'legacy_local' | 'none' } {
@@ -163,48 +201,194 @@ function readStoredRawByokKey(): { key: string; scope: 'session' | 'legacy_local
 
 function readStoredMeta(): ByokVerificationMeta | null {
   const sess = getSessionStorageSafe();
-  if (!sess) return null;
-  try {
-    const raw = sess.getItem(BYOK_META_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
+  if (sess) {
+    try {
+      const raw = sess.getItem(BYOK_META_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            verified: Boolean(parsed.verified),
+            verifiedAt: typeof parsed.verifiedAt === 'string' ? parsed.verifiedAt : null,
+            modelChecked: typeof parsed.modelChecked === 'string' ? parsed.modelChecked : null,
+            latencyMs: typeof parsed.latencyMs === 'number' ? parsed.latencyMs : null,
+            maskedKey: typeof parsed.maskedKey === 'string' ? parsed.maskedKey : null,
+          };
+        }
+      }
+    } catch {
+      // Ignore parse error
+    }
+  }
+  if (inMemoryAccountEnvelope) {
     return {
-      verified: Boolean(parsed.verified),
-      verifiedAt: typeof parsed.verifiedAt === 'string' ? parsed.verifiedAt : null,
-      modelChecked: typeof parsed.modelChecked === 'string' ? parsed.modelChecked : null,
-      latencyMs: typeof parsed.latencyMs === 'number' ? parsed.latencyMs : null,
-      maskedKey: typeof parsed.maskedKey === 'string' ? parsed.maskedKey : null,
+      verified: inMemoryAccountEnvelope.verified,
+      verifiedAt: inMemoryAccountEnvelope.verifiedAt,
+      modelChecked: inMemoryAccountEnvelope.modelChecked,
+      latencyMs: inMemoryAccountEnvelope.latencyMs,
+      maskedKey: inMemoryAccountEnvelope.maskedKey,
     };
+  }
+  return null;
+}
+
+export function readStoredByokEnvelope(): { token: string; uid: string | null } {
+  const sess = getSessionStorageSafe();
+  if (sess) {
+    try {
+      const rawToken = (sess.getItem(BYOK_ENVELOPE_KEY) || '').trim();
+      const rawUid = (sess.getItem(BYOK_ACCOUNT_UID_KEY) || '').trim() || null;
+      if (rawToken && BYOK_ENVELOPE_TOKEN_CLIENT_REGEX.test(rawToken)) {
+        return { token: rawToken, uid: rawUid };
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+  if (
+    inMemoryAccountEnvelope &&
+    BYOK_ENVELOPE_TOKEN_CLIENT_REGEX.test(inMemoryAccountEnvelope.token)
+  ) {
+    return { token: inMemoryAccountEnvelope.token, uid: inMemoryAccountEnvelope.uid };
+  }
+  return { token: '', uid: null };
+}
+
+function writeEnvelopeToSessionCache(cache: VolatileAccountEnvelopeCache): void {
+  inMemoryAccountEnvelope = cache;
+  const sess = getSessionStorageSafe();
+  const local = getLocalStorageSafe();
+  try {
+    // Purge raw plaintext keys once an encrypted account envelope is active
+    sess?.removeItem(LEGACY_GEMINI_BYOK_KEY);
+    sess?.setItem(BYOK_ENVELOPE_KEY, cache.token);
+    sess?.setItem(BYOK_ACCOUNT_UID_KEY, cache.uid);
+    sess?.setItem(BYOK_ENABLED_KEY, cache.enabled ? 'true' : 'false');
+    sess?.setItem(
+      BYOK_META_KEY,
+      JSON.stringify({
+        verified: cache.verified,
+        verifiedAt: cache.verifiedAt,
+        modelChecked: cache.modelChecked,
+        latencyMs: cache.latencyMs,
+        maskedKey: cache.maskedKey,
+      })
+    );
   } catch {
-    return null;
+    // Ignore storage quota errors
+  }
+  try {
+    local?.removeItem(LEGACY_GEMINI_BYOK_KEY);
+  } catch {
+    // Ignore
   }
 }
 
 export function getByokSessionState(): ByokSessionState {
   const { key, scope } = readStoredRawByokKey();
-  const hasKey = Boolean(key);
-  const enabled = hasKey ? !isByokPaused() : false;
-  const meta = hasKey ? readStoredMeta() : null;
-  const maskedKey = hasKey ? maskGeminiApiKey(key) : '';
-  const metaMatchesKey = Boolean(meta?.verified && (!meta.maskedKey || meta.maskedKey === maskedKey));
+  if (key) {
+    const enabled = !isByokPaused();
+    const meta = readStoredMeta();
+    const maskedKey = maskGeminiApiKey(key);
+    const metaMatchesKey = Boolean(
+      meta?.verified && (!meta.maskedKey || meta.maskedKey === maskedKey)
+    );
+    return {
+      hasKey: true,
+      enabled,
+      active: enabled,
+      maskedKey,
+      verified: metaMatchesKey,
+      verifiedAt: metaMatchesKey ? meta?.verifiedAt || null : null,
+      modelChecked: metaMatchesKey ? meta?.modelChecked || null : null,
+      latencyMs: metaMatchesKey ? meta?.latencyMs ?? null : null,
+      storageScope: scope,
+      savedToAccount: false,
+      accountUid: null,
+    };
+  }
+
+  const { token, uid } = readStoredByokEnvelope();
+  if (token) {
+    const enabled = !isByokPaused();
+    const meta = readStoredMeta();
+    const maskedKey = meta?.maskedKey || inMemoryAccountEnvelope?.maskedKey || 'AIza…saved';
+    return {
+      hasKey: true,
+      enabled,
+      active: enabled,
+      maskedKey,
+      verified: Boolean(meta?.verified ?? inMemoryAccountEnvelope?.verified ?? true),
+      verifiedAt: meta?.verifiedAt || inMemoryAccountEnvelope?.verifiedAt || null,
+      modelChecked: meta?.modelChecked || inMemoryAccountEnvelope?.modelChecked || null,
+      latencyMs: meta?.latencyMs ?? inMemoryAccountEnvelope?.latencyMs ?? null,
+      storageScope: 'account_encrypted',
+      savedToAccount: true,
+      accountUid: uid,
+    };
+  }
 
   return {
-    hasKey,
-    enabled,
-    active: hasKey && enabled,
-    maskedKey,
-    verified: metaMatchesKey,
-    verifiedAt: metaMatchesKey ? meta?.verifiedAt || null : null,
-    modelChecked: metaMatchesKey ? meta?.modelChecked || null : null,
-    latencyMs: metaMatchesKey ? meta?.latencyMs ?? null : null,
-    storageScope: scope,
+    hasKey: false,
+    enabled: false,
+    active: false,
+    maskedKey: '',
+    verified: false,
+    verifiedAt: null,
+    modelChecked: null,
+    latencyMs: null,
+    storageScope: 'none',
+    savedToAccount: false,
+    accountUid: null,
   };
 }
 
 /**
+ * Returns the exact funding and credential headers for any Mimi backend AI call:
+ * - Uses explicit raw key when provided
+ * - Uses volatile session key when connected in session-only mode
+ * - Uses opaque AES-256-GCM account envelope (`x-mimi-byok-envelope`) when saved to account
+ * - Returns `{ 'x-mimi-funding-mode': 'managed' }` when paused or disconnected
+ */
+export function getActiveByokRequestHeaders(explicitRawKey?: string): Record<string, string> {
+  if (explicitRawKey !== undefined) {
+    const cleanExplicit = explicitRawKey.trim();
+    if (cleanExplicit && !isMimiSovereignToken(cleanExplicit)) {
+      return {
+        'x-mimi-funding-mode': 'byok',
+        'x-gemini-api-key': cleanExplicit,
+      };
+    }
+    return { 'x-mimi-funding-mode': 'managed' };
+  }
+
+  if (isByokPaused()) {
+    return { 'x-mimi-funding-mode': 'managed' };
+  }
+
+  const { key } = readStoredRawByokKey();
+  if (key) {
+    return {
+      'x-mimi-funding-mode': 'byok',
+      'x-gemini-api-key': key,
+    };
+  }
+
+  const { token } = readStoredByokEnvelope();
+  if (token) {
+    return {
+      'x-mimi-funding-mode': 'byok',
+      'x-mimi-byok-envelope': token,
+    };
+  }
+
+  return { 'x-mimi-funding-mode': 'managed' };
+}
+
+/**
  * Saves a Gemini BYOK key into volatile browser sessionStorage only, purges any
- * legacy localStorage copy, enables BYOK routing, and broadcasts reactive state.
+ * legacy localStorage copy and clears any account-envelope cache, enables BYOK
+ * routing, and broadcasts reactive state.
  */
 export function saveByokSessionKey(
   rawKey: string,
@@ -214,11 +398,14 @@ export function saveByokSessionKey(
   if (!clean || isMimiSovereignToken(clean)) {
     return getByokSessionState();
   }
+  inMemoryAccountEnvelope = null;
   const sess = getSessionStorageSafe();
   const local = getLocalStorageSafe();
   const maskedKey = maskGeminiApiKey(clean);
 
   try {
+    sess?.removeItem(BYOK_ENVELOPE_KEY);
+    sess?.removeItem(BYOK_ACCOUNT_UID_KEY);
     sess?.setItem(LEGACY_GEMINI_BYOK_KEY, clean);
     sess?.setItem(BYOK_ENABLED_KEY, 'true');
     if (meta) {
@@ -249,7 +436,86 @@ export function saveByokSessionKey(
   return getByokSessionState();
 }
 
+/**
+ * Persists a server-sealed AES-256-GCM BYOK envelope to the user's Firestore account
+ * vault (`users/{uid}/private_vault/byok_gemini`) and caches only the opaque encrypted
+ * token in session memory so the user never has to re-enter their key across sessions/devices.
+ */
+export async function saveAccountByokEnvelope(
+  uid: string,
+  payload: {
+    envelopeToken: string;
+    maskedKey: string;
+    enabled?: boolean;
+    verified?: boolean;
+    verifiedAt?: string | null;
+    modelChecked?: string | null;
+    latencyMs?: number | null;
+  }
+): Promise<ByokSessionState> {
+  const saved = await saveUserByokSettings(uid, {
+    envelopeVersion: 1,
+    envelopeToken: payload.envelopeToken,
+    maskedKey: payload.maskedKey,
+    enabled: payload.enabled !== false,
+    verified: payload.verified !== false,
+    verifiedAt: payload.verifiedAt || new Date().toISOString(),
+    modelChecked: payload.modelChecked || 'gemini-4-hydrogen',
+    latencyMs: typeof payload.latencyMs === 'number' ? payload.latencyMs : 0,
+  });
+
+  writeEnvelopeToSessionCache({
+    uid,
+    token: saved.envelopeToken,
+    maskedKey: saved.maskedKey,
+    enabled: saved.enabled,
+    verified: saved.verified,
+    verifiedAt: saved.verifiedAt || null,
+    modelChecked: saved.modelChecked || null,
+    latencyMs: saved.latencyMs ?? null,
+  });
+
+  emitByokStateChanged();
+  return getByokSessionState();
+}
+
+/**
+ * Hydrates the signed-in user's encrypted BYOK vault from Firestore into volatile session
+ * memory so saved keys are immediately ready on sign-in or reload without re-entry.
+ */
+export async function hydrateAccountByokVault(uid: string): Promise<ByokSessionState> {
+  if (!uid || uid.startsWith('ghost_')) {
+    return getByokSessionState();
+  }
+
+  const record = await loadUserByokSettings(uid);
+  if (record && BYOK_ENVELOPE_TOKEN_CLIENT_REGEX.test(record.envelopeToken)) {
+    writeEnvelopeToSessionCache({
+      uid,
+      token: record.envelopeToken,
+      maskedKey: record.maskedKey,
+      enabled: record.enabled,
+      verified: record.verified,
+      verifiedAt: record.verifiedAt || null,
+      modelChecked: record.modelChecked || null,
+      latencyMs: record.latencyMs ?? null,
+    });
+    emitByokStateChanged();
+    return getByokSessionState();
+  }
+
+  // If a stale envelope belonged to a different account UID, clear it
+  const existing = readStoredByokEnvelope();
+  if (existing.token && existing.uid && existing.uid !== uid) {
+    clearByokSessionKey();
+  }
+  return getByokSessionState();
+}
+
 export function setByokFundingEnabled(enabled: boolean): ByokSessionState {
+  if (inMemoryAccountEnvelope) {
+    inMemoryAccountEnvelope = { ...inMemoryAccountEnvelope, enabled };
+  }
   const sess = getSessionStorageSafe();
   try {
     if (enabled) {
@@ -264,13 +530,39 @@ export function setByokFundingEnabled(enabled: boolean): ByokSessionState {
   return getByokSessionState();
 }
 
+/**
+ * Toggles BYOK routing on/off and persists the preference to Firestore when the
+ * user has an account-saved encrypted BYOK vault.
+ */
+export async function setAccountAwareByokEnabled(
+  uid: string | null | undefined,
+  enabled: boolean
+): Promise<ByokSessionState> {
+  const next = setByokFundingEnabled(enabled);
+  if (uid && !uid.startsWith('ghost_') && next.savedToAccount) {
+    try {
+      await updateUserByokSettingsEnabled(uid, enabled);
+    } catch {
+      // Non-fatal: session preference already updated
+    }
+  }
+  return next;
+}
+
+/**
+ * Clears volatile browser session BYOK credentials (called on sign-out or session disconnect).
+ * Does NOT delete the user's persistent Firestore vault on sign-out so it restores on next login.
+ */
 export function clearByokSessionKey(): ByokSessionState {
+  inMemoryAccountEnvelope = null;
   const sess = getSessionStorageSafe();
   const local = getLocalStorageSafe();
   try {
     sess?.removeItem(LEGACY_GEMINI_BYOK_KEY);
     sess?.removeItem(BYOK_ENABLED_KEY);
     sess?.removeItem(BYOK_META_KEY);
+    sess?.removeItem(BYOK_ENVELOPE_KEY);
+    sess?.removeItem(BYOK_ACCOUNT_UID_KEY);
   } catch {
     // Ignore
   }
@@ -284,21 +576,46 @@ export function clearByokSessionKey(): ByokSessionState {
 }
 
 /**
- * Verifies a candidate (or currently stored) Gemini BYOK key on Mimi's backend
- * proxy (`/api/ai/byok/verify`) without persisting or logging the secret.
+ * Permanently disconnects BYOK: deletes the encrypted Firestore account vault (if present)
+ * AND wipes all local/session storage copies.
+ */
+export async function disconnectAccountByokVault(
+  uid?: string | null
+): Promise<ByokSessionState> {
+  if (uid && !uid.startsWith('ghost_')) {
+    try {
+      await clearUserByokSettings(uid);
+    } catch {
+      // Proceed to wipe local session even if cloud doc did not exist
+    }
+  }
+  return clearByokSessionKey();
+}
+
+/**
+ * Verifies a candidate (or currently stored raw/account-encrypted) Gemini BYOK key
+ * on Mimi's backend proxy (`/api/ai/byok/verify`) and optionally returns an AES-256-GCM
+ * sealed envelope bound to the authenticated user's UID for persistent account storage.
  */
 export async function verifyByokKeyWithServer(
-  candidateKey?: string
+  candidateKey?: string,
+  options?: { sealForAccount?: boolean }
 ): Promise<ByokVerificationResult> {
-  const keyToTest = (candidateKey !== undefined ? candidateKey : readStoredRawByokKey().key).trim();
-  const formatCheck = validateGeminiByokFormat(keyToTest);
-  if (!formatCheck.ok) {
-    return {
-      ok: false,
-      valid: false,
-      code: 'INVALID_BYOK_KEY',
-      error: formatCheck.error,
-    };
+  const explicitOrRaw =
+    candidateKey !== undefined ? candidateKey.trim() : readStoredRawByokKey().key;
+  const storedEnvelope = candidateKey === undefined ? readStoredByokEnvelope().token : '';
+
+  const useEnvelope = !explicitOrRaw && Boolean(storedEnvelope);
+  if (!useEnvelope) {
+    const formatCheck = validateGeminiByokFormat(explicitOrRaw);
+    if (!formatCheck.ok) {
+      return {
+        ok: false,
+        valid: false,
+        code: 'INVALID_BYOK_KEY',
+        error: formatCheck.error,
+      };
+    }
   }
 
   let authHeaders: Record<string, string> | null = null;
@@ -318,15 +635,22 @@ export async function verifyByokKeyWithServer(
   }
 
   try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+      'x-mimi-funding-mode': 'byok',
+      ...(useEnvelope
+        ? { 'x-mimi-byok-envelope': storedEnvelope }
+        : { 'x-gemini-api-key': explicitOrRaw }),
+    };
+
     const response = await fetch('/api/ai/byok/verify', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders,
-        'x-mimi-funding-mode': 'byok',
-        'x-gemini-api-key': keyToTest,
-      },
-      body: JSON.stringify({ fundingMode: 'byok' }),
+      headers,
+      body: JSON.stringify({
+        fundingMode: 'byok',
+        sealForAccount: options?.sealForAccount !== false,
+      }),
     });
 
     const data = await response.json().catch(() => ({}));
@@ -342,13 +666,28 @@ export async function verifyByokKeyWithServer(
       };
     }
 
+    const sealedEnvelope =
+      data?.sealedEnvelope &&
+      data.sealedEnvelope.version === 1 &&
+      typeof data.sealedEnvelope.token === 'string' &&
+      BYOK_ENVELOPE_TOKEN_CLIENT_REGEX.test(data.sealedEnvelope.token)
+        ? { version: 1 as const, token: data.sealedEnvelope.token }
+        : undefined;
+
     return {
       ok: true,
       valid: true,
-      maskedKey: typeof data.maskedKey === 'string' ? data.maskedKey : maskGeminiApiKey(keyToTest),
-      modelChecked: typeof data.modelChecked === 'string' ? data.modelChecked : 'gemini-4-hydrogen',
+      maskedKey:
+        typeof data.maskedKey === 'string'
+          ? data.maskedKey
+          : explicitOrRaw
+          ? maskGeminiApiKey(explicitOrRaw)
+          : getByokSessionState().maskedKey,
+      modelChecked:
+        typeof data.modelChecked === 'string' ? data.modelChecked : 'gemini-4-hydrogen',
       latencyMs: typeof data.latencyMs === 'number' ? data.latencyMs : undefined,
       verifiedAt: typeof data.verifiedAt === 'string' ? data.verifiedAt : new Date().toISOString(),
+      sealedEnvelope,
       unlockedWorkflows: Array.isArray(data.unlockedWorkflows) ? data.unlockedWorkflows : undefined,
       platformTierOnlyWorkflows: Array.isArray(data.platformTierOnlyWorkflows)
         ? data.platformTierOnlyWorkflows
@@ -371,6 +710,8 @@ export function isByokOrQuotaError(code?: string | null, message?: string | null
       'TIER_UPGRADE_OR_BYOK_REQUIRED',
       'DEEP_MODE_REQUIRES_ATELIER_OR_BYOK',
       'INVALID_BYOK_KEY',
+      'INVALID_BYOK_ENVELOPE',
+      'BYOK_VAULT_REENTER_REQUIRED',
       'BYOK_PROVIDER_REJECTED',
       'BILLING_ACTION_REQUIRED',
       'INTRO_ALLOWANCE_EXHAUSTED',
@@ -381,14 +722,14 @@ export function isByokOrQuotaError(code?: string | null, message?: string | null
   ) {
     return true;
   }
-  return /byok|atelier membership|patron membership|introductory allowance|daily budget|monthly budget|invalid.*api key|provider rejected/i.test(
+  return /byok|atelier membership|patron membership|introductory allowance|daily budget|monthly budget|invalid.*api key|provider rejected|re-verified/i.test(
     String(message || '')
   );
 }
 
 /**
  * Reactive React hook that keeps Studio, Membership Modal, and Identity Vault
- * synchronized whenever the session BYOK key is connected, paused, or cleared.
+ * synchronized whenever the account-saved or session BYOK key changes.
  */
 export function useByokStatus(): ByokSessionState {
   const [state, setState] = useState<ByokSessionState>(() => getByokSessionState());

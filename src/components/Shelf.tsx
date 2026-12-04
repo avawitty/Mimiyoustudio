@@ -3,10 +3,11 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { fetchCommunityZines, fetchUserZines } from '../services/firebase';
 import { ZineMetadata, ZineLifecycleState } from '../types';
 import { useUser } from '../contexts/UserContext';
-import { Loader2, RefreshCcw, GitBranch, CheckCircle2, Share2, Download, FileText, FileCode, Printer } from 'lucide-react';
+import { Loader2, RefreshCcw, GitBranch, CheckCircle2, Share2, Link2, Download, FileText, FileCode, Printer } from 'lucide-react';
 import { exportToPDF, exportToEPUB, exportToMarkdown } from '../utils/exportUtils';
 import { ZineCard } from './ZineCard';
 import { CirculateModal } from './CirculateModal';
+import { ShareZineModal } from './ShareZineModal';
 import { CirculatedPublicationSnapshot } from '../services/publication';
 
 interface ShelfProps {
@@ -33,6 +34,7 @@ export const Shelf: React.FC<ShelfProps> = ({ variant, onSelectZine, subNavSlot 
   const [saveError, setSaveError] = useState('');
   const [standsFilter, setStandsFilter] = useState<StandsFilter>('all');
   const [circulateTargetZine, setCirculateTargetZine] = useState<ZineMetadata | null>(null);
+  const [shareTargetZine, setShareTargetZine] = useState<ZineMetadata | null>(null);
   const [activeExportMenuId, setExportMenuId] = useState<string | null>(null);
 
   const loadShelf = async () => {
@@ -254,6 +256,17 @@ export const Shelf: React.FC<ShelfProps> = ({ variant, onSelectZine, subNavSlot 
 
                       <button
                         type="button"
+                        data-testid={`shelf-share-zine-${zine.id}`}
+                        onClick={() => setShareTargetZine(zine)}
+                        title="Generate public link or share with connected friends"
+                        className="px-2.5 py-1 rounded-md border border-nous-border bg-white/80 dark:bg-zinc-900 hover:border-[#109E6C] hover:text-[#0D7A53] font-mono text-[9px] font-semibold uppercase tracking-wider text-nous-text flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <Link2 size={10} />
+                        <span>Share</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => setCirculateTargetZine(zine)}
                         title="Circulate issue to Clique, Maison, or Proscenium"
                         className="px-2.5 py-1 rounded-md bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 transition-colors shadow-2xs"
@@ -302,6 +315,20 @@ export const Shelf: React.FC<ShelfProps> = ({ variant, onSelectZine, subNavSlot 
               )
             );
             setCirculateTargetZine(null);
+          }}
+        />
+      )}
+
+      {/* Public & Friend-Gated Share Zine Modal */}
+      {shareTargetZine && (
+        <ShareZineModal
+          isOpen={Boolean(shareTargetZine)}
+          onClose={() => setShareTargetZine(null)}
+          zineMetadata={shareTargetZine}
+          onPublished={(updated) => {
+            setZines((prev) =>
+              prev.map((z) => (z.id === updated.id ? { ...z, ...updated } : z))
+            );
           }}
         />
       )}

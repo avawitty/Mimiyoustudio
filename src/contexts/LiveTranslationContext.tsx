@@ -15,7 +15,8 @@ import {
   SUPPORTED_TRANSLATION_LANGUAGES,
   TranslationLanguage,
 } from '../utils/liveTranslation';
-import { readIsolatedGeminiByokKey } from '../services/geminiService';
+import { getActiveByokRequestHeaders } from '../utils/byokVault';
+import { getAuthenticatedBearerHeaders } from '../services/commerceClient';
 
 const STORAGE_LANG_KEY = 'mimi_live_translation_lang';
 
@@ -124,12 +125,16 @@ export const LiveTranslationProvider: React.FC<{ children: React.ReactNode }> = 
 
       if (uniqueMissing.length > 0) {
         const batches = chunkStringsForTranslation(uniqueMissing, 30, 8000);
-        const byokKey = readIsolatedGeminiByokKey();
+        const byokHeaders = getActiveByokRequestHeaders();
+        const authHeaders = byokHeaders['x-mimi-byok-envelope']
+          ? (await getAuthenticatedBearerHeaders().catch(() => null)) || {}
+          : {};
 
         for (const batch of batches) {
           const headers: Record<string, string> = {
             'Content-Type': 'application/json',
-            ...(byokKey ? { 'x-gemini-api-key': byokKey } : {}),
+            ...authHeaders,
+            ...byokHeaders,
           };
           const response = await fetch('/api/translate/batch', {
             method: 'POST',

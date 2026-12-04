@@ -3192,12 +3192,36 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "senderUid", "senderHandle", "senderDisplayName", "senderAvatarUrl", "recipientUid", "recipientHandle", "targetKind", "targetId", "title", "summary", "coverUrl", "shareUrl", "audience", "note", "read", "createdAt", "updatedAt"]
+    },
+    "PrivateByokVaultRecord": {
+      "title": "Private BYOK Vault Record",
+      "description": "Strictly owner-only encrypted Google Gemini BYOK envelope bound to the user's Firebase UID via server-side AES-256-GCM AAD. Never stores plaintext API keys.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "provider": { "type": "string", "enum": ["google-gemini"] },
+        "envelopeVersion": { "type": "integer", "enum": [1] },
+        "envelopeToken": { "type": "string", "minLength": 48, "maxLength": 1024, "pattern": "^v1\\.[A-Za-z0-9_\\-]{12,32}\\.[A-Za-z0-9_\\-]{16,32}\\.[A-Za-z0-9_\\-]{16,512}$" },
+        "maskedKey": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "enabled": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "modelChecked": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "latencyMs": { "type": "integer", "minimum": 0, "maximum": 120000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "provider", "envelopeVersion", "envelopeToken", "maskedKey", "enabled", "verified", "verifiedAt", "modelChecked", "latencyMs", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Stores user aesthetic calibration and public handle (V1)."
+    },
+    "/users/{userId}/private_vault/{vaultId}": {
+      "schema": { "$ref": "#/entities/PrivateByokVaultRecord" },
+      "description": "Strictly owner-only encrypted BYOK Gemini API key envelope (vaultId == byok_gemini; zero plaintext secrets; list forbidden)."
     },
     "/users/{userId}/taste_events/{eventId}": {
       "schema": { "$ref": "#/entities/TasteEventRecord" },
