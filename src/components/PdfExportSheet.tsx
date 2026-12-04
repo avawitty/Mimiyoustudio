@@ -1,11 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileText,
   Layers,
   Loader2,
+  Maximize2,
+  Minimize2,
   Printer,
   RectangleHorizontal,
   RectangleVertical,
@@ -21,8 +26,10 @@ import {
   detectPdfShareCapabilities,
   PDF_WATERMARK_TEXT,
   PdfDistributionRequest,
+  PdfLayoutPreset,
   PdfOrientation,
   PdfPaperSize,
+  PdfTheme,
   sharePdfAssetViaWebShare,
   subscribePdfExportSheet,
   triggerDirectPrintFromPdfAsset,
@@ -30,12 +37,45 @@ import {
   updateActivePdfExportRequest,
 } from '../utils/pdfExportEngine';
 
+const PDF_THEME_OPTIONS: Array<{
+  id: PdfTheme;
+  label: string;
+  swatchBg: string;
+  swatchBorder: string;
+  swatchDot: string;
+}> = [
+  {
+    id: 'alabaster',
+    label: 'Editorial Paper',
+    swatchBg: '#FFFFFF',
+    swatchBorder: '#D8D3CA',
+    swatchDot: '#0D7A53',
+  },
+  {
+    id: 'parchment',
+    label: 'Warm Parchment',
+    swatchBg: '#F6EFE2',
+    swatchBorder: '#D5C8B3',
+    swatchDot: '#0F7A52',
+  },
+  {
+    id: 'obsidian',
+    label: 'Gallery Dark',
+    swatchBg: '#151513',
+    swatchBorder: '#32302C',
+    swatchDot: '#27B882',
+  },
+];
+
 export const PdfExportSheet: React.FC = () => {
   const [request, setRequest] = useState<PdfDistributionRequest | null>(null);
   const [activePageIndex, setActivePageIndex] = useState(0);
+  const [selectedLayoutPreset, setSelectedLayoutPreset] = useState<PdfLayoutPreset>('monograph');
   const [selectedPaperSize, setSelectedPaperSize] = useState<PdfPaperSize>('a4');
   const [selectedOrientation, setSelectedOrientation] = useState<PdfOrientation>('portrait');
+  const [selectedPdfTheme, setSelectedPdfTheme] = useState<PdfTheme>('alabaster');
   const [watermarkEnabled, setWatermarkEnabled] = useState<boolean>(false);
+  const [isZoomed, setIsZoomed] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -47,12 +87,15 @@ export const PdfExportSheet: React.FC = () => {
     return subscribePdfExportSheet((next) => {
       setRequest(next);
       setActivePageIndex(0);
+      setIsZoomed(false);
       setStatusMessage(null);
       setGenerationError(null);
       setIsGenerating(false);
       if (next) {
+        setSelectedLayoutPreset(next.layoutPreset || next.asset?.layoutPreset || 'monograph');
         setSelectedPaperSize(next.paperSize || next.asset?.paperSize || 'a4');
         setSelectedOrientation(next.orientation || next.asset?.orientation || 'portrait');
+        setSelectedPdfTheme(next.pdfTheme || next.asset?.pdfTheme || 'alabaster');
         setWatermarkEnabled(Boolean(next.watermark ?? next.asset?.watermarked ?? false));
       }
     });
@@ -76,30 +119,50 @@ export const PdfExportSheet: React.FC = () => {
     };
   }, [previewUrls]);
 
-  // Escape key closes sheet cleanly
+  // Keyboard shortcuts: Escape closes zoom or sheet; Left/Right steps pages
   useEffect(() => {
     if (!request) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isGenerating) closePdfExportSheet();
+      if (e.key === 'Escape') {
+        if (isZoomed) {
+          setIsZoomed(false);
+        } else if (!isGenerating) {
+          closePdfExportSheet();
+        }
+      } else if (request.asset && request.asset.pages.length > 1) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setActivePageIndex((prev) => (prev + 1) % request.asset!.pages.length);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setActivePageIndex(
+            (prev) => (prev - 1 + request.asset!.pages.length) % request.asset!.pages.length
+          );
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [request, isGenerating]);
+  }, [request, isGenerating, isZoomed]);
 
   if (!request) return null;
 
   const { asset } = request;
+  const isSocialBook = selectedLayoutPreset === 'social-book';
   const resolvedSpec = resolveExportDimensions({
-    format: 'plate-a4',
+    format: isSocialBook ? '4:5' : 'plate-a4',
     paperSize: selectedPaperSize,
-    orientation: selectedOrientation,
+    orientation: isSocialBook ? 'portrait' : selectedOrientation,
   });
 
   const canConfigure = Boolean(request.generatePdf);
   const isConfigChanged = Boolean(
     asset &&
-      (asset.paperSize !== selectedPaperSize ||
-        (asset.orientation || 'portrait') !== selectedOrientation ||
+      ((asset.layoutPreset || 'monograph') !== selectedLayoutPreset ||
+        (asset.pdfTheme || 'alabaster') !== selectedPdfTheme ||
+        (!isSocialBook &&
+          (asset.paperSize !== selectedPaperSize ||
+            (asset.orientation || 'portrait') !== selectedOrientation)) ||
         Boolean(asset.watermarked) !== watermarkEnabled)
   );
 
@@ -121,8 +184,10 @@ export const PdfExportSheet: React.FC = () => {
     try {
       const compiledAsset = await request.generatePdf({
         paperSize: selectedPaperSize,
-        orientation: selectedOrientation,
+        orientation: isSocialBook ? 'portrait' : selectedOrientation,
         watermark: watermarkEnabled,
+        pdfTheme: selectedPdfTheme,
+        layoutPreset: selectedLayoutPreset,
       });
       updateActivePdfExportRequest((current) => ({
         ...current,
@@ -131,14 +196,16 @@ export const PdfExportSheet: React.FC = () => {
         shareText: compiledAsset.shareText,
         asset: compiledAsset,
         paperSize: selectedPaperSize,
-        orientation: selectedOrientation,
+        orientation: isSocialBook ? 'portrait' : selectedOrientation,
         watermark: watermarkEnabled,
+        pdfTheme: selectedPdfTheme,
+        layoutPreset: selectedLayoutPreset,
         expectedPageCount: compiledAsset.pageCount,
       }));
       setActivePageIndex(0);
       flashStatus(
         `Compiled ${compiledAsset.pageSizeLabel}${
-          compiledAsset.watermarked ? ` · ${PDF_WATERMARK_TEXT} Watermark` : ''
+          compiledAsset.watermarked ? ` · ${PDF_WATERMARK_TEXT} Imprint` : ''
         } PDF (${compiledAsset.pageCount} ${
           compiledAsset.pageCount === 1 ? 'page' : 'pages'
         } · ${formatByteSize(compiledAsset.byteSize)}).`
@@ -193,44 +260,55 @@ export const PdfExportSheet: React.FC = () => {
       className={
         compactMode
           ? 'rounded-2xl border border-nous-border bg-nous-panel/70 p-3 flex flex-wrap items-center justify-between gap-2.5'
-          : 'grid grid-cols-1 sm:grid-cols-2 gap-3'
+          : 'space-y-4'
       }
     >
-      {/* Paper Size */}
+      {/* Format Preset: Print Monograph vs Social Reader 4:5 */}
       <div className={compactMode ? 'flex items-center gap-2 flex-wrap' : 'space-y-1.5'}>
         <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
-          Paper Size
+          Edition Format
         </span>
         <div
           role="group"
-          aria-label="PDF paper size"
-          className="inline-flex items-center gap-1 p-1 rounded-xl border border-nous-border bg-nous-surface"
+          aria-label="PDF edition format"
+          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border border-nous-border bg-nous-surface"
         >
           {(
             [
-              { id: 'a4', label: 'A4', detail: '210 × 297 mm' },
-              { id: 'letter', label: 'US Letter', detail: '8.5 × 11 in' },
+              {
+                id: 'monograph',
+                label: 'Print Monograph',
+                detail: 'A4 / Letter',
+                Icon: FileText,
+              },
+              {
+                id: 'social-book',
+                label: 'Social Reader',
+                detail: '4:5 LinkedIn & Mobile',
+                Icon: BookOpen,
+              },
             ] as const
-          ).map((opt) => {
-            const active = selectedPaperSize === opt.id;
+          ).map(({ id, label, detail, Icon }) => {
+            const active = selectedLayoutPreset === id;
             return (
               <button
-                key={opt.id}
+                key={id}
                 type="button"
-                data-testid={`pdf-paper-size-${opt.id}`}
+                data-testid={`pdf-preset-${id}`}
                 aria-pressed={active}
                 disabled={isGenerating}
-                onClick={() => setSelectedPaperSize(opt.id)}
-                className={`px-3 py-1.5 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                onClick={() => setSelectedLayoutPreset(id)}
+                className={`px-3 py-1.5 rounded-lg font-mono text-[10px] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
                   active
                     ? 'bg-[#109E6C] text-white font-semibold'
                     : 'text-nous-subtle hover:text-nous-text'
                 }`}
               >
-                <span>{opt.label}</span>
+                <Icon size={12} />
+                <span>{label}</span>
                 {!compactMode && (
-                  <span className={`ml-1.5 text-[9px] ${active ? 'text-white/85' : 'opacity-70'}`}>
-                    {opt.detail}
+                  <span className={`text-[9px] ${active ? 'text-white/85' : 'opacity-70'}`}>
+                    {detail}
                   </span>
                 )}
               </button>
@@ -239,39 +317,131 @@ export const PdfExportSheet: React.FC = () => {
         </div>
       </div>
 
-      {/* Orientation */}
+      {/* Paper Size & Orientation (visible in Print Monograph mode) */}
+      {!isSocialBook && (
+        <div className={compactMode ? 'flex items-center gap-2.5 flex-wrap' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
+          <div className={compactMode ? 'flex items-center gap-2 flex-wrap' : 'space-y-1.5'}>
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
+              Paper Size
+            </span>
+            <div
+              role="group"
+              aria-label="PDF paper size"
+              className="inline-flex items-center gap-1 p-1 rounded-xl border border-nous-border bg-nous-surface"
+            >
+              {(
+                [
+                  { id: 'a4', label: 'A4', detail: '210 × 297 mm' },
+                  { id: 'letter', label: 'US Letter', detail: '8.5 × 11 in' },
+                ] as const
+              ).map((opt) => {
+                const active = selectedPaperSize === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`pdf-paper-size-${opt.id}`}
+                    aria-pressed={active}
+                    disabled={isGenerating}
+                    onClick={() => setSelectedPaperSize(opt.id)}
+                    className={`px-3 py-1.5 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                      active
+                        ? 'bg-[#109E6C] text-white font-semibold'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {!compactMode && (
+                      <span className={`ml-1.5 text-[9px] ${active ? 'text-white/85' : 'opacity-70'}`}>
+                        {opt.detail}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={compactMode ? 'flex items-center gap-2 flex-wrap' : 'space-y-1.5'}>
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
+              Orientation
+            </span>
+            <div
+              role="group"
+              aria-label="PDF export orientation"
+              className="inline-flex items-center gap-1 p-1 rounded-xl border border-nous-border bg-nous-surface"
+            >
+              {(
+                [
+                  { id: 'portrait', label: 'Portrait', Icon: RectangleVertical },
+                  { id: 'landscape', label: 'Landscape', Icon: RectangleHorizontal },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = selectedOrientation === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`pdf-orientation-${id}`}
+                    aria-pressed={active}
+                    disabled={isGenerating}
+                    onClick={() => setSelectedOrientation(id)}
+                    className={`px-3 py-1.5 rounded-lg font-mono text-[10px] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                      active
+                        ? 'bg-[#109E6C] text-white font-semibold'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    <Icon size={12} />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reading Surface Theme */}
       <div className={compactMode ? 'flex items-center gap-2 flex-wrap' : 'space-y-1.5'}>
         <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
-          Orientation
+          Reading Theme
         </span>
         <div
           role="group"
-          aria-label="PDF export orientation"
-          className="inline-flex items-center gap-1 p-1 rounded-xl border border-nous-border bg-nous-surface"
+          aria-label="PDF reading theme"
+          className="inline-flex flex-wrap items-center gap-1.5"
         >
-          {(
-            [
-              { id: 'portrait', label: 'Portrait', Icon: RectangleVertical },
-              { id: 'landscape', label: 'Landscape', Icon: RectangleHorizontal },
-            ] as const
-          ).map(({ id, label, Icon }) => {
-            const active = selectedOrientation === id;
+          {PDF_THEME_OPTIONS.map((t) => {
+            const active = selectedPdfTheme === t.id;
             return (
               <button
-                key={id}
+                key={t.id}
                 type="button"
-                data-testid={`pdf-orientation-${id}`}
+                data-testid={`pdf-theme-${t.id}`}
                 aria-pressed={active}
                 disabled={isGenerating}
-                onClick={() => setSelectedOrientation(id)}
-                className={`px-3 py-1.5 rounded-lg font-mono text-[10px] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                onClick={() => setSelectedPdfTheme(t.id)}
+                className={`px-2.5 py-1.5 rounded-xl border font-mono text-[10px] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
                   active
-                    ? 'bg-[#109E6C] text-white font-semibold'
-                    : 'text-nous-subtle hover:text-nous-text'
+                    ? 'border-[#109E6C] bg-[#109E6C]/12 text-nous-text font-semibold'
+                    : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
                 }`}
               >
-                <Icon size={12} />
-                <span>{label}</span>
+                <span
+                  aria-hidden="true"
+                  className="w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center"
+                  style={{
+                    backgroundColor: t.swatchBg,
+                    borderColor: t.swatchBorder,
+                  }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{ backgroundColor: t.swatchDot }}
+                  />
+                </span>
+                <span>{t.label}</span>
               </button>
             );
           })}
@@ -282,7 +452,7 @@ export const PdfExportSheet: React.FC = () => {
       {compactMode ? (
         <div className="flex items-center gap-2">
           <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
-            Watermark
+            Imprint
           </span>
           <button
             type="button"
@@ -291,7 +461,7 @@ export const PdfExportSheet: React.FC = () => {
             data-testid="pdf-watermark-toggle"
             disabled={isGenerating}
             onClick={() => setWatermarkEnabled((prev) => !prev)}
-            className={`px-3 py-1.5 rounded-xl border font-mono text-[10px] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+            className={`px-3 py-1.5 rounded-xl border font-mono text-[10px] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
               watermarkEnabled
                 ? 'border-[#109E6C] bg-[#109E6C]/12 text-[#0D7A53] dark:text-[#34D399] font-semibold'
                 : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
@@ -303,7 +473,7 @@ export const PdfExportSheet: React.FC = () => {
           </button>
         </div>
       ) : (
-        <div className="sm:col-span-2 pt-3 border-t border-nous-border/70 flex items-center justify-between gap-4">
+        <div className="pt-3 border-t border-nous-border/70 flex items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-medium text-nous-text">
               <ShieldCheck
@@ -313,7 +483,7 @@ export const PdfExportSheet: React.FC = () => {
               <span>{PDF_WATERMARK_TEXT} Archival Imprint</span>
             </div>
             <p className="text-[11.5px] text-nous-subtle mt-0.5 leading-snug">
-              Embed protected archival attribution metadata and canonical edition imprint in the single-line bottom margin footer (zero diagonal overlays).
+              Embed protected archival attribution metadata and canonical edition imprint in the single-line bottom margin footer.
             </p>
           </div>
           <button
@@ -349,7 +519,7 @@ export const PdfExportSheet: React.FC = () => {
           data-testid="pdf-export-regenerate-btn"
           disabled={isGenerating}
           onClick={() => void handleGenerate()}
-          className="px-3.5 py-2 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap"
+          className="px-3.5 py-2 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
         >
           {isGenerating ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
           <span>{isGenerating ? 'COMPILING...' : 'REGENERATE PDF'}</span>
@@ -359,14 +529,49 @@ export const PdfExportSheet: React.FC = () => {
   );
 
   // Proportional wireframe dimensions for the pre-generation schematic preview
-  const schematicAspectClass =
-    selectedPaperSize === 'letter'
-      ? selectedOrientation === 'landscape'
-        ? 'w-56 aspect-[11/8.5]'
-        : 'w-40 aspect-[8.5/11]'
-      : selectedOrientation === 'landscape'
-      ? 'w-60 aspect-[297/210]'
-      : 'w-40 aspect-[210/297]';
+  const schematicAspectClass = isSocialBook
+    ? 'w-44 aspect-[4/5]'
+    : selectedPaperSize === 'letter'
+    ? selectedOrientation === 'landscape'
+      ? 'w-56 aspect-[11/8.5]'
+      : 'w-40 aspect-[8.5/11]'
+    : selectedOrientation === 'landscape'
+    ? 'w-60 aspect-[297/210]'
+    : 'w-40 aspect-[210/297]';
+
+  const schematicThemeStyle =
+    selectedPdfTheme === 'obsidian'
+      ? {
+          card: 'bg-[#151513] text-[#F7F4EE] border-[#2C2B28]',
+          rule: 'border-[#2C2B28]',
+          muted: 'text-[#9A958C]',
+          accent: 'text-[#27B882]',
+          accentBg: 'bg-[#27B882]',
+          inkBg: 'bg-[#F7F4EE]/85',
+          lineBg: 'bg-[#9A958C]/45',
+          photoBg: 'bg-[#090908]',
+        }
+      : selectedPdfTheme === 'parchment'
+      ? {
+          card: 'bg-[#FAF6EE] text-[#1C1915] border-[#DDD4C3]',
+          rule: 'border-[#DDD4C3]',
+          muted: 'text-[#786F63]',
+          accent: 'text-[#0F7A52]',
+          accentBg: 'bg-[#0F7A52]',
+          inkBg: 'bg-[#1C1915]/80',
+          lineBg: 'bg-[#786F63]/45',
+          photoBg: 'bg-[#211E1A]',
+        }
+      : {
+          card: 'bg-white text-[#141413] border-[#D8D3CA]',
+          rule: 'border-[#E5E0D8]',
+          muted: 'text-[#6E6A63]',
+          accent: 'text-[#0D7A53]',
+          accentBg: 'bg-[#109E6C]',
+          inkBg: 'bg-[#141413]/80',
+          lineBg: 'bg-[#6E6A63]/45',
+          photoBg: 'bg-[#141413]/90',
+        };
 
   return (
     <div
@@ -380,21 +585,21 @@ export const PdfExportSheet: React.FC = () => {
       }}
     >
       <div className="w-full max-w-2xl max-h-[92vh] bg-nous-surface text-nous-text border border-nous-border rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
-        {/* Header — Mirrors PngExportSheet styling logic */}
+        {/* Header */}
         <div className="px-5 py-4 border-b border-nous-border bg-nous-panel flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold">
+            <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#34D399] font-bold">
               <FileText size={12} className="shrink-0" />
-              <span>{asset ? 'PRINT-READY PDF DISTRIBUTION' : 'PRINT-READY PDF SETUP'}</span>
+              <span>{asset ? 'PDF Reader & Print Studio' : 'PDF Publication Setup'}</span>
               <span className="text-nous-subtle">·</span>
               <span>
                 {asset
-                  ? `${asset.pageCount} ${asset.pageCount === 1 ? 'PAGE READY' : 'PAGES READY'}`
+                  ? `${asset.pageCount} ${asset.pageCount === 1 ? 'Page Ready' : 'Pages Ready'}`
                   : request.expectedPageCount
                   ? `${request.expectedPageCount} ${
-                      request.expectedPageCount === 1 ? 'PAGE' : 'PAGES'
+                      request.expectedPageCount === 1 ? 'Page' : 'Pages'
                     }`
-                  : 'CONFIGURE LAYOUT'}
+                  : 'Configure Layout'}
               </span>
             </div>
             <h3 className="font-serif italic text-xl sm:text-2xl text-nous-text leading-snug truncate mt-0.5">
@@ -431,46 +636,56 @@ export const PdfExportSheet: React.FC = () => {
                 <div className="w-full flex flex-col items-center justify-center gap-3 bg-[#EAE5DC]/40 dark:bg-black/30 rounded-xl p-5 border border-nous-border/60">
                   <div
                     data-testid="pdf-layout-schematic"
-                    className={`${schematicAspectClass} relative overflow-hidden max-w-full bg-white text-[#141413] border border-[#D8D3CA] rounded-sm shadow-sm p-3 flex flex-col justify-between transition-all duration-200`}
+                    className={`${schematicAspectClass} relative overflow-hidden max-w-full ${schematicThemeStyle.card} border rounded-sm shadow-sm p-3 flex flex-col justify-between transition-all duration-200`}
                   >
-                    <div className="flex items-center justify-between border-b border-[#E5E0D8] pb-1 font-mono text-[7px] uppercase tracking-widest text-[#6E6A63]">
+                    <div
+                      className={`flex items-center justify-between border-b ${schematicThemeStyle.rule} pb-1 font-mono text-[7px] uppercase tracking-widest ${schematicThemeStyle.muted}`}
+                    >
                       <span>MIMI PRESS</span>
-                      <span className="text-[#0D7A53] font-semibold">
-                        {selectedPaperSize === 'letter' ? 'LETTER' : 'A4'}
+                      <span className={`${schematicThemeStyle.accent} font-semibold`}>
+                        {isSocialBook
+                          ? '4:5 BOOK'
+                          : selectedPaperSize === 'letter'
+                          ? 'LETTER'
+                          : 'A4'}
                       </span>
                     </div>
 
-                    {selectedOrientation === 'landscape' ? (
+                    {!isSocialBook && selectedOrientation === 'landscape' ? (
                       <div className="flex-1 grid grid-cols-12 gap-2.5 py-2 items-stretch">
-                        <div className="col-span-7 rounded-[2px] bg-[#141413]/90" />
+                        <div className={`col-span-7 rounded-[2px] ${schematicThemeStyle.photoBg}`} />
                         <div className="col-span-5 flex flex-col justify-center gap-1.5">
-                          <div className="h-1.5 w-10 bg-[#109E6C]/70" />
-                          <div className="h-2.5 w-full bg-[#141413]/80" />
-                          <div className="h-2 w-4/5 bg-[#141413]/60" />
+                          <div className={`h-1.5 w-10 ${schematicThemeStyle.accentBg}/80`} />
+                          <div className={`h-2.5 w-full ${schematicThemeStyle.inkBg}`} />
+                          <div className={`h-2 w-4/5 ${schematicThemeStyle.inkBg}/70`} />
                           <div className="border-l-2 border-[#109E6C] pl-1.5 space-y-1 mt-1">
-                            <div className="h-1 w-full bg-[#6E6A63]/45" />
-                            <div className="h-1 w-11/12 bg-[#6E6A63]/45" />
-                            <div className="h-1 w-3/4 bg-[#6E6A63]/45" />
+                            <div className={`h-1 w-full ${schematicThemeStyle.lineBg}`} />
+                            <div className={`h-1 w-11/12 ${schematicThemeStyle.lineBg}`} />
+                            <div className={`h-1 w-3/4 ${schematicThemeStyle.lineBg}`} />
                           </div>
                         </div>
                       </div>
                     ) : (
                       <div className="flex-1 flex flex-col gap-2 py-2">
-                        <div className="flex-1 rounded-[2px] bg-[#141413]/90 min-h-[54px]" />
+                        <div
+                          className={`flex-1 rounded-[2px] ${schematicThemeStyle.photoBg} min-h-[54px]`}
+                        />
                         <div className="space-y-1">
-                          <div className="h-1.5 w-10 bg-[#109E6C]/70" />
-                          <div className="h-2.5 w-4/5 bg-[#141413]/80" />
+                          <div className={`h-1.5 w-10 ${schematicThemeStyle.accentBg}/80`} />
+                          <div className={`h-2.5 w-4/5 ${schematicThemeStyle.inkBg}`} />
                           <div className="border-l-2 border-[#109E6C] pl-1.5 space-y-1 pt-0.5">
-                            <div className="h-1 w-full bg-[#6E6A63]/45" />
-                            <div className="h-1 w-5/6 bg-[#6E6A63]/45" />
+                            <div className={`h-1 w-full ${schematicThemeStyle.lineBg}`} />
+                            <div className={`h-1 w-5/6 ${schematicThemeStyle.lineBg}`} />
                           </div>
                         </div>
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between gap-2 border-t border-[#E5E0D8] pt-1 font-mono text-[5.5px] uppercase tracking-wider text-[#6E6A63]">
-                      <span className="truncate">MIMI::YOU // ARCHIVAL</span>
-                      <span className="text-[#0D7A53] shrink-0">P01</span>
+                    <div
+                      className={`flex items-center justify-between gap-2 border-t ${schematicThemeStyle.rule} pt-1 font-mono text-[5.5px] uppercase tracking-wider ${schematicThemeStyle.muted}`}
+                    >
+                      <span className="truncate">MIMI::YOU · {selectedPdfTheme.toUpperCase()}</span>
+                      <span className={`${schematicThemeStyle.accent} shrink-0`}>P01</span>
                     </div>
                   </div>
 
@@ -480,11 +695,12 @@ export const PdfExportSheet: React.FC = () => {
                     className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 font-mono text-[10px] text-nous-subtle tabular-nums"
                   >
                     <span className="text-nous-text font-semibold">
-                      {resolvedSpec.pageSizeLabel}
+                      {isSocialBook ? '4:5 Social Reader · 160 × 200 mm' : resolvedSpec.pageSizeLabel}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>
-                      {resolvedSpec.width} × {resolvedSpec.height} px
+                    <span className="capitalize">
+                      {PDF_THEME_OPTIONS.find((t) => t.id === selectedPdfTheme)?.label ||
+                        selectedPdfTheme}
                     </span>
                     {request.expectedPageCount && (
                       <>
@@ -499,7 +715,7 @@ export const PdfExportSheet: React.FC = () => {
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="text-[#0D7A53] dark:text-[#34D399] font-semibold">
-                          {PDF_WATERMARK_TEXT} Watermark
+                          {PDF_WATERMARK_TEXT} Imprint
                         </span>
                       </>
                     )}
@@ -522,17 +738,21 @@ export const PdfExportSheet: React.FC = () => {
                 data-testid="pdf-export-generate-btn"
                 disabled={isGenerating}
                 onClick={() => void handleGenerate()}
-                className="w-full py-3.5 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10.5px] font-bold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                className="w-full py-3.5 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10.5px] font-bold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
               >
                 {isGenerating ? (
                   <>
                     <Loader2 size={14} className="animate-spin" />
-                    <span>COMPILING {resolvedSpec.formatTag} PDF...</span>
+                    <span>
+                      COMPILING {isSocialBook ? '4:5 READER' : resolvedSpec.formatTag} PDF...
+                    </span>
                   </>
                 ) : (
                   <>
                     <FileText size={14} />
-                    <span>GENERATE PRINT-READY PDF</span>
+                    <span>
+                      {isSocialBook ? 'GENERATE 4:5 SOCIAL READER PDF' : 'GENERATE PRINT-READY PDF'}
+                    </span>
                   </>
                 )}
               </button>
@@ -555,13 +775,53 @@ export const PdfExportSheet: React.FC = () => {
               {/* Print Page Preview Stage */}
               <div className="rounded-2xl border border-nous-border bg-nous-panel/70 p-3 sm:p-4 flex flex-col items-center justify-center gap-3">
                 {activePreviewUrl && activePage && (
-                  <div className="w-full flex items-center justify-center bg-[#EAE5DC]/40 dark:bg-black/30 rounded-xl p-2 sm:p-3 overflow-hidden">
+                  <div className="relative w-full flex items-center justify-center bg-[#EAE5DC]/40 dark:bg-black/30 rounded-xl p-2 sm:p-3 overflow-hidden">
+                    {isMultiPage && (
+                      <button
+                        type="button"
+                        aria-label="Previous page"
+                        onClick={() =>
+                          setActivePageIndex(
+                            (prev) => (prev - 1 + asset.pages.length) % asset.pages.length
+                          )
+                        }
+                        className="absolute left-2.5 z-10 w-8 h-8 rounded-full bg-nous-surface/90 border border-nous-border text-nous-text hover:border-nous-text flex items-center justify-center shadow-sm cursor-pointer transition-colors"
+                      >
+                        <ChevronLeft size={16} />
+                      </button>
+                    )}
+
                     <img
                       data-testid="pdf-export-preview-img"
                       src={activePreviewUrl}
                       alt={activePage.label}
-                      className="max-h-[40vh] w-auto max-w-full object-contain rounded-lg shadow-md border border-nous-border"
+                      onClick={() => setIsZoomed(true)}
+                      className="max-h-[42vh] w-auto max-w-full object-contain rounded-lg shadow-md border border-nous-border cursor-zoom-in"
                     />
+
+                    {isMultiPage && (
+                      <button
+                        type="button"
+                        aria-label="Next page"
+                        onClick={() =>
+                          setActivePageIndex((prev) => (prev + 1) % asset.pages.length)
+                        }
+                        className="absolute right-2.5 z-10 w-8 h-8 rounded-full bg-nous-surface/90 border border-nous-border text-nous-text hover:border-nous-text flex items-center justify-center shadow-sm cursor-pointer transition-colors"
+                      >
+                        <ChevronRight size={16} />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      data-testid="pdf-export-zoom-btn"
+                      onClick={() => setIsZoomed(true)}
+                      aria-label="Inspect page fullscreen"
+                      className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-nous-surface/90 border border-nous-border text-nous-text hover:border-nous-text font-mono text-[9px] uppercase tracking-wider inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                    >
+                      <Maximize2 size={11} />
+                      <span>Inspect</span>
+                    </button>
                   </div>
                 )}
 
@@ -571,21 +831,22 @@ export const PdfExportSheet: React.FC = () => {
                   className="w-full flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[10px] text-nous-subtle tabular-nums"
                 >
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="px-2 py-0.5 rounded bg-[#109E6C]/15 text-[#0D7A53] font-bold uppercase tracking-wider">
-                      PDF · PRINT-READY
+                    <span className="text-[#0D7A53] dark:text-[#34D399] font-bold uppercase tracking-wider">
+                      PDF · {asset.layoutPreset === 'social-book' ? 'SOCIAL READER' : 'PRINT-READY'}
                     </span>
+                    <span aria-hidden="true">·</span>
                     <span>{asset.pageSizeLabel}</span>
-                    <span>·</span>
+                    <span aria-hidden="true">·</span>
                     <span>
                       {asset.pageCount} {asset.pageCount === 1 ? 'Page' : 'Pages'}
                     </span>
-                    <span>·</span>
+                    <span aria-hidden="true">·</span>
                     <span>{formatByteSize(asset.byteSize)}</span>
                     {asset.watermarked && (
                       <>
-                        <span>·</span>
+                        <span aria-hidden="true">·</span>
                         <span className="text-[#0D7A53] dark:text-[#34D399] font-semibold">
-                          {PDF_WATERMARK_TEXT} Watermark
+                          {PDF_WATERMARK_TEXT} Imprint
                         </span>
                       </>
                     )}
@@ -656,10 +917,10 @@ export const PdfExportSheet: React.FC = () => {
                   type="button"
                   data-testid="pdf-export-download-btn"
                   onClick={handleDownloadPdf}
-                  className="w-full py-3 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10.5px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="w-full py-3 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10.5px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Download size={14} />
-                  <span>DOWNLOAD PRINT-READY PDF</span>
+                  <span>DOWNLOAD PDF</span>
                 </button>
 
                 {caps.canSharePdfFile ? (
@@ -668,7 +929,7 @@ export const PdfExportSheet: React.FC = () => {
                     data-testid="pdf-export-share-btn"
                     disabled={isSharing}
                     onClick={handleSharePdf}
-                    className="w-full py-3 px-4 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10.5px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-opacity cursor-pointer disabled:opacity-50"
+                    className="w-full py-3 px-4 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10.5px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     <Share2 size={14} />
                     <span>{isSharing ? 'OPENING SHARE SHEET...' : 'SHARE / SAVE TO FILES'}</span>
@@ -678,7 +939,7 @@ export const PdfExportSheet: React.FC = () => {
                     type="button"
                     data-testid="pdf-export-print-btn"
                     onClick={handlePrintDirectly}
-                    className="w-full py-3 px-4 rounded-full border border-nous-border bg-nous-panel text-nous-text hover:border-nous-text font-mono text-[10.5px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full py-3 px-4 rounded-full border border-nous-border bg-nous-panel text-nous-text hover:border-nous-text font-mono text-[10.5px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Printer size={14} />
                     <span>OPEN PRINT DIALOG</span>
@@ -690,7 +951,7 @@ export const PdfExportSheet: React.FC = () => {
                     type="button"
                     data-testid="pdf-export-print-btn"
                     onClick={handlePrintDirectly}
-                    className="w-full sm:col-span-2 py-2.5 px-4 rounded-full border border-nous-border bg-nous-panel text-nous-text hover:border-nous-text font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full sm:col-span-2 py-2.5 px-4 rounded-full border border-nous-border bg-nous-panel text-nous-text hover:border-nous-text font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Printer size={13} />
                     <span>OPEN DIRECT PRINT DIALOG</span>
@@ -703,7 +964,8 @@ export const PdfExportSheet: React.FC = () => {
                 <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-nous-panel border border-nous-border text-nous-subtle font-sans text-[11.5px] leading-relaxed">
                   <Smartphone size={14} className="shrink-0 mt-0.5 text-[#0D7A53]" />
                   <span>
-                    In installed PWA or mobile Safari, tap <strong>Share / Save to Files</strong> to store the print-ready PDF directly in Files, Books, or AirPrint.
+                    In installed PWA or mobile Safari, tap <strong>Share / Save to Files</strong>{' '}
+                    to store the PDF directly in Files, Books, LinkedIn, or AirPrint.
                   </span>
                 </div>
               )}
@@ -711,6 +973,40 @@ export const PdfExportSheet: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Fullscreen Page Readability Zoom Lightbox */}
+      {isZoomed && activePreviewUrl && activePage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Inspect PDF Page"
+          className="fixed inset-0 z-[130] bg-black/88 backdrop-blur-sm flex flex-col items-center justify-center p-4 sm:p-8"
+          onClick={() => setIsZoomed(false)}
+        >
+          <div
+            className="w-full max-w-4xl flex items-center justify-between text-white/80 font-mono text-[10px] uppercase tracking-widest mb-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span>
+              Page {safeIndex + 1} / {asset?.pages.length} · {activePage.label}
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsZoomed(false)}
+              className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Minimize2 size={12} />
+              <span>Close Zoom</span>
+            </button>
+          </div>
+          <img
+            src={activePreviewUrl}
+            alt={activePage.label}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[82vh] max-w-full w-auto object-contain rounded-lg shadow-2xl border border-white/15"
+          />
+        </div>
+      )}
     </div>
   );
 };

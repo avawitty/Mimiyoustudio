@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   Image as ImageIcon,
   Layers,
   Loader2,
+  MessageSquareText,
   RectangleHorizontal,
   RectangleVertical,
   RefreshCw,
@@ -18,8 +21,11 @@ import {
   closePngExportSheet,
   copyPngAssetToClipboard,
   detectPwaDistributionCapabilities,
+  ExportFormatMode,
   ExportOrientation,
   ExportPaperSize,
+  ExportSocialAspect,
+  ExportVisualTheme,
   formatByteSize,
   PngDistributionRequest,
   resolveExportDimensions,
@@ -29,11 +35,63 @@ import {
   updateActivePngExportRequest,
 } from '../utils/pngExportEngine';
 
+const SOCIAL_ASPECT_OPTIONS: Array<{
+  id: ExportSocialAspect;
+  label: string;
+  detail: string;
+}> = [
+  { id: '4:5', label: '4:5 Feed', detail: '1080×1350' },
+  { id: '9:16', label: '9:16 Story', detail: '1080×1920' },
+  { id: '1:1', label: '1:1 Square', detail: '1080×1080' },
+  { id: '16:9', label: '16:9 Wide', detail: '1920×1080' },
+];
+
+const VISUAL_THEME_OPTIONS: Array<{
+  id: ExportVisualTheme;
+  label: string;
+  swatchBg: string;
+  swatchBorder: string;
+  swatchDot: string;
+}> = [
+  {
+    id: 'alabaster',
+    label: 'Alabaster',
+    swatchBg: '#FFFFFF',
+    swatchBorder: '#D8D3CA',
+    swatchDot: '#0D7A53',
+  },
+  {
+    id: 'obsidian',
+    label: 'Obsidian',
+    swatchBg: '#141413',
+    swatchBorder: '#32302C',
+    swatchDot: '#27B882',
+  },
+  {
+    id: 'fullbleed',
+    label: 'Full-Bleed',
+    swatchBg: 'linear-gradient(155deg, #2C302E 0%, #10100F 100%)',
+    swatchBorder: '#3F4240',
+    swatchDot: '#4BE0A8',
+  },
+  {
+    id: 'parchment',
+    label: 'Parchment',
+    swatchBg: '#F6EFE2',
+    swatchBorder: '#D7CCB9',
+    swatchDot: '#0F7A52',
+  },
+];
+
 export const PngExportSheet: React.FC = () => {
   const [request, setRequest] = useState<PngDistributionRequest | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedPaperSize, setSelectedPaperSize] = useState<ExportPaperSize>('a4');
   const [selectedOrientation, setSelectedOrientation] = useState<ExportOrientation>('portrait');
+  const [selectedSocialAspect, setSelectedSocialAspect] = useState<ExportSocialAspect>('4:5');
+  const [selectedTheme, setSelectedTheme] = useState<ExportVisualTheme>('alabaster');
+  const [captionDraft, setCaptionDraft] = useState('');
+  const [copiedCaption, setCopiedCaption] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -50,13 +108,27 @@ export const PngExportSheet: React.FC = () => {
       setStatusMessage(null);
       setGenerationError(null);
       setCopiedId(null);
+      setCopiedCaption(false);
       setIsGenerating(false);
+      setCaptionDraft(next?.captionText || '');
       if (next?.layoutConfig) {
         setSelectedPaperSize(next.layoutConfig.paperSize || 'a4');
         setSelectedOrientation(next.layoutConfig.orientation || 'portrait');
+        setSelectedSocialAspect(
+          next.layoutConfig.socialAspect ||
+            (next.formatMode === '4:5' ||
+            next.formatMode === '9:16' ||
+            next.formatMode === '1:1' ||
+            next.formatMode === '16:9'
+              ? next.formatMode
+              : '4:5')
+        );
+        setSelectedTheme(next.layoutConfig.theme || 'alabaster');
       } else {
         setSelectedPaperSize('a4');
         setSelectedOrientation('portrait');
+        setSelectedSocialAspect('4:5');
+        setSelectedTheme('alabaster');
       }
     });
   }, []);
@@ -79,11 +151,24 @@ export const PngExportSheet: React.FC = () => {
     };
   }, [previewUrls]);
 
-  // Escape key closes sheet cleanly
+  // Keyboard navigation: Escape closes sheet, Left/Right steps carousel slides
   useEffect(() => {
     if (!request) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isGenerating) closePngExportSheet();
+      const target = e.target as HTMLElement | null;
+      const isEditingText =
+        target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT');
+      if (e.key === 'Escape' && !isGenerating) {
+        closePngExportSheet();
+      } else if (!isEditingText && request.assets.length > 1) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setActiveIndex((prev) => (prev + 1) % request.assets.length);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setActiveIndex((prev) => (prev - 1 + request.assets.length) % request.assets.length);
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -96,19 +181,35 @@ export const PngExportSheet: React.FC = () => {
   if (!hasAssets && !canConfigure) return null;
 
   const formatMode = request.formatMode || 'plate-a4';
-  const showPaperSizeControl = request.supportsPaperSize ?? formatMode !== '9:16';
-  const showOrientationControl = request.supportsOrientation ?? true;
+  const showSocialPresets = Boolean(request.supportsSocialPresets);
+  const showThemeControl = request.supportsThemes ?? showSocialPresets;
+  const showPaperSizeControl =
+    request.supportsPaperSize ?? (!showSocialPresets && formatMode === 'plate-a4');
+  const showOrientationControl = request.supportsOrientation ?? !showSocialPresets;
+
+  const effectiveFormat: ExportFormatMode = showSocialPresets
+    ? selectedSocialAspect
+    : formatMode;
+  const effectiveOrientation: ExportOrientation = showSocialPresets
+    ? selectedSocialAspect === '16:9'
+      ? 'landscape'
+      : 'portrait'
+    : selectedOrientation;
+
   const resolvedSpec = resolveExportDimensions({
-    format: formatMode,
+    format: effectiveFormat,
     paperSize: selectedPaperSize,
-    orientation: selectedOrientation,
+    orientation: effectiveOrientation,
   });
 
   const isConfigChanged = Boolean(
     hasAssets &&
       request.layoutConfig &&
       ((showPaperSizeControl && request.layoutConfig.paperSize !== selectedPaperSize) ||
-        (showOrientationControl && request.layoutConfig.orientation !== selectedOrientation))
+        (showOrientationControl && request.layoutConfig.orientation !== selectedOrientation) ||
+        (showSocialPresets &&
+          (request.layoutConfig.socialAspect || formatMode) !== selectedSocialAspect) ||
+        (showThemeControl && (request.layoutConfig.theme || 'alabaster') !== selectedTheme))
   );
 
   const safeIndex = hasAssets ? Math.min(activeIndex, request.assets.length - 1) : 0;
@@ -129,7 +230,9 @@ export const PngExportSheet: React.FC = () => {
     try {
       const generated = await request.generateAssets({
         paperSize: selectedPaperSize,
-        orientation: selectedOrientation,
+        orientation: effectiveOrientation,
+        socialAspect: showSocialPresets ? selectedSocialAspect : undefined,
+        theme: showThemeControl ? selectedTheme : undefined,
       });
       if (!generated.length) {
         setGenerationError('No PNG plates could be rendered for this layout.');
@@ -140,7 +243,9 @@ export const PngExportSheet: React.FC = () => {
         assets: generated,
         layoutConfig: {
           paperSize: selectedPaperSize,
-          orientation: selectedOrientation,
+          orientation: effectiveOrientation,
+          socialAspect: showSocialPresets ? selectedSocialAspect : current.layoutConfig?.socialAspect,
+          theme: showThemeControl ? selectedTheme : current.layoutConfig?.theme,
         },
         subtitle:
           generated.length === 1
@@ -151,7 +256,7 @@ export const PngExportSheet: React.FC = () => {
       flashStatus(
         generated.length === 1
           ? `Rendered ${generated[0].width} × ${generated[0].height} PNG (${resolvedSpec.pageSizeLabel}).`
-          : `Rendered ${generated.length} PNG plates (${resolvedSpec.pageSizeLabel}).`
+          : `Rendered ${generated.length} slides (${resolvedSpec.pageSizeLabel}).`
       );
     } catch (err) {
       setGenerationError(
@@ -196,12 +301,12 @@ export const PngExportSheet: React.FC = () => {
       const targetAssets = shareAll ? request.assets : [activeAsset];
       const result = await sharePngAssetsViaWebShare(targetAssets, {
         title: request.title,
-        text: request.shareText || request.subtitle || request.title,
+        text: captionDraft.trim() || request.shareText || request.subtitle || request.title,
       });
       if (result.ok) {
         flashStatus(
           targetAssets.length > 1
-            ? `Shared ${targetAssets.length} PNG plates via native share sheet.`
+            ? `Shared ${targetAssets.length} slides via native share sheet.`
             : `Shared ${activeAsset.filename}.`
         );
       } else if (!result.cancelled) {
@@ -226,41 +331,69 @@ export const PngExportSheet: React.FC = () => {
     }
   };
 
+  const handleCopyCaption = async () => {
+    const text = captionDraft.trim();
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setCopiedCaption(true);
+        flashStatus('Post caption copied to clipboard.');
+        setTimeout(() => setCopiedCaption(false), 2200);
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+    try {
+      const el = document.createElement('textarea');
+      el.value = text;
+      el.setAttribute('readonly', '');
+      el.style.position = 'fixed';
+      el.style.opacity = '0';
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+      setCopiedCaption(true);
+      flashStatus('Post caption copied to clipboard.');
+      setTimeout(() => setCopiedCaption(false), 2200);
+    } catch {
+      flashStatus('Select the caption text to copy manually.');
+    }
+  };
+
   const renderLayoutControls = (compactMode: boolean) => (
     <div
       data-testid="png-export-layout-controls"
       className={
         compactMode
           ? 'rounded-2xl border border-nous-border bg-nous-panel/70 p-3 flex flex-wrap items-center justify-between gap-2.5'
-          : `grid grid-cols-1 ${showPaperSizeControl && showOrientationControl ? 'sm:grid-cols-2' : ''} gap-3`
+          : 'space-y-4'
       }
     >
-      {showPaperSizeControl && (
+      {/* Social Aspect Ratio Presets */}
+      {showSocialPresets && (
         <div className={compactMode ? 'flex items-center gap-2 flex-wrap' : 'space-y-1.5'}>
           <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
-            Paper Size
+            Social Format
           </span>
           <div
             role="group"
-            aria-label="PNG paper size"
-            className="inline-flex items-center gap-1 p-1 rounded-xl border border-nous-border bg-nous-surface"
+            aria-label="Social aspect ratio"
+            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border border-nous-border bg-nous-surface"
           >
-            {(
-              [
-                { id: 'a4', label: 'A4', detail: '210 × 297 mm' },
-                { id: 'letter', label: 'US Letter', detail: '8.5 × 11 in' },
-              ] as const
-            ).map((opt) => {
-              const active = selectedPaperSize === opt.id;
+            {SOCIAL_ASPECT_OPTIONS.map((opt) => {
+              const active = selectedSocialAspect === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
-                  data-testid={`png-paper-size-${opt.id}`}
+                  data-testid={`png-social-aspect-${opt.id}`}
                   aria-pressed={active}
                   disabled={isGenerating}
-                  onClick={() => setSelectedPaperSize(opt.id)}
-                  className={`px-3 py-1.5 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                  onClick={() => setSelectedSocialAspect(opt.id)}
+                  className={`px-2.5 py-1.5 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
                     active
                       ? 'bg-[#109E6C] text-white font-semibold'
                       : 'text-nous-subtle hover:text-nous-text'
@@ -268,9 +401,7 @@ export const PngExportSheet: React.FC = () => {
                 >
                   <span>{opt.label}</span>
                   {!compactMode && (
-                    <span
-                      className={`ml-1.5 text-[9px] ${active ? 'text-white/85' : 'opacity-70'}`}
-                    >
+                    <span className={`ml-1.5 text-[8.5px] ${active ? 'text-white/85' : 'opacity-65'}`}>
                       {opt.detail}
                     </span>
                   )}
@@ -281,47 +412,152 @@ export const PngExportSheet: React.FC = () => {
         </div>
       )}
 
-      {showOrientationControl && (
+      {/* Standard Paper Size + Orientation */}
+      {(showPaperSizeControl || showOrientationControl) && (
+        <div
+          className={
+            compactMode
+              ? 'flex items-center gap-2.5 flex-wrap'
+              : `grid grid-cols-1 ${showPaperSizeControl && showOrientationControl ? 'sm:grid-cols-2' : ''} gap-3`
+          }
+        >
+          {showPaperSizeControl && (
+            <div className={compactMode ? 'flex items-center gap-2 flex-wrap' : 'space-y-1.5'}>
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
+                Paper Size
+              </span>
+              <div
+                role="group"
+                aria-label="PNG paper size"
+                className="inline-flex items-center gap-1 p-1 rounded-xl border border-nous-border bg-nous-surface"
+              >
+                {(
+                  [
+                    { id: 'a4', label: 'A4', detail: '210 × 297 mm' },
+                    { id: 'letter', label: 'US Letter', detail: '8.5 × 11 in' },
+                  ] as const
+                ).map((opt) => {
+                  const active = selectedPaperSize === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`png-paper-size-${opt.id}`}
+                      aria-pressed={active}
+                      disabled={isGenerating}
+                      onClick={() => setSelectedPaperSize(opt.id)}
+                      className={`px-3 py-1.5 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                        active
+                          ? 'bg-[#109E6C] text-white font-semibold'
+                          : 'text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {!compactMode && (
+                        <span
+                          className={`ml-1.5 text-[9px] ${active ? 'text-white/85' : 'opacity-70'}`}
+                        >
+                          {opt.detail}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {showOrientationControl && (
+            <div className={compactMode ? 'flex items-center gap-2 flex-wrap' : 'space-y-1.5'}>
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
+                Orientation
+              </span>
+              <div
+                role="group"
+                aria-label="PNG export orientation"
+                className="inline-flex items-center gap-1 p-1 rounded-xl border border-nous-border bg-nous-surface"
+              >
+                {(
+                  [
+                    {
+                      id: 'portrait',
+                      label: formatMode === '9:16' ? 'Portrait (9:16)' : 'Portrait',
+                      Icon: RectangleVertical,
+                    },
+                    {
+                      id: 'landscape',
+                      label: formatMode === '9:16' ? 'Landscape (16:9)' : 'Landscape',
+                      Icon: RectangleHorizontal,
+                    },
+                  ] as const
+                ).map(({ id, label, Icon }) => {
+                  const active = selectedOrientation === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      data-testid={`png-orientation-${id}`}
+                      aria-pressed={active}
+                      disabled={isGenerating}
+                      onClick={() => setSelectedOrientation(id)}
+                      className={`px-3 py-1.5 rounded-lg font-mono text-[10px] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                        active
+                          ? 'bg-[#109E6C] text-white font-semibold'
+                          : 'text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      <Icon size={12} />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Editorial Surface Theme Swatches */}
+      {showThemeControl && (
         <div className={compactMode ? 'flex items-center gap-2 flex-wrap' : 'space-y-1.5'}>
           <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
-            Orientation
+            Visual Surface
           </span>
           <div
             role="group"
-            aria-label="PNG export orientation"
-            className="inline-flex items-center gap-1 p-1 rounded-xl border border-nous-border bg-nous-surface"
+            aria-label="Visual card theme"
+            className="inline-flex flex-wrap items-center gap-1.5"
           >
-            {(
-              [
-                {
-                  id: 'portrait',
-                  label: formatMode === '9:16' ? 'Portrait (9:16)' : 'Portrait',
-                  Icon: RectangleVertical,
-                },
-                {
-                  id: 'landscape',
-                  label: formatMode === '9:16' ? 'Landscape (16:9)' : 'Landscape',
-                  Icon: RectangleHorizontal,
-                },
-              ] as const
-            ).map(({ id, label, Icon }) => {
-              const active = selectedOrientation === id;
+            {VISUAL_THEME_OPTIONS.map((t) => {
+              const active = selectedTheme === t.id;
               return (
                 <button
-                  key={id}
+                  key={t.id}
                   type="button"
-                  data-testid={`png-orientation-${id}`}
+                  data-testid={`png-theme-${t.id}`}
                   aria-pressed={active}
                   disabled={isGenerating}
-                  onClick={() => setSelectedOrientation(id)}
-                  className={`px-3 py-1.5 rounded-lg font-mono text-[10px] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                  onClick={() => setSelectedTheme(t.id)}
+                  className={`px-2.5 py-1.5 rounded-xl border font-mono text-[10px] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
                     active
-                      ? 'bg-[#109E6C] text-white font-semibold'
-                      : 'text-nous-subtle hover:text-nous-text'
+                      ? 'border-[#109E6C] bg-[#109E6C]/12 text-nous-text font-semibold'
+                      : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
                   }`}
                 >
-                  <Icon size={12} />
-                  <span>{label}</span>
+                  <span
+                    aria-hidden="true"
+                    className="w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center"
+                    style={{
+                      background: t.swatchBg,
+                      borderColor: t.swatchBorder,
+                    }}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: t.swatchDot }}
+                    />
+                  </span>
+                  <span>{t.label}</span>
                 </button>
               );
             })}
@@ -335,7 +571,7 @@ export const PngExportSheet: React.FC = () => {
           data-testid="png-export-regenerate-btn"
           disabled={isGenerating}
           onClick={() => void handleGenerateAssets()}
-          className="px-3.5 py-2 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap"
+          className="px-3.5 py-2 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
         >
           {isGenerating ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
           <span>{isGenerating ? 'RENDERING...' : 'REGENERATE PNG'}</span>
@@ -345,17 +581,68 @@ export const PngExportSheet: React.FC = () => {
   );
 
   const schematicAspectClass =
-    formatMode === '9:16'
-      ? selectedOrientation === 'landscape'
+    effectiveFormat === '4:5'
+      ? 'w-44 aspect-[4/5]'
+      : effectiveFormat === '1:1'
+      ? 'w-44 aspect-square'
+      : effectiveFormat === '16:9'
+      ? 'w-64 aspect-[16/9]'
+      : effectiveFormat === '9:16'
+      ? effectiveOrientation === 'landscape'
         ? 'w-64 aspect-[16/9]'
         : 'w-32 aspect-[9/16]'
       : selectedPaperSize === 'letter'
-      ? selectedOrientation === 'landscape'
+      ? effectiveOrientation === 'landscape'
         ? 'w-56 aspect-[11/8.5]'
         : 'w-40 aspect-[8.5/11]'
-      : selectedOrientation === 'landscape'
+      : effectiveOrientation === 'landscape'
       ? 'w-60 aspect-[297/210]'
       : 'w-40 aspect-[210/297]';
+
+  const schematicThemeStyle =
+    selectedTheme === 'obsidian'
+      ? {
+          card: 'bg-[#151513] text-[#F7F4EE] border-[#2C2B28]',
+          rule: 'border-[#2C2B28]',
+          muted: 'text-[#9A958C]',
+          accent: 'text-[#27B882]',
+          accentBg: 'bg-[#27B882]',
+          inkBg: 'bg-[#F7F4EE]/85',
+          lineBg: 'bg-[#9A958C]/45',
+          photoBg: 'bg-[#090908]',
+        }
+      : selectedTheme === 'parchment'
+      ? {
+          card: 'bg-[#FAF6EE] text-[#1C1915] border-[#DDD4C3]',
+          rule: 'border-[#DDD4C3]',
+          muted: 'text-[#786F63]',
+          accent: 'text-[#0F7A52]',
+          accentBg: 'bg-[#0F7A52]',
+          inkBg: 'bg-[#1C1915]/80',
+          lineBg: 'bg-[#786F63]/45',
+          photoBg: 'bg-[#211E1A]',
+        }
+      : selectedTheme === 'fullbleed'
+      ? {
+          card: 'bg-gradient-to-b from-[#2E3330] via-[#1C1E1D] to-[#0D0D0C] text-white border-[#3A3E3B]',
+          rule: 'border-white/20',
+          muted: 'text-white/75',
+          accent: 'text-[#4BE0A8]',
+          accentBg: 'bg-[#4BE0A8]',
+          inkBg: 'bg-white/90',
+          lineBg: 'bg-white/45',
+          photoBg: 'bg-transparent',
+        }
+      : {
+          card: 'bg-white text-[#141413] border-[#D8D3CA]',
+          rule: 'border-[#E5E0D8]',
+          muted: 'text-[#6E6A63]',
+          accent: 'text-[#0D7A53]',
+          accentBg: 'bg-[#109E6C]',
+          inkBg: 'bg-[#141413]/80',
+          lineBg: 'bg-[#6E6A63]/45',
+          photoBg: 'bg-[#141413]/90',
+        };
 
   return (
     <div
@@ -372,18 +659,18 @@ export const PngExportSheet: React.FC = () => {
         {/* Header */}
         <div className="px-5 py-4 border-b border-nous-border bg-nous-panel flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold">
+            <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#34D399] font-bold">
               <ImageIcon size={12} className="shrink-0" />
-              <span>{hasAssets ? 'ARCHIVAL PNG DISTRIBUTION' : 'ARCHIVAL PNG SETUP'}</span>
+              <span>{hasAssets ? 'Post & Plate Studio' : 'Social & Plate Setup'}</span>
               <span className="text-nous-subtle">·</span>
               <span>
                 {hasAssets
                   ? isBatch
-                    ? `${request.assets.length} PLATES READY`
-                    : 'PNG VERIFIED'
+                    ? `${request.assets.length} Slides Ready`
+                    : 'PNG Ready'
                   : expectedCount > 1
-                  ? `${expectedCount} PLATES`
-                  : 'CONFIGURE LAYOUT'}
+                  ? `${expectedCount} Slides`
+                  : 'Configure Canvas'}
               </span>
             </div>
             <h3 className="font-serif italic text-xl sm:text-2xl text-nous-text leading-snug truncate mt-0.5">
@@ -420,12 +707,16 @@ export const PngExportSheet: React.FC = () => {
                 <div className="w-full flex flex-col items-center justify-center gap-3 bg-[#EAE5DC]/40 dark:bg-black/30 rounded-xl p-5 border border-nous-border/60">
                   <div
                     data-testid="png-layout-schematic"
-                    className={`${schematicAspectClass} max-w-full bg-white text-[#141413] border border-[#D8D3CA] rounded-sm shadow-sm p-3 flex flex-col justify-between transition-all duration-200`}
+                    className={`${schematicAspectClass} max-w-full ${schematicThemeStyle.card} border rounded-sm shadow-sm p-3 flex flex-col justify-between transition-all duration-200`}
                   >
-                    <div className="flex items-center justify-between border-b border-[#E5E0D8] pb-1 font-mono text-[7px] uppercase tracking-widest text-[#6E6A63]">
+                    <div
+                      className={`flex items-center justify-between border-b ${schematicThemeStyle.rule} pb-1 font-mono text-[7px] uppercase tracking-widest ${schematicThemeStyle.muted}`}
+                    >
                       <span>MIMI::YOU</span>
-                      <span className="text-[#0D7A53] font-semibold">
-                        {formatMode === '9:16'
+                      <span className={`${schematicThemeStyle.accent} font-semibold`}>
+                        {showSocialPresets
+                          ? selectedSocialAspect
+                          : formatMode === '9:16'
                           ? selectedOrientation === 'landscape'
                             ? '16:9'
                             : '9:16'
@@ -435,35 +726,46 @@ export const PngExportSheet: React.FC = () => {
                       </span>
                     </div>
 
-                    {selectedOrientation === 'landscape' ? (
+                    {selectedTheme === 'fullbleed' ? (
+                      <div className="flex-1 flex flex-col justify-end gap-1.5 py-2">
+                        <div className={`h-1.5 w-10 ${schematicThemeStyle.accentBg}`} />
+                        <div className={`h-2.5 w-4/5 ${schematicThemeStyle.inkBg}`} />
+                        <div className={`h-1 w-full ${schematicThemeStyle.lineBg}`} />
+                        <div className={`h-1 w-3/4 ${schematicThemeStyle.lineBg}`} />
+                      </div>
+                    ) : effectiveOrientation === 'landscape' ? (
                       <div className="flex-1 grid grid-cols-12 gap-2.5 py-2 items-stretch">
-                        <div className="col-span-7 rounded-[2px] bg-[#141413]/90" />
+                        <div className={`col-span-7 rounded-[2px] ${schematicThemeStyle.photoBg}`} />
                         <div className="col-span-5 flex flex-col justify-center gap-1.5">
-                          <div className="h-1.5 w-10 bg-[#109E6C]/70" />
-                          <div className="h-2.5 w-full bg-[#141413]/80" />
+                          <div className={`h-1.5 w-10 ${schematicThemeStyle.accentBg}/80`} />
+                          <div className={`h-2.5 w-full ${schematicThemeStyle.inkBg}`} />
                           <div className="border-l-2 border-[#109E6C] pl-1.5 space-y-1 mt-1">
-                            <div className="h-1 w-full bg-[#6E6A63]/45" />
-                            <div className="h-1 w-4/5 bg-[#6E6A63]/45" />
+                            <div className={`h-1 w-full ${schematicThemeStyle.lineBg}`} />
+                            <div className={`h-1 w-4/5 ${schematicThemeStyle.lineBg}`} />
                           </div>
                         </div>
                       </div>
                     ) : (
                       <div className="flex-1 flex flex-col gap-2 py-2">
-                        <div className="flex-1 rounded-[2px] bg-[#141413]/90 min-h-[54px]" />
+                        <div
+                          className={`flex-1 rounded-[2px] ${schematicThemeStyle.photoBg} min-h-[54px]`}
+                        />
                         <div className="space-y-1">
-                          <div className="h-1.5 w-10 bg-[#109E6C]/70" />
-                          <div className="h-2.5 w-4/5 bg-[#141413]/80" />
+                          <div className={`h-1.5 w-10 ${schematicThemeStyle.accentBg}/80`} />
+                          <div className={`h-2.5 w-4/5 ${schematicThemeStyle.inkBg}`} />
                           <div className="border-l-2 border-[#109E6C] pl-1.5 space-y-1 pt-0.5">
-                            <div className="h-1 w-full bg-[#6E6A63]/45" />
-                            <div className="h-1 w-5/6 bg-[#6E6A63]/45" />
+                            <div className={`h-1 w-full ${schematicThemeStyle.lineBg}`} />
+                            <div className={`h-1 w-5/6 ${schematicThemeStyle.lineBg}`} />
                           </div>
                         </div>
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between border-t border-[#E5E0D8] pt-1 font-mono text-[6.5px] uppercase tracking-wider text-[#6E6A63]">
-                      <span>{selectedOrientation}</span>
-                      <span className="text-[#0D7A53]">PNG</span>
+                    <div
+                      className={`flex items-center justify-between border-t ${schematicThemeStyle.rule} pt-1 font-mono text-[6.5px] uppercase tracking-wider ${schematicThemeStyle.muted}`}
+                    >
+                      <span>{showThemeControl ? selectedTheme : effectiveOrientation}</span>
+                      <span className={schematicThemeStyle.accent}>PNG</span>
                     </div>
                   </div>
 
@@ -479,10 +781,16 @@ export const PngExportSheet: React.FC = () => {
                     <span>
                       {resolvedSpec.width} × {resolvedSpec.height} px
                     </span>
+                    {showThemeControl && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="capitalize">{selectedTheme}</span>
+                      </>
+                    )}
                     {expectedCount > 1 && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span>{expectedCount} Plates</span>
+                        <span>{expectedCount} Slides</span>
                       </>
                     )}
                   </div>
@@ -504,7 +812,7 @@ export const PngExportSheet: React.FC = () => {
                 data-testid="png-export-generate-btn"
                 disabled={isGenerating}
                 onClick={() => void handleGenerateAssets()}
-                className="w-full py-3.5 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10.5px] font-bold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                className="w-full py-3.5 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10.5px] font-bold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
               >
                 {isGenerating ? (
                   <>
@@ -516,8 +824,8 @@ export const PngExportSheet: React.FC = () => {
                     <ImageIcon size={14} />
                     <span>
                       {expectedCount > 1
-                        ? `GENERATE ${expectedCount} ARCHIVAL PNGs`
-                        : 'GENERATE ARCHIVAL PNG'}
+                        ? `GENERATE ${expectedCount} ${resolvedSpec.formatTag} SLIDES`
+                        : `GENERATE ${resolvedSpec.formatTag} PNG`}
                     </span>
                   </>
                 )}
@@ -527,7 +835,12 @@ export const PngExportSheet: React.FC = () => {
             /* GENERATED PNG PREVIEW & DISTRIBUTION STAGE */
             activeAsset && (
               <>
-                {canConfigure && (showPaperSizeControl || showOrientationControl) && renderLayoutControls(true)}
+                {canConfigure &&
+                  (showPaperSizeControl ||
+                    showOrientationControl ||
+                    showSocialPresets ||
+                    showThemeControl) &&
+                  renderLayoutControls(true)}
 
                 {generationError && (
                   <div
@@ -539,16 +852,42 @@ export const PngExportSheet: React.FC = () => {
                   </div>
                 )}
 
-                {/* Preview Stage */}
+                {/* Preview Stage with Prev/Next Slide Stepping */}
                 <div className="rounded-2xl border border-nous-border bg-nous-panel/70 p-3 sm:p-4 flex flex-col items-center justify-center gap-3">
                   {activePreviewUrl && (
-                    <div className="w-full flex items-center justify-center bg-[#EAE5DC]/40 dark:bg-black/30 rounded-xl p-2 sm:p-3 overflow-hidden">
+                    <div className="relative w-full flex items-center justify-center bg-[#EAE5DC]/40 dark:bg-black/30 rounded-xl p-2 sm:p-3 overflow-hidden">
+                      {isBatch && (
+                        <button
+                          type="button"
+                          aria-label="Previous slide"
+                          onClick={() =>
+                            setActiveIndex(
+                              (prev) => (prev - 1 + request.assets.length) % request.assets.length
+                            )
+                          }
+                          className="absolute left-2.5 z-10 w-8 h-8 rounded-full bg-nous-surface/90 border border-nous-border text-nous-text hover:border-nous-text flex items-center justify-center shadow-sm cursor-pointer transition-colors"
+                        >
+                          <ChevronLeft size={16} />
+                        </button>
+                      )}
                       <img
                         data-testid="png-export-preview-img"
                         src={activePreviewUrl}
                         alt={activeAsset.label}
-                        className="max-h-[40vh] w-auto max-w-full object-contain rounded-lg shadow-md border border-nous-border"
+                        className="max-h-[42vh] w-auto max-w-full object-contain rounded-lg shadow-md border border-nous-border"
                       />
+                      {isBatch && (
+                        <button
+                          type="button"
+                          aria-label="Next slide"
+                          onClick={() =>
+                            setActiveIndex((prev) => (prev + 1) % request.assets.length)
+                          }
+                          className="absolute right-2.5 z-10 w-8 h-8 rounded-full bg-nous-surface/90 border border-nous-border text-nous-text hover:border-nous-text flex items-center justify-center shadow-sm cursor-pointer transition-colors"
+                        >
+                          <ChevronRight size={16} />
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -558,30 +897,34 @@ export const PngExportSheet: React.FC = () => {
                     className="w-full flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[10px] text-nous-subtle tabular-nums"
                   >
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <span className="px-2 py-0.5 rounded bg-[#109E6C]/15 text-[#0D7A53] font-bold uppercase tracking-wider">
+                      <span className="text-[#0D7A53] dark:text-[#34D399] font-bold uppercase tracking-wider">
                         PNG{activeAsset.formatTag ? ` · ${activeAsset.formatTag}` : ''}
                       </span>
+                      <span aria-hidden="true">·</span>
                       <span>
                         {activeAsset.width} × {activeAsset.height} px
                       </span>
-                      <span>·</span>
+                      <span aria-hidden="true">·</span>
                       <span>{formatByteSize(activeAsset.byteSize)}</span>
                     </div>
-                    <span className="truncate max-w-full text-[9.5px] opacity-80" title={activeAsset.filename}>
+                    <span
+                      className="truncate max-w-full text-[9.5px] opacity-80"
+                      title={activeAsset.filename}
+                    >
                       {activeAsset.filename}
                     </span>
                   </div>
                 </div>
 
-                {/* Multi-Plate Selector Strip */}
+                {/* Multi-Slide Carousel Strip */}
                 {isBatch && (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle tabular-nums">
                       <span className="flex items-center gap-1.5">
                         <Layers size={11} />
-                        SELECT PLATE ({safeIndex + 1} / {request.assets.length})
+                        SLIDE {safeIndex + 1} / {request.assets.length}
                       </span>
-                      <span>{activeAsset.label}</span>
+                      <span className="truncate max-w-[60%]">{activeAsset.label}</span>
                     </div>
                     <div className="flex items-center gap-2 overflow-x-auto pb-1">
                       {request.assets.map((asset, idx) => (
@@ -604,7 +947,7 @@ export const PngExportSheet: React.FC = () => {
                           />
                           <div className="text-left">
                             <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider">
-                              P{String(idx + 1).padStart(2, '0')}
+                              {String(idx + 1).padStart(2, '0')}
                             </div>
                             <div className="font-mono text-[8.5px] opacity-75">
                               {formatByteSize(asset.byteSize)}
@@ -613,6 +956,38 @@ export const PngExportSheet: React.FC = () => {
                         </button>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {/* Ready-to-Post Social Caption Box */}
+                {captionDraft && (
+                  <div className="rounded-2xl border border-nous-border bg-nous-panel/60 p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle flex items-center gap-1.5">
+                        <MessageSquareText size={11} className="text-[#0D7A53]" />
+                        <span>Post Caption</span>
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="png-export-copy-caption-btn"
+                        onClick={() => void handleCopyCaption()}
+                        className="px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface hover:border-[#109E6C] font-mono text-[9.5px] text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        {copiedCaption ? (
+                          <Check size={11} className="text-[#109E6C]" />
+                        ) : (
+                          <Copy size={11} />
+                        )}
+                        <span>{copiedCaption ? 'Copied' : 'Copy Caption'}</span>
+                      </button>
+                    </div>
+                    <textarea
+                      aria-label="Editable post caption"
+                      rows={3}
+                      value={captionDraft}
+                      onChange={(e) => setCaptionDraft(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-nous-surface border border-nous-border font-sans text-xs text-nous-text leading-relaxed focus:outline-none focus:border-[#109E6C] resize-none"
+                    />
                   </div>
                 )}
 
@@ -635,14 +1010,14 @@ export const PngExportSheet: React.FC = () => {
                       data-testid="png-export-share-btn"
                       disabled={isSharing}
                       onClick={() => handleShare(isBatch)}
-                      className="w-full py-3 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10.5px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+                      className="w-full py-3 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10.5px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
                       <Share2 size={14} />
                       <span>
                         {isSharing
                           ? 'OPENING SHARE SHEET...'
                           : isBatch
-                          ? `SHARE / SAVE ALL (${request.assets.length} PNGs)`
+                          ? `SHARE ALL (${request.assets.length} PNGs)`
                           : 'SHARE / SAVE TO PHOTOS'}
                       </span>
                     </button>
@@ -652,7 +1027,7 @@ export const PngExportSheet: React.FC = () => {
                     type="button"
                     data-testid="png-export-download-btn"
                     onClick={handleDownloadActive}
-                    className={`w-full py-3 px-4 rounded-full font-mono text-[10.5px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-opacity cursor-pointer ${
+                    className={`w-full py-3 px-4 rounded-full font-mono text-[10.5px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-opacity cursor-pointer whitespace-nowrap ${
                       caps.canShareFiles
                         ? 'border border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
                         : 'bg-nous-text text-nous-base hover:opacity-90'
@@ -660,7 +1035,9 @@ export const PngExportSheet: React.FC = () => {
                   >
                     <Download size={14} />
                     <span>
-                      {isBatch ? `DOWNLOAD P${String(safeIndex + 1).padStart(2, '0')} PNG` : 'DOWNLOAD PNG'}
+                      {isBatch
+                        ? `DOWNLOAD SLIDE ${String(safeIndex + 1).padStart(2, '0')}`
+                        : 'DOWNLOAD PNG'}
                     </span>
                   </button>
 
@@ -670,7 +1047,7 @@ export const PngExportSheet: React.FC = () => {
                       data-testid="png-export-download-all-btn"
                       disabled={isDownloadingAll}
                       onClick={handleDownloadAll}
-                      className="w-full py-2.5 px-4 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-opacity cursor-pointer disabled:opacity-50"
+                      className="w-full py-2.5 px-4 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
                       <Layers size={13} />
                       <span>
@@ -686,14 +1063,16 @@ export const PngExportSheet: React.FC = () => {
                       type="button"
                       data-testid="png-export-copy-btn"
                       onClick={handleCopyActive}
-                      className="w-full py-2.5 px-4 rounded-full border border-nous-border bg-nous-panel text-nous-text hover:border-nous-text font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      className="w-full py-2.5 px-4 rounded-full border border-nous-border bg-nous-panel text-nous-text hover:border-nous-text font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       {copiedId === activeAsset.id ? (
                         <Check size={13} className="text-[#109E6C]" />
                       ) : (
                         <Copy size={13} />
                       )}
-                      <span>{copiedId === activeAsset.id ? 'COPIED PNG' : 'COPY PNG TO CLIPBOARD'}</span>
+                      <span>
+                        {copiedId === activeAsset.id ? 'COPIED PNG' : 'COPY PNG TO CLIPBOARD'}
+                      </span>
                     </button>
                   )}
 
@@ -703,10 +1082,10 @@ export const PngExportSheet: React.FC = () => {
                       data-testid="png-export-share-single-btn"
                       disabled={isSharing}
                       onClick={() => handleShare(false)}
-                      className="w-full py-2.5 px-4 rounded-full border border-nous-border bg-nous-panel text-nous-text hover:border-nous-text font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+                      className="w-full py-2.5 px-4 rounded-full border border-nous-border bg-nous-panel text-nous-text hover:border-nous-text font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
                       <Share2 size={13} />
-                      <span>SHARE ONLY P{String(safeIndex + 1).padStart(2, '0')}</span>
+                      <span>SHARE ONLY SLIDE {String(safeIndex + 1).padStart(2, '0')}</span>
                     </button>
                   )}
                 </div>
@@ -716,7 +1095,9 @@ export const PngExportSheet: React.FC = () => {
                   <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-nous-panel border border-nous-border text-nous-subtle font-sans text-[11.5px] leading-relaxed">
                     <Smartphone size={14} className="shrink-0 mt-0.5 text-[#0D7A53]" />
                     <span>
-                      In installed PWA or mobile Safari, tap <strong>Share / Save to Photos</strong> to save directly to your camera roll, or press and hold the PNG plate above.
+                      In installed PWA or mobile Safari, tap <strong>Share / Save to Photos</strong>{' '}
+                      to save directly to your camera roll, or press and hold the preview image
+                      above.
                     </span>
                   </div>
                 )}

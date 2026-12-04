@@ -9,8 +9,13 @@ import {
   exportAllPlatesPngs,
   exportSinglePlatePng,
   exportZineAsPrintReadyPdf,
+  exportZineSocialCarouselPack,
   triggerA4PdfPrint,
 } from '../utils/exportUtils';
+import {
+  buildZineSocialShareSpec,
+  openSocialShareCard9x16,
+} from '../utils/socialShareCard9x16';
 import { sanitizeZineProvenanceAndCitations } from '../utils/zineResearchIntelligence';
 import { formatArchivalPageFooter, sanitizeEditorialCopy } from '../utils/zineReaderHelpers';
 import {
@@ -133,14 +138,11 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
 
           {/* Header */}
           <div className="space-y-2 border-b border-black/10 pb-5">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#141413] text-white font-sans text-[9px] font-semibold uppercase tracking-[0.2em]">
-                <FileText size={11} />
-                <span>ARCHIVAL PUBLICATION EXPORT</span>
-              </span>
-              <span className="font-mono text-[9px] uppercase tracking-widest text-[#0D7A53] font-semibold">
-                A4 · PLATES · 9:16
-              </span>
+            <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#0D7A53] font-semibold">
+              <FileText size={12} />
+              <span>Archival Publication Export</span>
+              <span className="text-zinc-400">·</span>
+              <span className="text-zinc-500">PDF · Plates · Social Carousel</span>
             </div>
 
             <h2 id="export-modal-title" className="font-serif italic text-3xl sm:text-4xl text-[#141413]">
@@ -148,7 +150,7 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
             </h2>
 
             <p className="text-xs font-sans text-zinc-600">
-              Export A4 editorial PDFs, individual plate sheets with images, 9:16 vertical cards, JSON manifests, or Markdown.
+              Export readable print or 4:5 social PDFs, individual plate sheets, swipeable social carousels with captions, JSON manifests, or Markdown.
             </p>
           </div>
 
@@ -163,20 +165,20 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
             <button
               type="button"
               onClick={() => setActiveTab('print')}
-              className={`px-3.5 py-2 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.16em] transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3.5 py-2 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.16em] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 activeTab === 'print'
                   ? 'bg-[#141413] text-white'
                   : 'bg-white border border-black/10 text-zinc-600 hover:text-black'
               }`}
             >
               <Printer size={12} />
-              <span>A4 PDF</span>
+              <span>PDF &amp; Print</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('plates')}
-              className={`px-3.5 py-2 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.16em] transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3.5 py-2 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.16em] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 activeTab === 'plates'
                   ? 'bg-[#141413] text-white'
                   : 'bg-white border border-black/10 text-zinc-600 hover:text-black'
@@ -189,14 +191,14 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
             <button
               type="button"
               onClick={() => setActiveTab('vertical')}
-              className={`px-3.5 py-2 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.16em] transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3.5 py-2 rounded-full font-sans text-[10px] font-semibold uppercase tracking-[0.16em] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 activeTab === 'vertical'
                   ? 'bg-[#141413] text-white'
                   : 'bg-white border border-black/10 text-zinc-600 hover:text-black'
               }`}
             >
               <Smartphone size={12} />
-              <span>9:16 Export</span>
+              <span>Social &amp; Carousel</span>
             </button>
 
             <button
@@ -240,28 +242,56 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
                 </div>
 
                 <ul className="text-xs font-sans text-zinc-700 space-y-1.5 list-disc list-inside">
-                  <li>Choose A4 or US Letter paper size and Portrait or Landscape orientation before generating</li>
-                  <li>Cormorant Garamond italic display hierarchy with ligatures normalized for crisp PDF printing</li>
+                  <li>Choose Print Monograph (A4 / US Letter) or 4:5 Social Reader PDF for LinkedIn &amp; mobile</li>
+                  <li>Pair Cormorant Garamond italic display titles with crisp upright Source Serif 4 body prose</li>
+                  <li>Pick Editorial Paper, Warm Parchment, or Gallery Dark themes with generous margins</li>
                   <li>Intact Plate spreads keeping artwork images paired with headlines and commentary</li>
-                  <li>Zero floating web controls (`1K/2K/4K` buttons stripped automatically)</li>
                 </ul>
 
                 <div className="space-y-2.5 pt-1">
-                  <button
-                    type="button"
-                    data-testid="zine-modal-export-pdf-btn"
-                    disabled={isExporting}
-                    onClick={() => void handleExportPrintPdf()}
-                    className="w-full py-3.5 rounded-2xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer disabled:opacity-50"
-                  >
-                    <FileText size={14} />
-                    <span>{isExporting ? 'OPENING PDF EXPORT...' : 'EXPORT PRINT-READY PDF (A4 / LETTER)'}</span>
-                  </button>
+                  <div className="grid sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      data-testid="zine-modal-export-pdf-btn"
+                      disabled={isExporting}
+                      onClick={() => void handleExportPrintPdf()}
+                      className="w-full py-3.5 rounded-2xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <FileText size={14} />
+                      <span>{isExporting ? 'OPENING PDF...' : 'PRINT MONOGRAPH PDF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="zine-modal-export-social-pdf-btn"
+                      disabled={isExporting}
+                      onClick={async () => {
+                        setIsExporting(true);
+                        try {
+                          const outcome = await exportZineAsPrintReadyPdf({
+                            manifest,
+                            zine: safeZine,
+                            layoutPreset: 'social-book',
+                          });
+                          notify(
+                            outcome.ok
+                              ? outcome.message
+                              : outcome.message || 'Unable to open 4:5 Social Reader PDF.'
+                          );
+                        } finally {
+                          setIsExporting(false);
+                        }
+                      }}
+                      className="w-full py-3.5 rounded-2xl border border-[#109E6C] bg-[#E6F7F0] hover:bg-[#D5F2E6] text-[#0D7A53] font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <FileText size={14} />
+                      <span>4:5 SOCIAL READER PDF</span>
+                    </button>
+                  </div>
                   <div className="grid sm:grid-cols-2 gap-2.5">
                     <button
                       type="button"
                       onClick={handlePrint}
-                      className="w-full py-3 rounded-2xl bg-[#141413] hover:bg-black text-white font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-all cursor-pointer"
+                      className="w-full py-3 rounded-2xl bg-[#141413] hover:bg-black text-white font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap"
                     >
                       <Printer size={14} />
                       <span>OPEN PRINT DIALOG</span>
@@ -272,7 +302,7 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
                         downloadA4MonographHtml(manifest, safeZine);
                         notify('Downloaded A4 Monograph print HTML.');
                       }}
-                      className="w-full py-3 rounded-2xl border border-black/15 bg-[#FAF8F5] hover:border-black text-[#141413] font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-all cursor-pointer"
+                      className="w-full py-3 rounded-2xl border border-black/15 bg-[#FAF8F5] hover:border-black text-[#141413] font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap"
                     >
                       <Download size={14} />
                       <span>DOWNLOAD A4 (.HTML)</span>
@@ -399,10 +429,10 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
 
           {activeTab === 'vertical' && (
             <div className="space-y-4">
-              <div className="p-5 rounded-2xl bg-white border border-black/10 space-y-3">
+              <div className="p-5 rounded-2xl bg-white border border-black/10 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-zinc-500">
-                    9:16 VERTICAL EDITORIAL STORY (1080×1920 PNG)
+                    SOCIAL CAROUSEL &amp; STORY STUDIO (4:5 · 9:16 · 1:1 · 16:9)
                   </span>
                   <div className="flex gap-1 flex-wrap">
                     {manifest.plates.map((p, idx) => (
@@ -422,7 +452,40 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
                   </div>
                 </div>
 
+                {/* Primary Carousel & Cover Post Actions */}
                 <div className="grid sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    data-testid="zine-modal-export-carousel-pack-btn"
+                    onClick={() => {
+                      void exportZineSocialCarouselPack({
+                        zine: safeZine,
+                        manifest,
+                        socialAspect: '4:5',
+                        theme: 'alabaster',
+                      });
+                      notify('Opened Social Carousel Pack Studio (4:5 / 9:16 · 4 Themes).');
+                    }}
+                    className="sm:col-span-2 py-3 px-3 rounded-2xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Layers size={13} />
+                    <span>EXPORT FULL SOCIAL CAROUSEL PACK (COVER + PLATES + PROVOCATION)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openSocialShareCard9x16(buildZineSocialShareSpec(safeZine, manifest), {
+                        initialAspect: '4:5',
+                      });
+                      notify('Opened Cover Post Card Studio.');
+                    }}
+                    className="py-3 px-3 rounded-2xl bg-[#141413] hover:bg-black text-white font-sans text-[10px] font-semibold uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <ImageIcon size={13} />
+                    <span>COVER POST CARD (4:5 / 9:16)</span>
+                  </button>
+
                   <button
                     type="button"
                     data-testid="zine-modal-export-9x16-png-btn"
@@ -438,17 +501,17 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
                         });
                         notify(
                           ok
-                            ? `Exported Plate ${String(selectedPlateIdx + 1).padStart(2, '0')} 9:16 PNG (1080×1920).`
-                            : 'Unable to render 9:16 PNG right now.'
+                            ? `Opened Social Card Studio for Plate ${String(selectedPlateIdx + 1).padStart(2, '0')}.`
+                            : 'Unable to render social PNG right now.'
                         );
                       } finally {
                         setIsExporting(false);
                       }
                     }}
-                    className="py-3 px-3 rounded-2xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="py-3 px-3 rounded-2xl border border-[#109E6C]/40 bg-[#E6F7F0] hover:bg-[#D5F2E6] text-[#0D7A53] font-sans text-[10px] font-semibold uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     <Smartphone size={13} />
-                    <span>{isExporting ? 'RENDERING...' : `PLATE ${String(selectedPlateIdx + 1).padStart(2, '0')} 9:16 PNG`}</span>
+                    <span>{isExporting ? 'RENDERING...' : `PLATE ${String(selectedPlateIdx + 1).padStart(2, '0')} SOCIAL PNG`}</span>
                   </button>
 
                   <button
@@ -467,17 +530,17 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
                         });
                         notify(
                           ok
-                            ? `Opened 9:16 PNG Distribution Sheet for Plate ${String(selectedPlateIdx + 1).padStart(2, '0')}.`
-                            : 'Unable to open 9:16 Distribution Sheet.'
+                            ? `Opened Social PNG Studio for Plate ${String(selectedPlateIdx + 1).padStart(2, '0')}.`
+                            : 'Unable to open Social PNG Studio.'
                         );
                       } finally {
                         setIsExporting(false);
                       }
                     }}
-                    className="py-3 px-3 rounded-2xl border border-[#109E6C]/40 bg-[#E6F7F0] hover:bg-[#D5F2E6] text-[#0D7A53] font-sans text-[10px] font-semibold uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="py-3 px-3 rounded-2xl border border-black/15 bg-[#FAF8F5] hover:border-black text-[#141413] font-sans text-[10px] font-semibold uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     <Share2 size={13} />
-                    <span>SHARE / SAVE 9:16</span>
+                    <span>SHARE / SAVE CARD</span>
                   </button>
 
                   <button
@@ -494,17 +557,17 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
                         });
                         notify(
                           count > 0
-                            ? `Compiled ${count} 9:16 Story PNGs in Distribution Sheet.`
-                            : 'No 9:16 PNGs could be rendered.'
+                            ? `Opened Social Pack Studio for ${count} plates.`
+                            : 'No Social PNGs could be rendered.'
                         );
                       } finally {
                         setIsExporting(false);
                       }
                     }}
-                    className="py-3 px-3 rounded-2xl bg-[#141413] hover:bg-black text-white font-sans text-[10px] font-semibold uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="py-3 px-3 rounded-2xl border border-black/15 bg-[#FAF8F5] hover:border-black text-[#141413] font-sans text-[10px] font-semibold uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     <Download size={13} />
-                    <span>ALL {manifest.plates.length} 9:16 PNGs</span>
+                    <span>ALL {manifest.plates.length} SOCIAL PLATES</span>
                   </button>
 
                   <button
@@ -513,10 +576,10 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
                       downloadVertical9x16DeckHtml(manifest, safeZine);
                       notify('Downloaded 9:16 Story Deck HTML.');
                     }}
-                    className="py-3 px-3 rounded-2xl border border-black/15 bg-[#FAF8F5] hover:border-black text-[#141413] font-sans text-[10px] font-semibold uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="sm:col-span-2 py-2.5 px-3 rounded-2xl border border-black/10 bg-[#FAF8F5] hover:border-black text-zinc-700 font-sans text-[10px] font-semibold uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <FileText size={13} />
-                    <span>9:16 DECK HTML</span>
+                    <span>DOWNLOAD 9:16 STORY DECK (.HTML)</span>
                   </button>
                 </div>
               </div>

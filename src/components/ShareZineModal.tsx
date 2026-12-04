@@ -1,10 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BookOpen,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   Copy,
+  Download,
   ExternalLink,
   Globe,
+  Hash,
+  Image as ImageIcon,
+  Layers,
   Link2,
   Loader2,
   Lock,
@@ -12,6 +19,7 @@ import {
   Share2,
   Shield,
   SlidersHorizontal,
+  Sparkles,
   UserPlus,
   Users,
   X,
@@ -36,6 +44,22 @@ import {
   subscribeToMyFriendships,
 } from '../services/socialGraphService';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
+import {
+  copyPngAssetToClipboard,
+  createPngExportAsset,
+  ExportSocialAspect,
+  ExportVisualTheme,
+  resolveExportDimensions,
+  sanitizePngFilename,
+  triggerPngBlobDownload,
+} from '../utils/pngExportEngine';
+import {
+  buildSocialPostCaption,
+  buildZineSocialCarouselSpecs,
+  openSocialCarouselPack,
+  renderSocialShareCardToPngBlob,
+} from '../utils/socialShareCard9x16';
+import { exportZineAsPrintReadyPdf } from '../utils/exportUtils';
 
 export interface ShareableZineUrlBundle {
   url: string;
@@ -87,7 +111,7 @@ export interface ShareZineModalProps {
   isOpen: boolean;
   onClose: () => void;
   zineMetadata: ZineMetadata;
-  initialTab?: 'public' | 'friends';
+  initialTab?: 'social' | 'public' | 'friends';
   onPublished?: (updated: ZineMetadata) => void;
   onOpenEmbed?: () => void;
   onOpenPermissions?: () => void;
@@ -95,11 +119,55 @@ export interface ShareZineModalProps {
 
 const SWAN_MARK_FALLBACK = createEditorialSvgDataUri('Mimi::you', 'Curator', '#141413');
 
+const SOCIAL_ASPECTS: Array<{ id: ExportSocialAspect; label: string; sub: string }> = [
+  { id: '4:5', label: '4:5 Feed', sub: 'IG / Carousel' },
+  { id: '9:16', label: '9:16 Story', sub: 'Reels / TikTok' },
+  { id: '1:1', label: '1:1 Square', sub: 'Grid / Post' },
+  { id: '16:9', label: '16:9 Wide', sub: 'X / LinkedIn' },
+];
+
+const SOCIAL_THEMES: Array<{
+  id: ExportVisualTheme;
+  label: string;
+  swatchBg: string;
+  swatchBorder: string;
+  dotColor: string;
+}> = [
+  {
+    id: 'alabaster',
+    label: 'Alabaster',
+    swatchBg: '#FFFFFF',
+    swatchBorder: '#D8D3CA',
+    dotColor: '#0D7A53',
+  },
+  {
+    id: 'obsidian',
+    label: 'Obsidian',
+    swatchBg: '#141413',
+    swatchBorder: '#302F2B',
+    dotColor: '#27B882',
+  },
+  {
+    id: 'fullbleed',
+    label: 'Full-Bleed',
+    swatchBg: 'linear-gradient(155deg, #2D3330 0%, #10100F 100%)',
+    swatchBorder: '#404542',
+    dotColor: '#4BE0A8',
+  },
+  {
+    id: 'parchment',
+    label: 'Parchment',
+    swatchBg: '#F6EFE2',
+    swatchBorder: '#D7CCB9',
+    dotColor: '#0F7A52',
+  },
+];
+
 export const ShareZineModal: React.FC<ShareZineModalProps> = ({
   isOpen,
   onClose,
   zineMetadata,
-  initialTab = 'public',
+  initialTab = 'social',
   onPublished,
   onOpenEmbed,
   onOpenPermissions,
@@ -108,7 +176,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
   const uid = user?.uid || profile?.uid || 'ghost_user';
   const isCloudSignedIn = isCloudSocialReady(uid);
 
-  const [activeTab, setActiveTab] = useState<'public' | 'friends'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'social' | 'public' | 'friends'>(initialTab);
   const [linkVisibility, setLinkVisibility] = useState<'public' | 'unlisted'>(() => {
     const existingPub = getZinePublication(zineMetadata.id);
     if (existingPub?.visibility === 'unlisted') return 'unlisted';
@@ -120,6 +188,18 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
   const [copiedHandshake, setCopiedHandshake] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
+  // Social Post Studio state
+  const [socialAspect, setSocialAspect] = useState<ExportSocialAspect>('4:5');
+  const [socialTheme, setSocialTheme] = useState<ExportVisualTheme>('alabaster');
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [includeHashtags, setIncludeHashtags] = useState(true);
+  const [captionDraft, setCaptionDraft] = useState('');
+  const [captionManuallyEdited, setCaptionManuallyEdited] = useState(false);
+  const [copiedCaption, setCopiedCaption] = useState(false);
+  const [isRenderingSlide, setIsRenderingSlide] = useState(false);
+  const [isCopyingSlide, setIsCopyingSlide] = useState(false);
+  const [socialStatus, setSocialStatus] = useState<string | null>(null);
+
   // Friend-gated dispatch state
   const [friends, setFriends] = useState<FriendUser[]>([]);
   const [selectedFriendUids, setSelectedFriendUids] = useState<string[]>([]);
@@ -130,17 +210,56 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
     text: string;
   } | null>(null);
 
+  const urlBundle = useMemo(
+    () =>
+      buildShareableZineUrl(zineMetadata, {
+        visibility: linkVisibility,
+      }),
+    [zineMetadata, linkVisibility]
+  );
+
+  const carouselSlides = useMemo(
+    () => buildZineSocialCarouselSpecs(zineMetadata),
+    [zineMetadata]
+  );
+
+  const safeSlideIndex = Math.min(slideIndex, Math.max(0, carouselSlides.length - 1));
+  const activeSlide = carouselSlides[safeSlideIndex] || carouselSlides[0];
+
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
       setCopiedLink(false);
       setCopiedHandshake(false);
       setStatusNotice(null);
+      setSocialStatus(null);
       setFriendFeedback(null);
       setSelectedFriendUids([]);
       setFriendNote('');
+      setSlideIndex(0);
+      setCaptionManuallyEdited(false);
+      setCopiedCaption(false);
     }
   }, [isOpen, initialTab, zineMetadata.id]);
+
+  // Keep caption draft fresh unless curator edited it manually
+  useEffect(() => {
+    if (!isOpen || !activeSlide || captionManuallyEdited) return;
+    const baseSpec = carouselSlides[0] || activeSlide;
+    setCaptionDraft(
+      buildSocialPostCaption(
+        {
+          ...baseSpec,
+          canonicalUrl: urlBundle.url.replace(/^https?:\/\//i, ''),
+        },
+        {
+          includeUrl: true,
+          includeTags: includeHashtags,
+          slideCount: carouselSlides.length,
+        }
+      )
+    );
+  }, [isOpen, carouselSlides, activeSlide, urlBundle.url, includeHashtags, captionManuallyEdited]);
 
   // Close on Escape
   useEffect(() => {
@@ -163,14 +282,6 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
     });
     return () => unsub();
   }, [isOpen, isCloudSignedIn, uid]);
-
-  const urlBundle = useMemo(
-    () =>
-      buildShareableZineUrl(zineMetadata, {
-        visibility: linkVisibility,
-      }),
-    [zineMetadata, linkVisibility]
-  );
 
   // IdentityShareModal curator identity details
   const cleanHandle = (profile?.handle || 'subject_01').replace(/^@+/, '');
@@ -310,6 +421,91 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
     }
   };
 
+  const handleCopyCaption = async () => {
+    if (!captionDraft.trim()) return;
+    const ok = await copyTextToClipboard(captionDraft.trim());
+    if (ok) {
+      setCopiedCaption(true);
+      setSocialStatus('Caption copied — ready to paste into your post.');
+      window.setTimeout(() => setCopiedCaption(false), 2200);
+    }
+  };
+
+  const handleDownloadActiveSlidePng = async () => {
+    if (!activeSlide || isRenderingSlide) return;
+    setIsRenderingSlide(true);
+    setSocialStatus(null);
+    try {
+      const rendered = await renderSocialShareCardToPngBlob(activeSlide, {
+        aspect: socialAspect,
+        theme: socialTheme,
+      });
+      if (!rendered?.blob) {
+        setSocialStatus('Unable to render social card PNG in this browser.');
+        return;
+      }
+      const slideTag = String(safeSlideIndex + 1).padStart(2, '0');
+      const filename = sanitizePngFilename(
+        `mimi_${urlBundle.slug}_${socialAspect.replace(':', 'x')}_slide_${slideTag}`
+      );
+      triggerPngBlobDownload(rendered.blob, filename);
+      setSocialStatus(
+        `Saved Slide ${slideTag} (${rendered.width} × ${rendered.height} px · ${socialAspect}).`
+      );
+    } finally {
+      setIsRenderingSlide(false);
+    }
+  };
+
+  const handleCopyActiveSlideImage = async () => {
+    if (!activeSlide || isCopyingSlide) return;
+    setIsCopyingSlide(true);
+    setSocialStatus(null);
+    try {
+      const rendered = await renderSocialShareCardToPngBlob(activeSlide, {
+        aspect: socialAspect,
+        theme: socialTheme,
+      });
+      if (!rendered?.blob) {
+        setSocialStatus('Unable to render PNG for clipboard.');
+        return;
+      }
+      const asset = await createPngExportAsset({
+        blob: rendered.blob,
+        filename: sanitizePngFilename(`mimi_${urlBundle.slug}_${socialAspect.replace(':', 'x')}`),
+        width: rendered.width,
+        height: rendered.height,
+        label: activeSlide.title,
+        formatTag: rendered.formatTag,
+      });
+      const copied = await copyPngAssetToClipboard(asset);
+      setSocialStatus(
+        copied.ok
+          ? 'Card PNG copied to clipboard — paste directly into any post or message.'
+          : copied.reason || 'Clipboard image copy unavailable — use Download PNG instead.'
+      );
+    } finally {
+      setIsCopyingSlide(false);
+    }
+  };
+
+  const handleOpenCarouselStudio = async () => {
+    onClose();
+    await openSocialCarouselPack(zineMetadata, undefined, {
+      initialAspect: socialAspect,
+      initialTheme: socialTheme,
+    });
+  };
+
+  const handleOpenPdfStudio = async (preset: 'social-book' | 'monograph') => {
+    onClose();
+    await exportZineAsPrintReadyPdf({
+      zine: zineMetadata,
+      layoutPreset: preset,
+      pdfTheme: socialTheme === 'obsidian' ? 'obsidian' : socialTheme === 'parchment' ? 'parchment' : 'alabaster',
+    });
+  };
+
   const zineSummary =
     zineMetadata.content?.oracular_mirror ||
     zineMetadata.content?.culturalContext ||
@@ -424,24 +620,61 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
     zineMetadata.content?.pages?.find((p) => p.originalMediaUrl)?.originalMediaUrl ||
     '';
 
+  const previewAspectClass =
+    socialAspect === '4:5'
+      ? 'aspect-[4/5] max-w-[260px]'
+      : socialAspect === '9:16'
+      ? 'aspect-[9/16] max-w-[200px]'
+      : socialAspect === '1:1'
+      ? 'aspect-square max-w-[260px]'
+      : 'aspect-[16/9] max-w-[320px]';
+
+  const previewThemeClasses =
+    socialTheme === 'obsidian'
+      ? {
+          frame: 'bg-[#0C0C0B] p-2.5',
+          card: 'bg-[#151513] border-[#2B2A27] text-[#F7F4EE]',
+          rule: 'border-[#2B2A27]',
+          muted: 'text-[#9A958C]',
+          accent: 'text-[#27B882]',
+          body: 'text-[#D8D3CA]',
+        }
+      : socialTheme === 'parchment'
+      ? {
+          frame: 'bg-[#EAE2D4] p-2.5',
+          card: 'bg-[#FAF6EE] border-[#DDD4C3] text-[#1C1915]',
+          rule: 'border-[#DDD4C3]',
+          muted: 'text-[#786F63]',
+          accent: 'text-[#0F7A52]',
+          body: 'text-[#3A342D]',
+        }
+      : {
+          frame: 'bg-[#F2EFE9] p-2.5',
+          card: 'bg-white border-[#E5E0D8] text-[#141413]',
+          rule: 'border-[#E5E0D8]',
+          muted: 'text-[#6E6A63]',
+          accent: 'text-[#0D7A53]',
+          body: 'text-[#2C2A27]',
+        };
+
   return (
     <div
       data-testid="share-zine-modal"
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-zine-modal-title"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl rounded-3xl bg-[#FAF8F5] dark:bg-zinc-950 border border-nous-border shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="w-full max-w-3xl rounded-3xl bg-[#FAF8F5] dark:bg-zinc-950 border border-nous-border shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <header className="px-6 py-4 border-b border-nous-border flex items-start justify-between gap-4 bg-nous-surface/70">
+        <header className="px-5 sm:px-6 py-4 border-b border-nous-border flex items-start justify-between gap-4 bg-nous-surface/75">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400">
               <Share2 size={12} aria-hidden="true" />
-              <span>Share Edition</span>
+              <span>Share &amp; Post Studio</span>
               <span aria-hidden="true">·</span>
               <span className="truncate">{archetypeLabel}</span>
             </div>
@@ -452,59 +685,63 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
               {zineMetadata.title}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Share Zine modal"
-            className="p-2 rounded-full text-nous-subtle hover:text-nous-text hover:bg-nous-panel transition-colors cursor-pointer shrink-0"
-          >
-            <X size={16} />
-          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleCopyPublicLink}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-nous-border bg-nous-base hover:border-[#109E6C] font-mono text-[10px] text-nous-text transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {copiedLink ? <Check size={12} className="text-[#109E6C]" /> : <Link2 size={12} />}
+              <span>{copiedLink ? 'Link Copied' : 'Copy Link'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Share Zine modal"
+              className="p-2 rounded-full text-nous-subtle hover:text-nous-text hover:bg-nous-panel transition-colors cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </header>
 
-        {/* Edition Strip + Mode Tabs */}
-        <div className="px-6 pt-4 pb-3 border-b border-nous-border/70 space-y-3 bg-nous-base/40">
-          <div className="flex items-center gap-3">
-            {coverImage ? (
-              <img
-                src={coverImage}
-                alt=""
-                className="w-11 h-14 rounded-lg object-cover border border-nous-border shrink-0"
-              />
-            ) : (
-              <div className="w-11 h-14 rounded-lg bg-nous-panel border border-nous-border flex items-center justify-center text-nous-subtle shrink-0">
-                <Link2 size={16} />
-              </div>
-            )}
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <p className="font-sans text-xs font-medium text-nous-text truncate">
-                {zineMetadata.content?.oracular_mirror || zineMetadata.title}
-              </p>
-              <p className="font-mono text-[10px] text-nous-subtle tabular-nums truncate">
-                ID: {zineMetadata.id} · @{cleanHandle}
-              </p>
-            </div>
-          </div>
-
+        {/* Mode Tabs */}
+        <div className="px-5 sm:px-6 py-3 border-b border-nous-border/70 bg-nous-base/40">
           <div
             role="tablist"
             aria-label="Sharing mode"
-            className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-nous-panel border border-nous-border"
+            className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-nous-panel border border-nous-border"
           >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'social'}
+              data-testid="share-zine-tab-social"
+              onClick={() => setActiveTab('social')}
+              className={`px-3 py-2 rounded-lg font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'social'
+                  ? 'bg-nous-text text-nous-base font-semibold'
+                  : 'text-nous-subtle hover:text-nous-text'
+              }`}
+            >
+              <Sparkles size={12} aria-hidden="true" />
+              <span>Social &amp; Post</span>
+            </button>
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'public'}
               data-testid="share-zine-tab-public"
               onClick={() => setActiveTab('public')}
-              className={`px-3 py-2 rounded-lg font-mono text-[10.5px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              className={`px-3 py-2 rounded-lg font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'public'
                   ? 'bg-nous-text text-nous-base font-semibold'
                   : 'text-nous-subtle hover:text-nous-text'
               }`}
             >
               <Globe size={12} aria-hidden="true" />
-              <span>Public Link</span>
+              <span>Share Link</span>
             </button>
             <button
               type="button"
@@ -512,22 +749,444 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
               aria-selected={activeTab === 'friends'}
               data-testid="share-zine-tab-friends"
               onClick={() => setActiveTab('friends')}
-              className={`px-3 py-2 rounded-lg font-mono text-[10.5px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              className={`px-3 py-2 rounded-lg font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'friends'
                   ? 'bg-nous-text text-nous-base font-semibold'
                   : 'text-nous-subtle hover:text-nous-text'
               }`}
             >
               <Users size={12} aria-hidden="true" />
-              <span>Friend-Gated &amp; Identity</span>
+              <span>Friends &amp; ID</span>
             </button>
           </div>
         </div>
 
         {/* Body */}
-        <div className="p-6 overflow-y-auto space-y-5">
-          {activeTab === 'public' ? (
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-5">
+          {activeTab === 'social' ? (
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Live Interactive Social Card Preview */}
+              <div className="md:col-span-5 flex flex-col items-center gap-3">
+                <div className="w-full rounded-2xl border border-nous-border bg-nous-panel/70 p-4 flex flex-col items-center justify-center gap-3">
+                  <div className="relative w-full flex items-center justify-center">
+                    {carouselSlides.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label="Previous preview slide"
+                        onClick={() =>
+                          setSlideIndex(
+                            (prev) => (prev - 1 + carouselSlides.length) % carouselSlides.length
+                          )
+                        }
+                        className="absolute left-0 z-10 w-7 h-7 rounded-full bg-nous-surface/90 border border-nous-border text-nous-text hover:border-nous-text flex items-center justify-center shadow-xs cursor-pointer"
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                    )}
+
+                    {/* Live HTML Preview Card matching Aspect + Theme */}
+                    {activeSlide &&
+                      (socialTheme === 'fullbleed' ? (
+                        <div
+                          data-testid="share-social-live-preview"
+                          className={`w-full ${previewAspectClass} relative rounded-lg overflow-hidden border border-black/25 bg-[#121211] text-white shadow-md flex flex-col justify-between p-3.5 transition-all duration-200`}
+                        >
+                          {activeSlide.imageUrl && (
+                            <img
+                              src={activeSlide.imageUrl}
+                              alt=""
+                              className="absolute inset-0 w-full h-full object-cover"
+                            />
+                          )}
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 bg-gradient-to-b from-black/65 via-black/20 to-black/92"
+                          />
+
+                          <div className="relative z-10 flex items-center justify-between font-mono text-[7px] uppercase tracking-[0.18em] text-white/85">
+                            <span className="truncate max-w-[70%]">
+                              {activeSlide.eyebrow || 'MIMI::YOU'}
+                            </span>
+                            <span className="text-[#4BE0A8] font-semibold">
+                              {String(safeSlideIndex + 1).padStart(2, '0')}/
+                              {String(carouselSlides.length).padStart(2, '0')}
+                            </span>
+                          </div>
+
+                          <div className="relative z-10 space-y-1.5 mt-auto">
+                            {activeSlide.subtitle && (
+                              <span className="block font-mono text-[6.5px] uppercase tracking-[0.2em] text-[#4BE0A8] truncate">
+                                {activeSlide.subtitle}
+                              </span>
+                            )}
+                            <h3 className="font-serif italic text-base leading-tight text-white line-clamp-3">
+                              {activeSlide.title}
+                            </h3>
+                            {activeSlide.excerpt && (
+                              <p className="font-serif text-[10px] leading-snug text-white/85 line-clamp-3">
+                                {activeSlide.excerpt}
+                              </p>
+                            )}
+                            <div className="pt-1.5 border-t border-white/20 flex items-center justify-between font-mono text-[6.5px] text-white/75">
+                              <span>@{cleanHandle}</span>
+                              <span>mimi.you</span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          data-testid="share-social-live-preview"
+                          className={`w-full ${previewAspectClass} rounded-lg shadow-md ${previewThemeClasses.frame} transition-all duration-200`}
+                        >
+                          <div
+                            className={`w-full h-full rounded-[4px] border ${previewThemeClasses.card} p-3 flex flex-col justify-between overflow-hidden`}
+                          >
+                            <div
+                              className={`flex items-center justify-between border-b ${previewThemeClasses.rule} pb-1.5 font-mono text-[6.5px] uppercase tracking-[0.16em] ${previewThemeClasses.muted}`}
+                            >
+                              <span className="truncate max-w-[72%]">
+                                {activeSlide.eyebrow || 'MIMI::YOU'}
+                              </span>
+                              <span className={`${previewThemeClasses.accent} font-semibold`}>
+                                {String(safeSlideIndex + 1).padStart(2, '0')}/
+                                {String(carouselSlides.length).padStart(2, '0')}
+                              </span>
+                            </div>
+
+                            {socialAspect === '16:9' ? (
+                              <div className="flex-1 grid grid-cols-12 gap-2.5 py-2 items-center min-h-0">
+                                {activeSlide.imageUrl ? (
+                                  <img
+                                    src={activeSlide.imageUrl}
+                                    alt=""
+                                    className="col-span-5 w-full h-full object-cover rounded-[2px]"
+                                  />
+                                ) : (
+                                  <div className="col-span-5 w-full h-full rounded-[2px] bg-[#141413]/90" />
+                                )}
+                                <div className="col-span-7 space-y-1 min-w-0">
+                                  {activeSlide.subtitle && (
+                                    <span
+                                      className={`block font-mono text-[6px] uppercase tracking-widest ${previewThemeClasses.accent} truncate`}
+                                    >
+                                      {activeSlide.subtitle}
+                                    </span>
+                                  )}
+                                  <h3 className="font-serif italic text-sm leading-tight line-clamp-2">
+                                    {activeSlide.title}
+                                  </h3>
+                                  {activeSlide.excerpt && (
+                                    <p
+                                      className={`font-serif text-[8.5px] leading-snug ${previewThemeClasses.body} line-clamp-3`}
+                                    >
+                                      {activeSlide.excerpt}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex-1 flex flex-col gap-2 py-2 min-h-0">
+                                {activeSlide.imageUrl && (
+                                  <div className="flex-1 min-h-0 overflow-hidden rounded-[2px]">
+                                    <img
+                                      src={activeSlide.imageUrl}
+                                      alt=""
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </div>
+                                )}
+                                <div className="space-y-1 shrink-0">
+                                  {activeSlide.subtitle && (
+                                    <span
+                                      className={`block font-mono text-[6px] uppercase tracking-[0.18em] ${previewThemeClasses.accent} truncate`}
+                                    >
+                                      {activeSlide.subtitle}
+                                    </span>
+                                  )}
+                                  <h3 className="font-serif italic text-sm leading-tight line-clamp-2">
+                                    {activeSlide.title}
+                                  </h3>
+                                  {activeSlide.excerpt && (
+                                    <p
+                                      className={`font-serif text-[9px] leading-snug ${previewThemeClasses.body} line-clamp-3 border-l-2 border-[#109E6C] pl-2`}
+                                    >
+                                      {activeSlide.excerpt}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            <div
+                              className={`flex items-center justify-between border-t ${previewThemeClasses.rule} pt-1.5 font-mono text-[6px] uppercase tracking-wider ${previewThemeClasses.muted}`}
+                            >
+                              <span>@{cleanHandle}</span>
+                              <span className={previewThemeClasses.accent}>{socialAspect}</span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                    {carouselSlides.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label="Next preview slide"
+                        onClick={() =>
+                          setSlideIndex((prev) => (prev + 1) % carouselSlides.length)
+                        }
+                        className="absolute right-0 z-10 w-7 h-7 rounded-full bg-nous-surface/90 border border-nous-border text-nous-text hover:border-nous-text flex items-center justify-center shadow-xs cursor-pointer"
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Carousel Slide Dots */}
+                  {carouselSlides.length > 1 && (
+                    <div className="flex items-center justify-center gap-1.5 pt-0.5">
+                      {carouselSlides.map((_, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          aria-label={`Preview slide ${idx + 1}`}
+                          onClick={() => setSlideIndex(idx)}
+                          className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                            idx === safeSlideIndex
+                              ? 'w-5 bg-[#109E6C]'
+                              : 'w-1.5 bg-nous-border hover:bg-nous-subtle'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="font-mono text-[9.5px] text-nous-subtle tabular-nums text-center">
+                    Slide {safeSlideIndex + 1} of {carouselSlides.length} ·{' '}
+                    {resolveExportDimensions({ format: socialAspect }).width} ×{' '}
+                    {resolveExportDimensions({ format: socialAspect }).height} px
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column: Aspect, Theme, Editable Caption & Export Actions */}
+              <div className="md:col-span-7 space-y-4">
+                {/* Social Ratio Picker */}
+                <div className="space-y-1.5">
+                  <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
+                    Post Aspect Ratio
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {SOCIAL_ASPECTS.map((opt) => {
+                      const active = socialAspect === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`share-social-aspect-${opt.id}`}
+                          aria-pressed={active}
+                          onClick={() => setSocialAspect(opt.id)}
+                          className={`px-2.5 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[#109E6C] bg-[#109E6C]/12 text-nous-text'
+                              : 'border-nous-border bg-nous-surface text-nous-subtle hover:border-nous-text/50'
+                          }`}
+                        >
+                          <span className="block font-mono text-[10px] font-semibold">
+                            {opt.label}
+                          </span>
+                          <span className="block font-sans text-[10px] opacity-75">{opt.sub}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Editorial Theme Swatches */}
+                <div className="space-y-1.5">
+                  <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
+                    Card Surface
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {SOCIAL_THEMES.map((t) => {
+                      const active = socialTheme === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          data-testid={`share-social-theme-${t.id}`}
+                          aria-pressed={active}
+                          onClick={() => setSocialTheme(t.id)}
+                          className={`px-2.5 py-1.5 rounded-xl border font-mono text-[10px] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'border-[#109E6C] bg-[#109E6C]/12 text-nous-text font-semibold'
+                              : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center"
+                            style={{ background: t.swatchBg, borderColor: t.swatchBorder }}
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full"
+                              style={{ backgroundColor: t.dotColor }}
+                            />
+                          </span>
+                          <span>{t.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Ready-to-Post Caption Composer */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
+                      Ready-to-Post Caption
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCaptionManuallyEdited(false);
+                          setIncludeHashtags((prev) => !prev);
+                        }}
+                        className={`px-2 py-0.5 rounded-md border font-mono text-[9px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                          includeHashtags
+                            ? 'border-[#109E6C]/50 bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-400'
+                            : 'border-nous-border text-nous-subtle'
+                        }`}
+                      >
+                        <Hash size={10} />
+                        <span>Tags {includeHashtags ? 'On' : 'Off'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="share-social-copy-caption-btn"
+                        onClick={() => void handleCopyCaption()}
+                        className="px-2.5 py-0.5 rounded-md border border-nous-border bg-nous-surface hover:border-[#109E6C] font-mono text-[9.5px] text-nous-text inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        {copiedCaption ? (
+                          <Check size={10} className="text-[#109E6C]" />
+                        ) : (
+                          <Copy size={10} />
+                        )}
+                        <span>{copiedCaption ? 'Copied' : 'Copy'}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    data-testid="share-social-caption-input"
+                    rows={3}
+                    value={captionDraft}
+                    onChange={(e) => {
+                      setCaptionManuallyEdited(true);
+                      setCaptionDraft(e.target.value);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-nous-surface border border-nous-border font-sans text-xs text-nous-text leading-relaxed focus:outline-none focus:border-[#109E6C] resize-none"
+                  />
+                </div>
+
+                {socialStatus && (
+                  <p
+                    role="status"
+                    className="font-sans text-xs text-[#0D7A53] dark:text-emerald-400"
+                  >
+                    {socialStatus}
+                  </p>
+                )}
+
+                {/* Direct Social & PDF Actions */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    data-testid="share-social-download-png-btn"
+                    disabled={isRenderingSlide}
+                    onClick={() => void handleDownloadActiveSlidePng()}
+                    className="py-2.5 px-3.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  >
+                    {isRenderingSlide ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Download size={13} />
+                    )}
+                    <span>Download Slide PNG</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="share-social-copy-image-btn"
+                    disabled={isCopyingSlide}
+                    onClick={() => void handleCopyActiveSlideImage()}
+                    className="py-2.5 px-3.5 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-sans text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-opacity cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  >
+                    {isCopyingSlide ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <ImageIcon size={13} />
+                    )}
+                    <span>Copy Card Image</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="share-social-carousel-pack-btn"
+                    onClick={() => void handleOpenCarouselStudio()}
+                    className="py-2.5 px-3.5 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] font-sans text-xs font-medium text-nous-text inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Layers size={13} className="text-[#0D7A53]" />
+                    <span>Carousel Pack ({carouselSlides.length} Slides)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="share-social-reader-pdf-btn"
+                    onClick={() => void handleOpenPdfStudio('social-book')}
+                    className="py-2.5 px-3.5 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <BookOpen size={13} />
+                    <span>4:5 Reader / Print PDF</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : activeTab === 'public' ? (
             <div className="space-y-4">
+              {/* Live Rich Link Unfurl Preview Card */}
+              <div className="rounded-2xl border border-nous-border bg-nous-surface overflow-hidden flex flex-col sm:flex-row">
+                {coverImage ? (
+                  <img
+                    src={coverImage}
+                    alt=""
+                    className="w-full sm:w-36 h-36 sm:h-auto object-cover border-b sm:border-b-0 sm:border-r border-nous-border shrink-0"
+                  />
+                ) : (
+                  <div className="w-full sm:w-36 h-28 sm:h-auto bg-nous-panel border-b sm:border-b-0 sm:border-r border-nous-border flex items-center justify-center text-nous-subtle shrink-0">
+                    <Link2 size={20} />
+                  </div>
+                )}
+                <div className="p-4 min-w-0 flex-1 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                    <span className="truncate">
+                      mimi.you/{linkVisibility === 'public' ? `z/${urlBundle.slug}` : 's/…'}
+                    </span>
+                    <span className="text-[#0D7A53] dark:text-emerald-400 shrink-0">
+                      {linkVisibility === 'public' ? 'Public Card' : 'Unlisted'}
+                    </span>
+                  </div>
+                  <h3 className="font-serif italic text-lg text-nous-text leading-snug truncate">
+                    {zineMetadata.title}
+                  </h3>
+                  <p className="font-sans text-xs text-nous-subtle line-clamp-2 leading-relaxed">
+                    {zineSummary}
+                  </p>
+                  <p className="font-mono text-[9.5px] text-nous-subtle/85 pt-0.5">
+                    Curated by @{cleanHandle} · {zineMetadata.content?.pages?.length || 0} plates
+                  </p>
+                </div>
+              </div>
+
               {/* Visibility toggle: Public vs Unlisted */}
               <div className="grid grid-cols-2 gap-2.5">
                 <button
@@ -626,7 +1285,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                 <button
                   type="button"
                   onClick={handleOpenLiveReader}
-                  className="px-3.5 py-2 rounded-xl border border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl border border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <span>Open Live Reader</span>
                   <ExternalLink size={12} />
@@ -635,7 +1294,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                 <button
                   type="button"
                   onClick={handleNativeShare}
-                  className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Share2 size={12} />
                   <span>Share Sheet</span>
@@ -648,7 +1307,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                       onClose();
                       onOpenEmbed();
                     }}
-                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Code2 size={12} />
                     <span>Embed</span>
@@ -662,7 +1321,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                       onClose();
                       onOpenPermissions();
                     }}
-                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <SlidersHorizontal size={12} />
                     <span>Permissions &amp; Export</span>
@@ -762,7 +1421,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                         type="submit"
                         data-testid="share-zine-send-friends-btn"
                         disabled={isSendingToFriends || selectedFriendUids.length === 0}
-                        className="px-4 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        className="px-4 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       >
                         {isSendingToFriends ? (
                           <Loader2 size={13} className="animate-spin" />

@@ -5,7 +5,6 @@ import {
   normalizeExportSlug,
   printHtmlInHiddenIframe,
   resolveExportPlatesWithImages,
-  wrapEditorialLines,
 } from './exportRenderer';
 import {
   canvasToPngBlob,
@@ -17,6 +16,7 @@ import {
   loadCorsSafeImage,
   resolveExportDimensions,
 } from './pngExportEngine';
+import { wrapCanvasText } from './socialShareCard9x16';
 import {
   isDocumentarySupportingSource,
   sanitizeZineProvenanceAndCitations,
@@ -41,8 +41,13 @@ export const PDF_WATERMARK_TEXT = 'Mimi::you' as const;
 
 export type PdfPaperSize = ExportPaperSize;
 export type PdfOrientation = ExportOrientation;
+export type PdfTheme = 'alabaster' | 'obsidian' | 'parchment';
+export type PdfLayoutPreset = 'monograph' | 'social-book';
+
 export interface PdfExportConfig extends ExportLayoutConfig {
   watermark?: boolean;
+  pdfTheme?: PdfTheme;
+  layoutPreset?: PdfLayoutPreset;
 }
 
 export interface PdfPagePreview {
@@ -62,6 +67,8 @@ export interface PdfExportAsset {
   pageCount: number;
   paperSize: PdfPaperSize;
   orientation?: PdfOrientation;
+  pdfTheme?: PdfTheme;
+  layoutPreset?: PdfLayoutPreset;
   watermarked?: boolean;
   pageSizeLabel: string;
   byteSize: number;
@@ -80,6 +87,8 @@ export interface PdfDistributionRequest {
   asset: PdfExportAsset | null;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  pdfTheme?: PdfTheme;
+  layoutPreset?: PdfLayoutPreset;
   watermark?: boolean;
   expectedPageCount?: number;
   generatePdf?: (config: PdfExportConfig) => Promise<PdfExportAsset>;
@@ -171,6 +180,7 @@ export function compilePageImagesToPdfBlob(
     subject?: string;
     paperSize?: PdfPaperSize;
     orientation?: PdfOrientation;
+    layoutPreset?: PdfLayoutPreset;
     watermark?: boolean;
     /** Set true when the caller already rasterized the watermark onto page canvases */
     watermarkRenderedOnCanvas?: boolean;
@@ -181,31 +191,50 @@ export function compilePageImagesToPdfBlob(
   pageSizeLabel: string;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  layoutPreset: PdfLayoutPreset;
   watermarked: boolean;
 } {
   if (!pages.length) {
     throw new Error('Cannot compile a print-ready PDF with zero pages.');
   }
 
-  const dims = resolveExportDimensions({
-    format: 'plate-a4',
-    paperSize: meta.paperSize,
-    orientation: meta.orientation,
-  });
-  const { paperSize, orientation, mmWidth: pageWidthMm, mmHeight: pageHeightMm, pageSizeLabel } =
-    dims;
+  const layoutPreset: PdfLayoutPreset =
+    meta.layoutPreset === 'social-book' ? 'social-book' : 'monograph';
+  const isSocialBook = layoutPreset === 'social-book';
+
+  const dims = isSocialBook
+    ? resolveExportDimensions({ format: '4:5', orientation: 'portrait' })
+    : resolveExportDimensions({
+        format: 'plate-a4',
+        paperSize: meta.paperSize,
+        orientation: meta.orientation,
+      });
+
+  const paperSize = dims.paperSize;
+  const orientation = isSocialBook ? 'portrait' : dims.orientation;
+  const pageWidthMm = dims.mmWidth;
+  const pageHeightMm = dims.mmHeight;
+  const pageSizeLabel = isSocialBook
+    ? '4:5 Social Reader · 160 × 200 mm'
+    : dims.pageSizeLabel;
   const watermarked = Boolean(meta.watermark);
+
+  const jsPdfFormat: PdfPaperSize | [number, number] = isSocialBook
+    ? [pageWidthMm, pageHeightMm]
+    : paperSize;
 
   const pdf = new jsPDF({
     orientation,
     unit: 'mm',
-    format: paperSize,
+    format: jsPdfFormat,
     compress: true,
   });
 
   pdf.setProperties({
     title: meta.title || 'Mimi Archival Monograph',
-    subject: meta.subject || 'Print-Ready Editorial Monograph',
+    subject:
+      meta.subject ||
+      (isSocialBook ? 'Social Carousel Reader PDF' : 'Print-Ready Editorial Monograph'),
     author: meta.author ? `@${meta.author.replace(/^@+/, '')}` : 'Mimi Editorial Press',
     creator: 'Mimi Editorial Press',
     ...(watermarked
@@ -215,7 +244,7 @@ export function compilePageImagesToPdfBlob(
 
   pages.forEach((page, index) => {
     if (index > 0) {
-      pdf.addPage(paperSize, orientation);
+      pdf.addPage(jsPdfFormat, orientation);
     }
     pdf.addImage(page.dataUrl, page.format, 0, 0, pageWidthMm, pageHeightMm, undefined, 'FAST');
   });
@@ -229,6 +258,7 @@ export function compilePageImagesToPdfBlob(
     pageSizeLabel,
     paperSize,
     orientation,
+    layoutPreset,
     watermarked,
   };
 }
@@ -275,29 +305,132 @@ function drawCoverImage(
   ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
 }
 
-function createArchivalSheetCanvas(paperSize: PdfPaperSize = 'a4', orientation: PdfOrientation = 'portrait') {
-  const dims = resolveExportDimensions({ format: 'plate-a4', paperSize, orientation });
+interface PdfPalette {
+  outerPaper: string;
+  sheetBg: string;
+  bandBg: string;
+  accentTintBg: string;
+  crimsonBg: string;
+  crimsonBorder: string;
+  crimsonInk: string;
+  ink: string;
+  body: string;
+  muted: string;
+  accent: string;
+  rule: string;
+  subtleRule: string;
+  slipYellowBg: string;
+  slipYellowBorder: string;
+  slipPinkBg: string;
+  slipPinkBorder: string;
+}
+
+const PDF_THEME_PALETTES: Record<PdfTheme, PdfPalette> = {
+  alabaster: {
+    outerPaper: '#FAF8F5',
+    sheetBg: '#FFFFFF',
+    bandBg: '#FAF8F5',
+    accentTintBg: '#F4F9F6',
+    crimsonBg: '#FCF8F8',
+    crimsonBorder: '#E7D5D5',
+    crimsonInk: '#991B1B',
+    ink: '#141413',
+    body: '#292826',
+    muted: '#6B6760',
+    accent: '#0D7A53',
+    rule: '#E3DED6',
+    subtleRule: '#EFECE6',
+    slipYellowBg: '#FDF9EC',
+    slipYellowBorder: '#E9DBA4',
+    slipPinkBg: '#FCF3F5',
+    slipPinkBorder: '#ECCAD1',
+  },
+  obsidian: {
+    outerPaper: '#0E0E0D',
+    sheetBg: '#161614',
+    bandBg: '#1E1E1B',
+    accentTintBg: '#13221C',
+    crimsonBg: '#241819',
+    crimsonBorder: '#4A2B2E',
+    crimsonInk: '#FCA5A5',
+    ink: '#F7F4EE',
+    body: '#DCD8D0',
+    muted: '#9C988F',
+    accent: '#34D399',
+    rule: '#2C2B28',
+    subtleRule: '#242320',
+    slipYellowBg: '#232018',
+    slipYellowBorder: '#473F28',
+    slipPinkBg: '#241A1D',
+    slipPinkBorder: '#4A2E36',
+  },
+  parchment: {
+    outerPaper: '#ECE4D6',
+    sheetBg: '#F7F2E8',
+    bandBg: '#EFE8DA',
+    accentTintBg: '#EBF2EC',
+    crimsonBg: '#F4EAE8',
+    crimsonBorder: '#DFC9C5',
+    crimsonInk: '#991B1B',
+    ink: '#1C1917',
+    body: '#322E29',
+    muted: '#6E665C',
+    accent: '#0D7A53',
+    rule: '#D9CFC0',
+    subtleRule: '#E5DDD0',
+    slipYellowBg: '#F5EED6',
+    slipYellowBorder: '#DFCE97',
+    slipPinkBg: '#F4E7EA',
+    slipPinkBorder: '#E0C0C8',
+  },
+};
+
+const PDF_BODY_FONT = '"Source Serif 4", Georgia, serif';
+const PDF_DISPLAY_FONT = '"Cormorant Garamond", Georgia, serif';
+const PDF_MONO_FONT = '"JetBrains Mono", monospace';
+
+function createArchivalSheetCanvas(
+  paperSize: PdfPaperSize = 'a4',
+  orientation: PdfOrientation = 'portrait',
+  pdfTheme: PdfTheme = 'alabaster',
+  layoutPreset: PdfLayoutPreset = 'monograph'
+) {
+  const isSocialBook = layoutPreset === 'social-book';
+  const dims = isSocialBook
+    ? resolveExportDimensions({ format: '4:5', orientation: 'portrait' })
+    : resolveExportDimensions({ format: 'plate-a4', paperSize, orientation });
   const { width, height } = dims;
-  const isLandscape = orientation === 'landscape';
+  const isLandscape = !isSocialBook && orientation === 'landscape';
+  const palette = PDF_THEME_PALETTES[pdfTheme] || PDF_THEME_PALETTES.alabaster;
+
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  // Clean porcelain paper backdrop + inner archival sheet matching PngExportSheet aesthetic
-  ctx.fillStyle = '#FAF8F5';
+  ctx.fillStyle = palette.outerPaper;
   ctx.fillRect(0, 0, width, height);
 
-  const outerInset = isLandscape ? 48 : 58;
-  ctx.fillStyle = '#FFFFFF';
+  const outerInset = isSocialBook ? 36 : isLandscape ? 46 : 54;
+  ctx.fillStyle = palette.sheetBg;
   ctx.fillRect(outerInset, outerInset, width - outerInset * 2, height - outerInset * 2);
-  ctx.strokeStyle = '#E5E0D8';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = palette.rule;
+  ctx.lineWidth = 1.5;
   ctx.strokeRect(outerInset, outerInset, width - outerInset * 2, height - outerInset * 2);
 
-  const pad = isLandscape ? 78 : 90;
-  return { canvas, ctx, width, height, pad, innerW: width - pad * 2, isLandscape };
+  const pad = isSocialBook ? 72 : isLandscape ? 82 : 96;
+  return {
+    canvas,
+    ctx,
+    width,
+    height,
+    pad,
+    innerW: width - pad * 2,
+    isLandscape,
+    isSocialBook,
+    palette,
+  };
 }
 
 function drawArchivalHeaderAndFooter(params: {
@@ -306,45 +439,57 @@ function drawArchivalHeaderAndFooter(params: {
   height: number;
   pad: number;
   innerW: number;
+  palette: PdfPalette;
   leftTop: string;
   rightTop: string;
   footerMeta: ArchivalFooterMeta;
   pageNumber: number;
   totalPages: number;
 }) {
-  const { ctx, width, height, pad, innerW, leftTop, rightTop, footerMeta, pageNumber, totalPages } =
-    params;
+  const {
+    ctx,
+    width,
+    height,
+    pad,
+    innerW,
+    palette,
+    leftTop,
+    rightTop,
+    footerMeta,
+    pageNumber,
+    totalPages,
+  } = params;
 
   ctx.save();
+  ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#6E6A63';
-  ctx.font = '600 17px "JetBrains Mono", monospace';
-  ctx.fillText(leftTop.toUpperCase().slice(0, 48), pad, pad + 20);
+  ctx.fillStyle = palette.muted;
+  ctx.font = `600 15px ${PDF_MONO_FONT}`;
+  ctx.fillText(leftTop.toUpperCase().slice(0, 48), pad, pad + 16);
 
-  const rightTopUpper = rightTop.toUpperCase().slice(0, 32);
+  const rightTopUpper = rightTop.toUpperCase().slice(0, 30);
   const rightTopW = ctx.measureText(rightTopUpper).width;
-  ctx.fillStyle = '#0D7A53';
-  ctx.fillText(rightTopUpper, pad + innerW - rightTopW, pad + 20);
+  ctx.fillStyle = palette.accent;
+  ctx.fillText(rightTopUpper, pad + innerW - rightTopW, pad + 16);
 
-  ctx.strokeStyle = '#E5E0D8';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = palette.rule;
+  ctx.lineWidth = 1.25;
   ctx.beginPath();
-  ctx.moveTo(pad, pad + 42);
-  ctx.lineTo(pad + innerW, pad + 42);
+  ctx.moveTo(pad, pad + 36);
+  ctx.lineTo(pad + innerW, pad + 36);
   ctx.stroke();
 
-  // Single-line 8pt-equivalent monospace archival footer pinned to bottom margin
-  const footY = height - pad - 4;
-  ctx.strokeStyle = '#E5E0D8';
-  ctx.lineWidth = 1.5;
+  const footY = height - pad + 4;
+  ctx.strokeStyle = palette.rule;
+  ctx.lineWidth = 1.25;
   ctx.beginPath();
-  ctx.moveTo(pad, footY - 30);
-  ctx.lineTo(pad + innerW, footY - 30);
+  ctx.moveTo(pad, footY - 26);
+  ctx.lineTo(pad + innerW, footY - 26);
   ctx.stroke();
 
   const footerLine = formatArchivalPageFooter(footerMeta, pageNumber, totalPages);
-  ctx.fillStyle = '#6E6A63';
-  ctx.font = '500 15px "JetBrains Mono", monospace';
+  ctx.fillStyle = palette.muted;
+  ctx.font = `500 13.5px ${PDF_MONO_FONT}`;
   ctx.textAlign = 'center';
   ctx.fillText(footerLine, width / 2, footY, innerW);
   ctx.restore();
@@ -361,10 +506,17 @@ async function renderCoverManifestCanvas(params: {
   issuedDate: string;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  pdfTheme: PdfTheme;
+  layoutPreset: PdfLayoutPreset;
 }): Promise<HTMLCanvasElement | null> {
-  const sheet = createArchivalSheetCanvas(params.paperSize, params.orientation);
+  const sheet = createArchivalSheetCanvas(
+    params.paperSize,
+    params.orientation,
+    params.pdfTheme,
+    params.layoutPreset
+  );
   if (!sheet) return null;
-  const { canvas, ctx, width, height, pad, innerW, isLandscape } = sheet;
+  const { canvas, ctx, width, height, pad, innerW, isLandscape, isSocialBook, palette } = sheet;
 
   const safeContent = params.zine?.content
     ? sanitizeZineProvenanceAndCitations(params.zine.content)
@@ -381,6 +533,7 @@ async function renderCoverManifestCanvas(params: {
     height,
     pad,
     innerW,
+    palette,
     leftTop: `MIMI::YOU ARCHIVAL PRESS · ${tone}`,
     rightTop: provenanceCode,
     footerMeta: params.footerMeta,
@@ -388,8 +541,8 @@ async function renderCoverManifestCanvas(params: {
     totalPages: params.totalPages,
   });
 
-  const contentTop = pad + 78;
-  const contentBottom = height - pad - 68;
+  const contentTop = pad + 72;
+  const contentBottom = height - pad - 56;
   const pullQuote = normalizeEditorialSentenceCase(
     sanitizeEditorialCopy(safeContent?.oracular_mirror || params.manifest.subtitle || '')
   );
@@ -399,74 +552,84 @@ async function renderCoverManifestCanvas(params: {
     )
   );
 
-  let cursorY = contentTop + 24;
-  ctx.fillStyle = '#0D7A53';
-  ctx.font = '600 18px "JetBrains Mono", monospace';
-  ctx.fillText(`COVER MANIFEST · ${params.issuedDate.toUpperCase()}`, pad, cursorY);
-  cursorY += 58;
+  let cursorY = contentTop + 18;
+  ctx.fillStyle = palette.accent;
+  ctx.font = `600 16px ${PDF_MONO_FONT}`;
+  ctx.fillText(`COVER EDITION · ${params.issuedDate.toUpperCase()}`, pad, cursorY);
+  cursorY += isSocialBook ? 54 : 62;
 
-  const titleLines = wrapEditorialLines(titleText, isLandscape ? 36 : 22, 3);
-  ctx.fillStyle = '#141413';
-  ctx.font = `italic 400 ${isLandscape ? 60 : 72}px "Cormorant Garamond", Georgia, serif`;
+  const titleSize = isLandscape ? 58 : isSocialBook ? 56 : 70;
+  ctx.fillStyle = palette.ink;
+  ctx.font = `italic 400 ${titleSize}px ${PDF_DISPLAY_FONT}`;
+  const titleLines = wrapCanvasText(ctx, titleText, innerW, 3);
   for (const line of titleLines) {
     ctx.fillText(line, pad, cursorY);
-    cursorY += isLandscape ? 66 : 78;
+    cursorY += Math.round(titleSize * 1.12);
   }
 
-  cursorY += 18;
+  cursorY += 12;
   if (pullQuote) {
-    const qLines = wrapEditorialLines(`“${pullQuote}”`, isLandscape ? 72 : 52, 3);
-    const blockH = qLines.length * 40;
-    ctx.fillStyle = '#141413';
-    ctx.fillRect(pad, cursorY - 22, 4, Math.max(36, blockH));
-    ctx.fillStyle = '#2B2A28';
-    ctx.font = 'italic 400 31px "Cormorant Garamond", Georgia, serif';
+    const qSize = isSocialBook ? 27 : 31;
+    ctx.font = `italic 400 ${qSize}px ${PDF_DISPLAY_FONT}`;
+    const qLines = wrapCanvasText(ctx, `“${pullQuote}”`, innerW - 28, 3);
+    const qLead = Math.round(qSize * 1.34);
+    ctx.fillStyle = palette.accent;
+    ctx.fillRect(pad, cursorY - 22, 2.5, Math.max(32, qLines.length * qLead));
+    ctx.fillStyle = palette.body;
     for (const qLine of qLines) {
       ctx.fillText(qLine, pad + 24, cursorY);
-      cursorY += 40;
+      cursorY += qLead;
     }
-    cursorY += 28;
+    cursorY += 24;
   }
 
-  if (params.coverImageUrl && cursorY < contentBottom - 360) {
-    const coverH = Math.min(isLandscape ? 360 : 540, Math.round((contentBottom - cursorY) * 0.56));
-    if (coverH > 180) {
+  if (params.coverImageUrl && cursorY < contentBottom - 260) {
+    const coverH = Math.min(
+      isLandscape ? 360 : isSocialBook ? 440 : 560,
+      Math.round((contentBottom - cursorY) * (isSocialBook ? 0.58 : 0.56))
+    );
+    if (coverH > 160) {
       const img =
         params.preloadedCoverImage !== undefined
           ? params.preloadedCoverImage
           : await loadCorsSafeImage(params.coverImageUrl);
       if (img) {
-        ctx.fillStyle = '#141413';
+        // Subtle gallery mat around cover artwork
+        ctx.fillStyle = palette.bandBg;
         ctx.fillRect(pad, cursorY, innerW, coverH);
-        drawCoverImage(ctx, img, pad, cursorY, innerW, coverH);
-        ctx.strokeStyle = '#E5E0D8';
-        ctx.lineWidth = 2;
+        drawCoverImage(ctx, img, pad + 10, cursorY + 10, innerW - 20, coverH - 20);
+        ctx.strokeStyle = palette.rule;
+        ctx.lineWidth = 1.25;
         ctx.strokeRect(pad, cursorY, innerW, coverH);
-        cursorY += coverH + 40;
+        cursorY += coverH + 34;
       }
     }
   }
 
-  if (thesis && cursorY < contentBottom - 80) {
-    const maxLines = Math.max(2, Math.min(8, Math.floor((contentBottom - cursorY) / 36)));
-    const tLines = wrapEditorialLines(thesis, isLandscape ? 78 : 60, maxLines);
+  if (thesis && cursorY < contentBottom - 84) {
+    const bodySize = isSocialBook ? 21 : 23;
+    const bodyLead = Math.round(bodySize * 1.54);
+    const maxLines = Math.max(2, Math.min(7, Math.floor((contentBottom - cursorY - 56) / bodyLead)));
+    ctx.font = `400 ${bodySize}px ${PDF_BODY_FONT}`;
+    const tLines = wrapCanvasText(ctx, thesis, innerW - 52, maxLines);
     if (tLines.length > 0) {
-      const boxH = tLines.length * 36 + 52;
-      ctx.fillStyle = '#F6FAF8';
-      ctx.fillRect(pad, cursorY - 12, innerW, boxH);
-      ctx.fillStyle = '#109E6C';
-      ctx.fillRect(pad, cursorY - 12, 6, boxH);
+      const boxH = tLines.length * bodyLead + 60;
+      ctx.fillStyle = palette.accentTintBg;
+      ctx.fillRect(pad, cursorY - 10, innerW, boxH);
+      ctx.strokeStyle = palette.rule;
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(pad, cursorY - 10, innerW, boxH);
 
-      ctx.fillStyle = '#0D7A53';
-      ctx.font = '600 16px "JetBrains Mono", monospace';
-      ctx.fillText('THE REFRACTION // EDITORIAL SYNTHESIS', pad + 26, cursorY + 18);
+      ctx.fillStyle = palette.accent;
+      ctx.font = `600 14px ${PDF_MONO_FONT}`;
+      ctx.fillText('EDITORIAL SYNTHESIS', pad + 26, cursorY + 22);
 
-      ctx.fillStyle = '#262523';
-      ctx.font = 'italic 400 26px "Cormorant Garamond", Georgia, serif';
-      let ty = cursorY + 54;
+      ctx.fillStyle = palette.body;
+      ctx.font = `400 ${bodySize}px ${PDF_BODY_FONT}`;
+      let ty = cursorY + 58;
       for (const line of tLines) {
         ctx.fillText(line, pad + 26, ty);
-        ty += 36;
+        ty += bodyLead;
       }
     }
   }
@@ -482,10 +645,17 @@ function renderOracularMirrorCanvas(params: {
   totalPages: number;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  pdfTheme: PdfTheme;
+  layoutPreset: PdfLayoutPreset;
 }): HTMLCanvasElement | null {
-  const sheet = createArchivalSheetCanvas(params.paperSize, params.orientation);
+  const sheet = createArchivalSheetCanvas(
+    params.paperSize,
+    params.orientation,
+    params.pdfTheme,
+    params.layoutPreset
+  );
   if (!sheet) return null;
-  const { canvas, ctx, width, height, pad, innerW, isLandscape } = sheet;
+  const { canvas, ctx, width, height, pad, innerW, isSocialBook, palette } = sheet;
 
   const safeContent = params.zine?.content
     ? sanitizeZineProvenanceAndCitations(params.zine.content)
@@ -497,61 +667,65 @@ function renderOracularMirrorCanvas(params: {
     height,
     pad,
     innerW,
-    leftTop: 'ORACULAR JUDGMENT & POETIC INTERPRETATION',
+    palette,
+    leftTop: 'ORACULAR JUDGMENT & INTERPRETATION',
     rightTop: `PAGE ${String(params.pageNumber).padStart(2, '0')}`,
     footerMeta: params.footerMeta,
     pageNumber: params.pageNumber,
     totalPages: params.totalPages,
   });
 
-  let cursorY = pad + 92;
-  ctx.fillStyle = '#0D7A53';
-  ctx.font = '600 18px "JetBrains Mono", monospace';
+  let cursorY = pad + 88;
+  ctx.fillStyle = palette.accent;
+  ctx.font = `600 15px ${PDF_MONO_FONT}`;
   ctx.fillText('PRIMARY THESIS VERDICT', pad, cursorY);
-  cursorY += 46;
+  cursorY += 42;
 
   const verdict = normalizeEditorialSentenceCase(
     sanitizeEditorialCopy(
       safeContent?.oracular_mirror || params.manifest.conceptualThesis || params.manifest.title || ''
     )
   );
-  const verdictLines = wrapEditorialLines(`“${verdict}”`, isLandscape ? 58 : 42, 6);
-  const verdictBoxH = verdictLines.length * 48 + 56;
-  ctx.fillStyle = '#FAF8F5';
-  ctx.fillRect(pad, cursorY - 12, innerW, verdictBoxH);
-  ctx.strokeStyle = '#E5E0D8';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(pad, cursorY - 12, innerW, verdictBoxH);
+  const verdictSize = isSocialBook ? 32 : 38;
+  const verdictLead = Math.round(verdictSize * 1.32);
+  ctx.font = `italic 400 ${verdictSize}px ${PDF_DISPLAY_FONT}`;
+  const verdictLines = wrapCanvasText(ctx, `“${verdict}”`, innerW - 64, 5);
+  const verdictBoxH = verdictLines.length * verdictLead + 56;
 
-  ctx.fillStyle = '#141413';
-  ctx.font = 'italic 400 38px "Cormorant Garamond", Georgia, serif';
+  ctx.fillStyle = palette.bandBg;
+  ctx.fillRect(pad, cursorY - 10, innerW, verdictBoxH);
+  ctx.strokeStyle = palette.rule;
+  ctx.lineWidth = 1.25;
+  ctx.strokeRect(pad, cursorY - 10, innerW, verdictBoxH);
+
+  ctx.fillStyle = palette.ink;
   let vy = cursorY + 42;
   for (const line of verdictLines) {
     ctx.fillText(line, pad + 32, vy);
-    vy += 48;
+    vy += verdictLead;
   }
-  cursorY += verdictBoxH + 44;
+  cursorY += verdictBoxH + 46;
 
   const interpretation = normalizeEditorialSentenceCase(
-    sanitizeEditorialCopy(
-      safeContent?.expanded_reflection || params.manifest.abstract || ''
-    )
+    sanitizeEditorialCopy(safeContent?.expanded_reflection || params.manifest.abstract || '')
   );
   if (interpretation) {
-    ctx.fillStyle = '#6E6A63';
-    ctx.font = '600 17px "JetBrains Mono", monospace';
-    ctx.fillText('POETIC INTERPRETATION', pad, cursorY);
-    cursorY += 38;
+    ctx.fillStyle = palette.muted;
+    ctx.font = `600 15px ${PDF_MONO_FONT}`;
+    ctx.fillText('EDITORIAL INTERPRETATION', pad, cursorY);
+    cursorY += 40;
 
-    const pLines = wrapEditorialLines(interpretation, isLandscape ? 78 : 58, 10);
-    ctx.fillStyle = '#262523';
-    ctx.font = '400 28px "Cormorant Garamond", Georgia, serif';
+    const bodySize = isSocialBook ? 23 : 26;
+    const bodyLead = Math.round(bodySize * 1.56);
+    ctx.fillStyle = palette.body;
+    ctx.font = `400 ${bodySize}px ${PDF_BODY_FONT}`;
+    const maxBodyLines = Math.max(4, Math.floor((height - pad - 240 - cursorY) / bodyLead));
+    const pLines = wrapCanvasText(ctx, interpretation, innerW, Math.min(11, maxBodyLines));
     for (const line of pLines) {
-      if (cursorY > height - pad - 240) break;
       ctx.fillText(line, pad, cursorY);
-      cursorY += 40;
+      cursorY += bodyLead;
     }
-    cursorY += 30;
+    cursorY += 32;
   }
 
   const mirror = safeContent?.mirrorSpecimenPlate;
@@ -562,29 +736,33 @@ function renderOracularMirrorCanvas(params: {
         ''
     )
   );
-  if (mirrorText && cursorY < height - pad - 140) {
-    const mLines = wrapEditorialLines(`“${mirrorText}”`, isLandscape ? 74 : 54, 5);
-    const mBoxH = mLines.length * 36 + 86;
-    ctx.fillStyle = '#FAF8F5';
+  if (mirrorText && cursorY < height - pad - 150) {
+    const mSize = isSocialBook ? 22 : 25;
+    const mLead = Math.round(mSize * 1.5);
+    ctx.font = `italic 400 ${mSize}px ${PDF_BODY_FONT}`;
+    const mLines = wrapCanvasText(ctx, `“${mirrorText}”`, innerW - 56, 4);
+    const mBoxH = mLines.length * mLead + 82;
+
+    ctx.fillStyle = palette.bandBg;
     ctx.fillRect(pad, cursorY, innerW, mBoxH);
-    ctx.strokeStyle = '#E5E0D8';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = palette.rule;
+    ctx.lineWidth = 1.25;
     ctx.strokeRect(pad, cursorY, innerW, mBoxH);
 
-    ctx.fillStyle = '#0D7A53';
-    ctx.font = '600 16px "JetBrains Mono", monospace';
+    ctx.fillStyle = palette.accent;
+    ctx.font = `600 14px ${PDF_MONO_FONT}`;
     ctx.fillText(
-      `MIRROR / REFLECTION SYNTHESIS${mirror?.motifTitle ? ` · ${mirror.motifTitle.toUpperCase()}` : ''}`.slice(0, 60),
-      pad + 26,
+      `REFLECTION SYNTHESIS${mirror?.motifTitle ? ` · ${mirror.motifTitle.toUpperCase()}` : ''}`.slice(0, 62),
+      pad + 28,
       cursorY + 34
     );
 
-    ctx.fillStyle = '#262523';
-    ctx.font = 'italic 400 27px "Cormorant Garamond", Georgia, serif';
+    ctx.fillStyle = palette.body;
+    ctx.font = `italic 400 ${mSize}px ${PDF_BODY_FONT}`;
     let my = cursorY + 74;
     for (const line of mLines) {
-      ctx.fillText(line, pad + 26, my);
-      my += 36;
+      ctx.fillText(line, pad + 28, my);
+      my += mLead;
     }
   }
 
@@ -599,10 +777,17 @@ function renderCelestialBiosemioticCanvas(params: {
   totalPages: number;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  pdfTheme: PdfTheme;
+  layoutPreset: PdfLayoutPreset;
 }): HTMLCanvasElement | null {
-  const sheet = createArchivalSheetCanvas(params.paperSize, params.orientation);
+  const sheet = createArchivalSheetCanvas(
+    params.paperSize,
+    params.orientation,
+    params.pdfTheme,
+    params.layoutPreset
+  );
   if (!sheet) return null;
-  const { canvas, ctx, width, height, pad, innerW, isLandscape } = sheet;
+  const { canvas, ctx, width, height, pad, innerW, isSocialBook, palette } = sheet;
 
   const safeContent = params.zine?.content
     ? sanitizeZineProvenanceAndCitations(params.zine.content)
@@ -617,6 +802,7 @@ function renderCelestialBiosemioticCanvas(params: {
     height,
     pad,
     innerW,
+    palette,
     leftTop: 'INTELLIGENCE CORRESPONDENCE',
     rightTop: `PAGE ${String(params.pageNumber).padStart(2, '0')}`,
     footerMeta: params.footerMeta,
@@ -624,39 +810,47 @@ function renderCelestialBiosemioticCanvas(params: {
     totalPages: params.totalPages,
   });
 
-  let cursorY = pad + 92;
+  let cursorY = pad + 88;
+  const bodySize = isSocialBook ? 22 : 24;
+  const bodyLead = Math.round(bodySize * 1.54);
 
   if (showCel && cel) {
     const signs = [cel.sunSign, cel.moonSign, cel.risingSign].filter(Boolean).join(' / ');
     const celText = normalizeEditorialSentenceCase(
       sanitizeEditorialCopy(cel.scryThemeCrossover || cel.temperamentSummary || '')
     );
-    const lines = wrapEditorialLines(`“${celText}”`, isLandscape ? 72 : 54, 6);
-    const boxH = 136 + lines.length * 38;
-    ctx.fillStyle = '#FCF9F9';
+    ctx.font = `italic 400 ${bodySize}px ${PDF_BODY_FONT}`;
+    const lines = wrapCanvasText(ctx, `“${celText}”`, innerW - 60, 6);
+    const boxH = 132 + lines.length * bodyLead;
+
+    ctx.fillStyle = palette.crimsonBg;
     ctx.fillRect(pad, cursorY, innerW, boxH);
-    ctx.strokeStyle = '#E5D5D5';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = palette.crimsonBorder;
+    ctx.lineWidth = 1.25;
     ctx.strokeRect(pad, cursorY, innerW, boxH);
 
-    ctx.fillStyle = '#991B1B';
-    ctx.font = '600 18px "JetBrains Mono", monospace';
-    ctx.fillText(`CELESTIAL CALIBRATION · ${signs.toUpperCase()}`.slice(0, 64), pad + 28, cursorY + 40);
+    ctx.fillStyle = palette.crimsonInk;
+    ctx.font = `600 15px ${PDF_MONO_FONT}`;
+    ctx.fillText(`CELESTIAL CALIBRATION · ${signs.toUpperCase()}`.slice(0, 64), pad + 30, cursorY + 38);
 
     if (cel.calculatedDataSummary) {
-      ctx.fillStyle = '#6E6A63';
-      ctx.font = '500 16px "JetBrains Mono", monospace';
-      ctx.fillText(sanitizeEditorialCopy(cel.calculatedDataSummary).toUpperCase().slice(0, 68), pad + 28, cursorY + 74);
+      ctx.fillStyle = palette.muted;
+      ctx.font = `500 14px ${PDF_MONO_FONT}`;
+      ctx.fillText(
+        sanitizeEditorialCopy(cel.calculatedDataSummary).toUpperCase().slice(0, 68),
+        pad + 30,
+        cursorY + 70
+      );
     }
 
-    ctx.fillStyle = '#262523';
-    ctx.font = 'italic 400 28px "Cormorant Garamond", Georgia, serif';
-    let cy = cursorY + 118;
+    ctx.fillStyle = palette.body;
+    ctx.font = `italic 400 ${bodySize}px ${PDF_BODY_FONT}`;
+    let cy = cursorY + 114;
     for (const line of lines) {
-      ctx.fillText(line, pad + 28, cy);
-      cy += 38;
+      ctx.fillText(line, pad + 30, cy);
+      cy += bodyLead;
     }
-    cursorY += boxH + 40;
+    cursorY += boxH + 38;
   }
 
   if (bio) {
@@ -668,28 +862,30 @@ function renderCelestialBiosemioticCanvas(params: {
         .filter(Boolean)
         .join(' — ')
     );
-    const lines = wrapEditorialLines(body, isLandscape ? 72 : 54, 8);
-    const boxH = 132 + lines.length * 38;
-    ctx.fillStyle = '#FAF8F5';
+    ctx.font = `400 ${bodySize}px ${PDF_BODY_FONT}`;
+    const lines = wrapCanvasText(ctx, body, innerW - 60, 8);
+    const boxH = 132 + lines.length * bodyLead;
+
+    ctx.fillStyle = palette.bandBg;
     ctx.fillRect(pad, cursorY, innerW, boxH);
-    ctx.strokeStyle = '#E5E0D8';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = palette.rule;
+    ctx.lineWidth = 1.25;
     ctx.strokeRect(pad, cursorY, innerW, boxH);
 
-    ctx.fillStyle = '#0D7A53';
-    ctx.font = '600 18px "JetBrains Mono", monospace';
-    ctx.fillText('BIOSEMIOTIC & SENSORY CORRESPONDENCE', pad + 28, cursorY + 40);
+    ctx.fillStyle = palette.accent;
+    ctx.font = `600 15px ${PDF_MONO_FONT}`;
+    ctx.fillText('BIOSEMIOTIC & SENSORY CORRESPONDENCE', pad + 30, cursorY + 38);
 
-    ctx.fillStyle = '#141413';
-    ctx.font = 'italic 500 34px "Cormorant Garamond", Georgia, serif';
-    ctx.fillText(title.slice(0, 56), pad + 28, cursorY + 86);
+    ctx.fillStyle = palette.ink;
+    ctx.font = `italic 500 34px ${PDF_DISPLAY_FONT}`;
+    ctx.fillText(title.slice(0, 56), pad + 30, cursorY + 84);
 
-    ctx.fillStyle = '#262523';
-    ctx.font = '400 27px "Cormorant Garamond", Georgia, serif';
-    let by = cursorY + 128;
+    ctx.fillStyle = palette.body;
+    ctx.font = `400 ${bodySize}px ${PDF_BODY_FONT}`;
+    let by = cursorY + 126;
     for (const line of lines) {
-      ctx.fillText(line, pad + 28, by);
-      by += 38;
+      ctx.fillText(line, pad + 30, by);
+      by += bodyLead;
     }
   }
 
@@ -707,10 +903,17 @@ async function renderVisualPlateCanvas(params: {
   zineTitle: string;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  pdfTheme: PdfTheme;
+  layoutPreset: PdfLayoutPreset;
 }): Promise<HTMLCanvasElement | null> {
-  const sheet = createArchivalSheetCanvas(params.paperSize, params.orientation);
+  const sheet = createArchivalSheetCanvas(
+    params.paperSize,
+    params.orientation,
+    params.pdfTheme,
+    params.layoutPreset
+  );
   if (!sheet) return null;
-  const { canvas, ctx, width, height, pad, innerW } = sheet;
+  const { canvas, ctx, width, height, pad, innerW, palette } = sheet;
 
   const numStr = String(params.plateIndex + 1).padStart(2, '0');
   const totalPlateStr = String(params.totalPlates).padStart(2, '0');
@@ -724,17 +927,17 @@ async function renderVisualPlateCanvas(params: {
     height,
     pad,
     innerW,
-    leftTop: `PLATE_${numStr} // VISUAL SPECIMEN`,
+    palette,
+    leftTop: `PLATE ${numStr} · VISUAL SPECIMEN`,
     rightTop: `${numStr} OF ${totalPlateStr}`,
     footerMeta: params.footerMeta,
     pageNumber: params.pageNumber,
     totalPages: params.totalPages,
   });
 
-  // Generous archival margins around full-bleed plate frame (zero text collision)
-  const frameTop = pad + 88;
-  const frameBottom = height - pad - 116;
-  const frameH = Math.max(420, frameBottom - frameTop);
+  const frameTop = pad + 78;
+  const frameBottom = height - pad - 104;
+  const frameH = Math.max(380, frameBottom - frameTop);
 
   const img =
     params.preloadedImage !== undefined
@@ -743,33 +946,32 @@ async function renderVisualPlateCanvas(params: {
       ? await loadCorsSafeImage(params.plate.imageUrl)
       : null;
 
+  // Museum gallery mat frame
+  ctx.fillStyle = palette.bandBg;
+  ctx.fillRect(pad, frameTop, innerW, frameH);
+  ctx.strokeStyle = palette.rule;
+  ctx.lineWidth = 1.25;
+  ctx.strokeRect(pad, frameTop, innerW, frameH);
+
+  const matPad = 16;
   if (img) {
-    ctx.fillStyle = '#141413';
-    ctx.fillRect(pad, frameTop, innerW, frameH);
-    drawCoverImage(ctx, img, pad, frameTop, innerW, frameH);
+    drawCoverImage(ctx, img, pad + matPad, frameTop + matPad, innerW - matPad * 2, frameH - matPad * 2);
   } else {
-    ctx.fillStyle = '#FAF8F5';
-    ctx.fillRect(pad, frameTop, innerW, frameH);
-    ctx.fillStyle = '#0D7A53';
-    ctx.font = '600 18px "JetBrains Mono", monospace';
+    ctx.fillStyle = palette.accent;
+    ctx.font = `600 16px ${PDF_MONO_FONT}`;
     ctx.textAlign = 'center';
-    ctx.fillText(`PLATE_${numStr} // ARCHIVAL SPECIMEN`, width / 2, frameTop + frameH / 2 - 42);
-    ctx.fillStyle = '#141413';
-    ctx.font = 'italic 400 48px "Cormorant Garamond", Georgia, serif';
+    ctx.fillText(`PLATE ${numStr} · ARCHIVAL SPECIMEN`, width / 2, frameTop + frameH / 2 - 42);
+    ctx.fillStyle = palette.ink;
+    ctx.font = `italic 400 46px ${PDF_DISPLAY_FONT}`;
     ctx.fillText(cleanHeadline.slice(0, 42), width / 2, frameTop + frameH / 2 + 16);
     ctx.textAlign = 'left';
   }
 
-  ctx.strokeStyle = '#E5E0D8';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(pad, frameTop, innerW, frameH);
-
-  // Clean figure caption below image
-  ctx.fillStyle = '#6E6A63';
-  ctx.font = '500 16px "JetBrains Mono", monospace';
+  ctx.fillStyle = palette.muted;
+  ctx.font = `500 14.5px ${PDF_MONO_FONT}`;
   const caption = `FIG. ${numStr} — ${cleanHeadline.toUpperCase()}`.slice(0, 74);
   const capW = ctx.measureText(caption).width;
-  ctx.fillText(caption, pad + innerW - capW, frameBottom + 34);
+  ctx.fillText(caption, pad + innerW - capW, frameBottom + 32);
 
   return canvas;
 }
@@ -783,10 +985,17 @@ function renderPlateCommentaryCanvas(params: {
   totalPages: number;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  pdfTheme: PdfTheme;
+  layoutPreset: PdfLayoutPreset;
 }): HTMLCanvasElement | null {
-  const sheet = createArchivalSheetCanvas(params.paperSize, params.orientation);
+  const sheet = createArchivalSheetCanvas(
+    params.paperSize,
+    params.orientation,
+    params.pdfTheme,
+    params.layoutPreset
+  );
   if (!sheet) return null;
-  const { canvas, ctx, width, height, pad, innerW, isLandscape } = sheet;
+  const { canvas, ctx, width, height, pad, innerW, isSocialBook, palette } = sheet;
 
   const numStr = String(params.plateIndex + 1).padStart(2, '0');
   const totalPlateStr = String(params.totalPlates).padStart(2, '0');
@@ -794,7 +1003,7 @@ function renderPlateCommentaryCanvas(params: {
     sanitizeEditorialCopy(params.plate.headline || `Plate ${numStr}`)
   );
   const cleanSubhead = sanitizeEditorialCopy(
-    params.plate.subhead || params.plate.plateCode || `PLATE_${numStr}`
+    params.plate.subhead || params.plate.plateCode || `PLATE ${numStr}`
   );
   const cleanBody = normalizeEditorialSentenceCase(
     sanitizeEditorialCopy(params.plate.bodyCopy || '')
@@ -806,52 +1015,50 @@ function renderPlateCommentaryCanvas(params: {
     height,
     pad,
     innerW,
-    leftTop: `PLATE_${numStr} // EDITORIAL COMMENTARY`,
+    palette,
+    leftTop: `PLATE ${numStr} · EDITORIAL COMMENTARY`,
     rightTop: `${numStr} OF ${totalPlateStr}`,
     footerMeta: params.footerMeta,
     pageNumber: params.pageNumber,
     totalPages: params.totalPages,
   });
 
-  // Static block layout with generous vertical margin-bottom spacing (zero collisions)
-  let cursorY = pad + 112;
-  ctx.fillStyle = '#0D7A53';
-  ctx.font = '600 18px "JetBrains Mono", monospace';
+  let cursorY = pad + 104;
+  ctx.fillStyle = palette.accent;
+  ctx.font = `600 16px ${PDF_MONO_FONT}`;
   ctx.fillText(cleanSubhead.toUpperCase().slice(0, 64), pad, cursorY);
-  cursorY += 56;
+  cursorY += 54;
 
-  const headlineLines = wrapEditorialLines(cleanHeadline, isLandscape ? 38 : 26, 4);
-  ctx.fillStyle = '#141413';
-  ctx.font = 'italic 400 58px "Cormorant Garamond", Georgia, serif';
+  const headlineSize = isSocialBook ? 48 : 56;
+  ctx.fillStyle = palette.ink;
+  ctx.font = `italic 400 ${headlineSize}px ${PDF_DISPLAY_FONT}`;
+  const headlineLines = wrapCanvasText(ctx, cleanHeadline, innerW, 4);
   for (const line of headlineLines) {
     ctx.fillText(line, pad, cursorY);
-    cursorY += 66;
+    cursorY += Math.round(headlineSize * 1.15);
   }
 
-  // Explicit 24pt+ vertical separation below header
-  cursorY += 28;
-  ctx.strokeStyle = '#E5E0D8';
-  ctx.lineWidth = 2;
+  cursorY += 22;
+  ctx.strokeStyle = palette.accent;
+  ctx.lineWidth = 1.75;
   ctx.beginPath();
   ctx.moveTo(pad, cursorY);
-  ctx.lineTo(pad + 140, cursorY);
+  ctx.lineTo(pad + 96, cursorY);
   ctx.stroke();
   cursorY += 48;
 
-  const contentBottom = height - pad - 88;
-  const maxLines = Math.max(6, Math.floor((contentBottom - cursorY) / 44));
-  const bodyLines = wrapEditorialLines(cleanBody, isLandscape ? 74 : 54, maxLines);
-  if (bodyLines.length > 0) {
-    const blockH = bodyLines.length * 44;
-    ctx.fillStyle = '#D8D3CA';
-    ctx.fillRect(pad, cursorY - 24, 4, Math.max(40, blockH));
-
-    ctx.fillStyle = '#262523';
-    ctx.font = '400 32px "Cormorant Garamond", Georgia, serif';
-    for (const bLine of bodyLines) {
-      ctx.fillText(bLine, pad + 28, cursorY);
-      cursorY += 44;
-    }
+  // Comfortable reading measure & high-legibility upright Source Serif 4 body prose
+  const contentBottom = height - pad - 74;
+  const bodySize = isSocialBook ? 25 : 27;
+  const bodyLead = Math.round(bodySize * 1.62);
+  const maxLines = Math.max(6, Math.floor((contentBottom - cursorY) / bodyLead));
+  ctx.fillStyle = palette.body;
+  ctx.font = `400 ${bodySize}px ${PDF_BODY_FONT}`;
+  const measureW = Math.min(innerW, 920);
+  const bodyLines = wrapCanvasText(ctx, cleanBody, measureW, maxLines);
+  for (const bLine of bodyLines) {
+    ctx.fillText(bLine, pad, cursorY);
+    cursorY += bodyLead;
   }
 
   return canvas;
@@ -865,10 +1072,17 @@ function renderSemioticTouchpointsCanvas(params: {
   totalPages: number;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  pdfTheme: PdfTheme;
+  layoutPreset: PdfLayoutPreset;
 }): HTMLCanvasElement | null {
-  const sheet = createArchivalSheetCanvas(params.paperSize, params.orientation);
+  const sheet = createArchivalSheetCanvas(
+    params.paperSize,
+    params.orientation,
+    params.pdfTheme,
+    params.layoutPreset
+  );
   if (!sheet) return null;
-  const { canvas, ctx, width, height, pad, innerW, isLandscape } = sheet;
+  const { canvas, ctx, width, height, pad, innerW, isSocialBook, palette } = sheet;
 
   const safeContent = params.zine?.content
     ? sanitizeZineProvenanceAndCitations(params.zine.content)
@@ -882,18 +1096,19 @@ function renderSemioticTouchpointsCanvas(params: {
     height,
     pad,
     innerW,
-    leftTop: 'REFINED SEMIOTIC TOUCHPOINTS // FULL INDEX',
+    palette,
+    leftTop: 'REFINED SEMIOTIC TOUCHPOINTS',
     rightTop: `PAGE ${String(params.pageNumber).padStart(2, '0')}`,
     footerMeta: params.footerMeta,
     pageNumber: params.pageNumber,
     totalPages: params.totalPages,
   });
 
-  let cursorY = pad + 94;
-  ctx.fillStyle = '#141413';
-  ctx.font = 'italic 400 48px "Cormorant Garamond", Georgia, serif';
+  let cursorY = pad + 90;
+  ctx.fillStyle = palette.ink;
+  ctx.font = `italic 400 ${isSocialBook ? 42 : 48}px ${PDF_DISPLAY_FONT}`;
   ctx.fillText('Refined Semiotic Touchpoints', pad, cursorY);
-  cursorY += 54;
+  cursorY += 46;
 
   const entries: Array<{ num: string; label: string; title: string; detail: string }> = [];
   if (semiotic?.object) {
@@ -929,35 +1144,39 @@ function renderSemioticTouchpointsCanvas(params: {
     });
   });
 
-  const contentBottom = height - pad - 74;
+  const contentBottom = height - pad - 68;
+  const detailSize = isSocialBook ? 21 : 22;
+  const detailLead = Math.round(detailSize * 1.48);
+
   for (const entry of entries) {
-    const detailLines = wrapEditorialLines(entry.detail, isLandscape ? 72 : 56, 4);
-    const cardH = 92 + detailLines.length * 34;
+    ctx.font = `400 ${detailSize}px ${PDF_BODY_FONT}`;
+    const detailLines = wrapCanvasText(ctx, entry.detail, innerW - 56, 4);
+    const cardH = 92 + detailLines.length * detailLead;
     if (cursorY + cardH > contentBottom) break;
 
-    ctx.fillStyle = '#FAF8F5';
+    ctx.fillStyle = palette.bandBg;
     ctx.fillRect(pad, cursorY, innerW, cardH);
-    ctx.strokeStyle = '#E5E0D8';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = palette.rule;
+    ctx.lineWidth = 1.25;
     ctx.strokeRect(pad, cursorY, innerW, cardH);
 
-    ctx.fillStyle = '#0D7A53';
-    ctx.font = '600 16px "JetBrains Mono", monospace';
-    ctx.fillText(`${entry.num} // ${entry.label}`, pad + 26, cursorY + 34);
+    ctx.fillStyle = palette.accent;
+    ctx.font = `600 14px ${PDF_MONO_FONT}`;
+    ctx.fillText(`${entry.num} · ${entry.label}`, pad + 28, cursorY + 34);
 
-    ctx.fillStyle = '#141413';
-    ctx.font = 'italic 500 32px "Cormorant Garamond", Georgia, serif';
-    ctx.fillText(entry.title.slice(0, 56), pad + 26, cursorY + 72);
+    ctx.fillStyle = palette.ink;
+    ctx.font = `italic 500 30px ${PDF_DISPLAY_FONT}`;
+    ctx.fillText(entry.title.slice(0, 56), pad + 28, cursorY + 72);
 
-    ctx.fillStyle = '#3A3835';
-    ctx.font = '400 25px "Cormorant Garamond", Georgia, serif';
+    ctx.fillStyle = palette.body;
+    ctx.font = `400 ${detailSize}px ${PDF_BODY_FONT}`;
     let dy = cursorY + 108;
     for (const line of detailLines) {
-      ctx.fillText(line, pad + 26, dy);
-      dy += 34;
+      ctx.fillText(line, pad + 28, dy);
+      dy += detailLead;
     }
 
-    cursorY += cardH + 22;
+    cursorY += cardH + 20;
   }
 
   return canvas;
@@ -972,10 +1191,17 @@ function renderTriplicateAndSpecCanvas(params: {
   totalPages: number;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  pdfTheme: PdfTheme;
+  layoutPreset: PdfLayoutPreset;
 }): HTMLCanvasElement | null {
-  const sheet = createArchivalSheetCanvas(params.paperSize, params.orientation);
+  const sheet = createArchivalSheetCanvas(
+    params.paperSize,
+    params.orientation,
+    params.pdfTheme,
+    params.layoutPreset
+  );
   if (!sheet) return null;
-  const { canvas, ctx, width, height, pad, innerW, isLandscape } = sheet;
+  const { canvas, ctx, width, height, pad, innerW, isSocialBook, palette } = sheet;
 
   const safeContent = params.zine?.content
     ? sanitizeZineProvenanceAndCitations(params.zine.content)
@@ -989,6 +1215,7 @@ function renderTriplicateAndSpecCanvas(params: {
     height,
     pad,
     innerW,
+    palette,
     leftTop: 'TRIPLICATE SLIP & PRODUCTION SPEC',
     rightTop: `PAGE ${String(params.pageNumber).padStart(2, '0')}`,
     footerMeta: params.footerMeta,
@@ -996,30 +1223,30 @@ function renderTriplicateAndSpecCanvas(params: {
     totalPages: params.totalPages,
   });
 
-  let cursorY = pad + 88;
+  let cursorY = pad + 84;
   const slips = [
     {
-      bg: '#FEF9E7',
-      border: '#E8D58E',
-      kicker: '01 // OBJECT OF INTEREST — THE EDIT / WARDROBE',
+      bg: palette.slipYellowBg,
+      border: palette.slipYellowBorder,
+      kicker: '01 · OBJECT OF INTEREST — THE EDIT',
       title: sanitizeEditorialCopy(semiotic?.object?.title || 'Curated Archive Specimen'),
       body: sanitizeEditorialCopy(
         semiotic?.object?.description || 'Material anchor carried forward into The Edit & Wardrobe.'
       ),
     },
     {
-      bg: '#FDF2F4',
-      border: '#EBC3CB',
-      kicker: '02 // LEXICON ADDITION',
+      bg: palette.slipPinkBg,
+      border: palette.slipPinkBorder,
+      kicker: '02 · LEXICON ADDITION',
       title: sanitizeEditorialCopy(semiotic?.lexicon?.term || 'Editorial Concept'),
       body: sanitizeEditorialCopy(
         semiotic?.lexicon?.definition || 'Conceptual term archived for lexicon reference.'
       ),
     },
     {
-      bg: '#FFFFFF',
-      border: '#D8D3CA',
-      kicker: '03 // RELATIVE INQUIRY',
+      bg: palette.bandBg,
+      border: palette.rule,
+      kicker: '03 · RELATIVE INQUIRY',
       title: sanitizeEditorialCopy(semiotic?.inquiry?.fieldOrTopic || 'Scry Research Vector'),
       body: sanitizeEditorialCopy(
         semiotic?.inquiry?.guidingQuestion || 'Core research inquiry queued for Scry.'
@@ -1027,83 +1254,87 @@ function renderTriplicateAndSpecCanvas(params: {
     },
   ];
 
-  // Clean vertical stack (never a cramped 3-column grid)
+  const bodySize = isSocialBook ? 19.5 : 21;
+  const bodyLead = Math.round(bodySize * 1.46);
+
   for (const slip of slips) {
-    const bLines = wrapEditorialLines(slip.body, isLandscape ? 78 : 58, 2);
-    const slipH = 84 + bLines.length * 30;
+    ctx.font = `400 ${bodySize}px ${PDF_BODY_FONT}`;
+    const bLines = wrapCanvasText(ctx, slip.body, innerW - 52, 2);
+    const slipH = 86 + bLines.length * bodyLead;
+
     ctx.fillStyle = slip.bg;
     ctx.fillRect(pad, cursorY, innerW, slipH);
     ctx.strokeStyle = slip.border;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.25;
     ctx.strokeRect(pad, cursorY, innerW, slipH);
 
-    ctx.fillStyle = '#524E48';
-    ctx.font = '600 15px "JetBrains Mono", monospace';
-    ctx.fillText(slip.kicker, pad + 24, cursorY + 30);
+    ctx.fillStyle = palette.muted;
+    ctx.font = `600 13.5px ${PDF_MONO_FONT}`;
+    ctx.fillText(slip.kicker, pad + 26, cursorY + 30);
 
-    ctx.fillStyle = '#141413';
-    ctx.font = 'italic 500 30px "Cormorant Garamond", Georgia, serif';
-    ctx.fillText(slip.title.slice(0, 56), pad + 24, cursorY + 66);
+    ctx.fillStyle = palette.ink;
+    ctx.font = `italic 500 29px ${PDF_DISPLAY_FONT}`;
+    ctx.fillText(slip.title.slice(0, 56), pad + 26, cursorY + 66);
 
-    ctx.fillStyle = '#3A3835';
-    ctx.font = '400 23px "Cormorant Garamond", Georgia, serif';
+    ctx.fillStyle = palette.body;
+    ctx.font = `400 ${bodySize}px ${PDF_BODY_FONT}`;
     let sy = cursorY + 98;
     for (const line of bLines) {
-      ctx.fillText(line, pad + 24, sy);
-      sy += 30;
+      ctx.fillText(line, pad + 26, sy);
+      sy += bodyLead;
     }
-    cursorY += slipH + 18;
+    cursorY += slipH + 16;
   }
 
-  cursorY += 18;
-  ctx.fillStyle = '#141413';
-  ctx.font = '600 17px "JetBrains Mono", monospace';
-  ctx.fillText('PRODUCTION SPEC // PHASE_01 — FINISHED_FORM', pad, cursorY);
-  cursorY += 32;
+  cursorY += 16;
+  ctx.fillStyle = palette.ink;
+  ctx.font = `600 15px ${PDF_MONO_FONT}`;
+  ctx.fillText('PRODUCTION SPECIFICATION · PHASE 01 — FINISHED FORM', pad, cursorY);
+  cursorY += 28;
 
   const phases = [
     {
-      code: 'PHASE_01 // INCITING DEBRIS',
+      code: 'PHASE 01 · INCITING DEBRIS',
       detail:
         sanitizeEditorialCopy(screenwrite?.sceneHeading) ||
         sanitizeEditorialCopy(safeContent?.seedPrompt || params.manifest.title || '').slice(0, 140),
     },
     {
-      code: 'PHASE_02 // STRUCTURAL PIVOT',
+      code: 'PHASE 02 · STRUCTURAL PIVOT',
       detail:
         sanitizeEditorialCopy(screenwrite?.action) ||
         sanitizeEditorialCopy(safeContent?.expanded_reflection || '').slice(0, 140),
     },
     {
-      code: 'FINISHED_FORM // ARCHIVAL MONOGRAPH',
+      code: 'FINISHED FORM · ARCHIVAL MONOGRAPH',
       detail: `${toEditorialTitleCase(sanitizeEditorialCopy(params.manifest.title))} · ${params.totalPlates} plates sequenced for print.`,
     },
   ];
 
-  const contentBottom = height - pad - 72;
+  const contentBottom = height - pad - 64;
   for (const ph of phases) {
     if (cursorY > contentBottom - 68) break;
-    ctx.strokeStyle = '#E5E0D8';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = palette.rule;
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
     ctx.moveTo(pad, cursorY);
     ctx.lineTo(pad + innerW, cursorY);
     ctx.stroke();
     cursorY += 26;
 
-    ctx.fillStyle = '#6E6A63';
-    ctx.font = '600 15px "JetBrains Mono", monospace';
+    ctx.fillStyle = palette.muted;
+    ctx.font = `600 13.5px ${PDF_MONO_FONT}`;
     ctx.fillText(ph.code, pad, cursorY);
     cursorY += 30;
 
-    const pLines = wrapEditorialLines(ph.detail, isLandscape ? 82 : 64, 2);
-    ctx.fillStyle = '#262523';
-    ctx.font = '400 23px "Cormorant Garamond", Georgia, serif';
+    ctx.fillStyle = palette.body;
+    ctx.font = `400 ${bodySize}px ${PDF_BODY_FONT}`;
+    const pLines = wrapCanvasText(ctx, ph.detail, innerW, 2);
     for (const line of pLines) {
       ctx.fillText(line, pad, cursorY);
-      cursorY += 30;
+      cursorY += bodyLead;
     }
-    cursorY += 12;
+    cursorY += 10;
   }
 
   return canvas;
@@ -1117,10 +1348,17 @@ function renderRawDebrisCanvas(params: {
   totalPages: number;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  pdfTheme: PdfTheme;
+  layoutPreset: PdfLayoutPreset;
 }): HTMLCanvasElement | null {
-  const sheet = createArchivalSheetCanvas(params.paperSize, params.orientation);
+  const sheet = createArchivalSheetCanvas(
+    params.paperSize,
+    params.orientation,
+    params.pdfTheme,
+    params.layoutPreset
+  );
   if (!sheet) return null;
-  const { canvas, ctx, width, height, pad, innerW, isLandscape } = sheet;
+  const { canvas, ctx, width, height, pad, innerW, isSocialBook, palette } = sheet;
 
   const safeContent = params.zine?.content
     ? sanitizeZineProvenanceAndCitations(params.zine.content)
@@ -1140,71 +1378,74 @@ function renderRawDebrisCanvas(params: {
     height,
     pad,
     innerW,
-    leftTop: '(( )) RAW DEBRIS (THE IMPULSE)',
+    palette,
+    leftTop: 'RAW DEBRIS (THE IMPULSE)',
     rightTop: payload.rawLogId,
     footerMeta: params.footerMeta,
     pageNumber: params.pageNumber,
     totalPages: params.totalPages,
   });
 
-  let cursorY = pad + 96;
-  ctx.fillStyle = '#141413';
-  ctx.font = 'italic 400 46px "Cormorant Garamond", Georgia, serif';
-  ctx.fillText('(( )) Raw Debris (The Impulse)', pad, cursorY);
-  cursorY += 46;
+  let cursorY = pad + 90;
+  ctx.fillStyle = palette.ink;
+  ctx.font = `italic 400 ${isSocialBook ? 40 : 46}px ${PDF_DISPLAY_FONT}`;
+  ctx.fillText('Raw Debris (The Impulse)', pad, cursorY);
+  cursorY += 44;
 
-  const rawLines = wrapEditorialLines(`“${payload.rawInput}”`, isLandscape ? 74 : 56, 14);
-  const boxH = 80 + rawLines.length * 36;
-  ctx.fillStyle = '#FAF8F5';
+  const rawSize = isSocialBook ? 21 : 23;
+  const rawLead = Math.round(rawSize * 1.54);
+  ctx.font = `italic 400 ${rawSize}px ${PDF_BODY_FONT}`;
+  const rawLines = wrapCanvasText(ctx, `“${payload.rawInput}”`, innerW - 56, isSocialBook ? 9 : 13);
+  const boxH = 82 + rawLines.length * rawLead;
+
+  ctx.fillStyle = palette.bandBg;
   ctx.fillRect(pad, cursorY, innerW, boxH);
-  ctx.strokeStyle = '#D8D3CA';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = palette.rule;
+  ctx.lineWidth = 1.25;
   ctx.strokeRect(pad, cursorY, innerW, boxH);
 
-  ctx.fillStyle = '#6E6A63';
-  ctx.font = '600 15px "JetBrains Mono", monospace';
-  ctx.fillText(`RAW DEBRIS // USER INPUT · ${payload.rawLogId}`, pad + 26, cursorY + 34);
+  ctx.fillStyle = palette.muted;
+  ctx.font = `600 13.5px ${PDF_MONO_FONT}`;
+  ctx.fillText(`ORIGIN TRANSCRIPT · ${payload.rawLogId}`, pad + 28, cursorY + 34);
 
-  ctx.fillStyle = '#262523';
-  ctx.font = 'italic 400 26px "Cormorant Garamond", Georgia, serif';
-  let ry = cursorY + 76;
+  ctx.fillStyle = palette.body;
+  ctx.font = `italic 400 ${rawSize}px ${PDF_BODY_FONT}`;
+  let ry = cursorY + 74;
   for (const line of rawLines) {
-    ctx.fillText(line, pad + 26, ry);
-    ry += 36;
+    ctx.fillText(line, pad + 28, ry);
+    ry += rawLead;
   }
-  cursorY += boxH + 40;
+  cursorY += boxH + 36;
 
-  // Compact monospace Editorial Directives
-  ctx.fillStyle = '#6E6A63';
-  ctx.font = '600 16px "JetBrains Mono", monospace';
+  ctx.fillStyle = palette.muted;
+  ctx.font = `600 14.5px ${PDF_MONO_FONT}`;
   ctx.fillText('EDITORIAL DIRECTIVES', pad, cursorY);
-  cursorY += 34;
+  cursorY += 32;
 
-  ctx.fillStyle = '#262523';
-  ctx.font = '500 17px "JetBrains Mono", monospace';
+  ctx.fillStyle = palette.body;
+  ctx.font = `500 15.5px ${PDF_MONO_FONT}`;
   for (const dir of payload.directives) {
     if (cursorY > height - pad - 140) break;
     ctx.fillText(`${dir.key}: ${dir.value}`.slice(0, 72), pad, cursorY);
     cursorY += 28;
   }
 
-  // Consolidated Documentary Provenance
   const intel = params.manifest.researchIntelligence || safeContent?.researchIntelligence;
   const docSources = (intel?.sources || []).filter(isDocumentarySupportingSource).slice(0, 4);
-  if ((docSources.length > 0 || payload.provenanceNote) && cursorY < height - pad - 120) {
+  if ((docSources.length > 0 || payload.provenanceNote) && cursorY < height - pad - 110) {
     cursorY += 20;
-    ctx.fillStyle = '#6E6A63';
-    ctx.font = '600 16px "JetBrains Mono", monospace';
+    ctx.fillStyle = palette.muted;
+    ctx.font = `600 14.5px ${PDF_MONO_FONT}`;
     ctx.fillText('CONSOLIDATED COLOPHON & PROVENANCE', pad, cursorY);
-    cursorY += 30;
-    ctx.fillStyle = '#4A4742';
-    ctx.font = '400 16px "JetBrains Mono", monospace';
+    cursorY += 28;
+    ctx.fillStyle = palette.body;
+    ctx.font = `400 15px ${PDF_MONO_FONT}`;
     if (payload.provenanceNote) {
       ctx.fillText(payload.provenanceNote.slice(0, 76), pad, cursorY);
       cursorY += 26;
     }
     for (const src of docSources) {
-      if (cursorY > height - pad - 78) break;
+      if (cursorY > height - pad - 72) break;
       ctx.fillText(`[${src.sourceId}] ${src.title}`.slice(0, 76), pad, cursorY);
       cursorY += 24;
     }
@@ -1221,10 +1462,17 @@ function renderProvocationCanvas(params: {
   totalPages: number;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  pdfTheme: PdfTheme;
+  layoutPreset: PdfLayoutPreset;
 }): HTMLCanvasElement | null {
-  const sheet = createArchivalSheetCanvas(params.paperSize, params.orientation);
+  const sheet = createArchivalSheetCanvas(
+    params.paperSize,
+    params.orientation,
+    params.pdfTheme,
+    params.layoutPreset
+  );
   if (!sheet) return null;
-  const { canvas, ctx, width, height, pad, innerW, isLandscape } = sheet;
+  const { canvas, ctx, width, height, pad, innerW, isSocialBook, palette } = sheet;
 
   const safeContent = params.zine?.content
     ? sanitizeZineProvenanceAndCitations(params.zine.content)
@@ -1246,6 +1494,7 @@ function renderProvocationCanvas(params: {
     height,
     pad,
     innerW,
+    palette,
     leftTop: 'CLOSING STATEMENT',
     rightTop: `PAGE ${String(params.pageNumber).padStart(2, '0')}`,
     footerMeta: params.footerMeta,
@@ -1253,31 +1502,35 @@ function renderProvocationCanvas(params: {
     totalPages: params.totalPages,
   });
 
-  const centerY = Math.round(height * 0.44);
+  const centerY = Math.round(height * 0.42);
   ctx.save();
   ctx.textAlign = 'center';
 
-  ctx.fillStyle = '#0D7A53';
-  ctx.font = '600 19px "JetBrains Mono", monospace';
-  ctx.fillText('✦ MIMI’S PROVOCATION', width / 2, centerY - 90);
+  ctx.fillStyle = palette.accent;
+  ctx.font = `600 16px ${PDF_MONO_FONT}`;
+  ctx.fillText('✦ MIMI’S PROVOCATION', width / 2, centerY - 82);
 
-  const qLines = wrapEditorialLines(`“${provocation}”`, isLandscape ? 54 : 38, 6);
-  ctx.fillStyle = '#141413';
-  ctx.font = 'italic 400 44px "Cormorant Garamond", Georgia, serif';
-  let qy = centerY - 24;
+  const qSize = isSocialBook ? 38 : 44;
+  const qLead = Math.round(qSize * 1.28);
+  ctx.fillStyle = palette.ink;
+  ctx.font = `italic 400 ${qSize}px ${PDF_DISPLAY_FONT}`;
+  const qLines = wrapCanvasText(ctx, `“${provocation}”`, innerW - 64, 6);
+  let qy = centerY - 16;
   for (const line of qLines) {
     ctx.fillText(line, width / 2, qy);
-    qy += 56;
+    qy += qLead;
   }
 
   if (conclusion) {
-    const cLines = wrapEditorialLines(conclusion, isLandscape ? 66 : 48, 4);
-    ctx.fillStyle = '#524E48';
-    ctx.font = '400 26px "Cormorant Garamond", Georgia, serif';
+    const cSize = isSocialBook ? 22 : 24;
+    const cLead = Math.round(cSize * 1.54);
+    ctx.fillStyle = palette.muted;
+    ctx.font = `400 ${cSize}px ${PDF_BODY_FONT}`;
+    const cLines = wrapCanvasText(ctx, conclusion, innerW - 96, 4);
     let cy = qy + 34;
     for (const line of cLines) {
       ctx.fillText(line, width / 2, cy);
-      cy += 36;
+      cy += cLead;
     }
   }
 
@@ -1293,14 +1546,17 @@ function renderContextColophonCanvas(params: {
   totalPages: number;
   paperSize: PdfPaperSize;
   orientation: PdfOrientation;
+  pdfTheme: PdfTheme;
+  layoutPreset: PdfLayoutPreset;
 }): HTMLCanvasElement | null {
-  const sheet = createArchivalSheetCanvas(params.paperSize, params.orientation);
+  const sheet = createArchivalSheetCanvas(
+    params.paperSize,
+    params.orientation,
+    params.pdfTheme,
+    params.layoutPreset
+  );
   if (!sheet) return null;
-  const { canvas, ctx, width, height, pad, innerW, isLandscape } = sheet;
-
-  // Warm archival paper tone for the closing Public Context Colophon
-  ctx.fillStyle = '#FAF8F5';
-  ctx.fillRect(0, 0, width, height);
+  const { canvas, ctx, width, height, pad, innerW, isLandscape, isSocialBook, palette } = sheet;
 
   const safeContent = params.zine?.content
     ? sanitizeZineProvenanceAndCitations(params.zine.content)
@@ -1337,7 +1593,8 @@ function renderContextColophonCanvas(params: {
     height,
     pad,
     innerW,
-    leftTop: 'EDITION / COLOPHON',
+    palette,
+    leftTop: 'EDITION COLOPHON',
     rightTop: `PAGE ${String(params.pageNumber).padStart(2, '0')}`,
     footerMeta: params.footerMeta,
     pageNumber: params.pageNumber,
@@ -1346,166 +1603,166 @@ function renderContextColophonCanvas(params: {
 
   let cursorY = pad + 78;
 
-  // Title & Edition Masthead
-  ctx.fillStyle = '#0D7A53';
-  ctx.font = '600 16px "JetBrains Mono", monospace';
+  ctx.fillStyle = palette.accent;
+  ctx.font = `600 14.5px ${PDF_MONO_FONT}`;
   ctx.fillText('PUBLIC APERTURE CONTEXT COLOPHON', pad, cursorY);
-  cursorY += 44;
+  cursorY += 42;
 
   const titleStr = toEditorialTitleCase(
     sanitizeEditorialCopy(pub.editionTitle || params.manifest.title || 'Untitled Monograph')
   );
-  const titleLines = wrapEditorialLines(titleStr, isLandscape ? 54 : 36, 2);
-  ctx.fillStyle = '#141413';
-  ctx.font = 'italic 400 44px "Cormorant Garamond", Georgia, serif';
+  ctx.fillStyle = palette.ink;
+  ctx.font = `italic 400 ${isSocialBook ? 38 : 44}px ${PDF_DISPLAY_FONT}`;
+  const titleLines = wrapCanvasText(ctx, titleStr, innerW, 2);
   for (const line of titleLines) {
     ctx.fillText(line, pad, cursorY);
-    cursorY += 50;
+    cursorY += isSocialBook ? 44 : 50;
   }
 
-  ctx.fillStyle = '#6E6A63';
-  ctx.font = '500 15px "JetBrains Mono", monospace';
+  ctx.fillStyle = palette.muted;
+  ctx.font = `500 14px ${PDF_MONO_FONT}`;
   const metaLine = [pub.editionLabel, pub.editionLineage, pub.publicationIdentity]
     .filter(Boolean)
     .join('  ·  ')
     .toUpperCase();
-  ctx.fillText(metaLine.slice(0, isLandscape ? 96 : 74), pad, cursorY);
+  ctx.fillText(metaLine.slice(0, isLandscape ? 96 : 70), pad, cursorY);
   cursorY += 22;
 
-  ctx.strokeStyle = '#D8D3CA';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = palette.rule;
+  ctx.lineWidth = 1.25;
   ctx.beginPath();
   ctx.moveTo(pad, cursorY);
   ctx.lineTo(width - pad, cursorY);
   ctx.stroke();
-  cursorY += 32;
+  cursorY += 28;
 
-  // Public-Facing Account Box
-  const accountLines = wrapEditorialLines(pub.publicAccount, isLandscape ? 88 : 64, 4);
-  const accountBoxH = 56 + accountLines.length * 32 + (pub.disclosedInquiryTitle ? 36 : 0);
-  ctx.fillStyle = '#FFFFFF';
+  // Public-Facing Account Card
+  const accSize = isSocialBook ? 20 : 22;
+  const accLead = Math.round(accSize * 1.48);
+  ctx.font = `400 ${accSize}px ${PDF_BODY_FONT}`;
+  const accountLines = wrapCanvasText(ctx, pub.publicAccount, innerW - 56, 4);
+  const accountBoxH = 56 + accountLines.length * accLead + (pub.disclosedInquiryTitle ? 34 : 0);
+
+  ctx.fillStyle = palette.bandBg;
   ctx.fillRect(pad, cursorY, innerW, accountBoxH);
-  ctx.strokeStyle = '#E5E0D8';
+  ctx.strokeStyle = palette.rule;
   ctx.lineWidth = 1.25;
   ctx.strokeRect(pad, cursorY, innerW, accountBoxH);
-  ctx.fillStyle = '#0D7A53';
-  ctx.fillRect(pad, cursorY, 4, accountBoxH);
 
   let ay = cursorY + 30;
-  ctx.fillStyle = '#0D7A53';
-  ctx.font = '600 14px "JetBrains Mono", monospace';
-  ctx.fillText('PUBLIC-FACING ACCOUNT', pad + 24, ay);
+  ctx.fillStyle = palette.accent;
+  ctx.font = `600 13.5px ${PDF_MONO_FONT}`;
+  ctx.fillText('PUBLIC-FACING ACCOUNT', pad + 26, ay);
   ay += 32;
 
-  ctx.fillStyle = '#1F1E1C';
-  ctx.font = '400 24px "Cormorant Garamond", Georgia, serif';
+  ctx.fillStyle = palette.body;
+  ctx.font = `400 ${accSize}px ${PDF_BODY_FONT}`;
   for (const line of accountLines) {
-    ctx.fillText(line, pad + 24, ay);
-    ay += 31;
+    ctx.fillText(line, pad + 26, ay);
+    ay += accLead;
   }
   if (pub.disclosedInquiryTitle) {
     ay += 8;
-    ctx.fillStyle = '#524E48';
-    ctx.font = '500 14px "JetBrains Mono", monospace';
+    ctx.fillStyle = palette.muted;
+    ctx.font = `500 13.5px ${PDF_MONO_FONT}`;
     ctx.fillText(
-      `VALIDATED INQUIRY // ${pub.disclosedInquiryTitle.toUpperCase()}`.slice(0, 74),
-      pad + 24,
+      `VALIDATED INQUIRY · ${pub.disclosedInquiryTitle.toUpperCase()}`.slice(0, 70),
+      pad + 26,
       ay
     );
   }
-  cursorY += accountBoxH + 28;
+  cursorY += accountBoxH + 24;
 
-  // 6-Row Production Provenance Table
+  // Production Provenance Table
   const rows = pub.productionRows || [];
-  const rowH = isLandscape ? 42 : 52;
-  const tableBoxH = 74 + rows.length * rowH;
-  ctx.fillStyle = '#FFFFFF';
+  const rowH = isLandscape ? 42 : isSocialBook ? 44 : 50;
+  const tableBoxH = 72 + rows.length * rowH;
+
+  ctx.fillStyle = palette.bandBg;
   ctx.fillRect(pad, cursorY, innerW, tableBoxH);
-  ctx.strokeStyle = '#E5E0D8';
+  ctx.strokeStyle = palette.rule;
   ctx.lineWidth = 1.25;
   ctx.strokeRect(pad, cursorY, innerW, tableBoxH);
 
   let ty = cursorY + 30;
-  ctx.fillStyle = '#0D7A53';
-  ctx.font = '600 14px "JetBrains Mono", monospace';
-  ctx.fillText('PRODUCTION PROVENANCE', pad + 24, ty);
-  ty += 28;
+  ctx.fillStyle = palette.accent;
+  ctx.font = `600 13.5px ${PDF_MONO_FONT}`;
+  ctx.fillText('PRODUCTION PROVENANCE', pad + 26, ty);
+  ty += 26;
 
-  const colRecordW = 190;
-  ctx.fillStyle = '#78746D';
-  ctx.font = '600 13px "JetBrains Mono", monospace';
-  ctx.fillText('RECORD', pad + 24, ty);
-  ctx.fillText('CONTRIBUTION', pad + 24 + colRecordW, ty);
+  const colRecordW = isSocialBook ? 164 : 186;
+  ctx.fillStyle = palette.muted;
+  ctx.font = `600 12.5px ${PDF_MONO_FONT}`;
+  ctx.fillText('RECORD', pad + 26, ty);
+  ctx.fillText('CONTRIBUTION', pad + 26 + colRecordW, ty);
   ty += 12;
 
-  ctx.strokeStyle = '#E5E0D8';
+  ctx.strokeStyle = palette.rule;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(pad + 24, ty);
-  ctx.lineTo(width - pad - 24, ty);
+  ctx.moveTo(pad + 26, ty);
+  ctx.lineTo(width - pad - 26, ty);
   ctx.stroke();
 
-  for (let i = 0; i < rows.length; i++) {
+  for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i];
     const rowMidY = ty + rowH * 0.64;
-    ctx.fillStyle = '#0D7A53';
-    ctx.font = '600 15px "JetBrains Mono", monospace';
-    ctx.fillText(row.record.toUpperCase(), pad + 24, rowMidY);
+    ctx.fillStyle = palette.accent;
+    ctx.font = `600 13.5px ${PDF_MONO_FONT}`;
+    ctx.fillText(row.record.toUpperCase(), pad + 26, rowMidY);
 
-    ctx.fillStyle = '#262523';
-    ctx.font = '400 22px "Cormorant Garamond", Georgia, serif';
-    const maxChars = isLandscape ? 68 : 48;
-    const contrib =
-      row.contribution.length > maxChars
-        ? `${row.contribution.slice(0, maxChars - 1)}…`
-        : row.contribution;
-    ctx.fillText(contrib, pad + 24 + colRecordW, rowMidY);
+    ctx.fillStyle = palette.body;
+    ctx.font = `400 19.5px ${PDF_BODY_FONT}`;
+    const maxContribW = innerW - colRecordW - 56;
+    const contribLines = wrapCanvasText(ctx, row.contribution, maxContribW, 1);
+    ctx.fillText(contribLines[0] || '', pad + 26 + colRecordW, rowMidY);
 
     ty += rowH;
     if (i < rows.length - 1) {
-      ctx.strokeStyle = '#F0ECE5';
+      ctx.strokeStyle = palette.subtleRule;
       ctx.beginPath();
-      ctx.moveTo(pad + 24, ty);
-      ctx.lineTo(width - pad - 24, ty);
+      ctx.moveTo(pad + 26, ty);
+      ctx.lineTo(width - pad - 26, ty);
       ctx.stroke();
     }
   }
-  cursorY += tableBoxH + 28;
+  cursorY += tableBoxH + 24;
 
-  // Approved References List (if space permits)
-  const approvedRefs = (pub.approvedReferences || []).slice(0, isLandscape ? 3 : 6);
-  if (approvedRefs.length > 0 && cursorY < height - pad - 130) {
-    ctx.fillStyle = '#0D7A53';
-    ctx.font = '600 14px "JetBrains Mono", monospace';
+  // Approved References List
+  const approvedRefs = (pub.approvedReferences || []).slice(0, isLandscape || isSocialBook ? 3 : 6);
+  if (approvedRefs.length > 0 && cursorY < height - pad - 120) {
+    ctx.fillStyle = palette.accent;
+    ctx.font = `600 13.5px ${PDF_MONO_FONT}`;
     ctx.fillText(`APPROVED ARCHIVAL REFERENCES (${approvedRefs.length})`, pad, cursorY);
     cursorY += 28;
 
-    for (let i = 0; i < approvedRefs.length; i++) {
-      if (cursorY > height - pad - 96) break;
+    for (let i = 0; i < approvedRefs.length; i += 1) {
+      if (cursorY > height - pad - 88) break;
       const ref = approvedRefs[i];
-      ctx.fillStyle = '#0D7A53';
-      ctx.font = '600 14px "JetBrains Mono", monospace';
+      ctx.fillStyle = palette.accent;
+      ctx.font = `600 13.5px ${PDF_MONO_FONT}`;
       ctx.fillText(String(i + 1).padStart(2, '0'), pad, cursorY);
 
-      ctx.fillStyle = '#141413';
-      ctx.font = 'italic 400 21px "Cormorant Garamond", Georgia, serif';
+      ctx.fillStyle = palette.ink;
+      ctx.font = `italic 400 20px ${PDF_BODY_FONT}`;
       const refLabel = `${ref.title}${ref.attribution ? ` — ${ref.attribution}` : ''}`;
-      ctx.fillText(refLabel.slice(0, isLandscape ? 82 : 60), pad + 38, cursorY);
-      cursorY += 30;
+      const refLines = wrapCanvasText(ctx, refLabel, innerW - 44, 1);
+      ctx.fillText(refLines[0] || '', pad + 36, cursorY);
+      cursorY += 28;
     }
   }
 
-  // Subtle Public Aperture Seal above archival footer
-  const sealY = height - pad - 54;
-  ctx.strokeStyle = '#E5E0D8';
+  // Public Aperture Seal
+  const sealY = height - pad - 48;
+  ctx.strokeStyle = palette.rule;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(pad, sealY - 22);
   ctx.lineTo(width - pad, sealY - 22);
   ctx.stroke();
 
-  ctx.fillStyle = '#6E6A63';
-  ctx.font = '500 13px "JetBrains Mono", monospace';
+  ctx.fillStyle = palette.muted;
+  ctx.font = `500 12.5px ${PDF_MONO_FONT}`;
   ctx.fillText('PUBLIC APERTURE VERIFIED · PRIVATE WORKSPACE NOTES WITHHELD', pad, sealY);
 
   return canvas;
@@ -1513,13 +1770,16 @@ function renderContextColophonCanvas(params: {
 
 /**
  * Renders the complete current Zine into a clean, print-ready multi-page archival PDF Blob + File
- * (12–16 pages per full issue) along with per-page visual preview blobs for the PdfExportSheet.
+ * (in Editorial Paper, Gallery Dark, or Warm Parchment, across A4 / US Letter or 4:5 Social Book)
+ * along with per-page visual preview blobs for the PdfExportSheet.
  */
 export async function buildZinePrintReadyPdf(params: {
   manifest: PublicationEditionManifest;
   zine?: ZineMetadata | null;
   paperSize?: PdfPaperSize;
   orientation?: PdfOrientation;
+  pdfTheme?: PdfTheme;
+  layoutPreset?: PdfLayoutPreset;
   watermark?: boolean;
 }): Promise<PdfExportAsset> {
   if (typeof document === 'undefined') {
@@ -1534,8 +1794,18 @@ export async function buildZinePrintReadyPdf(params: {
   }
 
   const paperSize: PdfPaperSize = params.paperSize === 'letter' ? 'letter' : 'a4';
+  const layoutPreset: PdfLayoutPreset =
+    params.layoutPreset === 'social-book' ? 'social-book' : 'monograph';
   const orientation: PdfOrientation =
-    params.orientation === 'landscape' ? 'landscape' : 'portrait';
+    layoutPreset === 'social-book'
+      ? 'portrait'
+      : params.orientation === 'landscape'
+      ? 'landscape'
+      : 'portrait';
+  const pdfTheme: PdfTheme =
+    params.pdfTheme === 'obsidian' || params.pdfTheme === 'parchment'
+      ? params.pdfTheme
+      : 'alabaster';
   const watermarkEnabled = Boolean(params.watermark);
   const authorHandle = params.zine?.userHandle || params.manifest.authorHandle || 'curator';
 
@@ -1584,8 +1854,6 @@ export async function buildZinePrintReadyPdf(params: {
     day: 'numeric',
   });
 
-  // Preload all unique cover/plate artwork concurrently with a bounded 4s timeout
-  // so multi-page PDF compilation never stalls sequentially on slow/unreachable remote URLs.
   const uniqueImageUrls = Array.from(
     new Set(
       [coverImageUrl, ...allPlates.map((p) => p.imageUrl || null)].filter(
@@ -1631,7 +1899,7 @@ export async function buildZinePrintReadyPdf(params: {
     subtitle?: string
   ) => {
     if (!canvas) return;
-    const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+    const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.92);
     renderedImages.push({ dataUrl: jpegDataUrl, format: 'JPEG' });
     const previewBlob = dataUrlToBlob(jpegDataUrl) || (await canvasToPngBlob(canvas));
     if (previewBlob) {
@@ -1660,6 +1928,8 @@ export async function buildZinePrintReadyPdf(params: {
         issuedDate,
         paperSize,
         orientation,
+        pdfTheme,
+        layoutPreset,
       });
     } else if (spec.kind === 'oracular_mirror') {
       canvas = renderOracularMirrorCanvas({
@@ -1670,6 +1940,8 @@ export async function buildZinePrintReadyPdf(params: {
         totalPages,
         paperSize,
         orientation,
+        pdfTheme,
+        layoutPreset,
       });
     } else if (spec.kind === 'celestial_biosemiotic') {
       canvas = renderCelestialBiosemioticCanvas({
@@ -1680,6 +1952,8 @@ export async function buildZinePrintReadyPdf(params: {
         totalPages,
         paperSize,
         orientation,
+        pdfTheme,
+        layoutPreset,
       });
     } else if (spec.kind === 'visual_plate') {
       const plate = allPlates[spec.plateIndex ?? 0];
@@ -1695,6 +1969,8 @@ export async function buildZinePrintReadyPdf(params: {
           zineTitle: params.manifest.title,
           paperSize,
           orientation,
+          pdfTheme,
+          layoutPreset,
         });
       }
     } else if (spec.kind === 'plate_commentary') {
@@ -1709,6 +1985,8 @@ export async function buildZinePrintReadyPdf(params: {
           totalPages,
           paperSize,
           orientation,
+          pdfTheme,
+          layoutPreset,
         });
       }
     } else if (spec.kind === 'semiotic_touchpoints') {
@@ -1720,6 +1998,8 @@ export async function buildZinePrintReadyPdf(params: {
         totalPages,
         paperSize,
         orientation,
+        pdfTheme,
+        layoutPreset,
       });
     } else if (spec.kind === 'triplicate_and_spec') {
       canvas = renderTriplicateAndSpecCanvas({
@@ -1731,6 +2011,8 @@ export async function buildZinePrintReadyPdf(params: {
         totalPages,
         paperSize,
         orientation,
+        pdfTheme,
+        layoutPreset,
       });
     } else if (spec.kind === 'raw_debris') {
       canvas = renderRawDebrisCanvas({
@@ -1741,6 +2023,8 @@ export async function buildZinePrintReadyPdf(params: {
         totalPages,
         paperSize,
         orientation,
+        pdfTheme,
+        layoutPreset,
       });
     } else if (spec.kind === 'provocation') {
       canvas = renderProvocationCanvas({
@@ -1751,6 +2035,8 @@ export async function buildZinePrintReadyPdf(params: {
         totalPages,
         paperSize,
         orientation,
+        pdfTheme,
+        layoutPreset,
       });
     } else if (spec.kind === 'context_colophon') {
       canvas = renderContextColophonCanvas({
@@ -1761,6 +2047,8 @@ export async function buildZinePrintReadyPdf(params: {
         totalPages,
         paperSize,
         orientation,
+        pdfTheme,
+        layoutPreset,
       });
     }
 
@@ -1768,8 +2056,11 @@ export async function buildZinePrintReadyPdf(params: {
   }
 
   const watermarkSuffix = watermarkEnabled ? '_imprint' : '';
+  const themeSuffix = pdfTheme !== 'alabaster' ? `_${pdfTheme}` : '';
+  const layoutSuffix =
+    layoutPreset === 'social-book' ? 'social_4x5' : `${paperSize}_${orientation}`;
   const filename = sanitizePdfFilename(
-    `mimi_${slug}_print_${paperSize}_${orientation}${watermarkSuffix}`
+    `mimi_${slug}_${layoutSuffix}${themeSuffix}${watermarkSuffix}`
   );
 
   const compiled = compilePageImagesToPdfBlob(renderedImages, {
@@ -1778,6 +2069,7 @@ export async function buildZinePrintReadyPdf(params: {
     subject: `${params.manifest.tone || 'Editorial'} Archival Monograph (${renderedImages.length} Pages)`,
     paperSize,
     orientation,
+    layoutPreset,
     watermark: watermarkEnabled,
     watermarkRenderedOnCanvas: true,
   });
@@ -1806,13 +2098,15 @@ export async function buildZinePrintReadyPdf(params: {
     pageCount: compiled.pageCount,
     paperSize: compiled.paperSize,
     orientation: compiled.orientation,
+    pdfTheme,
+    layoutPreset: compiled.layoutPreset,
     watermarked: compiled.watermarked,
     pageSizeLabel: compiled.pageSizeLabel,
     byteSize: compiled.blob.size,
     pages: pagePreviews,
     title: params.manifest.title || params.zine?.title || 'Untitled Monograph',
     subtitle: `Print-Ready ${compiled.pageSizeLabel}${watermarkSubtitleNote} (${compiled.pageCount} Pages · ${formatByteSize(compiled.blob.size)})`,
-    shareText: `${params.manifest.title} — Print-Ready ${compiled.pageSizeLabel} PDF (${compiled.pageCount} pages)${watermarkSubtitleNote}`,
+    shareText: `${params.manifest.title} — ${compiled.pageSizeLabel} PDF (${compiled.pageCount} pages)${watermarkSubtitleNote}`,
     printHtml,
   };
 }
@@ -1920,13 +2214,25 @@ export function openPdfExportConfigurator(params: {
   shareText?: string;
   initialPaperSize?: PdfPaperSize;
   initialOrientation?: PdfOrientation;
+  initialPdfTheme?: PdfTheme;
+  initialLayoutPreset?: PdfLayoutPreset;
   initialWatermark?: boolean;
   expectedPageCount?: number;
   generatePdf: (config: PdfExportConfig) => Promise<PdfExportAsset>;
 }): PdfDistributionOutcome {
   const paperSize: PdfPaperSize = params.initialPaperSize === 'letter' ? 'letter' : 'a4';
+  const layoutPreset: PdfLayoutPreset =
+    params.initialLayoutPreset === 'social-book' ? 'social-book' : 'monograph';
   const orientation: PdfOrientation =
-    params.initialOrientation === 'landscape' ? 'landscape' : 'portrait';
+    layoutPreset === 'social-book'
+      ? 'portrait'
+      : params.initialOrientation === 'landscape'
+      ? 'landscape'
+      : 'portrait';
+  const pdfTheme: PdfTheme =
+    params.initialPdfTheme === 'obsidian' || params.initialPdfTheme === 'parchment'
+      ? params.initialPdfTheme
+      : 'alabaster';
   const watermark = Boolean(params.initialWatermark);
 
   const request: PdfDistributionRequest = {
@@ -1937,6 +2243,8 @@ export function openPdfExportConfigurator(params: {
     asset: null,
     paperSize,
     orientation,
+    pdfTheme,
+    layoutPreset,
     watermark,
     expectedPageCount: params.expectedPageCount,
     generatePdf: params.generatePdf,
@@ -1949,7 +2257,7 @@ export function openPdfExportConfigurator(params: {
     ok: true,
     pageCount: params.expectedPageCount || 0,
     sheetOpened: true,
-    message: 'Choose paper size, orientation, and watermark in PDF Export Sheet to generate.',
+    message: 'Choose format, reading theme, and imprint in PDF Export Sheet to generate.',
   };
 }
 
@@ -1972,6 +2280,8 @@ export function distributePdfAsset(
     asset,
     paperSize: asset.paperSize,
     orientation: asset.orientation || 'portrait',
+    pdfTheme: asset.pdfTheme || 'alabaster',
+    layoutPreset: asset.layoutPreset || 'monograph',
     watermark: Boolean(asset.watermarked),
     expectedPageCount: asset.pageCount,
     generatePdf: options?.generatePdf,

@@ -23,6 +23,7 @@ import {
   exportAllPlatesPngs,
   exportSinglePlatePng,
   exportZineAsPrintReadyPdf,
+  exportZineSocialCarouselPack,
   triggerA4PdfPrint,
 } from '../utils/exportUtils';
 import {
@@ -647,44 +648,73 @@ export const PDFExportPanel: React.FC<PDFExportPanelProps> = ({
         </div>
       )}
 
-      {/* 1. A4 Archival PDF Monograph */}
+      {/* 1. Archival & Social Reader PDF */}
       <div className="p-4 rounded-2xl border border-nous-border bg-nous-panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold block">
-              01 // A4 ARCHIVAL MONOGRAPH PDF
+              01 · Archival &amp; Reader PDF
             </span>
             <h4 className="font-serif italic text-xl text-nous-text">
-              Editorial A4 Monograph ({plates.length} Plates)
+              Editorial Monograph PDF ({plates.length} Plates)
             </h4>
           </div>
-          <span className="px-2.5 py-1 rounded-full border border-nous-border bg-nous-surface font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-            A4 / LETTER · PORTRAIT OR LANDSCAPE
+          <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+            A4 / Letter · 4:5 Social Reader · 3 Themes
           </span>
         </div>
 
         <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-          Typeset to the Mimi archival specification: choose A4 or US Letter and Portrait or Landscape before compiling your emerald-ruled Synthesis, Oracular Judgment, Semiotic Touchpoints, intact Plate spreads, and Colophon.
+          Typeset with crisp editorial body serif prose and generous gallery margins. Choose Print Monograph (A4 / US Letter) or 4:5 Social Reader PDF for LinkedIn and mobile reading, in Editorial Paper, Warm Parchment, or Gallery Dark.
         </p>
 
         <div className="space-y-2.5">
-          <button
-            type="button"
-            data-testid="export-a4-pdf-file-btn"
-            disabled={isExportingPdf}
-            onClick={() => void handleExportPrintReadyPdf()}
-            className="w-full py-3 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-bold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
-          >
-            <Download size={14} />
-            <span>{isExportingPdf ? 'OPENING PDF EXPORT...' : 'EXPORT PRINT-READY PDF (A4 / LETTER)'}</span>
-          </button>
+          <div className="grid sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              data-testid="export-a4-pdf-file-btn"
+              disabled={isExportingPdf}
+              onClick={() => void handleExportPrintReadyPdf()}
+              className="w-full py-3 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              <Download size={14} />
+              <span>{isExportingPdf ? 'OPENING PDF STUDIO...' : 'PRINT MONOGRAPH PDF'}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="export-social-reader-pdf-btn"
+              disabled={isExportingPdf}
+              onClick={async () => {
+                setIsExportingPdf(true);
+                try {
+                  const outcome = await exportZineAsPrintReadyPdf({
+                    manifest,
+                    zine,
+                    layoutPreset: 'social-book',
+                  });
+                  notifyStatus(
+                    outcome.ok
+                      ? outcome.message
+                      : outcome.message || 'Unable to open 4:5 Social Reader PDF studio.'
+                  );
+                } finally {
+                  setIsExportingPdf(false);
+                }
+              }}
+              className="w-full py-3 px-4 rounded-full border border-[#109E6C] bg-[#109E6C]/10 hover:bg-[#109E6C] text-[#0D7A53] dark:text-emerald-300 hover:text-white font-sans text-xs font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              <FileText size={14} />
+              <span>4:5 SOCIAL READER PDF</span>
+            </button>
+          </div>
 
           <div className="flex flex-col sm:flex-row gap-2.5">
             <button
               type="button"
               data-testid="export-a4-pdf-print-btn"
               onClick={handlePrintA4Pdf}
-              className="flex-1 py-2.5 px-4 rounded-full bg-nous-text text-nous-base font-sans text-xs font-bold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
+              className="flex-1 py-2.5 px-4 rounded-full bg-nous-text text-nous-base font-sans text-xs font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
             >
               <Printer size={14} />
               <span>OPEN PRINT DIALOG</span>
@@ -800,28 +830,30 @@ export const PDFExportPanel: React.FC<PDFExportPanelProps> = ({
         </div>
       </div>
 
-      {/* 3. 9:16 Vertical Export */}
+      {/* 3. Social Post & Carousel Exports */}
       <div className="p-4 rounded-2xl border border-nous-border bg-nous-panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-[#0D7A53] font-bold block">
-              03 // 9:16 VERTICAL STORY EXPORT
+              03 · Social Posts, Carousels &amp; Stories
             </span>
             <h4 className="font-serif italic text-xl text-nous-text">
-              9:16 Editorial Story Cards (1080×1920)
+              Social Carousel &amp; Story Cards (4:5 · 9:16 · 1:1 · 16:9)
             </h4>
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-nous-surface border border-nous-border font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-            REELS · STORIES · MOBILE FOLIO
+          <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+            Feed Carousels · Stories · Ready Captions
           </span>
         </div>
 
         <div className="grid sm:grid-cols-12 gap-4 items-center">
           {activePlate && (
-            <div className="sm:col-span-4 mx-auto w-full max-w-[140px] aspect-[9/16] rounded-xl border border-[#D8D3CA] bg-[#FAF8F5] text-[#141413] p-2.5 flex flex-col justify-between shadow-xs overflow-hidden">
+            <div className="sm:col-span-4 mx-auto w-full max-w-[148px] aspect-[4/5] rounded-xl border border-[#D8D3CA] bg-[#FAF8F5] text-[#141413] p-2.5 flex flex-col justify-between shadow-xs overflow-hidden">
               <div className="flex justify-between font-mono text-[6px] uppercase tracking-widest text-[#6E6A63] border-b border-[#E5E0D8] pb-1">
                 <span>MIMI</span>
-                <span>P{String(activePlateIndex + 1).padStart(2, '0')}</span>
+                <span className="text-[#0D7A53] font-semibold">
+                  0{activePlateIndex + 1}/0{Math.max(1, plates.length)}
+                </span>
               </div>
               {activePlate.imageUrl && (
                 <img
@@ -831,15 +863,15 @@ export const PDFExportPanel: React.FC<PDFExportPanelProps> = ({
                 />
               )}
               <div className="space-y-0.5">
-                <div className="font-serif italic text-[10px] leading-tight line-clamp-2">
+                <div className="font-serif italic text-[10.5px] leading-tight line-clamp-2">
                   {activePlate.headline}
                 </div>
-                <div className="font-serif italic text-[7px] text-[#524E48] line-clamp-2 border-l border-[#109E6C] pl-1">
+                <div className="font-serif text-[7px] text-[#524E48] line-clamp-2 border-l border-[#109E6C] pl-1">
                   {activePlate.bodyCopy}
                 </div>
               </div>
               <div className="font-mono text-[6px] uppercase text-[#0D7A53] border-t border-[#E5E0D8] pt-1 flex justify-between">
-                <span>9:16</span>
+                <span>4:5 FEED</span>
                 <span>{manifest.provenanceCode || 'NM-001'}</span>
               </div>
             </div>
@@ -847,21 +879,41 @@ export const PDFExportPanel: React.FC<PDFExportPanelProps> = ({
 
           <div className="sm:col-span-8 space-y-2.5">
             <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-              Renders each plate with its full-bleed artwork, Cormorant Garamond headline, and left-ruled commentary into crisp 1080×1920 PNGs or a vertical 9:16 story deck.
+              Export a complete swipeable Carousel Pack (Cover + Plates + Closing Provocation) or single social cards in 4:5 Feed, 9:16 Story, 1:1 Square, or 16:9 Wide across Alabaster, Obsidian, Full-Bleed, and Parchment themes—complete with ready-to-post captions.
             </p>
             <div className="flex flex-col gap-2">
               <div className="grid sm:grid-cols-2 gap-2">
                 <button
                   type="button"
+                  data-testid="export-social-carousel-pack-btn"
+                  onClick={() => {
+                    void exportZineSocialCarouselPack({
+                      zine,
+                      manifest,
+                      socialAspect: '4:5',
+                      theme: 'alabaster',
+                    });
+                    notifyStatus('Opened Social Carousel Pack Studio (4:5 / 9:16 · 4 Themes).');
+                  }}
+                  className="sm:col-span-2 w-full py-2.5 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Layers size={13} />
+                  <span>EXPORT SOCIAL CAROUSEL PACK (4:5 / 9:16)</span>
+                </button>
+
+                <button
+                  type="button"
                   data-testid="export-9x16-edition-cover-btn"
                   onClick={() => {
-                    openSocialShareCard9x16(buildZineSocialShareSpec(zine, manifest));
-                    notifyStatus('Opened 9:16 Edition Story Share Card with Public Aperture provenance.');
+                    openSocialShareCard9x16(buildZineSocialShareSpec(zine, manifest), {
+                      initialAspect: '4:5',
+                    });
+                    notifyStatus('Opened Social Edition Cover Card Studio.');
                   }}
-                  className="sm:col-span-2 w-full py-2.5 px-4 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="w-full py-2.5 px-4 rounded-full bg-nous-text text-nous-base font-mono text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                 >
                   <Smartphone size={13} />
-                  <span>9:16 EDITION COVER CARD (WITH PROVENANCE)</span>
+                  <span>COVER POST CARD (4:5 / 9:16)</span>
                 </button>
 
                 <button
@@ -869,43 +921,42 @@ export const PDFExportPanel: React.FC<PDFExportPanelProps> = ({
                   data-testid="export-9x16-single-btn"
                   disabled={isExportingPng}
                   onClick={() => void handleExport9x16Single(false)}
-                  className="w-full py-2.5 px-4 rounded-full bg-nous-text text-nous-base font-mono text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+                  className="w-full py-2.5 px-4 rounded-full border border-[#109E6C]/40 bg-[#E6F7F0] hover:bg-[#D5F2E6] text-[#0D7A53] font-mono text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   <Smartphone size={13} />
-                  <span>PLATE {String(activePlateIndex + 1).padStart(2, '0')} 9:16 PNG</span>
+                  <span>PLATE {String(activePlateIndex + 1).padStart(2, '0')} SOCIAL PNG</span>
                 </button>
+              </div>
 
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   data-testid="export-9x16-share-btn"
                   disabled={isExportingPng}
                   onClick={() => void handleExport9x16Single(true)}
-                  className="w-full py-2.5 px-4 rounded-full border border-[#109E6C]/40 bg-[#E6F7F0] hover:bg-[#D5F2E6] text-[#0D7A53] font-mono text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  className="py-2 px-3 rounded-full border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[9.5px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
-                  <Share2 size={13} />
-                  <span>SHARE / SAVE 9:16</span>
+                  <Share2 size={12} />
+                  <span>SHARE CARD</span>
                 </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   data-testid="export-9x16-all-btn"
                   disabled={isExportingPng}
                   onClick={handleExport9x16All}
-                  className="py-2 px-3 rounded-full border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[9.5px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  className="py-2 px-3 rounded-full border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[9.5px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   <Download size={12} />
-                  <span>ALL 9:16 PNGs</span>
+                  <span>ALL PLATES</span>
                 </button>
                 <button
                   type="button"
                   data-testid="export-9x16-deck-btn"
                   onClick={handleDownload9x16Deck}
-                  className="py-2 px-3 rounded-full border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[9.5px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="py-2 px-3 rounded-full border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[9.5px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FileText size={12} />
-                  <span>9:16 STORY DECK</span>
+                  <span>STORY DECK</span>
                 </button>
               </div>
             </div>

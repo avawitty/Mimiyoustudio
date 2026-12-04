@@ -22,8 +22,10 @@ import {
 import { resolveEditorialPresentationTokens } from './editorialPresentation';
 import {
   canvasToPngBlob,
+  ExportFormatMode,
   ExportOrientation,
   ExportPaperSize,
+  ExportVisualTheme,
   loadCorsSafeImage,
   resolveExportDimensions,
 } from './pngExportEngine';
@@ -1023,7 +1025,7 @@ export function buildA4ArchivalMonographHtml(
   <title>${titleEsc} — Mimi::you A4 Archival Monograph</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,300;1,400;1,500;1,600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,300;1,400;1,500;1,600&family=JetBrains+Mono:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet" />
   <style>
     @page {
       size: ${printPageSizeCss};
@@ -1037,9 +1039,10 @@ export function buildA4ArchivalMonographHtml(
     html, body {
       margin: 0;
       padding: 0;
-      background: #F4F2EE;
+      background: #EFECE6;
       color: #141413;
-      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-family: 'Source Serif 4', 'Cormorant Garamond', Georgia, serif;
+      -webkit-font-smoothing: antialiased;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -1048,13 +1051,14 @@ export function buildA4ArchivalMonographHtml(
       width: 100%;
       max-width: ${printSheetMaxWidth};
       min-height: 1040px;
-      margin: 24px auto;
-      padding: 44px 48px 34px 48px;
+      margin: 28px auto;
+      padding: 48px 54px 36px 54px;
       background: #FFFFFF;
-      border: 1px solid #EAE6DF;
+      border: 1px solid #E5E0D8;
+      box-shadow: 0 18px 42px rgba(20, 20, 19, 0.06);
       display: flex;
       flex-direction: column;
-      gap: 20px;
+      gap: 22px;
       font-family: ${printBodyFont};
       line-height: ${printLineHeight};
       break-inside: avoid;
@@ -1178,6 +1182,7 @@ export function buildA4ArchivalMonographHtml(
     .a4-cover-frame {
       margin: 0;
       width: 100%;
+      padding: 12px;
       overflow: hidden;
       border: 1px solid #E5E0D8;
       background: #FAF8F5;
@@ -1206,51 +1211,67 @@ export function buildA4ArchivalMonographHtml(
       margin-bottom: 4px;
     }
     .a4-tombstone-val {
+      font-family: 'Cormorant Garamond', Georgia, serif;
       font-style: italic;
-      font-size: 13px;
+      font-size: 14px;
       color: #141413;
       overflow-wrap: anywhere;
     }
     .a4-card-soft {
       background: #FAF8F5;
       border: 1px solid #EAE6DF;
-      padding: 22px;
+      padding: 24px 26px;
       break-inside: avoid;
     }
     .a4-card-elevated {
       background: #FFFFFF;
       border: 1px solid #EAE6DF;
-      padding: 20px;
+      padding: 22px 24px;
     }
     .a4-verdict-quote {
       margin: 0;
+      font-family: 'Cormorant Garamond', Georgia, serif;
       font-style: italic;
-      font-size: 24px;
-      line-height: 1.45;
+      font-size: 25px;
+      line-height: 1.44;
       color: #141413;
     }
     .a4-editorial-essay {
-      padding: 6px 0;
+      padding: 8px 0;
     }
     .a4-body-prose {
       margin: 0;
-      font-size: 17px;
-      line-height: 1.72;
-      color: #262523;
+      max-width: 66ch;
+      font-family: 'Source Serif 4', Georgia, serif;
+      font-size: 15.5px;
+      line-height: 1.78;
+      color: #242321;
+    }
+    .a4-body-prose::first-letter {
+      float: left;
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-style: italic;
+      font-size: 50px;
+      line-height: 0.84;
+      padding: 4px 10px 0 0;
+      color: #141413;
     }
     .a4-section-heading {
       margin: 0 0 10px 0;
+      font-family: 'Cormorant Garamond', Georgia, serif;
       font-style: italic;
       font-weight: 400;
-      font-size: 24px;
+      font-size: 25px;
       color: #141413;
     }
     .a4-oracle-body {
       margin: 0;
+      max-width: 66ch;
+      font-family: 'Source Serif 4', Georgia, serif;
       font-style: italic;
-      font-size: 16px;
-      line-height: 1.62;
-      color: #3A3835;
+      font-size: 15px;
+      line-height: 1.7;
+      color: #363431;
     }
     .a4-audit-row {
       margin-top: 14px;
@@ -1309,11 +1330,14 @@ export function buildA4ArchivalMonographHtml(
     .a4-fullbleed-figure {
       margin: 0;
       width: 100%;
+      padding: 14px;
+      background: #FAF8F5;
+      border: 1px solid #E5E0D8;
       break-inside: avoid;
     }
     .a4-fullbleed-figure img {
       width: 100%;
-      max-height: 760px;
+      max-height: 740px;
       object-fit: cover;
       display: block;
       border: 1px solid #E5E0D8;
@@ -1343,6 +1367,8 @@ export function buildA4ArchivalMonographHtml(
     .a4-plate-figure {
       margin: 0;
       width: 100%;
+      padding: 10px;
+      background: #FAF8F5;
       border: 1px solid #E5E0D8;
       break-inside: avoid;
     }
@@ -1374,16 +1400,17 @@ export function buildA4ArchivalMonographHtml(
     }
     .a4-plate-headline {
       margin: 0;
+      font-family: 'Cormorant Garamond', Georgia, serif;
       font-style: italic;
       font-weight: 400;
-      font-size: 34px;
-      line-height: 1.14;
+      font-size: 36px;
+      line-height: 1.12;
       color: #141413;
       overflow-wrap: break-word;
     }
     .a4-plate-commentary {
       border-left: 2px solid #D8D3CA;
-      padding-left: 20px;
+      padding-left: 22px;
     }
     .a4-commentary-expanded {
       padding-top: 8px;
@@ -1391,9 +1418,20 @@ export function buildA4ArchivalMonographHtml(
     }
     .a4-plate-commentary p {
       margin: 0;
-      font-size: 18px;
-      line-height: 1.78;
-      color: #262523;
+      max-width: 64ch;
+      font-family: 'Source Serif 4', Georgia, serif;
+      font-size: 15.5px;
+      line-height: 1.8;
+      color: #242321;
+    }
+    .a4-commentary-expanded p::first-letter {
+      float: left;
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-style: italic;
+      font-size: 48px;
+      line-height: 0.84;
+      padding: 4px 10px 0 0;
+      color: #141413;
     }
     .a4-semiotic-card {
       border: 1px solid #E5E0D8;
@@ -2208,9 +2246,103 @@ function drawCoverImage(
   ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
 }
 
+interface PlateCanvasPalette {
+  outerBg: string;
+  cardBg: string;
+  hairline: string;
+  ink: string;
+  body: string;
+  muted: string;
+  accent: string;
+  photoBg: string;
+  isFullBleed: boolean;
+}
+
+const PLATE_CANVAS_THEMES: Record<ExportVisualTheme, PlateCanvasPalette> = {
+  alabaster: {
+    outerBg: '#F4F1EB',
+    cardBg: '#FFFFFF',
+    hairline: '#E5E0D8',
+    ink: '#141413',
+    body: '#2C2A27',
+    muted: '#6E6A63',
+    accent: '#0D7A53',
+    photoBg: '#141413',
+    isFullBleed: false,
+  },
+  obsidian: {
+    outerBg: '#0B0B0A',
+    cardBg: '#151513',
+    hairline: '#2A2926',
+    ink: '#F7F4EE',
+    body: '#D8D3CA',
+    muted: '#9A958C',
+    accent: '#27B882',
+    photoBg: '#0B0B0A',
+    isFullBleed: false,
+  },
+  parchment: {
+    outerBg: '#ECE5D8',
+    cardBg: '#FAF6EE',
+    hairline: '#DDD4C3',
+    ink: '#1C1915',
+    body: '#3A342D',
+    muted: '#786F63',
+    accent: '#0F7A52',
+    photoBg: '#1C1915',
+    isFullBleed: false,
+  },
+  fullbleed: {
+    outerBg: '#0F0F0E',
+    cardBg: '#141413',
+    hairline: 'rgba(255,255,255,0.2)',
+    ink: '#FFFFFF',
+    body: '#EAE6DF',
+    muted: 'rgba(255,255,255,0.72)',
+    accent: '#4BE0A8',
+    photoBg: '#0F0F0E',
+    isFullBleed: true,
+  },
+};
+
+function wrapPlateCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  const words = cleaned.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      if (lines.length >= maxLines) break;
+      current = word;
+    }
+  }
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+  if (lines.length === maxLines && words.join(' ').length > lines.join(' ').length) {
+    let last = lines[maxLines - 1].replace(/[.,;:\s]+$/, '');
+    while (last.length > 6 && ctx.measureText(`${last}…`).width > maxWidth) {
+      last = last.slice(0, -1).trim();
+    }
+    lines[maxLines - 1] = `${last}…`;
+  }
+  return lines;
+}
+
 /**
  * Renders a single editorial Plate (A4 / US Letter, Portrait or Landscape) or
- * Story card (9:16 Portrait or 16:9 Landscape) to a downloadable PNG blob.
+ * Social card (4:5 Feed, 9:16 Story, 1:1 Square, 16:9 Wide) to a downloadable PNG blob.
  */
 export async function renderPlateToPngBlob(params: {
   plate: PublicationPlateItem;
@@ -2218,9 +2350,10 @@ export async function renderPlateToPngBlob(params: {
   zineTitle: string;
   userHandle?: string;
   provenanceCode?: string;
-  format: 'plate-a4' | '9:16';
+  format: ExportFormatMode;
   paperSize?: ExportPaperSize;
   orientation?: ExportOrientation;
+  theme?: ExportVisualTheme;
 }): Promise<Blob | null> {
   if (typeof document === 'undefined') return null;
 
@@ -2229,8 +2362,11 @@ export async function renderPlateToPngBlob(params: {
     paperSize: params.paperSize,
     orientation: params.orientation,
   });
+  const palette = PLATE_CANVAS_THEMES[params.theme || 'alabaster'];
   const isVertical9x16 = params.format === '9:16' && dims.orientation === 'portrait';
-  const isLandscape = dims.orientation === 'landscape';
+  const isFeed4x5 = params.format === '4:5';
+  const isSquare1x1 = params.format === '1:1';
+  const isLandscape = dims.orientation === 'landscape' || params.format === '16:9';
   const width = dims.width;
   const height = dims.height;
 
@@ -2244,211 +2380,314 @@ export async function renderPlateToPngBlob(params: {
     await document.fonts.ready.catch(() => {});
   }
 
-  // Porcelain paper surface
-  ctx.fillStyle = '#FAF8F5';
-  ctx.fillRect(0, 0, width, height);
-
-  const pad = isVertical9x16 ? 76 : isLandscape ? 72 : 88;
-  const innerW = width - pad * 2;
-
-  // Inner archival card border
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(pad - 24, pad - 24, innerW + 48, height - (pad - 24) * 2);
-  ctx.strokeStyle = '#E5E0D8';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(pad - 24, pad - 24, innerW + 48, height - (pad - 24) * 2);
-
-  // Top Header Row
   const numStr = String(params.plate.plateNumber).padStart(2, '0');
   const totalStr = String(params.totalPlates).padStart(2, '0');
-  ctx.fillStyle = '#6E6A63';
-  ctx.font = `600 ${isVertical9x16 ? 20 : 21}px "JetBrains Mono", monospace`;
-  ctx.fillText(
-    `${toEditorialTitleCase(params.zineTitle).slice(0, isLandscape ? 48 : 34).toUpperCase()}`,
-    pad,
-    pad + 26
-  );
-  const rightMeta = `PLATE_${numStr} / ${totalStr}`;
-  const rightMetaW = ctx.measureText(rightMeta).width;
-  ctx.fillStyle = '#0D7A53';
-  ctx.fillText(rightMeta, pad + innerW - rightMetaW, pad + 26);
+  const headlineText = toEditorialTitleCase(params.plate.headline || 'Untitled Plate');
+  const cleanBody = normalizeEditorialSentenceCase(params.plate.bodyCopy || '');
+  const kickerText = (
+    params.plate.subhead ||
+    params.plate.plateCode ||
+    `PLATE ${numStr}`
+  )
+    .replace(/\/\//g, '·')
+    .toUpperCase();
+  const prov = (params.provenanceCode || 'NM-001').toUpperCase();
+  const handleText = `MIMI::YOU · @${params.userHandle || 'subject_01'}`;
 
-  ctx.strokeStyle = '#E5E0D8';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(pad, pad + 48);
-  ctx.lineTo(pad + innerW, pad + 48);
-  ctx.stroke();
-
-  const footY = height - pad - 18;
-  const contentTop = pad + 78;
-  const contentBottom = footY - 62;
-
-  if (isLandscape) {
-    // Two-column archival horizontal gallery spread
-    const gutter = 56;
-    const leftW = Math.round(innerW * 0.54);
-    const rightX = pad + leftW + gutter;
-    const rightW = innerW - leftW - gutter;
-    const imgHeight = Math.max(420, contentBottom - contentTop);
-
-    ctx.fillStyle = '#141413';
-    ctx.fillRect(pad, contentTop, leftW, imgHeight);
+  // Full-Bleed Editorial Poster Mode (with WCAG AA measured gradient scrim)
+  if (palette.isFullBleed) {
+    ctx.fillStyle = palette.outerBg;
+    ctx.fillRect(0, 0, width, height);
 
     if (params.plate.imageUrl) {
       const img = await loadCanvasImage(params.plate.imageUrl);
       if (img) {
-        drawCoverImage(ctx, img, pad, contentTop, leftW, imgHeight);
+        drawCoverImage(ctx, img, 0, 0, width, height);
+      }
+    }
+
+    const topScrim = ctx.createLinearGradient(0, 0, 0, Math.round(height * 0.24));
+    topScrim.addColorStop(0, 'rgba(10, 10, 9, 0.72)');
+    topScrim.addColorStop(1, 'rgba(10, 10, 9, 0)');
+    ctx.fillStyle = topScrim;
+    ctx.fillRect(0, 0, width, Math.round(height * 0.24));
+
+    const bottomScrimStart = Math.round(height * (isLandscape ? 0.34 : 0.42));
+    const bottomScrim = ctx.createLinearGradient(0, bottomScrimStart, 0, height);
+    bottomScrim.addColorStop(0, 'rgba(10, 10, 9, 0)');
+    bottomScrim.addColorStop(0.38, 'rgba(10, 10, 9, 0.74)');
+    bottomScrim.addColorStop(1, 'rgba(10, 10, 9, 0.94)');
+    ctx.fillStyle = bottomScrim;
+    ctx.fillRect(0, bottomScrimStart, width, height - bottomScrimStart);
+
+    const padX = isVertical9x16 ? 78 : isSquare1x1 ? 68 : 82;
+    const topY = isVertical9x16 ? 144 : 74;
+    const footY = isVertical9x16 ? height - 150 : height - 64;
+    const innerW = width - padX * 2;
+
+    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.font = `600 ${isSquare1x1 ? 18 : 20}px "JetBrains Mono", monospace`;
+    ctx.fillText(
+      toEditorialTitleCase(params.zineTitle).slice(0, isLandscape ? 46 : 30).toUpperCase(),
+      padX,
+      topY
+    );
+    const rightLabel = `${numStr} / ${totalStr}`;
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(rightLabel, padX + innerW - ctx.measureText(rightLabel).width, topY);
+
+    const headlineFontSize = isLandscape ? 58 : isSquare1x1 ? 48 : isVertical9x16 ? 60 : 54;
+    const bodyFontSize = isSquare1x1 ? 24 : 26;
+    const bodyLineH = Math.round(bodyFontSize * 1.48);
+
+    ctx.font = `italic 400 ${headlineFontSize}px "Cormorant Garamond", Georgia, serif`;
+    const headlineLines = wrapPlateCanvasText(
+      ctx,
+      headlineText,
+      isLandscape ? Math.round(innerW * 0.72) : innerW,
+      3
+    );
+
+    ctx.font = `400 ${bodyFontSize}px "Source Serif 4", Georgia, serif`;
+    const bodyLines = wrapPlateCanvasText(
+      ctx,
+      cleanBody,
+      isLandscape ? Math.round(innerW * 0.68) : innerW,
+      isSquare1x1 ? 3 : 4
+    );
+
+    const totalTextH =
+      36 +
+      headlineLines.length * Math.round(headlineFontSize * 1.12) +
+      (bodyLines.length > 0 ? 18 + bodyLines.length * bodyLineH : 0);
+    let cursorY = footY - 58 - totalTextH;
+
+    ctx.fillStyle = palette.accent;
+    ctx.font = `600 18px "JetBrains Mono", monospace`;
+    ctx.fillText(kickerText.slice(0, 44), padX, cursorY);
+    cursorY += Math.round(headlineFontSize * 0.96);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `italic 400 ${headlineFontSize}px "Cormorant Garamond", Georgia, serif`;
+    for (const line of headlineLines) {
+      ctx.fillText(line, padX, cursorY);
+      cursorY += Math.round(headlineFontSize * 1.12);
+    }
+
+    if (bodyLines.length > 0) {
+      cursorY += 12;
+      ctx.fillStyle = palette.body;
+      ctx.font = `400 ${bodyFontSize}px "Source Serif 4", Georgia, serif`;
+      for (const bLine of bodyLines) {
+        ctx.fillText(bLine, padX, cursorY);
+        cursorY += bodyLineH;
+      }
+    }
+
+    ctx.strokeStyle = palette.hairline;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(padX, footY - 30);
+    ctx.lineTo(padX + innerW, footY - 30);
+    ctx.stroke();
+
+    ctx.fillStyle = palette.muted;
+    ctx.font = `500 17px "JetBrains Mono", monospace`;
+    ctx.fillText(handleText, padX, footY);
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(prov, padX + innerW - ctx.measureText(prov).width, footY);
+
+    return canvasToPngBlob(canvas);
+  }
+
+  // Archival Gallery Card Surface (Alabaster, Obsidian, Parchment)
+  ctx.fillStyle = palette.outerBg;
+  ctx.fillRect(0, 0, width, height);
+
+  const outerPad = isVertical9x16 ? 54 : isSquare1x1 ? 42 : isFeed4x5 ? 48 : isLandscape ? 54 : 64;
+  const topSafe = isVertical9x16 ? 112 : outerPad;
+  const bottomSafe = isVertical9x16 ? 116 : outerPad;
+  const cardX = outerPad;
+  const cardY = topSafe;
+  const cardW = width - outerPad * 2;
+  const cardH = height - topSafe - bottomSafe;
+
+  ctx.fillStyle = palette.cardBg;
+  ctx.fillRect(cardX, cardY, cardW, cardH);
+  ctx.strokeStyle = palette.hairline;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(cardX, cardY, cardW, cardH);
+
+  const innerPad = isSquare1x1 ? 44 : isFeed4x5 ? 48 : isLandscape ? 54 : 56;
+  const padX = cardX + innerPad;
+  const innerW = cardW - innerPad * 2;
+  const headerY = cardY + innerPad + 14;
+  const footY = cardY + cardH - innerPad + 4;
+
+  // Top Header Row
+  ctx.fillStyle = palette.muted;
+  ctx.font = `600 ${isSquare1x1 ? 17 : 19}px "JetBrains Mono", monospace`;
+  ctx.fillText(
+    toEditorialTitleCase(params.zineTitle).slice(0, isLandscape ? 48 : 30).toUpperCase(),
+    padX,
+    headerY
+  );
+  const rightMeta = `PLATE ${numStr} / ${totalStr}`;
+  ctx.fillStyle = palette.accent;
+  ctx.fillText(rightMeta, padX + innerW - ctx.measureText(rightMeta).width, headerY);
+
+  ctx.strokeStyle = palette.hairline;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(padX, headerY + 22);
+  ctx.lineTo(padX + innerW, headerY + 22);
+  ctx.stroke();
+
+  const contentTop = headerY + 46;
+  const contentBottom = footY - 48;
+
+  if (isLandscape) {
+    // Two-column archival horizontal gallery spread
+    const gutter = 52;
+    const leftW = Math.round(innerW * 0.52);
+    const rightX = padX + leftW + gutter;
+    const rightW = innerW - leftW - gutter;
+    const imgHeight = Math.max(380, contentBottom - contentTop);
+
+    ctx.fillStyle = palette.photoBg;
+    ctx.fillRect(padX, contentTop, leftW, imgHeight);
+
+    if (params.plate.imageUrl) {
+      const img = await loadCanvasImage(params.plate.imageUrl);
+      if (img) {
+        drawCoverImage(ctx, img, padX, contentTop, leftW, imgHeight);
       }
     } else {
-      ctx.fillStyle = '#E5E0D8';
-      ctx.font = `italic 40px "Cormorant Garamond", Georgia, serif`;
+      ctx.fillStyle = palette.muted;
+      ctx.font = `italic 36px "Cormorant Garamond", Georgia, serif`;
       ctx.fillText(
-        toEditorialTitleCase(params.plate.headline || 'Archival Plate').slice(0, 28),
-        pad + 42,
+        headlineText.slice(0, 26),
+        padX + 36,
         contentTop + imgHeight / 2
       );
     }
 
-    ctx.strokeStyle = '#E5E0D8';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(pad, contentTop, leftW, imgHeight);
+    ctx.strokeStyle = palette.hairline;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(padX, contentTop, leftW, imgHeight);
 
     // Right Editorial Column
     let cursorY = contentTop + 26;
-    ctx.fillStyle = '#0D7A53';
-    ctx.font = '600 19px "JetBrains Mono", monospace';
-    ctx.fillText(
-      (params.plate.subhead || params.plate.plateCode || `PLATE_${numStr}`)
-        .toUpperCase()
-        .slice(0, 38),
-      rightX,
-      cursorY
-    );
+    ctx.fillStyle = palette.accent;
+    ctx.font = '600 18px "JetBrains Mono", monospace';
+    ctx.fillText(kickerText.slice(0, 38), rightX, cursorY);
     cursorY += 54;
 
-    const headlineText = toEditorialTitleCase(params.plate.headline || 'Untitled Plate');
-    const headlineLines = wrapEditorialLines(headlineText, 24, 4);
-    ctx.fillStyle = '#141413';
-    ctx.font = 'italic 400 52px "Cormorant Garamond", Georgia, serif';
+    ctx.fillStyle = palette.ink;
+    ctx.font = 'italic 400 50px "Cormorant Garamond", Georgia, serif';
+    const headlineLines = wrapPlateCanvasText(ctx, headlineText, rightW, 4);
     for (const line of headlineLines) {
       ctx.fillText(line, rightX, cursorY);
-      cursorY += 58;
+      cursorY += 56;
     }
 
-    cursorY += 20;
+    cursorY += 18;
 
-    const maxBodyLines = Math.max(4, Math.min(12, Math.floor((contentBottom - cursorY) / 40)));
-    const bodyLines = wrapEditorialLines(
-      normalizeEditorialSentenceCase(params.plate.bodyCopy || ''),
-      36,
-      maxBodyLines
-    );
+    const bodyFontSize = 25;
+    const bodyLineH = 38;
+    const maxBodyLines = Math.max(3, Math.min(10, Math.floor((contentBottom - cursorY) / bodyLineH)));
+    ctx.font = `400 ${bodyFontSize}px "Source Serif 4", Georgia, serif`;
+    const bodyLines = wrapPlateCanvasText(ctx, cleanBody, rightW - 22, maxBodyLines);
     if (bodyLines.length > 0) {
-      const bodyBlockHeight = bodyLines.length * 40;
-      ctx.fillStyle = '#109E6C';
-      ctx.fillRect(rightX, cursorY - 22, 5, Math.max(36, bodyBlockHeight));
-      ctx.fillStyle = '#2B2A28';
-      ctx.font = 'italic 400 30px "Cormorant Garamond", Georgia, serif';
+      const bodyBlockHeight = bodyLines.length * bodyLineH;
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(rightX, cursorY - 22, 3, Math.max(30, bodyBlockHeight - 4));
+      ctx.fillStyle = palette.body;
       for (const bLine of bodyLines) {
-        ctx.fillText(bLine, rightX + 24, cursorY);
-        cursorY += 40;
+        ctx.fillText(bLine, rightX + 20, cursorY);
+        cursorY += bodyLineH;
       }
     }
-    void rightW;
   } else {
-    // Portrait Archival Layout (A4 / Letter / 9:16)
-    const imgTop = contentTop;
-    const imgHeight = isVertical9x16
-      ? 940
-      : Math.round((contentBottom - contentTop) * 0.56);
-    ctx.fillStyle = '#141413';
-    ctx.fillRect(pad, imgTop, innerW, imgHeight);
+    // Portrait / Feed / Square Archival Layout
+    const availH = contentBottom - contentTop;
+    const imgHeight = isSquare1x1
+      ? Math.round(availH * 0.5)
+      : isFeed4x5
+        ? Math.round(availH * 0.52)
+        : isVertical9x16
+          ? Math.round(availH * 0.54)
+          : Math.round(availH * 0.55);
+
+    ctx.fillStyle = palette.photoBg;
+    ctx.fillRect(padX, contentTop, innerW, imgHeight);
 
     if (params.plate.imageUrl) {
       const img = await loadCanvasImage(params.plate.imageUrl);
       if (img) {
-        drawCoverImage(ctx, img, pad, imgTop, innerW, imgHeight);
+        drawCoverImage(ctx, img, padX, contentTop, innerW, imgHeight);
       }
     } else {
-      ctx.fillStyle = '#E5E0D8';
-      ctx.font = `italic 40px "Cormorant Garamond", Georgia, serif`;
-      ctx.fillText(
-        toEditorialTitleCase(params.plate.headline || 'Archival Plate'),
-        pad + 48,
-        imgTop + imgHeight / 2
-      );
+      ctx.fillStyle = palette.muted;
+      ctx.font = `italic 36px "Cormorant Garamond", Georgia, serif`;
+      ctx.fillText(headlineText.slice(0, 28), padX + 40, contentTop + imgHeight / 2);
     }
 
-    ctx.strokeStyle = '#E5E0D8';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(pad, imgTop, innerW, imgHeight);
+    ctx.strokeStyle = palette.hairline;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(padX, contentTop, innerW, imgHeight);
 
-    // Kicker
-    let cursorY = imgTop + imgHeight + 54;
-    ctx.fillStyle = '#0D7A53';
-    ctx.font = `600 ${isVertical9x16 ? 21 : 22}px "JetBrains Mono", monospace`;
-    ctx.fillText(
-      (params.plate.subhead || params.plate.plateCode || `PLATE_${numStr}`).toUpperCase(),
-      pad,
-      cursorY
-    );
-    cursorY += 54;
+    let cursorY = contentTop + imgHeight + (isSquare1x1 ? 40 : 48);
+    ctx.fillStyle = palette.accent;
+    ctx.font = `600 ${isSquare1x1 ? 16 : 19}px "JetBrains Mono", monospace`;
+    ctx.fillText(kickerText.slice(0, 44), padX, cursorY);
+    cursorY += isSquare1x1 ? 44 : 52;
 
-    // Headline
-    const headlineText = toEditorialTitleCase(params.plate.headline || 'Untitled Plate');
-    const headlineLines = wrapEditorialLines(headlineText, isVertical9x16 ? 28 : 34, 3);
-    ctx.fillStyle = '#141413';
-    ctx.font = `italic 400 ${isVertical9x16 ? 56 : 56}px "Cormorant Garamond", Georgia, serif`;
+    const headlineFontSize = isSquare1x1 ? 42 : isFeed4x5 ? 48 : 54;
+    const headlineLineH = Math.round(headlineFontSize * 1.12);
+    ctx.fillStyle = palette.ink;
+    ctx.font = `italic 400 ${headlineFontSize}px "Cormorant Garamond", Georgia, serif`;
+    const headlineLines = wrapPlateCanvasText(ctx, headlineText, innerW, isSquare1x1 ? 2 : 3);
     for (const line of headlineLines) {
-      ctx.fillText(line, pad, cursorY);
-      cursorY += 62;
+      ctx.fillText(line, padX, cursorY);
+      cursorY += headlineLineH;
     }
 
-    cursorY += 16;
+    cursorY += 12;
 
-    // Left-ruled Commentary Body
+    const bodyFontSize = isSquare1x1 ? 22 : isFeed4x5 ? 24 : 26;
+    const bodyLineH = Math.round(bodyFontSize * 1.5);
     const maxBodyLines = Math.max(
-      3,
-      Math.min(isVertical9x16 ? 8 : 9, Math.floor((contentBottom - cursorY) / 42))
+      2,
+      Math.min(isSquare1x1 ? 4 : isFeed4x5 ? 5 : 8, Math.floor((contentBottom - cursorY) / bodyLineH))
     );
-    const bodyLines = wrapEditorialLines(
-      normalizeEditorialSentenceCase(params.plate.bodyCopy || ''),
-      isVertical9x16 ? 48 : 56,
-      maxBodyLines
-    );
-    const bodyBlockHeight = bodyLines.length * 42;
+    ctx.font = `400 ${bodyFontSize}px "Source Serif 4", Georgia, serif`;
+    const bodyLines = wrapPlateCanvasText(ctx, cleanBody, innerW - 24, maxBodyLines);
     if (bodyLines.length > 0) {
-      ctx.fillStyle = '#109E6C';
-      ctx.fillRect(pad, cursorY - 24, 5, Math.max(36, bodyBlockHeight));
-      ctx.fillStyle = '#2B2A28';
-      ctx.font = `italic 400 ${isVertical9x16 ? 32 : 32}px "Cormorant Garamond", Georgia, serif`;
+      const bodyBlockHeight = bodyLines.length * bodyLineH;
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(padX, cursorY - 20, 3, Math.max(28, bodyBlockHeight - 4));
+      ctx.fillStyle = palette.body;
       for (const bLine of bodyLines) {
-        ctx.fillText(bLine, pad + 26, cursorY);
-        cursorY += 42;
+        ctx.fillText(bLine, padX + 20, cursorY);
+        cursorY += bodyLineH;
       }
     }
   }
 
   // Footer Provenance
-  ctx.strokeStyle = '#E5E0D8';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = palette.hairline;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(pad, footY - 38);
-  ctx.lineTo(pad + innerW, footY - 38);
+  ctx.moveTo(padX, footY - 30);
+  ctx.lineTo(padX + innerW, footY - 30);
   ctx.stroke();
 
-  ctx.fillStyle = '#6E6A63';
-  ctx.font = `500 19px "JetBrains Mono", monospace`;
-  ctx.fillText(
-    `MIMI::YOU // @${params.userHandle || 'subject_01'}`,
-    pad,
-    footY
-  );
-  const prov = (params.provenanceCode || 'NM-001').toUpperCase();
-  const provW = ctx.measureText(prov).width;
-  ctx.fillStyle = '#0D7A53';
-  ctx.fillText(prov, pad + innerW - provW, footY);
+  ctx.fillStyle = palette.muted;
+  ctx.font = `500 ${isSquare1x1 ? 16 : 18}px "JetBrains Mono", monospace`;
+  ctx.fillText(handleText, padX, footY);
+  ctx.fillStyle = palette.accent;
+  ctx.fillText(prov, padX + innerW - ctx.measureText(prov).width, footY);
 
   return canvasToPngBlob(canvas);
 }

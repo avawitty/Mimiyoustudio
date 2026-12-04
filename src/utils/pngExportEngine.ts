@@ -4,10 +4,15 @@ export const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] 
 
 export type ExportPaperSize = 'a4' | 'letter';
 export type ExportOrientation = 'portrait' | 'landscape';
+export type ExportSocialAspect = '4:5' | '9:16' | '1:1' | '16:9';
+export type ExportVisualTheme = 'alabaster' | 'obsidian' | 'fullbleed' | 'parchment';
+export type ExportFormatMode = 'plate-a4' | '9:16' | '4:5' | '1:1' | '16:9';
 
 export interface ExportLayoutConfig {
   paperSize: ExportPaperSize;
   orientation: ExportOrientation;
+  socialAspect?: ExportSocialAspect;
+  theme?: ExportVisualTheme;
 }
 
 export interface ResolvedExportDimensions {
@@ -23,16 +28,56 @@ export interface ResolvedExportDimensions {
 
 /**
  * Pure helper: compute canonical print/export pixel and millimeter dimensions
- * for A4 / US Letter and Portrait / Landscape across both archival plates and 9:16/16:9 cards.
+ * for A4 / US Letter, Portrait / Landscape, and social aspect presets (4:5, 9:16, 1:1, 16:9).
  */
 export function resolveExportDimensions(params: {
-  format?: 'plate-a4' | '9:16';
+  format?: ExportFormatMode;
   paperSize?: ExportPaperSize;
   orientation?: ExportOrientation;
 }): ResolvedExportDimensions {
   const paperSize: ExportPaperSize = params.paperSize === 'letter' ? 'letter' : 'a4';
   const orientation: ExportOrientation =
     params.orientation === 'landscape' ? 'landscape' : 'portrait';
+
+  if (params.format === '4:5') {
+    return {
+      width: 1080,
+      height: 1350,
+      mmWidth: 160,
+      mmHeight: 200,
+      paperSize,
+      orientation: 'portrait',
+      pageSizeLabel: '4:5 Social Feed · 1080 × 1350 px',
+      formatTag: '4:5 FEED',
+    };
+  }
+
+  if (params.format === '1:1') {
+    return {
+      width: 1080,
+      height: 1080,
+      mmWidth: 180,
+      mmHeight: 180,
+      paperSize,
+      orientation: 'portrait',
+      pageSizeLabel: '1:1 Square Post · 1080 × 1080 px',
+      formatTag: '1:1 SQUARE',
+    };
+  }
+
+  if (params.format === '16:9') {
+    return {
+      width: 1920,
+      height: 1080,
+      mmWidth: 297,
+      mmHeight: 210,
+      paperSize,
+      orientation: 'landscape',
+      pageSizeLabel: '16:9 Landscape · 1920 × 1080 px',
+      formatTag: '16:9 LANDSCAPE',
+    };
+  }
+
   const isStory = params.format === '9:16';
 
   if (isStory) {
@@ -106,11 +151,14 @@ export interface PngDistributionRequest {
   title: string;
   subtitle?: string;
   shareText?: string;
+  captionText?: string;
   assets: PngExportAsset[];
-  formatMode?: 'plate-a4' | '9:16';
+  formatMode?: ExportFormatMode;
   layoutConfig?: ExportLayoutConfig;
   supportsPaperSize?: boolean;
   supportsOrientation?: boolean;
+  supportsSocialPresets?: boolean;
+  supportsThemes?: boolean;
   expectedCount?: number;
   generateAssets?: (config: ExportLayoutConfig) => Promise<PngExportAsset[]>;
   createdAt: number;
@@ -826,28 +874,54 @@ export function openPngExportConfigurator(params: {
   title: string;
   subtitle?: string;
   shareText?: string;
-  formatMode?: 'plate-a4' | '9:16';
+  captionText?: string;
+  formatMode?: ExportFormatMode;
   initialPaperSize?: ExportPaperSize;
   initialOrientation?: ExportOrientation;
+  initialSocialAspect?: ExportSocialAspect;
+  initialTheme?: ExportVisualTheme;
   supportsPaperSize?: boolean;
   supportsOrientation?: boolean;
+  supportsSocialPresets?: boolean;
+  supportsThemes?: boolean;
   expectedCount?: number;
   generateAssets: (config: ExportLayoutConfig) => Promise<PngExportAsset[]>;
 }): PngDistributionOutcome {
-  const formatMode = params.formatMode || 'plate-a4';
+  const formatMode: ExportFormatMode = params.formatMode || 'plate-a4';
+  const isSocialMode =
+    formatMode === '9:16' ||
+    formatMode === '4:5' ||
+    formatMode === '1:1' ||
+    formatMode === '16:9';
+  const initialSocialAspect: ExportSocialAspect | undefined =
+    params.initialSocialAspect ||
+    (isSocialMode
+      ? formatMode === '9:16' && params.initialOrientation === 'landscape'
+        ? '16:9'
+        : (formatMode as ExportSocialAspect)
+      : undefined);
+
   const request: PngDistributionRequest = {
     id: `dist_cfg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     title: params.title,
     subtitle: params.subtitle,
     shareText: params.shareText,
+    captionText: params.captionText,
     assets: [],
     formatMode,
     layoutConfig: {
       paperSize: params.initialPaperSize === 'letter' ? 'letter' : 'a4',
-      orientation: params.initialOrientation === 'landscape' ? 'landscape' : 'portrait',
+      orientation:
+        initialSocialAspect === '16:9' || params.initialOrientation === 'landscape'
+          ? 'landscape'
+          : 'portrait',
+      ...(initialSocialAspect ? { socialAspect: initialSocialAspect } : {}),
+      ...(params.initialTheme ? { theme: params.initialTheme } : {}),
     },
-    supportsPaperSize: params.supportsPaperSize ?? formatMode !== '9:16',
+    supportsPaperSize: params.supportsPaperSize ?? !isSocialMode,
     supportsOrientation: params.supportsOrientation ?? true,
+    supportsSocialPresets: params.supportsSocialPresets ?? isSocialMode,
+    supportsThemes: params.supportsThemes ?? true,
     expectedCount: params.expectedCount ?? 1,
     generateAssets: params.generateAssets,
     createdAt: Date.now(),
@@ -860,7 +934,7 @@ export function openPngExportConfigurator(params: {
     count: params.expectedCount ?? 1,
     mode: 'sheet',
     sheetOpened: true,
-    message: 'Choose paper size and orientation in PNG Export Sheet to generate.',
+    message: 'Choose layout and theme in PNG Export Sheet to generate.',
     assets: [],
   };
 }
@@ -875,6 +949,7 @@ export async function distributePngAssets(
     title: string;
     subtitle?: string;
     shareText?: string;
+    captionText?: string;
     preferSheet?: boolean;
     autoDownloadDesktop?: boolean;
   }
@@ -896,6 +971,7 @@ export async function distributePngAssets(
     title: options.title,
     subtitle: options.subtitle,
     shareText: options.shareText,
+    captionText: options.captionText,
     assets,
     createdAt: Date.now(),
   };

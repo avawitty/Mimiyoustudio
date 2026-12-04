@@ -26,8 +26,11 @@ import {
 import {
   createPngExportAsset,
   distributePngAssets,
+  ExportFormatMode,
   ExportOrientation,
   ExportPaperSize,
+  ExportSocialAspect,
+  ExportVisualTheme,
   openPngExportConfigurator,
   PngExportAsset,
   resolveExportDimensions,
@@ -38,9 +41,16 @@ import {
   distributePdfAsset,
   openPdfExportConfigurator,
   PdfDistributionOutcome,
+  PdfLayoutPreset,
   PdfOrientation,
   PdfPaperSize,
+  PdfTheme,
 } from './pdfExportEngine';
+import {
+  buildSocialPostCaption,
+  buildZineSocialShareSpec,
+  openSocialCarouselPack,
+} from './socialShareCard9x16';
 
 /**
  * High-Fidelity Export Utility
@@ -522,6 +532,8 @@ export async function exportZineAsPrintReadyPdf(params: {
   paperSize?: PdfPaperSize;
   orientation?: PdfOrientation;
   watermark?: boolean;
+  pdfTheme?: PdfTheme;
+  layoutPreset?: PdfLayoutPreset;
   autoDownload?: boolean;
   configureBeforeGenerate?: boolean;
 }): Promise<PdfDistributionOutcome> {
@@ -555,10 +567,14 @@ export async function exportZineAsPrintReadyPdf(params: {
     paperSize,
     orientation,
     watermark,
+    pdfTheme,
+    layoutPreset,
   }: {
     paperSize: PdfPaperSize;
     orientation: PdfOrientation;
     watermark?: boolean;
+    pdfTheme?: PdfTheme;
+    layoutPreset?: PdfLayoutPreset;
   }) =>
     buildZinePrintReadyPdf({
       manifest: resolvedManifest,
@@ -566,16 +582,20 @@ export async function exportZineAsPrintReadyPdf(params: {
       paperSize,
       orientation,
       watermark: Boolean(watermark),
+      pdfTheme: pdfTheme || params.pdfTheme || 'alabaster',
+      layoutPreset: layoutPreset || params.layoutPreset || 'monograph',
     });
 
   if (params.configureBeforeGenerate !== false && !params.autoDownload) {
     return openPdfExportConfigurator({
       title: resolvedManifest.title || params.zine?.title || 'Untitled Monograph',
-      subtitle: 'Choose paper size, orientation, and archival footer imprint before generating.',
+      subtitle: 'Choose print or 4:5 social reader format, reading theme, and layout before generating.',
       shareText: `${resolvedManifest.title} — Print-Ready Archival Monograph PDF`,
       initialPaperSize: params.paperSize || 'a4',
       initialOrientation: params.orientation || 'portrait',
       initialWatermark: Boolean(params.watermark),
+      initialPdfTheme: params.pdfTheme || 'alabaster',
+      initialLayoutPreset: params.layoutPreset || 'monograph',
       expectedPageCount,
       generatePdf,
     });
@@ -586,6 +606,8 @@ export async function exportZineAsPrintReadyPdf(params: {
       paperSize: params.paperSize || 'a4',
       orientation: params.orientation || 'portrait',
       watermark: Boolean(params.watermark),
+      pdfTheme: params.pdfTheme || 'alabaster',
+      layoutPreset: params.layoutPreset || 'monograph',
     });
     return distributePdfAsset(asset, {
       autoDownload: params.autoDownload,
@@ -661,9 +683,11 @@ export async function exportSinglePlatePng(params: {
   manifest: PublicationEditionManifest;
   zine?: ZineMetadata | null;
   plateIndex: number;
-  format: 'plate-a4' | '9:16';
+  format: ExportFormatMode;
   paperSize?: ExportPaperSize;
   orientation?: ExportOrientation;
+  socialAspect?: ExportSocialAspect;
+  theme?: ExportVisualTheme;
   preferSheet?: boolean;
   configureBeforeGenerate?: boolean;
 }): Promise<boolean> {
@@ -674,13 +698,34 @@ export async function exportSinglePlatePng(params: {
     params.manifest.slug || params.manifest.title || params.manifest.editionId
   );
   const numStr = String(params.plateIndex + 1).padStart(2, '0');
+  const isSocialFormat = params.format !== 'plate-a4';
+  const defaultAspect: ExportSocialAspect =
+    params.socialAspect ||
+    (params.format === '4:5' || params.format === '1:1' || params.format === '16:9' || params.format === '9:16'
+      ? params.format
+      : '4:5');
+
+  const captionText = buildSocialPostCaption(
+    {
+      ...buildZineSocialShareSpec(params.zine, params.manifest),
+      eyebrow: `PLATE ${numStr} OF ${String(plates.length).padStart(2, '0')}`,
+      title: plate.headline || params.manifest.title,
+      excerpt: plate.bodyCopy || params.manifest.description,
+    },
+    { includeUrl: true, includeTags: true }
+  );
 
   const buildAssetForLayout = async (layout: {
     paperSize: ExportPaperSize;
     orientation: ExportOrientation;
+    socialAspect?: ExportSocialAspect;
+    theme?: ExportVisualTheme;
   }): Promise<PngExportAsset[]> => {
+    const resolvedFormat: ExportFormatMode = isSocialFormat
+      ? layout.socialAspect || defaultAspect
+      : 'plate-a4';
     const dims = resolveExportDimensions({
-      format: params.format,
+      format: resolvedFormat,
       paperSize: layout.paperSize,
       orientation: layout.orientation,
     });
@@ -690,17 +735,15 @@ export async function exportSinglePlatePng(params: {
       zineTitle: params.manifest.title,
       userHandle: params.zine?.userHandle,
       provenanceCode: params.manifest.provenanceCode,
-      format: params.format,
+      format: resolvedFormat,
       paperSize: dims.paperSize,
       orientation: dims.orientation,
+      theme: layout.theme || params.theme || 'alabaster',
     });
     if (!blob) return [];
-    const tag =
-      params.format === '9:16'
-        ? dims.orientation === 'landscape'
-          ? '16x9'
-          : '9x16'
-        : `${dims.paperSize}_${dims.orientation}`;
+    const tag = isSocialFormat
+      ? resolvedFormat.replace(':', 'x')
+      : `${dims.paperSize}_${dims.orientation}`;
     const asset = await createPngExportAsset({
       blob,
       filename: sanitizePngFilename(`mimi_${slug}_${tag}_plate_${numStr}`),
@@ -716,16 +759,20 @@ export async function exportSinglePlatePng(params: {
   if (params.configureBeforeGenerate !== false) {
     const outcome = openPngExportConfigurator({
       title: `${params.manifest.title} — Plate ${numStr}`,
-      subtitle:
-        params.format === '9:16'
-          ? 'Choose Portrait (9:16) or Landscape (16:9) before generating PNG.'
-          : 'Choose paper size (A4 or US Letter) and orientation before generating PNG.',
+      subtitle: isSocialFormat
+        ? 'Select social aspect ratio and visual theme before rendering your post-ready PNG.'
+        : 'Choose paper size, orientation, and editorial surface before rendering PNG.',
       shareText: `${params.manifest.title} · Plate ${numStr} (${plate.headline || 'Archival Folio'})`,
-      formatMode: params.format,
+      captionText,
+      formatMode: isSocialFormat ? defaultAspect : 'plate-a4',
       initialPaperSize: params.paperSize || 'a4',
       initialOrientation: params.orientation || 'portrait',
-      supportsPaperSize: params.format !== '9:16',
-      supportsOrientation: true,
+      initialSocialAspect: defaultAspect,
+      initialTheme: params.theme || 'alabaster',
+      supportsPaperSize: !isSocialFormat,
+      supportsOrientation: !isSocialFormat,
+      supportsSocialPresets: isSocialFormat,
+      supportsThemes: true,
       expectedCount: 1,
       generateAssets: buildAssetForLayout,
     });
@@ -735,10 +782,12 @@ export async function exportSinglePlatePng(params: {
   const assets = await buildAssetForLayout({
     paperSize: params.paperSize || 'a4',
     orientation: params.orientation || 'portrait',
+    socialAspect: defaultAspect,
+    theme: params.theme || 'alabaster',
   });
   if (!assets.length) return false;
   const dims = resolveExportDimensions({
-    format: params.format,
+    format: isSocialFormat ? defaultAspect : 'plate-a4',
     paperSize: params.paperSize,
     orientation: params.orientation,
   });
@@ -746,6 +795,7 @@ export async function exportSinglePlatePng(params: {
     title: `${params.manifest.title} — Plate ${numStr}`,
     subtitle: `${dims.pageSizeLabel} (${dims.width}×${dims.height} PNG)`,
     shareText: `${params.manifest.title} · Plate ${numStr} (${plate.headline || 'Archival Folio'})`,
+    captionText,
     preferSheet: params.preferSheet,
   });
   return outcome.ok;
@@ -754,9 +804,11 @@ export async function exportSinglePlatePng(params: {
 export async function exportAllPlatesPngs(params: {
   manifest: PublicationEditionManifest;
   zine?: ZineMetadata | null;
-  format: 'plate-a4' | '9:16';
+  format: ExportFormatMode;
   paperSize?: ExportPaperSize;
   orientation?: ExportOrientation;
+  socialAspect?: ExportSocialAspect;
+  theme?: ExportVisualTheme;
   preferSheet?: boolean;
   configureBeforeGenerate?: boolean;
 }): Promise<number> {
@@ -765,22 +817,35 @@ export async function exportAllPlatesPngs(params: {
   const slug = normalizeExportSlug(
     params.manifest.slug || params.manifest.title || params.manifest.editionId
   );
+  const isSocialFormat = params.format !== 'plate-a4';
+  const defaultAspect: ExportSocialAspect =
+    params.socialAspect ||
+    (params.format === '4:5' || params.format === '1:1' || params.format === '16:9' || params.format === '9:16'
+      ? params.format
+      : '4:5');
+
+  const captionText = buildSocialPostCaption(
+    buildZineSocialShareSpec(params.zine, params.manifest),
+    { includeUrl: true, includeTags: true, slideCount: plates.length }
+  );
 
   const buildAssetsForLayout = async (layout: {
     paperSize: ExportPaperSize;
     orientation: ExportOrientation;
+    socialAspect?: ExportSocialAspect;
+    theme?: ExportVisualTheme;
   }): Promise<PngExportAsset[]> => {
+    const resolvedFormat: ExportFormatMode = isSocialFormat
+      ? layout.socialAspect || defaultAspect
+      : 'plate-a4';
     const dims = resolveExportDimensions({
-      format: params.format,
+      format: resolvedFormat,
       paperSize: layout.paperSize,
       orientation: layout.orientation,
     });
-    const tag =
-      params.format === '9:16'
-        ? dims.orientation === 'landscape'
-          ? '16x9'
-          : '9x16'
-        : `${dims.paperSize}_${dims.orientation}`;
+    const tag = isSocialFormat
+      ? resolvedFormat.replace(':', 'x')
+      : `${dims.paperSize}_${dims.orientation}`;
 
     const assets: PngExportAsset[] = [];
     for (let i = 0; i < plates.length; i += 1) {
@@ -791,9 +856,10 @@ export async function exportAllPlatesPngs(params: {
         zineTitle: params.manifest.title,
         userHandle: params.zine?.userHandle,
         provenanceCode: params.manifest.provenanceCode,
-        format: params.format,
+        format: resolvedFormat,
         paperSize: dims.paperSize,
         orientation: dims.orientation,
+        theme: layout.theme || params.theme || 'alabaster',
       });
       if (!blob) continue;
       const numStr = String(i + 1).padStart(2, '0');
@@ -815,16 +881,20 @@ export async function exportAllPlatesPngs(params: {
   if (params.configureBeforeGenerate !== false) {
     openPngExportConfigurator({
       title: `${params.manifest.title} (${plates.length} Plates)`,
-      subtitle:
-        params.format === '9:16'
-          ? `Choose Portrait (9:16) or Landscape (16:9) before generating ${plates.length} PNGs.`
-          : `Choose paper size (A4 or US Letter) and orientation before generating ${plates.length} PNGs.`,
+      subtitle: isSocialFormat
+        ? `Choose social ratio and editorial theme before generating ${plates.length} post-ready PNGs.`
+        : `Choose paper size, orientation, and editorial theme before generating ${plates.length} PNGs.`,
       shareText: `${params.manifest.title} — ${plates.length} Archival PNG Plates`,
-      formatMode: params.format,
+      captionText,
+      formatMode: isSocialFormat ? defaultAspect : 'plate-a4',
       initialPaperSize: params.paperSize || 'a4',
       initialOrientation: params.orientation || 'portrait',
-      supportsPaperSize: params.format !== '9:16',
-      supportsOrientation: true,
+      initialSocialAspect: defaultAspect,
+      initialTheme: params.theme || 'alabaster',
+      supportsPaperSize: !isSocialFormat,
+      supportsOrientation: !isSocialFormat,
+      supportsSocialPresets: isSocialFormat,
+      supportsThemes: true,
       expectedCount: plates.length,
       generateAssets: buildAssetsForLayout,
     });
@@ -834,11 +904,13 @@ export async function exportAllPlatesPngs(params: {
   const assets = await buildAssetsForLayout({
     paperSize: params.paperSize || 'a4',
     orientation: params.orientation || 'portrait',
+    socialAspect: defaultAspect,
+    theme: params.theme || 'alabaster',
   });
   if (!assets.length) return 0;
 
   const dims = resolveExportDimensions({
-    format: params.format,
+    format: isSocialFormat ? defaultAspect : 'plate-a4',
     paperSize: params.paperSize,
     orientation: params.orientation,
   });
@@ -846,9 +918,26 @@ export async function exportAllPlatesPngs(params: {
     title: `${params.manifest.title} (${assets.length} Plates)`,
     subtitle: `Complete ${dims.pageSizeLabel} Pack (${assets.length} × ${dims.width}×${dims.height} PNG)`,
     shareText: `${params.manifest.title} — ${assets.length} Archival PNG Plates`,
+    captionText,
     preferSheet: params.preferSheet ?? true,
   });
   return outcome.count;
+}
+
+/**
+ * Launches the full Social Carousel Pack configurator (Cover + Plates + Closing Provocation)
+ * tailored for Instagram 4:5 Feed Carousels, 9:16 Stories, 1:1 Squares, or 16:9 Wide decks.
+ */
+export async function exportZineSocialCarouselPack(params: {
+  zine?: ZineMetadata | null;
+  manifest?: PublicationEditionManifest | null;
+  socialAspect?: ExportSocialAspect;
+  theme?: ExportVisualTheme;
+}) {
+  return openSocialCarouselPack(params.zine, params.manifest, {
+    initialAspect: params.socialAspect || '4:5',
+    initialTheme: params.theme || 'alabaster',
+  });
 }
 
 function escapeHtml(value: string): string {
