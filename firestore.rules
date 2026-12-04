@@ -18,9 +18,9 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    // Verified founder curator guard (requires email_verified == true to prevent spoofing)
+    // Server-managed admin/curator guard (zero hardcoded emails; backed by /admins/{uid} & verified admin claims)
     function isFounderCurator() {
-      return isVerified() && request.auth.token.email == 'avaawittkop@gmail.com';
+      return isAdmin();
     }
 
     function isReservedHandle(handle) {
@@ -838,7 +838,9 @@ service cloud.firestore {
         'id', 'ownerId', 'gesture', 'polarity', 'origin', 'approvalState',
         'targetType', 'targetId', 'label', 'note', 'sourceChamber',
         'fragmentIds', 'dimensionTags', 'weight', 'schemaVersion',
-        'createdAt', 'updatedAt'
+        'createdAt', 'updatedAt',
+        'canonicalRef', 'epistemicOrigin', 'claimKind',
+        'ratificationReceiptId', 'sourceUri', 'sourceDigest'
       ])
       && data.id is string && data.id == eventId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
@@ -850,13 +852,19 @@ service cloud.firestore {
       && data.targetId is string && isValidId(data.targetId)
       && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
       && data.note is string && data.note.size() >= 0 && data.note.size() <= 500
-      && data.sourceChamber is string && data.sourceChamber in ['identity', 'wardrobe', 'zine', 'edit', 'specimen', 'anchor', 'scry', 'darkroom', 'tailor', 'studio']
+      && data.sourceChamber is string && data.sourceChamber in ['identity', 'wardrobe', 'zine', 'edit', 'specimen', 'anchor', 'scry', 'darkroom', 'tailor', 'studio', 'dossier', 'idiolect', 'continuum', 'concordance', 'pocket']
       && data.fragmentIds is list && data.fragmentIds.size() <= 16
       && (data.fragmentIds.size() == 0 || (data.fragmentIds[0] is string && data.fragmentIds[0].size() <= 128))
       && data.dimensionTags is list && data.dimensionTags.size() <= 12
       && (data.dimensionTags.size() == 0 || (data.dimensionTags[0] is string && data.dimensionTags[0].size() <= 80))
       && data.weight is number && data.weight >= -2 && data.weight <= 2
       && data.schemaVersion is int && data.schemaVersion == 1
+      && (!('canonicalRef' in data) || (data.canonicalRef is string && data.canonicalRef.size() <= 200))
+      && (!('epistemicOrigin' in data) || (data.epistemicOrigin is string && data.epistemicOrigin in ['user_declared', 'retrieved_evidence', 'model_generated']))
+      && (!('claimKind' in data) || (data.claimKind is string && data.claimKind in ['aesthetic_preference', 'subjective_interpretation', 'verifiable_evidence', 'factual_claim']))
+      && (!('ratificationReceiptId' in data) || (data.ratificationReceiptId is string && data.ratificationReceiptId.size() <= 128))
+      && (!('sourceUri' in data) || (data.sourceUri is string && data.sourceUri.size() <= 1000))
+      && (!('sourceDigest' in data) || (data.sourceDigest is string && data.sourceDigest.size() <= 128))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -871,7 +879,9 @@ service cloud.firestore {
         'id', 'ownerId', 'label', 'nodeType', 'source', 'approvalState',
         'visibility', 'semanticRing', 'subtitle', 'description', 'colorHex',
         'provenanceNote', 'linkedEntityId', 'sourceChamber', 'accessionCode',
-        'weight', 'schemaVersion', 'createdAt', 'updatedAt'
+        'weight', 'schemaVersion', 'createdAt', 'updatedAt',
+        'canonicalRef', 'ledger', 'version', 'epistemicOrigin',
+        'claimKind', 'authorizationScope', 'lifecycleState'
       ])
       && data.id is string && data.id == nodeId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
@@ -890,6 +900,13 @@ service cloud.firestore {
       && data.accessionCode is string && data.accessionCode.size() >= 0 && data.accessionCode.size() <= 48
       && data.weight is number && data.weight >= 0 && data.weight <= 100
       && data.schemaVersion is int && data.schemaVersion == 1
+      && (!('canonicalRef' in data) || (data.canonicalRef is string && data.canonicalRef.size() <= 200))
+      && (!('ledger' in data) || (data.ledger is string && data.ledger in ['knowledge', 'edition']))
+      && (!('version' in data) || (data.version is string && data.version.size() <= 32))
+      && (!('epistemicOrigin' in data) || (data.epistemicOrigin is string && data.epistemicOrigin in ['user_declared', 'retrieved_evidence', 'model_generated']))
+      && (!('claimKind' in data) || (data.claimKind is string && data.claimKind in ['aesthetic_preference', 'subjective_interpretation', 'verifiable_evidence', 'factual_claim']))
+      && (!('authorizationScope' in data) || (data.authorizationScope is string && data.authorizationScope in ['owner_only', 'studio_context', 'concordance_granted', 'public_aperture']))
+      && (!('lifecycleState' in data) || (data.lifecycleState is string && data.lifecycleState in ['active', 'superseded', 'revoked', 'archived']))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -902,7 +919,10 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'id', 'ownerId', 'sourceNodeId', 'targetNodeId', 'relation',
         'approvalState', 'source', 'rationale', 'weight', 'schemaVersion',
-        'createdAt', 'updatedAt'
+        'createdAt', 'updatedAt',
+        'sourceRef', 'targetRef', 'sourceVersion', 'targetVersion',
+        'epistemicOrigin', 'claimKind', 'ratificationReceiptId',
+        'visibility', 'authorizationScope', 'lifecycleState'
       ])
       && data.id is string && data.id == edgeId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
@@ -915,6 +935,16 @@ service cloud.firestore {
       && data.rationale is string && data.rationale.size() >= 0 && data.rationale.size() <= 400
       && data.weight is number && data.weight >= 0 && data.weight <= 10
       && data.schemaVersion is int && data.schemaVersion == 1
+      && (!('sourceRef' in data) || (data.sourceRef is string && data.sourceRef.size() <= 200))
+      && (!('targetRef' in data) || (data.targetRef is string && data.targetRef.size() <= 200))
+      && (!('sourceVersion' in data) || (data.sourceVersion is string && data.sourceVersion.size() <= 32))
+      && (!('targetVersion' in data) || (data.targetVersion is string && data.targetVersion.size() <= 32))
+      && (!('epistemicOrigin' in data) || (data.epistemicOrigin is string && data.epistemicOrigin in ['user_declared', 'retrieved_evidence', 'model_generated']))
+      && (!('claimKind' in data) || (data.claimKind is string && data.claimKind in ['aesthetic_preference', 'subjective_interpretation', 'verifiable_evidence', 'factual_claim']))
+      && (!('ratificationReceiptId' in data) || (data.ratificationReceiptId is string && data.ratificationReceiptId.size() <= 128))
+      && (!('visibility' in data) || (data.visibility is string && data.visibility in ['private', 'shared', 'public', 'unlisted', 'clique']))
+      && (!('authorizationScope' in data) || (data.authorizationScope is string && data.authorizationScope in ['owner_only', 'studio_context', 'concordance_granted', 'public_aperture']))
+      && (!('lifecycleState' in data) || (data.lifecycleState is string && data.lifecycleState in ['active', 'superseded', 'revoked', 'archived']))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -927,7 +957,8 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'id', 'ownerId', 'textHash', 'normalizedText', 'artifactType',
         'artifactId', 'model', 'source', 'dimensions', 'values',
-        'schemaVersion', 'createdAt', 'updatedAt'
+        'schemaVersion', 'createdAt', 'updatedAt',
+        'embeddingSpaceId', 'isDeterministicFallback'
       ])
       && data.id is string && data.id == embeddingId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
@@ -940,6 +971,8 @@ service cloud.firestore {
       && data.dimensions is int && data.dimensions == 64
       && data.values is list && data.values.size() == 64 && data.values[0] is number
       && data.schemaVersion is int && data.schemaVersion == 1
+      && (!('embeddingSpaceId' in data) || (data.embeddingSpaceId is string && data.embeddingSpaceId.size() <= 96))
+      && (!('isDeterministicFallback' in data) || (data.isDeterministicFallback is bool && data.isDeterministicFallback == false))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -1471,20 +1504,12 @@ service cloud.firestore {
       allow delete: if (isFounderCurator() || isAdmin()) && isValidId(editionId);
     }
 
+    // Legacy client-writable API keys collection is retired in favor of server-only /mimi_keys_v2.
+    // Owners may still read historical metadata or delete stale legacy docs, never create/update.
     match /apiKeys/{keyId} {
       allow get: if isSignedIn() && isValidId(keyId) && existing().userId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isVerified() && isValidId(keyId) && isValidApiKeyRecord(incoming())
-        && incoming().isValid == true
-        && incoming().usageCount == 0;
-      allow update: if isVerified() && isValidId(keyId) && isValidApiKeyRecord(incoming())
-        && existing().userId == request.auth.uid
-        && incoming().userId == existing().userId
-        && incoming().keyHash == existing().keyHash
-        && incoming().keyPrefix == existing().keyPrefix
-        && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['isValid'])
-        && incoming().isValid == false;
+      allow create, update: if false;
       allow delete: if isVerified() && isValidId(keyId) && existing().userId == request.auth.uid;
     }
 
@@ -1494,11 +1519,12 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Legacy client-writable usage logs collection is retired in favor of server-only /ai_usage_ledger.
+    // Owners retain read-only access to historical records.
     match /usageLogs/{logId} {
       allow get: if isSignedIn() && isValidId(logId) && existing().userId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isVerified() && isValidId(logId) && isValidUsageLogRecord(incoming());
-      allow update, delete: if false;
+      allow create, update, delete: if false;
     }
 
     // ============================================================================
@@ -2253,6 +2279,11 @@ service cloud.firestore {
     }
 
     match /ai_usage_ledger/{recordId} {
+      allow read, write: if false;
+    }
+
+    // Server-only idempotent account deletion orchestration state (Account Sovereignty)
+    match /account_deletions_v1/{deletionId} {
       allow read, write: if false;
     }
   }

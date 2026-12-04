@@ -25,6 +25,7 @@ import {
   resampleFloat32Linear,
 } from '../utils/liveTranslation';
 import { readIsolatedGeminiByokKey } from '../services/geminiService';
+import { requestRealtimeWsTicket } from '../services/wsTicketClient';
 
 type VoiceConnectionStatus = 'idle' | 'connecting' | 'live' | 'error';
 
@@ -247,13 +248,15 @@ export const LiveTranslationModal: React.FC = () => {
         playbackCtxRef.current = new AudioCtx({ sampleRate: 24000 });
         nextStartTimeRef.current = 0;
 
-        // Connect to server-side /live-translate WebSocket bridge
+        // Obtain a short-lived, single-use server-issued WS ticket (zero secrets in URL)
+        const { ticket } = await requestRealtimeWsTicket({
+          targetPath: '/live-translate',
+          targetLang,
+        });
+
+        // Connect to server-side /live-translate WebSocket bridge using opaque single-use ticket
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const params = new URLSearchParams({ lang: targetLang });
-        const byok = readIsolatedGeminiByokKey();
-        if (byok) {
-          params.set('apiKey', byok);
-        }
+        const params = new URLSearchParams({ lang: targetLang, ticket });
         const wsUrl = `${protocol}//${window.location.host}/live-translate?${params.toString()}`;
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;

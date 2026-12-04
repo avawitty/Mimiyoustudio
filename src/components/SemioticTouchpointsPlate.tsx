@@ -47,6 +47,11 @@ import {
 } from '../utils/semioticActionEngine';
 import { getLocalWardrobeItems } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
+import {
+  enrichSemioticTouchpointsWithGroundingLinks,
+  extractDisplayHost,
+  sanitizeExternalGroundingUrl,
+} from '../utils/semioticGrounding';
 
 interface SemioticTouchpointsPlateProps {
   plate: SemioticPlateType;
@@ -123,16 +128,26 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   const [attachedWardrobeLabel, setAttachedWardrobeLabel] = useState<string | null>(
     (plate.object as any).linkedWardrobeItemLabel || null
   );
+  const enrichedPlate = React.useMemo(
+    () => enrichSemioticTouchpointsWithGroundingLinks(plate),
+    [plate]
+  );
+
   const [isEditingInline, setIsEditingInline] = useState(false);
-  const [draftObjectTitle, setDraftObjectTitle] = useState(plate.object.title || '');
-  const [draftObjectProv, setDraftObjectProv] = useState(plate.object.provenanceOrPrice || '');
-  const [draftObjectDesc, setDraftObjectDesc] = useState(plate.object.description || '');
-  const [draftLexTerm, setDraftLexTerm] = useState(plate.lexicon.term || '');
-  const [draftLexPos, setDraftLexPos] = useState(plate.lexicon.partOfSpeech || '');
-  const [draftLexDef, setDraftLexDef] = useState(plate.lexicon.definition || '');
-  const [draftInquiryTopic, setDraftInquiryTopic] = useState(plate.inquiry.fieldOrTopic || '');
-  const [draftInquiryQuestion, setDraftInquiryQuestion] = useState(plate.inquiry.guidingQuestion || '');
-  const [draftInquiryQuery, setDraftInquiryQuery] = useState(plate.inquiry.suggestedScryQuery || '');
+  const [draftObjectTitle, setDraftObjectTitle] = useState(enrichedPlate.object.title || '');
+  const [draftObjectProv, setDraftObjectProv] = useState(enrichedPlate.object.provenanceOrPrice || '');
+  const [draftObjectDesc, setDraftObjectDesc] = useState(enrichedPlate.object.description || '');
+  const [draftObjectUrl, setDraftObjectUrl] = useState(
+    (enrichedPlate.object as any).shoppableUrl || enrichedPlate.object.sourceUri || ''
+  );
+  const [draftLexTerm, setDraftLexTerm] = useState(enrichedPlate.lexicon.term || '');
+  const [draftLexPos, setDraftLexPos] = useState(enrichedPlate.lexicon.partOfSpeech || '');
+  const [draftLexDef, setDraftLexDef] = useState(enrichedPlate.lexicon.definition || '');
+  const [draftLexUrl, setDraftLexUrl] = useState(enrichedPlate.lexicon.sourceUri || '');
+  const [draftInquiryTopic, setDraftInquiryTopic] = useState(enrichedPlate.inquiry.fieldOrTopic || '');
+  const [draftInquiryQuestion, setDraftInquiryQuestion] = useState(enrichedPlate.inquiry.guidingQuestion || '');
+  const [draftInquiryQuery, setDraftInquiryQuery] = useState(enrichedPlate.inquiry.suggestedScryQuery || '');
+  const [draftInquiryUrl, setDraftInquiryUrl] = useState(enrichedPlate.inquiry.sourceUri || '');
 
   const wardrobeItems = React.useMemo(() => {
     try {
@@ -163,27 +178,33 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   };
 
   const handleSaveInlineEdit = () => {
-    const nextPlate: SemioticPlateType = {
+    const cleanObjUrl = sanitizeExternalGroundingUrl(draftObjectUrl);
+    const cleanLexUrl = sanitizeExternalGroundingUrl(draftLexUrl);
+    const cleanInqUrl = sanitizeExternalGroundingUrl(draftInquiryUrl);
+    const nextPlate: SemioticPlateType = enrichSemioticTouchpointsWithGroundingLinks({
       ...plate,
       object: {
         ...plate.object,
         title: (draftObjectTitle || '').trim() || plate.object.title,
         provenanceOrPrice: (draftObjectProv || '').trim() || plate.object.provenanceOrPrice,
         description: (draftObjectDesc || '').trim() || plate.object.description,
+        ...(cleanObjUrl ? { sourceUri: cleanObjUrl } : {}),
       },
       lexicon: {
         ...plate.lexicon,
         term: (draftLexTerm || '').trim() || plate.lexicon.term,
         partOfSpeech: (draftLexPos || '').trim() || plate.lexicon.partOfSpeech,
         definition: (draftLexDef || '').trim() || plate.lexicon.definition,
+        ...(cleanLexUrl ? { sourceUri: cleanLexUrl } : {}),
       },
       inquiry: {
         ...plate.inquiry,
         fieldOrTopic: (draftInquiryTopic || '').trim() || plate.inquiry.fieldOrTopic,
         guidingQuestion: (draftInquiryQuestion || '').trim() || plate.inquiry.guidingQuestion,
         suggestedScryQuery: (draftInquiryQuery || '').trim() || plate.inquiry.suggestedScryQuery,
+        ...(cleanInqUrl ? { sourceUri: cleanInqUrl } : {}),
       },
-    };
+    });
     if (onUpdatePlate) {
       onUpdatePlate(nextPlate);
     }
@@ -396,13 +417,34 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
     handleApproveSemioticAction('TO_RESEARCH');
   };
 
-  const cleanObjectTitle = sanitizeEditorialCopy(plate.object.title);
-  const cleanObjectDesc = sanitizeEditorialCopy(plate.object.description);
-  const cleanObjectProv = sanitizeEditorialCopy(plate.object.provenanceOrPrice);
-  const cleanLexDef = sanitizeEditorialCopy(plate.lexicon.definition);
-  const cleanInquiryQuestion = sanitizeEditorialCopy(plate.inquiry.guidingQuestion);
-  const cleanInquiryTopic = sanitizeEditorialCopy(plate.inquiry.fieldOrTopic);
-  const linkedUrl = (plate.object as any).shoppableUrl || (plate.object as any).sourceUrl || '';
+  const cleanObjectTitle = sanitizeEditorialCopy(enrichedPlate.object.title);
+  const cleanObjectDesc = sanitizeEditorialCopy(enrichedPlate.object.description);
+  const cleanObjectProv = sanitizeEditorialCopy(enrichedPlate.object.provenanceOrPrice);
+  const cleanLexDef = sanitizeEditorialCopy(enrichedPlate.lexicon.definition);
+  const cleanInquiryQuestion = sanitizeEditorialCopy(enrichedPlate.inquiry.guidingQuestion);
+  const cleanInquiryTopic = sanitizeEditorialCopy(enrichedPlate.inquiry.fieldOrTopic);
+  const objectExternalUrl =
+    sanitizeExternalGroundingUrl(
+      (enrichedPlate.object as any).shoppableUrl ||
+        (enrichedPlate.object as any).sourceUrl ||
+        enrichedPlate.object.sourceUri
+    ) || '';
+  const objectExternalLabel =
+    enrichedPlate.object.sourceLabel ||
+    (objectExternalUrl ? `Source · ${extractDisplayHost(objectExternalUrl)}` : '');
+  const lexiconExternalUrl =
+    sanitizeExternalGroundingUrl(enrichedPlate.lexicon.sourceUri) || '';
+  const lexiconExternalLabel =
+    enrichedPlate.lexicon.sourceLabel ||
+    (lexiconExternalUrl ? `Reference · ${extractDisplayHost(lexiconExternalUrl)}` : '');
+  const inquiryExternalUrl =
+    sanitizeExternalGroundingUrl(enrichedPlate.inquiry.sourceUri) || '';
+  const inquiryExternalLabel =
+    enrichedPlate.inquiry.sourceLabel ||
+    (inquiryExternalUrl ? `Reference · ${extractDisplayHost(inquiryExternalUrl)}` : '');
+  const inquiryExtraSources = (enrichedPlate.inquiry.searchGroundingSources || [])
+    .filter((s) => Boolean(sanitizeExternalGroundingUrl(s.uri)) && s.uri !== inquiryExternalUrl)
+    .slice(0, 3);
 
   return (
     <section
@@ -504,11 +546,18 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
                 className="w-full px-3 py-2 bg-nous-base border border-nous-border font-serif text-xs text-nous-text"
                 placeholder="Commentary"
               />
+              <input
+                type="url"
+                value={draftObjectUrl}
+                onChange={(e) => setDraftObjectUrl(e.target.value)}
+                className="w-full px-3 py-1.5 bg-nous-base border border-nous-border font-mono text-[11px] text-[#0D7A53]"
+                placeholder="https://... (item link)"
+              />
             </div>
 
             <div className="space-y-2.5">
               <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-                02. Lexicon Term &amp; Definition
+                02. Word to Learn &amp; Definition
               </label>
               <input
                 type="text"
@@ -531,11 +580,18 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
                 className="w-full px-3 py-2 bg-nous-base border border-nous-border font-serif text-xs text-nous-text"
                 placeholder="1-sentence definition"
               />
+              <input
+                type="url"
+                value={draftLexUrl}
+                onChange={(e) => setDraftLexUrl(e.target.value)}
+                className="w-full px-3 py-1.5 bg-nous-base border border-nous-border font-mono text-[11px] text-[#0D7A53]"
+                placeholder="https://... (dictionary / etymology link)"
+              />
             </div>
 
             <div className="space-y-2.5">
               <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-                03. Research Inquiry &amp; Scry Query
+                03. Concept to Learn &amp; Scry Query
               </label>
               <input
                 type="text"
@@ -557,6 +613,13 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
                 onChange={(e) => setDraftInquiryQuery(e.target.value)}
                 className="w-full px-3 py-1.5 bg-nous-base border border-nous-border font-mono text-xs text-[#0D7A53]"
                 placeholder="Scry query"
+              />
+              <input
+                type="url"
+                value={draftInquiryUrl}
+                onChange={(e) => setDraftInquiryUrl(e.target.value)}
+                className="w-full px-3 py-1.5 bg-nous-base border border-nous-border font-mono text-[11px] text-[#0D7A53]"
+                placeholder="https://... (concept reference link)"
               />
             </div>
           </div>
@@ -589,11 +652,22 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
 
             <div className="p-3.5 rounded-[10px] bg-[#F4F2EE] dark:bg-black/30 border border-nous-border/70 space-y-1">
               <span className="block font-mono text-[8.5px] uppercase tracking-[0.22em] text-nous-subtle">
-                DIRECTIVE // MATERIAL PROVENANCE
+                DIRECTIVE // ITEM TO BUY OR OBSERVE
               </span>
               <p className="font-mono text-[10.5px] text-nous-text leading-relaxed">
                 {cleanObjectProv || 'Pair tactile garment specimen with the issue silhouette palette.'}
               </p>
+              {objectExternalUrl && (
+                <a
+                  href={objectExternalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1.5 inline-flex items-center gap-1.5 font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 hover:underline underline-offset-4"
+                >
+                  <ExternalLink size={11} />
+                  <span>{objectExternalLabel}</span>
+                </a>
+              )}
             </div>
           </div>
 
@@ -639,13 +713,37 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               </p>
             </div>
 
-            <div className="p-3.5 rounded-[10px] bg-[#F4F2EE] dark:bg-black/30 border border-nous-border/70 space-y-1">
+            <div className="p-3.5 rounded-[10px] bg-[#F4F2EE] dark:bg-black/30 border border-nous-border/70 space-y-1.5">
               <span className="block font-mono text-[8.5px] uppercase tracking-[0.22em] text-nous-subtle">
-                DIRECTIVE // {cleanInquiryTopic.toUpperCase()}
+                DIRECTIVE // CONCEPT TO LEARN · {cleanInquiryTopic.toUpperCase()}
               </span>
               <p className="font-mono text-[10.5px] text-nous-text leading-relaxed">
                 “{cleanInquiryQuestion}”
               </p>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
+                {lexiconExternalUrl && (
+                  <a
+                    href={lexiconExternalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 hover:underline underline-offset-4"
+                  >
+                    <ExternalLink size={10} />
+                    <span>{lexiconExternalLabel}</span>
+                  </a>
+                )}
+                {inquiryExternalUrl && (
+                  <a
+                    href={inquiryExternalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 hover:underline underline-offset-4"
+                  >
+                    <ExternalLink size={10} />
+                    <span>{inquiryExternalLabel}</span>
+                  </a>
+                )}
+              </div>
             </div>
           </div>
 
@@ -696,7 +794,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-amber-300/70 dark:border-amber-700/50 pb-2.5">
                 <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-amber-950 dark:text-amber-200 font-bold">
-                  01 // OBJECT OF INTEREST
+                  01 // ITEM TO BUY OR OBSERVE
                 </span>
                 <span className="font-mono text-[8.5px] uppercase tracking-widest text-amber-800/80 dark:text-amber-300/80">
                   THE EDIT / WARDROBE
@@ -716,7 +814,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
 
               <div className="space-y-1.5">
                 <span className="block font-mono text-[8.5px] uppercase tracking-[0.2em] text-amber-900/70 dark:text-amber-300/75">
-                  ITEM TITLE
+                  OBJECT OF INTEREST
                 </span>
                 <h4 className="font-serif italic text-2xl text-[#141413] dark:text-[#F9F8F6] leading-snug">
                   {cleanObjectTitle}
@@ -732,15 +830,17 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
                 </p>
               </div>
 
-              {linkedUrl && (
+              {objectExternalUrl && (
                 <a
-                  href={linkedUrl}
+                  href={objectExternalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 font-mono text-[10px] text-amber-900 dark:text-amber-200 underline underline-offset-4 break-all"
+                  data-testid="touchpoint-object-link"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-900/20 dark:border-amber-600/40 bg-white/75 dark:bg-amber-950/50 font-mono text-[10px] text-amber-950 dark:text-amber-100 hover:border-amber-900/50 transition-colors"
                 >
-                  <ExternalLink size={11} />
-                  <span>Shoppable / Reference Link</span>
+                  <ExternalLink size={11} className="shrink-0" />
+                  <span className="truncate">{objectExternalLabel}</span>
+                  <span className="opacity-65 shrink-0">· {extractDisplayHost(objectExternalUrl)}</span>
                 </a>
               )}
 
@@ -885,7 +985,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-rose-300/70 dark:border-rose-800/50 pb-2.5">
                 <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-rose-950 dark:text-rose-200 font-bold">
-                  02 // LEXICON ADDITION
+                  02 // WORD TO LEARN
                 </span>
                 <span className="font-mono text-[8.5px] uppercase tracking-widest text-rose-800/80 dark:text-rose-300/80">
                   {plate.lexicon.partOfSpeech || 'ETYMOLOGY'}
@@ -906,6 +1006,20 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               <p className="font-serif text-[15px] text-[#3A2E31] dark:text-rose-100/85 leading-relaxed">
                 {cleanLexDef}
               </p>
+
+              {lexiconExternalUrl && (
+                <a
+                  href={lexiconExternalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="touchpoint-lexicon-link"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-900/20 dark:border-rose-700/50 bg-white/75 dark:bg-rose-950/50 font-mono text-[10px] text-rose-950 dark:text-rose-100 hover:border-rose-900/50 transition-colors"
+                >
+                  <ExternalLink size={11} className="shrink-0" />
+                  <span className="truncate">{lexiconExternalLabel}</span>
+                  <span className="opacity-65 shrink-0">· {extractDisplayHost(lexiconExternalUrl)}</span>
+                </a>
+              )}
 
               {actionResults.TO_LEXICON && (
                 <p className="font-mono text-[9.5px] text-rose-900/80 dark:text-rose-200/80">
@@ -940,10 +1054,10 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-nous-border pb-2.5">
                 <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-text font-bold">
-                  03 // RELATIVE INQUIRY
+                  03 // CONCEPT TO LEARN
                 </span>
                 <span className="font-mono text-[8.5px] uppercase tracking-widest text-nous-subtle">
-                  SCRY CHAMBER
+                  SCRY &amp; SOURCES
                 </span>
               </div>
 
@@ -960,6 +1074,40 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
                 <p className="font-mono text-[10px] text-nous-subtle border-l-2 border-nous-text/30 pl-3">
                   {plate.inquiry.suggestedScryQuery}
                 </p>
+              )}
+
+              {(inquiryExternalUrl || inquiryExtraSources.length > 0) && (
+                <div className="space-y-1.5 pt-1">
+                  {inquiryExternalUrl && (
+                    <a
+                      href={inquiryExternalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="touchpoint-inquiry-link"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-zinc-800/70 font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 hover:border-[#0D7A53] transition-colors max-w-full"
+                    >
+                      <ExternalLink size={11} className="shrink-0" />
+                      <span className="truncate">{inquiryExternalLabel}</span>
+                      <span className="opacity-65 shrink-0">· {extractDisplayHost(inquiryExternalUrl)}</span>
+                    </a>
+                  )}
+                  {inquiryExtraSources.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {inquiryExtraSources.map((src) => (
+                        <a
+                          key={src.uri}
+                          href={src.uri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-[9.5px] text-nous-subtle hover:text-[#0D7A53] underline underline-offset-2"
+                        >
+                          <ExternalLink size={9} />
+                          <span className="truncate max-w-[180px]">{src.title || extractDisplayHost(src.uri)}</span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 

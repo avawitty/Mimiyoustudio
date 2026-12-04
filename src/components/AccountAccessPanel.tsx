@@ -9,13 +9,27 @@ import {
   Mail,
   ShieldCheck,
   AlertCircle,
+  Download,
+  Trash2,
+  RefreshCw,
 } from 'lucide-react';
 import { MailingListSignup } from './MailingListSignup';
 import { requestMimiUpdates } from '../services/mailingListClient';
 import { useUser } from '../contexts/UserContext';
+import { auth } from '../services/firebase';
+import {
+  ACCOUNT_DELETION_CONFIRMATION_PHRASE,
+  ACCOUNT_DELETION_RETENTION_EXCEPTIONS,
+  type AccountDeletionJobRecord,
+} from '../services/accountDeletionService';
 
 export type AccountAuthMode = 'signin' | 'signup' | 'reset';
-type SignedInSecurityTool = 'none' | 'reset_password' | 'change_password' | 'change_email';
+type SignedInSecurityTool =
+  | 'none'
+  | 'reset_password'
+  | 'change_password'
+  | 'change_email'
+  | 'delete_account';
 
 interface AccountAccessPanelProps {
   initialAuthMode?: AccountAuthMode;
@@ -65,6 +79,9 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isResendingVerify, setIsResendingVerify] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [deletionConfirmInput, setDeletionConfirmInput] = useState('');
+  const [deletionJob, setDeletionJob] = useState<AccountDeletionJobRecord | null>(null);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -269,6 +286,92 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
       reportNotice('error', err?.message || 'Sign-out failed.');
     } finally {
       setIsSigningOut(false);
+    }
+  };
+
+  const handleExportPortableArchive = () => {
+    if (!user) return;
+    try {
+      const payload = {
+        schema: 'mimi.portable_archive.v1',
+        exportedAt: new Date().toISOString(),
+        account: {
+          uid: user.uid,
+          email: user.email || null,
+          emailVerified: Boolean(user.emailVerified),
+          providerIds: user.providerIds || [],
+        },
+        localArchiveKeys: Object.keys(localStorage).filter((k) => k.includes('mimi')),
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mimi-account-export-${user.uid.slice(0, 8)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      reportNotice('success', 'Portable account archive JSON downloaded.');
+    } catch (err: any) {
+      reportNotice('error', err?.message || 'Could not export portable archive.');
+    }
+  };
+
+  const handleRequestOrResumeDeletion = async (mode: 'start' | 'resume') => {
+    setNotice(null);
+    if (mode === 'start' && deletionConfirmInput.trim() !== ACCOUNT_DELETION_CONFIRMATION_PHRASE) {
+      reportNotice(
+        'error',
+        `Type the exact confirmation phrase "${ACCOUNT_DELETION_CONFIRMATION_PHRASE}" to proceed.`
+      );
+      return;
+    }
+    const token = await auth.currentUser?.getIdToken().catch(() => '');
+    if (!token) {
+      reportNotice('error', 'Please sign in again to obtain a fresh authentication token.');
+      return;
+    }
+    setIsDeletingAccount(true);
+    try {
+      const endpoint = mode === 'resume' ? '/api/account/delete/resume' : '/api/account/delete';
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(
+          mode === 'resume'
+            ? { jobId: deletionJob?.id }
+            : { confirmationPhrase: deletionConfirmInput.trim() }
+        ),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        reportNotice(
+          'error',
+          data?.error || 'Account deletion could not be completed. Re-authenticate if your session is older than 5 minutes.'
+        );
+        return;
+      }
+      if (data?.job) {
+        setDeletionJob(data.job);
+        if (data.job.status === 'completed') {
+          reportNotice(
+            'success',
+            'Account deletion completed across publications, credentials, and private records. Signing out now.'
+          );
+          await logout().catch(() => {});
+        } else {
+          reportNotice(
+            'error',
+            'Deletion paused partway through. Completed steps are preserved—use Resume Deletion to finish safely.'
+          );
+        }
+      }
+    } catch (err: any) {
+      reportNotice('error', err?.message || 'Network error while requesting account deletion.');
+    } finally {
+      setIsDeletingAccount(false);
     }
   };
 
@@ -631,6 +734,31 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
             >
               Update Email Address
             </button>
+
+            <button
+              type="button"
+              onClick={handleExportPortableArchive}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-nous-border bg-nous-base/60 text-xs font-sans font-medium text-nous-text hover:border-nous-text transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download size={13} />
+              <span>Export Archive JSON</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSecurityTool(securityTool === 'delete_account' ? 'none' : 'delete_account');
+                setNotice(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                securityTool === 'delete_account'
+                  ? 'border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                  : 'border-rose-500/40 bg-nous-base/60 text-rose-700 dark:text-rose-300 hover:border-rose-500'
+              }`}
+            >
+              <Trash2 size={13} />
+              <span>Delete Account</span>
+            </button>
           </div>
 
           {/* Tool 1: Send Password Reset Email */}
@@ -765,6 +893,85 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
                 </button>
               </div>
             </form>
+          )}
+          {/* Tool 4: Account Sovereignty — Recently-Authenticated, Idempotent Cascading Deletion */}
+          {securityTool === 'delete_account' && (
+            <div className="p-5 rounded-2xl bg-rose-500/5 border border-rose-500/30 space-y-4">
+              <div className="space-y-1">
+                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-rose-700 dark:text-rose-300">
+                  Account Sovereignty · Irreversible Action
+                </p>
+                <h3 className="font-serif italic text-lg text-nous-text">
+                  Permanently Delete Mimi Account
+                </h3>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  Deletes private Knowledge &amp; Edition records, revokes published editions and unlisted share tokens, purges stored media, invalidates Mimi keys and live session tickets, and cancels recurring subscriptions. Requires sign-in within the last 5 minutes.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-nous-border/70 bg-nous-surface/70 p-3.5 space-y-2">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                  Legally Required Retention Exceptions
+                </p>
+                <ul className="space-y-1.5 text-xs font-sans text-nous-subtle">
+                  {ACCOUNT_DELETION_RETENTION_EXCEPTIONS.map((ex) => (
+                    <li key={ex.id}>
+                      <span className="font-medium text-nous-text">{ex.category}</span> ({ex.retentionPeriod}): {ex.scopeNote}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {deletionJob && (
+                <div className="rounded-xl border border-nous-border bg-nous-base p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                      Deletion Job Status: {deletionJob.status}
+                    </span>
+                    {deletionJob.status === 'partial_failure' && (
+                      <button
+                        type="button"
+                        onClick={() => handleRequestOrResumeDeletion('resume')}
+                        disabled={isDeletingAccount}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-sans font-semibold hover:bg-rose-700 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw size={12} />
+                        <span>Resume Deletion</span>
+                      </button>
+                    )}
+                  </div>
+                  <ul className="grid sm:grid-cols-2 gap-1.5 text-[11px] font-mono text-nous-subtle">
+                    {deletionJob.steps.map((step) => (
+                      <li key={step.name}>
+                        [{step.status.toUpperCase()}] {step.name}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                <input
+                  type="text"
+                  value={deletionConfirmInput}
+                  onChange={(e) => setDeletionConfirmInput(e.target.value)}
+                  placeholder={`Type "${ACCOUNT_DELETION_CONFIRMATION_PHRASE}"`}
+                  className="flex-1 rounded-xl bg-nous-surface border border-rose-500/40 px-3.5 py-2.5 text-xs font-mono text-nous-text focus:outline-none focus:border-rose-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleRequestOrResumeDeletion('start')}
+                  disabled={
+                    isDeletingAccount ||
+                    deletionConfirmInput.trim() !== ACCOUNT_DELETION_CONFIRMATION_PHRASE
+                  }
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                >
+                  {isDeletingAccount ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                  <span>{isDeletingAccount ? 'Deleting…' : 'Confirm Permanent Deletion'}</span>
+                </button>
+              </div>
+            </div>
           )}
         </div>
       )}

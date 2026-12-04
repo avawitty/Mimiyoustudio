@@ -1,4 +1,6 @@
 import {
+  EditLayoutTemplate,
+  EditReport,
   PublicationEditionManifest,
   PublicationVisibility,
   ZineMetadata,
@@ -296,3 +298,120 @@ export function buildAuthorizedEmbedDistributionPackage(
     embedPackage,
   };
 }
+
+export const EMBED_REVOCABILITY_NOTICE = {
+  hostedIframe: {
+    revocable: true,
+    label: 'Revocable Hosted Embed (Iframe)',
+    detail:
+      'Served live via cookie-less Public Aperture. Revoking publication or disabling embeds immediately blocks subsequent iframe loads (HTTP 403/404).',
+  },
+  staticDistribution: {
+    revocable: false,
+    label: 'Non-Recallable Static Distribution (HTML Card · Markdown · JSON-LD · PNG/PDF)',
+    detail:
+      'Once copied or downloaded to external sites, static markup and exported files cannot be remotely recalled when you later revoke an edition.',
+  },
+} as const;
+
+function escapeHtmlAttr(value: string): string {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export interface EditReportEmbedAuthorizationResult {
+  allowed: boolean;
+  reason: EmbedDenialReason;
+  message: string;
+  requiresAuthCookies: false;
+  embedUrl: string;
+  iframeHtml: string;
+  shopifyLiquidHtml: string;
+  revocability: typeof EMBED_REVOCABILITY_NOTICE;
+}
+
+/**
+ * Consolidates The Edit's embed surface onto the shared Public Aperture embed authorization contract.
+ * Blocks private or unpublished Edit reports, escapes HTML attributes safely, and enforces
+ * cookie-less public token resolution.
+ */
+export function evaluateEditReportEmbedAuthorization(params: {
+  report: Pick<
+    EditReport,
+    'id' | 'title' | 'status' | 'visibility' | 'embedToken' | 'editorialMode'
+  >;
+  template: EditLayoutTemplate;
+  origin?: string;
+}): EditReportEmbedAuthorizationResult {
+  const origin = (
+    params.origin ||
+    (typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://www.mimi.you')
+  ).replace(/\/+$/, '');
+  const token = String(params.report.embedToken || '').trim();
+  const visibility = (params.report.visibility || 'private') as PublicationVisibility;
+
+  const denied = (reason: EmbedDenialReason, message: string): EditReportEmbedAuthorizationResult => ({
+    allowed: false,
+    reason,
+    message,
+    requiresAuthCookies: false,
+    embedUrl: '',
+    iframeHtml: '',
+    shopifyLiquidHtml: '',
+    revocability: EMBED_REVOCABILITY_NOTICE,
+  });
+
+  if (visibility === 'private') {
+    return denied(
+      'private_draft',
+      'Private Edit drafts cannot be embedded externally. Publish this Edit report first.'
+    );
+  }
+  if (visibility === 'clique' || visibility === 'shared') {
+    return denied(
+      'restricted_audience',
+      'Restricted circle Edit reports cannot be embedded on external sites.'
+    );
+  }
+  if (params.report.status !== 'published') {
+    return denied(
+      'unconfirmed_publication',
+      'Confirm publication of this Edit report before generating hosted embed snippets.'
+    );
+  }
+  if (!token || !/^[A-Za-z0-9._\-]{8,128}$/.test(token)) {
+    return denied(
+      'missing_share_token',
+      'A server-issued embed token is required before embedding this Edit report.'
+    );
+  }
+
+  const safeTemplate = encodeURIComponent(params.template);
+  const safeToken = encodeURIComponent(token);
+  const embedUrl = `${origin}/embed/edit/${safeToken}?template=${safeTemplate}`;
+  const safeTitle = escapeHtmlAttr(params.report.title || 'Mimi Archival Edit');
+  const safeMode = escapeHtmlAttr(params.report.editorialMode || 'independent_critique');
+
+  const iframeHtml = `<iframe src="${embedUrl}" width="100%" height="620" frameborder="0" style="border:1px solid rgba(28,25,23,0.12);border-radius:16px;overflow:hidden;" title="${safeTitle}" loading="lazy"></iframe>`;
+  const shopifyLiquidHtml = `<!-- Mimi Editorial Review & Commerce Block (${escapeHtmlAttr(params.template)}) -->
+<div class="mimi-editorial-embed" data-mimi-token="${escapeHtmlAttr(token)}" data-mimi-template="${escapeHtmlAttr(params.template)}" data-mimi-mode="${safeMode}">
+  ${iframeHtml}
+</div>`;
+
+  return {
+    allowed: true,
+    reason: 'authorized',
+    message: 'Authorized hosted Edit embed · Cookie-less Public Aperture projection active.',
+    requiresAuthCookies: false,
+    embedUrl,
+    iframeHtml,
+    shopifyLiquidHtml,
+    revocability: EMBED_REVOCABILITY_NOTICE,
+  };
+}
+

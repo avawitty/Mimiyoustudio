@@ -2672,6 +2672,12 @@
         "dimensionTags": { "type": "array", "description": "Up to 12 aesthetic or material dimension tags." },
         "weight": { "type": "number", "description": "Signed observation weight between -2 and 2." },
         "schemaVersion": { "type": "integer", "description": "Schema version (1)." },
+        "canonicalRef": { "type": "string", "maxLength": 200, "description": "Optional canonical URN (urn:mimi:{ledger}:{entityType}:{id})." },
+        "epistemicOrigin": { "type": "string", "enum": ["user_declared", "retrieved_evidence", "model_generated"] },
+        "claimKind": { "type": "string", "enum": ["aesthetic_preference", "subjective_interpretation", "verifiable_evidence", "factual_claim"] },
+        "ratificationReceiptId": { "type": "string", "maxLength": 128 },
+        "sourceUri": { "type": "string", "maxLength": 1000 },
+        "sourceDigest": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -2697,7 +2703,7 @@
     },
     "TasteGraphNodeRecord": {
       "title": "TasteGraphNodeRecord",
-      "description": "Owner-scoped persistent Taste Graph node with semantic ring classification, approval state, and provenance note.",
+      "description": "Owner-scoped persistent Taste Graph node with semantic ring classification, approval state, canonical URN reference, and epistemic metadata.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -2717,6 +2723,13 @@
         "accessionCode": { "type": "string", "minLength": 0, "maxLength": 48 },
         "weight": { "type": "number", "description": "Node influence weight between 0 and 100." },
         "schemaVersion": { "type": "integer" },
+        "canonicalRef": { "type": "string", "maxLength": 200 },
+        "ledger": { "type": "string", "enum": ["knowledge", "edition"] },
+        "version": { "type": "string", "maxLength": 32 },
+        "epistemicOrigin": { "type": "string", "enum": ["user_declared", "retrieved_evidence", "model_generated"] },
+        "claimKind": { "type": "string", "enum": ["aesthetic_preference", "subjective_interpretation", "verifiable_evidence", "factual_claim"] },
+        "authorizationScope": { "type": "string", "enum": ["owner_only", "studio_context", "concordance_granted", "public_aperture"] },
+        "lifecycleState": { "type": "string", "enum": ["active", "superseded", "revoked", "archived"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -2744,7 +2757,7 @@
     },
     "TasteGraphEdgeRecord": {
       "title": "TasteGraphEdgeRecord",
-      "description": "Owner-scoped persistent Taste Graph relationship edge linking two validated Taste Graph nodes.",
+      "description": "Owner-scoped persistent Taste Graph relationship edge linking two canonical entities with version, provenance, visibility, authorization scope, and lifecycle state.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -2757,6 +2770,16 @@
         "rationale": { "type": "string", "minLength": 0, "maxLength": 400 },
         "weight": { "type": "number", "description": "Edge strength between 0 and 10." },
         "schemaVersion": { "type": "integer" },
+        "sourceRef": { "type": "string", "maxLength": 200 },
+        "targetRef": { "type": "string", "maxLength": 200 },
+        "sourceVersion": { "type": "string", "maxLength": 32 },
+        "targetVersion": { "type": "string", "maxLength": 32 },
+        "epistemicOrigin": { "type": "string", "enum": ["user_declared", "retrieved_evidence", "model_generated"] },
+        "claimKind": { "type": "string", "enum": ["aesthetic_preference", "subjective_interpretation", "verifiable_evidence", "factual_claim"] },
+        "ratificationReceiptId": { "type": "string", "maxLength": 128 },
+        "visibility": { "type": "string", "enum": ["private", "shared", "public", "unlisted", "clique"] },
+        "authorizationScope": { "type": "string", "enum": ["owner_only", "studio_context", "concordance_granted", "public_aperture"] },
+        "lifecycleState": { "type": "string", "enum": ["active", "superseded", "revoked", "archived"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -2777,7 +2800,7 @@
     },
     "SemanticEmbeddingRecord": {
       "title": "SemanticEmbeddingRecord",
-      "description": "Durable owner-scoped verified Gemini neural 64d semantic embedding vector (strictly rejects deterministic fallback vectors).",
+      "description": "Durable owner-scoped verified Gemini neural 64d semantic embedding vector (strictly rejects deterministic fallback vectors and records embeddingSpaceId).",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -2791,6 +2814,8 @@
         "dimensions": { "type": "integer", "description": "Exact pooled vector length (64)." },
         "values": { "type": "array", "description": "Unit-normalized 64-element float vector." },
         "schemaVersion": { "type": "integer" },
+        "embeddingSpaceId": { "type": "string", "maxLength": 96 },
+        "isDeterministicFallback": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -2809,6 +2834,21 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AccountDeletionJobRecord": {
+      "title": "AccountDeletionJobRecord",
+      "description": "Server-only idempotent account deletion orchestration state tracking per-step completion and retry recovery.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "uid": { "type": "string" },
+        "status": { "type": "string", "enum": ["in_progress", "partial_failure", "completed"] },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "steps": { "type": "array" }
+      },
+      "required": ["id", "uid", "status", "requestedAt", "updatedAt", "steps"]
     },
     "ValidatedInquiryRecord": {
       "title": "ValidatedInquiryRecord",
@@ -3066,15 +3106,15 @@
     },
     "/apiKeys/{keyId}": {
       "schema": { "$ref": "#/entities/ApiKeyRecord" },
-      "description": "Stores owner-scoped Sovereign API key metadata (V1)."
+      "description": "Retired legacy API key metadata (client create/update disabled; replaced by server-only /mimi_keys_v2)."
     },
     "/subscriptions/{userId}": {
       "schema": { "$ref": "#/entities/SubscriptionRecord" },
-      "description": "Stores owner-scoped subscription status (V1)."
+      "description": "Stores owner-scoped subscription status (V1; read-only for clients)."
     },
     "/usageLogs/{logId}": {
       "schema": { "$ref": "#/entities/UsageLogRecord" },
-      "description": "Stores owner-scoped API telemetry logs (V1)."
+      "description": "Retired legacy API telemetry logs (client writes disabled; replaced by server-only /ai_usage_ledger)."
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminRoleRecord" },
@@ -3195,6 +3235,10 @@
     "/ai_usage_ledger/{recordId}": {
       "schema": { "$ref": "#/entities/AiUsageLedgerRecord" },
       "description": "Server-only sanitized AI cost telemetry ledger (all client reads and writes forbidden)."
+    },
+    "/account_deletions_v1/{deletionId}": {
+      "schema": { "$ref": "#/entities/AccountDeletionJobRecord" },
+      "description": "Server-only idempotent account deletion orchestration state (all client reads and writes forbidden)."
     }
   }
 }

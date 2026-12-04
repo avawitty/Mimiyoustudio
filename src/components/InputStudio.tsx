@@ -319,6 +319,9 @@ interface InputStudioProps {
         mode: BiosemioticMode;
         analysis?: BiosemioticAnalysis;
       };
+      obsidianMirror?: {
+        enabled: boolean;
+      };
       tailorGuide?: TailorStudioGuideConfig | null;
       brandLikeness?: boolean;
       brandLikenessOverlay?: BrandLikenessOverlayConfig | null;
@@ -2923,6 +2926,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           mode: resolvedBioMode,
           analysis: biosemioticAnalysis,
         },
+        obsidianMirror: {
+          enabled: activeLenses.some((l) => l.id === 'obsidian_mirror'),
+        },
         tailorGuide: resolvedTailorGuide,
         brandLikeness: brandLikenessState.enabled,
         brandLikenessOverlay: brandLikenessState.overlay,
@@ -4495,6 +4501,105 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 <span>All Tools →</span>
               </button>
             </div>
+
+            {/* Optional Zine Readings Selector (Biosemiotic + Obsidian Mirror opt-in; Celestial Calibration automatic) */}
+            {(() => {
+              const bioLensActive =
+                enableBiosemiotics || activeLenses.some((l) => l.id === 'biosemiotic');
+              const obsidianMirrorActive = activeLenses.some(
+                (l) => l.id === 'obsidian_mirror'
+              );
+              const toggleBiosemioticReading = () => {
+                if (bioLensActive) {
+                  setEnableBiosemiotics(false);
+                  setActiveLenses((prev) => prev.filter((l) => l.id !== 'biosemiotic'));
+                } else {
+                  setEnableBiosemiotics(true);
+                  setActiveLenses((prev) =>
+                    prev.some((l) => l.id === 'biosemiotic')
+                      ? prev
+                      : [...prev, { id: 'biosemiotic', weight: 0.75, mode: biosemioticMode }]
+                  );
+                }
+              };
+              const toggleObsidianMirrorReading = () => {
+                setActiveLenses((prev) =>
+                  prev.some((l) => l.id === 'obsidian_mirror')
+                    ? prev.filter((l) => l.id !== 'obsidian_mirror')
+                    : [...prev, { id: 'obsidian_mirror', weight: 0.75 }]
+                );
+              };
+              return (
+                <div
+                  data-testid="studio-readings-selector"
+                  className="pt-2.5 border-t border-nous-border/45 flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
+                      Add Readings
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="studio-toggle-biosemiotic"
+                      aria-pressed={bioLensActive}
+                      onClick={toggleBiosemioticReading}
+                      className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                        bioLensActive
+                          ? 'bg-[#0D7A53] text-white border-[#0D7A53]'
+                          : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border/70 text-nous-subtle hover:text-nous-text hover:border-[#0D7A53]/50'
+                      }`}
+                    >
+                      <span>{bioLensActive ? '✓ Biosemiotic Reading' : '+ Biosemiotic Reading'}</span>
+                    </button>
+
+                    {bioLensActive && (
+                      <select
+                        aria-label="Biosemiotic reading sub-mode"
+                        data-testid="studio-biosemiotic-mode-select"
+                        value={biosemioticMode}
+                        onChange={(e) => {
+                          const nextMode = e.target.value as BiosemioticMode;
+                          setBiosemioticMode(nextMode);
+                          setActiveLenses((prev) =>
+                            prev.map((l) =>
+                              l.id === 'biosemiotic' ? { ...l, mode: nextMode } : l
+                            )
+                          );
+                        }}
+                        className="px-2 py-1 rounded-lg border border-[#0D7A53]/40 bg-white dark:bg-stone-900 font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 focus:outline-none cursor-pointer"
+                      >
+                        <option value="morphological">Morphological</option>
+                        <option value="systems_analogy">Systems Analogy</option>
+                        <option value="scientific_inquiry">Scientific Inquiry</option>
+                      </select>
+                    )}
+
+                    <button
+                      type="button"
+                      data-testid="studio-toggle-obsidian-mirror"
+                      aria-pressed={obsidianMirrorActive}
+                      onClick={toggleObsidianMirrorReading}
+                      className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                        obsidianMirrorActive
+                          ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black dark:border-white'
+                          : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border/70 text-nous-subtle hover:text-nous-text hover:border-nous-text/40'
+                      }`}
+                    >
+                      <span>
+                        {obsidianMirrorActive ? '✓ Obsidian Mirror' : '+ Obsidian Mirror'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <span
+                    data-testid="studio-celestial-auto-note"
+                    className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle"
+                  >
+                    Celestial Calibration · Automatic
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* CROSS-CHAMBER CONTINUITY & PERMISSION LEDGER */}

@@ -380,6 +380,7 @@ const MainApp: React.FC = () => {
         worktableSubtitle?: string;
         editorialTitleStyle?: import('./types').EditorialTitleStyle;
         biosemiotics?: any;
+        obsidianMirror?: { enabled: boolean };
         tailorGuide?: any;
         brandLikeness?: boolean;
         brandLikenessOverlay?: BrandLikenessOverlayConfig | null;

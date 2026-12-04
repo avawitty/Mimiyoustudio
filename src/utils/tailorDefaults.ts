@@ -1,5 +1,6 @@
 import type { TailorCalibrationInput } from '../types';
 import { DEFAULT_TAILOR_DETAILING, DEFAULT_TAILOR_FREQUENCY } from './zineLogic';
+import { DEFAULT_NARRATIVE_VOICE_CALIBRATION } from './narrativeVoiceCalibrator';
 
 export const DEFAULT_CALIBRATION: TailorCalibrationInput = {
   visualVocabulary: [
@@ -54,6 +55,7 @@ export const DEFAULT_CALIBRATION: TailorCalibrationInput = {
     source: 'tailor-default',
   },
   narrativeRegister: ['Chic', 'Cryptic', 'Academic'],
+  narrativeVoice: DEFAULT_NARRATIVE_VOICE_CALIBRATION,
   culturalLineage: [
     'Italian Rationalism',
     'Left Bank Cinema',

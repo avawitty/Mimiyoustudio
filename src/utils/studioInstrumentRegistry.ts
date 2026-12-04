@@ -75,6 +75,13 @@ export const STUDIO_LENS_CATALOG: StudioLensMeta[] = [
     description: 'Structures inquiry as a sharp literary argument with counterpoints, citations, and press discipline.',
     defaultWeight: 0.8,
   },
+  {
+    id: 'obsidian_mirror',
+    title: 'Obsidian Mirror Lens',
+    subtitle: 'Reflective Specimen & Shadow Motif',
+    description: 'Appends an Obsidian Mirror reading plate examining chromatic tension, recurring motifs, and reflexive counterpoint.',
+    defaultWeight: 0.7,
+  },
 ];
 
 export interface StudioOutputTypeMeta {
@@ -402,6 +409,15 @@ export const STUDIO_INSTRUMENT_REGISTRY: StudioInstrumentDefinition[] = [
     categoryTitle: 'Interpretive Lenses',
     title: 'Editorial Lens',
     purpose: 'Frame inquiry with thesis rigor, counterargument, and curatorial authority.',
+    kind: 'behavior',
+    panelKey: 'lens',
+  },
+  {
+    id: 'lens_obsidian_mirror',
+    category: '03_interpretive_lenses',
+    categoryTitle: 'Interpretive Lenses',
+    title: 'Obsidian Mirror Lens',
+    purpose: 'Opt-in Obsidian Mirror specimen reading with chromatic vectors and shadow-motif synthesis.',
     kind: 'behavior',
     panelKey: 'lens',
   },

@@ -302,6 +302,8 @@ export const createZine = async (
     treatmentSelectedPlates?: number[];
     worktableTitle?: string;
     worktableSubtitle?: string;
+    biosemiotics?: { enabled?: boolean; mode?: string; analysis?: any };
+    obsidianMirror?: { enabled?: boolean };
     tailorGuide?: TailorStudioGuideConfig | null;
     brandLikeness?: boolean;
     brandLikenessOverlay?: import('../types').BrandLikenessOverlayConfig | null;
@@ -418,6 +420,8 @@ export const createZine = async (
           text: (cleanInputThought || text || '').trim().slice(0, 1200),
           tone,
           preferredLanguage: userProfile?.preferredLanguage || 'en',
+          biosemiotics: options.biosemiotics,
+          obsidianMirror: options.obsidianMirror,
         }),
       });
     } else {
@@ -448,6 +452,8 @@ export const createZine = async (
             text: (cleanInputThought || text || '').trim().slice(0, 1200),
             tone,
             preferredLanguage: userProfile?.preferredLanguage || 'en',
+            biosemiotics: options.biosemiotics,
+            obsidianMirror: options.obsidianMirror,
           }),
         });
       }

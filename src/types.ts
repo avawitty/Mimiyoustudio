@@ -1,6 +1,8 @@
 import type { SonicColophonSpec } from './types/sonicSignature';
 import type { EditorialPresentation } from './utils/editorialPresentation';
+import type { NarrativeVoiceCalibration } from './utils/narrativeVoiceCalibrator';
 export type { EditorialPresentation } from './utils/editorialPresentation';
+export type { NarrativeVoiceCalibration } from './utils/narrativeVoiceCalibrator';
 
 export interface ZineTombstone {
   title: string;
@@ -29,6 +31,7 @@ export interface SemioticTouchpointObject {
   provenanceOrPrice?: string;
   description?: string;
   sourceUri?: string;
+  sourceLabel?: string;
   imageUrl?: string;
   isSavedToPocket?: boolean;
   primaryObject?: string;
@@ -44,6 +47,8 @@ export interface SemioticTouchpointLexicon {
     etymologyOrCadence?: string;
     definition?: string;
     contextualUsage?: string;
+    sourceUri?: string;
+    sourceLabel?: string;
     termA?: string;
     termB?: string;
     termC?: string;
@@ -55,6 +60,8 @@ export interface SemioticTouchpointInquiry {
     fieldOrTopic?: string;
     guidingQuestion?: string;
     suggestedScryQuery: string;
+    sourceUri?: string;
+    sourceLabel?: string;
     searchGroundingSources?: Array<{ title?: string; uri: string }>;
     interrogationQuestion?: string;
     curatorialThesis?: string;
@@ -1948,6 +1955,8 @@ export interface StyleDNA {
   compiledPromptBlock: string;
   celestialNote?: string;
   narrativeRegister?: string[];
+  narrativeVoice?: NarrativeVoiceCalibration;
+  narrativeVoiceDirective?: string;
 }
 
 export interface TailorCalibrationInput {
@@ -1957,6 +1966,7 @@ export interface TailorCalibrationInput {
   visualVocabulary: string[];
   materiality: string[];
   narrativeRegister: string[];
+  narrativeVoice?: NarrativeVoiceCalibration;
   chromatics: {
     favoriteColors: string[];
     rejectedColors: string[];
@@ -2097,7 +2107,39 @@ export type TasteEventChamber =
   | 'scry'
   | 'darkroom'
   | 'tailor'
-  | 'studio';
+  | 'studio'
+  | 'dossier'
+  | 'idiolect'
+  | 'continuum'
+  | 'concordance'
+  | 'pocket';
+
+export type MimiLedgerKind = 'knowledge' | 'edition';
+
+export type EpistemicOrigin =
+  | 'user_declared'
+  | 'retrieved_evidence'
+  | 'model_generated';
+
+export type EpistemicTier = EpistemicOrigin | 'user_ratified';
+
+export type EpistemicClaimKind =
+  | 'aesthetic_preference'
+  | 'subjective_interpretation'
+  | 'verifiable_evidence'
+  | 'factual_claim';
+
+export type SpineAuthorizationScope =
+  | 'owner_only'
+  | 'studio_context'
+  | 'concordance_granted'
+  | 'public_aperture';
+
+export type SpineLifecycleState =
+  | 'active'
+  | 'superseded'
+  | 'revoked'
+  | 'archived';
 
 export interface TasteEventRecord {
   id: string;
@@ -2115,6 +2157,12 @@ export interface TasteEventRecord {
   dimensionTags: string[];
   weight: number;
   schemaVersion: 1;
+  canonicalRef?: string;
+  epistemicOrigin?: EpistemicOrigin;
+  claimKind?: EpistemicClaimKind;
+  ratificationReceiptId?: string;
+  sourceUri?: string;
+  sourceDigest?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -2140,6 +2188,8 @@ export interface PersistedSemanticEmbedding {
   dimensions: 64;
   values: number[];
   schemaVersion: 1;
+  embeddingSpaceId?: string;
+  isDeterministicFallback?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -2150,6 +2200,10 @@ export interface TasteEdge {
   target?: string;
   sourceNodeId: string;
   targetNodeId: string;
+  sourceRef?: string;
+  targetRef?: string;
+  sourceVersion?: string;
+  targetVersion?: string;
   weight?: number;
   ownerId?: string;
   createdAt?: number;
@@ -2157,6 +2211,11 @@ export interface TasteEdge {
   schemaVersion?: number;
   approvalState?: ApprovalState;
   visibility?: PublicationVisibility;
+  epistemicOrigin?: EpistemicOrigin;
+  claimKind?: EpistemicClaimKind;
+  ratificationReceiptId?: string;
+  authorizationScope?: SpineAuthorizationScope;
+  lifecycleState?: SpineLifecycleState;
   relation: TasteEdgeRelation;
   rationale?: string;
 }
@@ -2172,7 +2231,13 @@ export type TasteSourceChamber =
   | 'anchor'
   | 'scry'
   | 'darkroom'
-  | 'tailor';
+  | 'tailor'
+  | 'dossier'
+  | 'idiolect'
+  | 'studio'
+  | 'continuum'
+  | 'concordance'
+  | 'pocket';
 
 export interface TasteWeightBreakdown {
   explicitApproval: number; // 0-40
@@ -2204,6 +2269,13 @@ export interface TasteNode {
   accessionCode?: string;
   semanticRing?: TasteSemanticRing;
   weightBreakdown?: TasteWeightBreakdown;
+  canonicalRef?: string;
+  ledger?: MimiLedgerKind;
+  version?: string;
+  epistemicOrigin?: EpistemicOrigin;
+  claimKind?: EpistemicClaimKind;
+  authorizationScope?: SpineAuthorizationScope;
+  lifecycleState?: SpineLifecycleState;
 }
 
 export type SavePersistenceState =
@@ -3931,6 +4003,7 @@ export type StudioLensId =
   | 'taste'
   | 'semiotic'
   | 'biosemiotic'
+  | 'obsidian_mirror'
   | 'cultural'
   | 'historical'
   | 'aesthetic'

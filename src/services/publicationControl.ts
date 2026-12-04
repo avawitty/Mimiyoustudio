@@ -13,7 +13,23 @@ export class PublicationError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
 }
 interface SourceRecord { ownerId: string; changeId: string; deleted: boolean; payload: string }
-interface Grant { family: 'wardrobe' | 'editReports'; id: string; changeId: string; payloadDigest: string }
+export type GrantFamily =
+  | 'wardrobe'
+  | 'editReports'
+  | 'issues'
+  | 'pocket'
+  | 'specimens'
+  | 'dossiers'
+  | 'inquiries'
+  | 'treatments';
+interface Grant {
+  family: GrantFamily;
+  id: string;
+  changeId: string;
+  payloadDigest: string;
+  grantSource?: 'material' | 'concordance';
+  sourceType?: string;
+}
 interface Control {
   ownerId: string; sourceId: string; sourceChangeId: string; sourceDigest: string; version: number;
   visibility: 'public' | 'unlisted' | 'private'; slug: string; tokenHash: string | null;
@@ -28,25 +44,113 @@ function unpack(record: SourceRecord | null, owner: string): any {
   if (envelope.format !== 1 || !envelope.data) throw new PublicationError(409, 'SOURCE_REQUIRES_INLINE_PROJECTION', 'This large source needs a trusted media/projection reader before server publication. Your private record is retained.');
   return envelope.data;
 }
+
+const CONCORDANCE_TYPE_TO_FAMILY: Partial<Record<string, GrantFamily>> = {
+  wardrobe_item: 'wardrobe',
+  edit: 'editReports',
+  previous_zine: 'issues',
+  pocket_item: 'pocket',
+  specimen: 'specimens',
+  darkroom_treatment: 'treatments',
+  scry_finding: 'inquiries',
+  signature_dimension: 'dossiers',
+};
+
+function isSourceObjectAuthorizedForPublication(object: any): boolean {
+  return (
+    object?.publicationAuthorized === true ||
+    object?.visibility === 'public' ||
+    object?.isPublic === true
+  );
+}
+
+function getSourceObjectVersion(object: any): number {
+  if (typeof object?.version === 'number' && Number.isFinite(object.version)) return object.version;
+  if (typeof object?.revisionNumber === 'number' && Number.isFinite(object.revisionNumber)) {
+    return object.revisionNumber;
+  }
+  return 1;
+}
+
 async function validateGrants(tx: Pick<DistributedTxContext, 'get'>, owner: string, source: any): Promise<Grant[]> {
-  const grants: Grant[] = [];
-  // A saved inclusion boolean is not sufficient: verify each material against its current canonical owner record.
+  const grantsByKey = new Map<string, Grant>();
+
+  // 1. Verify Material Index entries against their canonical owner records.
   for (const entry of source.content?.materialIndex || []) {
     if (!entry.publicationPermission) continue; // existing Public Aperture omits it
-    const family = entry.sourceType === 'wardrobe_item' ? 'wardrobe' : entry.sourceType === 'edit' ? 'editReports' : null;
+    const family: GrantFamily | null =
+      entry.sourceType === 'wardrobe_item' ? 'wardrobe' : entry.sourceType === 'edit' ? 'editReports' : null;
     if (!family || !validId(entry.sourceId)) throw new PublicationError(409, 'SOURCE_GRANT_UNSUPPORTED', 'A material reference needs a supported canonical publication grant.');
     const record = await tx.get<SourceRecord>(sourceCollection(owner, family), entry.sourceId);
     const object = unpack(record, owner);
-    if (object.id !== entry.sourceId || (object.ownerId && object.ownerId !== owner) || !(object.publicationAuthorized === true || object.visibility === 'public') || (object.version || 1) !== entry.sourceVersion) {
+    if (
+      object.id !== entry.sourceId ||
+      (object.ownerId && object.ownerId !== owner) ||
+      (object.userId && object.userId !== owner) ||
+      !isSourceObjectAuthorizedForPublication(object) ||
+      getSourceObjectVersion(object) !== (entry.sourceVersion || 1)
+    ) {
       throw new PublicationError(409, 'SOURCE_GRANT_REVOKED', 'A referenced source changed or is not authorized for publication.');
     }
-    grants.push({ family, id: entry.sourceId, changeId: record!.changeId, payloadDigest: digest(record!.payload) });
+    grantsByKey.set(`${family}:${entry.sourceId}`, {
+      family,
+      id: entry.sourceId,
+      changeId: record!.changeId,
+      payloadDigest: digest(record!.payload),
+      grantSource: 'material',
+      sourceType: entry.sourceType,
+    });
   }
-  // Concordance has its own rights contract: unsupported public sources must not be treated as equivalent grants.
-  if ((source.content?.concordanceManifest || []).some((entry: any) => entry.publicationPermission)) {
-    throw new PublicationError(409, 'CONCORDANCE_PUBLICATION_UNSUPPORTED', 'Concordance publication requires server-verifiable source grants. Private composition remains available.');
+
+  // 2. Verify Concordance Manifest entries with publicationPermission against server-verifiable owner source grants.
+  for (const entry of source.content?.concordanceManifest || []) {
+    if (!entry?.publicationPermission) continue; // private Concordance entries are omitted by Public Aperture
+    const family = CONCORDANCE_TYPE_TO_FAMILY[String(entry.sourceType || '')] || null;
+    if (!family || !validId(entry.sourceId)) {
+      throw new PublicationError(
+        409,
+        'CONCORDANCE_GRANT_UNSUPPORTED',
+        `Concordance reference "${entry.sourceType || 'unknown'}" requires a supported canonical server-verifiable source grant.`
+      );
+    }
+    const record = await tx.get<SourceRecord>(sourceCollection(owner, family), entry.sourceId);
+    let object: any;
+    try {
+      object = unpack(record, owner);
+    } catch {
+      throw new PublicationError(
+        409,
+        'CONCORDANCE_GRANT_REVOKED',
+        `Concordance source "${entry.sourceId}" is missing, deleted, or not synced to this account.`
+      );
+    }
+    const matchesOwner =
+      (!object.ownerId || object.ownerId === owner) &&
+      (!object.userId || object.userId === owner);
+    const expectedVersion = typeof entry.sourceVersion === 'number' ? entry.sourceVersion : 1;
+    if (
+      object.id !== entry.sourceId ||
+      !matchesOwner ||
+      !isSourceObjectAuthorizedForPublication(object) ||
+      getSourceObjectVersion(object) !== expectedVersion
+    ) {
+      throw new PublicationError(
+        409,
+        'CONCORDANCE_GRANT_REVOKED',
+        `Concordance source "${entry.sourceId}" changed version or lacks explicit publication authorization.`
+      );
+    }
+    grantsByKey.set(`${family}:${entry.sourceId}`, {
+      family,
+      id: entry.sourceId,
+      changeId: record!.changeId,
+      payloadDigest: digest(record!.payload),
+      grantSource: 'concordance',
+      sourceType: String(entry.sourceType),
+    });
   }
-  return grants;
+
+  return Array.from(grantsByKey.values());
 }
 export function createPublicationControl(backend: DistributedAiUsageBackend, reservedSlugs: ReadonlySet<string> = new Set()) {
   return {

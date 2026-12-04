@@ -320,6 +320,11 @@ export const MODEL_PRICING_MICROS: Record<
     outputPer1M: 2_000_000,
     perAudioReqMicros: 50_000,
   },
+  'gemini-3.5-live-translate-preview': {
+    inputPer1M: 400_000,
+    outputPer1M: 1_600_000,
+    perAudioReqMicros: 40_000,
+  },
 };
 
 export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
@@ -583,6 +588,14 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
     requiredScope: 'studio:compose',
     defaultModel: 'gemini-3.8-live',
     minManagedTier: 'atelier',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
+  '/live-translate': {
+    endpointKey: '/live-translate',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-3.5-live-translate-preview',
+    minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
   },

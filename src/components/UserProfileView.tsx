@@ -390,11 +390,6 @@ export const UserProfileView: React.FC = () => {
     setFeedbackMessage('Mimi Key revoked.');
     if (uid && !uid.startsWith('ghost_')) {
       await revokeAuthenticatedServerMimiKey(keyId).catch(() => false);
-      try {
-        await updateDoc(doc(db, 'apiKeys', keyId), { isValid: false });
-      } catch {
-        // Revoked in local/server vault
-      }
     }
   };
 

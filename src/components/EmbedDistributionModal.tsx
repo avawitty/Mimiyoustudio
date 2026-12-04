@@ -23,6 +23,7 @@ import {
 } from '../utils/exportRenderer';
 import {
   buildAuthorizedEmbedDistributionPackage,
+  EMBED_REVOCABILITY_NOTICE,
 } from '../utils/embedDistribution';
 import { buildEditionManifestFromZine } from '../services/localArchive';
 
@@ -448,6 +449,27 @@ export const EmbedDistributionPanel: React.FC<EmbedDistributionPanelProps> = ({
             <span>Include all {previewPlates.length} plate images</span>
           </label>
         )}
+      </div>
+
+      {/* Revocable Hosted Embed vs. Non-Recallable Static Distribution Notice */}
+      <div
+        data-testid="embed-revocability-notice"
+        className={`rounded-xl border px-3.5 py-2.5 text-[11px] font-sans leading-relaxed ${
+          embedKind === 'iframe'
+            ? 'border-[#109E6C]/30 bg-[#109E6C]/5 text-nous-text'
+            : 'border-amber-500/35 bg-amber-500/8 text-nous-text'
+        }`}
+      >
+        <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider block mb-0.5 text-nous-text">
+          {embedKind === 'iframe'
+            ? EMBED_REVOCABILITY_NOTICE.hostedIframe.label
+            : EMBED_REVOCABILITY_NOTICE.staticDistribution.label}
+        </span>
+        <span className="text-nous-subtle">
+          {embedKind === 'iframe'
+            ? EMBED_REVOCABILITY_NOTICE.hostedIframe.detail
+            : EMBED_REVOCABILITY_NOTICE.staticDistribution.detail}
+        </span>
       </div>
 
       {/* Copyable Embed Code Box */}

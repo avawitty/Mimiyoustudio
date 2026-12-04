@@ -29,6 +29,18 @@ import {
 } from './materialReferenceResolver';
 
 import type { DestinationRelationRecord } from './destinationRegistry';
+import {
+  formatCanonicalRef,
+  parseCanonicalRef,
+  type CanonicalEntityType,
+} from './canonicalEntityRef';
+import {
+  querySemanticSpine,
+  type CrossLedgerSemanticSpine,
+  type SemanticSpineEdge,
+  type SemanticSpineNode,
+} from './tasteGraphSpine';
+import type { SpineAuthorizationScope } from '../types';
 
 export interface ConcordanceLibrarySnapshot {
   wardrobeItems?: WardrobeItem[];
@@ -850,3 +862,249 @@ export function filterConcordanceManifestForPublicExport(
   }
   return { publicEntries, withheldCount };
 }
+
+const CONCORDANCE_TO_CANONICAL_ENTITY: Record<ConcordanceSourceType, CanonicalEntityType> = {
+  wardrobe_item: 'garment',
+  edit: 'edit_report',
+  pocket_item: 'pocket_item',
+  specimen: 'specimen',
+  darkroom_treatment: 'concordance_entry',
+  scry_finding: 'inquiry',
+  scribe_sample: 'idiolect_term',
+  signature_dimension: 'dossier',
+  previous_zine: 'zine',
+  motif: 'continuum_thread',
+};
+
+export interface PreFlightContextReceiptEntry {
+  canonicalRef: string;
+  version?: string;
+  label: string;
+  chamber: string;
+  sourceKind: 'explicit_reference' | 'ratified_directive' | 'semantic_relationship' | 'editorial_lineage';
+  epistemicOrigin: string;
+  claimKind: string;
+  epistemicTier: string;
+  removableByUser: boolean;
+}
+
+export interface PreFlightContextReceipt {
+  receiptId: string;
+  compiledAtIso: string;
+  callerUid: string;
+  allowedScopes: SpineAuthorizationScope[];
+  includedEntries: PreFlightContextReceiptEntry[];
+  excludedByUserRefs: string[];
+  withheldByAuthorizationCount: number;
+}
+
+export interface AuthorizedCrossChamberCompilation {
+  concordance: CompiledConcordanceContext;
+  canonicalRefs: string[];
+  ratifiedDirectives: SemanticSpineNode[];
+  editorialLineage: SemanticSpineEdge[];
+  semanticRelationships: SemanticSpineEdge[];
+  preFlightReceipt: PreFlightContextReceipt;
+  combinedPromptBlock: string;
+}
+
+/**
+ * Authorized Cross-Chamber Retrieval (Phase II — P1)
+ *
+ * Extends the Universal Reference Compiler so authorized cross-chamber retrieval resolves:
+ *  - Canonical entity references (`urn:mimi:...`) and version-specific refs (`@vN`)
+ *  - Semantic relationships from the Taste Graph spine
+ *  - Ratified aesthetic directives (Tailor, Dossier, Idiolect)
+ *  - Explicitly selected Concordance context
+ *  - Prior editorial lineage (Continuum / previous issues)
+ *
+ * Guarantees:
+ *  - Preserves pre-flight Context Receipt & user-level reference removal (`excludedRefs`)
+ *  - Semantic relevance NEVER overrides authorization (fail-closed)
+ */
+export function compileAuthorizedCrossChamberContext(params: {
+  callerUid: string;
+  allowedScopes?: SpineAuthorizationScope[];
+  references: UniversalReference[];
+  promptText?: string;
+  library: ConcordanceLibrarySnapshot;
+  spine: CrossLedgerSemanticSpine;
+  targetCanonicalRefs?: string[];
+  excludedRefs?: string[];
+  includeRatifiedDirectives?: boolean;
+  includeEditorialLineage?: boolean;
+}): AuthorizedCrossChamberCompilation {
+  const allowedScopes: SpineAuthorizationScope[] =
+    params.allowedScopes && params.allowedScopes.length > 0
+      ? params.allowedScopes
+      : ['studio_context', 'concordance_granted', 'public_aperture'];
+
+  const excludedNormalized = new Set(
+    (params.excludedRefs || []).map((ref) => parseCanonicalRef(ref)?.baseRef || ref.trim())
+  );
+
+  // Filter explicit user references by user-level removal controls (`excludedRefs`)
+  const activeReferences = params.references.filter((ref) => {
+    const entityType = CONCORDANCE_TO_CANONICAL_ENTITY[ref.sourceType];
+    const baseRef = formatCanonicalRef({ entityType, id: ref.sourceId });
+    return !excludedNormalized.has(baseRef) && !excludedNormalized.has(ref.referenceId);
+  });
+
+  const concordance = compileUniversalReferences({
+    references: activeReferences,
+    promptText: params.promptText,
+    library: params.library,
+  });
+
+  const explicitCanonicalRefs = concordance.resolved.map((r) =>
+    formatCanonicalRef({
+      entityType: CONCORDANCE_TO_CANONICAL_ENTITY[r.reference.sourceType],
+      id: r.reference.sourceId,
+      version: r.sourceVersion,
+    })
+  );
+
+  // Query authorized ratified aesthetic directives (Dossier / Tailor / Idiolect)
+  const directiveResult =
+    params.includeRatifiedDirectives === false
+      ? { nodes: [], edges: [], excludedByAuthorizationCount: 0 }
+      : querySemanticSpine(params.spine, {
+          callerUid: params.callerUid,
+          allowedScopes,
+          chambers: ['dossier', 'tailor', 'idiolect'],
+          onlyRatified: true,
+          excludedRefs: params.excludedRefs,
+        });
+
+  // Query authorized prior editorial lineage (Studio / Continuum)
+  const lineageResult =
+    params.includeEditorialLineage === false
+      ? { nodes: [], edges: [], excludedByAuthorizationCount: 0 }
+      : querySemanticSpine(params.spine, {
+          callerUid: params.callerUid,
+          allowedScopes,
+          ledger: 'edition',
+          relations: ['continues_from', 'anchors', 'informed_by'],
+          excludedRefs: params.excludedRefs,
+        });
+
+  // Resolve target canonical / version-specific refs + adjacent semantic relationships
+  const targetEdgeMap = new Map<string, SemanticSpineEdge>();
+  let targetWithheld = 0;
+  for (const targetRef of [...(params.targetCanonicalRefs || []), ...explicitCanonicalRefs]) {
+    const q = querySemanticSpine(params.spine, {
+      callerUid: params.callerUid,
+      allowedScopes,
+      canonicalRef: targetRef,
+      excludedRefs: params.excludedRefs,
+    });
+    targetWithheld += q.excludedByAuthorizationCount;
+    for (const edge of q.edges) {
+      targetEdgeMap.set(edge.id, edge);
+    }
+  }
+
+  const semanticRelationships = Array.from(targetEdgeMap.values());
+  const ratifiedDirectives = directiveResult.nodes;
+  const editorialLineage = lineageResult.edges;
+
+  const receiptEntries: PreFlightContextReceiptEntry[] = [];
+  const seenReceiptKeys = new Set<string>();
+
+  for (let i = 0; i < concordance.resolved.length; i++) {
+    const r = concordance.resolved[i];
+    const cRef = explicitCanonicalRefs[i];
+    seenReceiptKeys.add(cRef);
+    receiptEntries.push({
+      canonicalRef: cRef,
+      version: String(r.sourceVersion),
+      label: r.title,
+      chamber: r.chamberLabel,
+      sourceKind: 'explicit_reference',
+      epistemicOrigin: 'user_declared',
+      claimKind: 'aesthetic_preference',
+      epistemicTier: 'user_ratified',
+      removableByUser: true,
+    });
+  }
+
+  for (const node of ratifiedDirectives) {
+    if (seenReceiptKeys.has(node.canonicalRef)) continue;
+    seenReceiptKeys.add(node.canonicalRef);
+    receiptEntries.push({
+      canonicalRef: node.canonicalRef,
+      version: node.version,
+      label: node.label,
+      chamber: node.chamber,
+      sourceKind: 'ratified_directive',
+      epistemicOrigin: node.epistemicOrigin,
+      claimKind: node.claimKind,
+      epistemicTier: node.epistemicTier,
+      removableByUser: true,
+    });
+  }
+
+  for (const edge of editorialLineage) {
+    const key = `${edge.sourceRef}->${edge.targetRef}`;
+    if (seenReceiptKeys.has(key)) continue;
+    seenReceiptKeys.add(key);
+    receiptEntries.push({
+      canonicalRef: edge.sourceRef,
+      version: edge.sourceVersion,
+      label: `${edge.relation} -> ${edge.targetRef}`,
+      chamber: 'continuum',
+      sourceKind: 'editorial_lineage',
+      epistemicOrigin: edge.provenance.epistemicOrigin,
+      claimKind: edge.provenance.claimKind,
+      epistemicTier: edge.provenance.epistemicTier,
+      removableByUser: true,
+    });
+  }
+
+  const canonicalRefs = Array.from(
+    new Set([
+      ...explicitCanonicalRefs,
+      ...ratifiedDirectives.map((n) => n.canonicalRef),
+      ...editorialLineage.map((e) => e.sourceRef),
+    ])
+  );
+
+  const preFlightReceipt: PreFlightContextReceipt = {
+    receiptId: `ctxrcpt_${Date.now().toString(36)}_${canonicalRefs.length}`,
+    compiledAtIso: new Date().toISOString(),
+    callerUid: params.callerUid,
+    allowedScopes: [...allowedScopes],
+    includedEntries: receiptEntries,
+    excludedByUserRefs: Array.from(excludedNormalized),
+    withheldByAuthorizationCount:
+      directiveResult.excludedByAuthorizationCount +
+      lineageResult.excludedByAuthorizationCount +
+      targetWithheld,
+  };
+
+  const extraLines: string[] = [];
+  if (concordance.promptBlock) extraLines.push(concordance.promptBlock);
+  if (ratifiedDirectives.length > 0) {
+    extraLines.push('\n[RATIFIED AESTHETIC DIRECTIVES — AUTHORIZED SPINE]');
+    for (const d of ratifiedDirectives) {
+      extraLines.push(`• ${d.canonicalRef} (${d.chamber} · ${d.epistemicOrigin} / ${d.epistemicTier}): ${d.label}`);
+    }
+  }
+  if (editorialLineage.length > 0) {
+    extraLines.push('\n[PRIOR EDITORIAL LINEAGE — CONTINUUM]');
+    for (const e of editorialLineage) {
+      extraLines.push(`• ${e.sourceRef} --${e.relation}--> ${e.targetRef}`);
+    }
+  }
+
+  return {
+    concordance,
+    canonicalRefs,
+    ratifiedDirectives,
+    editorialLineage,
+    semanticRelationships,
+    preFlightReceipt,
+    combinedPromptBlock: extraLines.join('\n').trim(),
+  };
+}
+

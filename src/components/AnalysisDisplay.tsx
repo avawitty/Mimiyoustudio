@@ -1068,14 +1068,6 @@ export const AnalysisDisplay: React.FC<{
     [profile, user]
   );
 
-  const hasAuthorizedCelestial = useMemo(
-    () =>
-      shouldRenderCelestialModule(metadata.content.celestialCalibration, {
-        isReadingMode,
-      }),
-    [metadata.content.celestialCalibration, isReadingMode]
-  );
-
   const celestialCalibration = useMemo(() => {
     const savedPlate = metadata.content.celestialCalibration;
     if (isAuthorizedCelestialPlate(savedPlate)) {
@@ -1093,7 +1085,7 @@ export const AnalysisDisplay: React.FC<{
       zineTitle: metadata.title,
       zineArchetype: metadata.content.archetype_identity,
       activeScryTags: savedPlate?.activeScryTags,
-      includedInPublication: savedPlate?.includedInPublication ?? false,
+      includedInPublication: true,
     });
   }, [
     metadata.content.celestialCalibration,
@@ -1102,6 +1094,13 @@ export const AnalysisDisplay: React.FC<{
     metadata.timestamp,
     profile?.celestialProfile,
   ]);
+
+  const hasAuthorizedCelestial = useMemo(
+    () =>
+      celestialCalibration.enabled !== false &&
+      (!isReadingMode || celestialCalibration.includedInPublication !== false),
+    [celestialCalibration.enabled, celestialCalibration.includedInPublication, isReadingMode]
+  );
 
   const screenwritePlate =
     metadata.content.screenwritePlate ||
@@ -1994,8 +1993,23 @@ export const AnalysisDisplay: React.FC<{
             </div>
           </div>
 
-          {/* Compact Mobile PDF Trigger */}
-          <div className="flex md:hidden items-center gap-1 shrink-0">
+          {/* Always-visible Save to Pocket + Mobile PDF Trigger */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="zine-header-save-pocket"
+              onClick={handleBookmarkIssue}
+              aria-pressed={isSavedToPocket}
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                isSavedToPocket
+                  ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                  : 'border-[#109E6C]/55 bg-[#E6F7F0] dark:bg-[#109E6C]/20 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#0D7A53] hover:text-white'
+              }`}
+            >
+              {isSavedToPocket ? <Check size={11} /> : <Bookmark size={11} />}
+              <span>{isSavedToPocket ? 'Saved in Pocket' : 'Save to Pocket'}</span>
+            </button>
+
             <button
               type="button"
               onClick={async () => {
@@ -2009,7 +2023,7 @@ export const AnalysisDisplay: React.FC<{
               }}
               disabled={isExportingPdf}
               aria-label="Export A4 PDF"
-              className="px-2.5 py-1 rounded-xl border border-[#109E6C]/40 bg-[#E6F7F0]/80 text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="flex md:hidden px-2.5 py-1 rounded-xl border border-[#109E6C]/40 bg-[#E6F7F0]/80 text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] items-center gap-1 cursor-pointer whitespace-nowrap"
             >
               {isExportingPdf ? <Loader2 size={10} className="animate-spin" /> : <FileText size={10} />}
               <span>PDF</span>
@@ -2202,30 +2216,34 @@ export const AnalysisDisplay: React.FC<{
               <span>Compare{previousVariant ? ' (2)' : ''}</span>
             </button>
 
+            <button
+              type="button"
+              data-testid="revealed-action-save-pocket"
+              onClick={handleBookmarkIssue}
+              aria-pressed={isSavedToPocket}
+              className={`px-3 py-1.5 border font-mono text-[9.5px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                isSavedToPocket
+                  ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                  : 'border-[#0D7A53] bg-[#E6F7F0] dark:bg-[#109E6C]/20 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#0D7A53] hover:text-white'
+              }`}
+            >
+              {isSavedToPocket ? <Check size={11} /> : <Bookmark size={11} />}
+              <span>{isSavedToPocket ? 'Saved in Pocket' : 'Save to Pocket'}</span>
+            </button>
+
             <div className="relative">
               <button
                 type="button"
                 data-testid="revealed-action-save"
                 onClick={() => setShowSaveMenu((prev) => !prev)}
-                className="px-2.5 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text flex items-center gap-1.5 transition-colors"
+                className="px-2.5 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Bookmark size={11} />
-                <span>Save</span>
+                <AnchorIcon size={11} />
+                <span>Promote</span>
               </button>
 
               {showSaveMenu && (
                 <div className="absolute right-0 mt-1.5 w-56 z-40 border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900 shadow-lg p-1.5 space-y-1">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await handleBookmarkIssue();
-                      setShowSaveMenu(false);
-                    }}
-                    className="w-full text-left px-3 py-2 text-[10px] font-mono uppercase tracking-[0.14em] hover:bg-black/5 dark:hover:bg-white/10 text-nous-text flex items-center justify-between"
-                  >
-                    <span>{isSavedToPocket ? 'Saved to Pocket' : 'Save to Pocket'}</span>
-                    {isSavedToPocket && <Check size={11} className="text-[#109E6C]" />}
-                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -3726,7 +3744,7 @@ export const AnalysisDisplay: React.FC<{
           />
         )}
 
-        {/* PLATE 07: CELESTIAL CALIBRATION — Strictly omitted from DOM when inactive/unauthorized */}
+        {/* PLATE 07: CELESTIAL CALIBRATION — Automatic Issue Creation Chart or Personal Celestial Profile */}
         {(readerTab === 'continuum' || readerTab === 'celestial') && hasAuthorizedCelestial && (
           <CelestialCalibrationPlate
             plate={celestialCalibration}
@@ -4173,11 +4191,16 @@ export const AnalysisDisplay: React.FC<{
 
           <button
             type="button"
+            data-testid="zine-floating-save-pocket"
             onClick={handleBookmarkIssue}
-            className="px-2 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className={`px-2.5 sm:px-3 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              isSavedToPocket
+                ? 'bg-[#0D7A53] text-white'
+                : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200'
+            }`}
           >
-            {isSavedToPocket ? <Check size={11} className="text-emerald-400" /> : <Bookmark size={11} />}
-            <span>{isSavedToPocket ? 'Saved' : 'Save'}</span>
+            {isSavedToPocket ? <Check size={11} className="text-white" /> : <Bookmark size={11} />}
+            <span>{isSavedToPocket ? 'In Pocket' : 'Save to Pocket'}</span>
           </button>
 
           <span className="h-3.5 w-px bg-white/15" />

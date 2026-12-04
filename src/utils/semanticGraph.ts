@@ -5,6 +5,7 @@ import type {
   ZineMetadata,
 } from '../types';
 import { projectPublicAperture } from './publicAperture';
+import { formatCanonicalRef } from './canonicalEntityRef';
 
 /**
  * Canonical Mimi::you Semantic Graph Builder (MIMI-02 & MIMI-03)
@@ -118,6 +119,19 @@ export function evaluateSemanticEditionEligibility(
   };
 }
 
+export interface ApprovedPublicLineageLink {
+  slug: string;
+  title?: string;
+  visibility: PublicationVisibility;
+}
+
+export interface ApprovedPublicCitationSource {
+  title: string;
+  url?: string;
+  canonicalRef?: string;
+  publicationPermission: boolean;
+}
+
 export interface PublicationSemanticSource {
   zine?: ZineMetadata | null;
   manifest?: PublicationEditionManifest | null;
@@ -125,6 +139,8 @@ export interface PublicationSemanticSource {
   isPersisted?: boolean;
   publishedAt?: string | number | null;
   slug?: string | null;
+  approvedPredecessors?: ApprovedPublicLineageLink[];
+  approvedCitations?: ApprovedPublicCitationSource[];
 }
 
 export interface CanonicalPublicationJsonLd {
@@ -269,9 +285,67 @@ export function buildPublicPublicationJsonLd(
         : `@${authorHandle}`
       : undefined);
 
+  // Canonical URN identifier for cross-ledger interoperability (Edition Ledger only)
+  const canonicalUrn = formatCanonicalRef({
+    entityType: 'publication',
+    id: eligibility.canonicalSlug,
+    version: revisionNumber,
+  });
+
+  // Approved Continuum editorial lineage (ONLY explicitly public predecessors — never private drafts!)
+  const approvedIsBasedOn = (source.approvedPredecessors || [])
+    .filter((pred) => pred.visibility === 'public' && Boolean(normalizeCanonicalPublicationSlug(pred.slug)))
+    .map((pred) => {
+      const predSlug = normalizeCanonicalPublicationSlug(pred.slug)!;
+      return {
+        '@type': 'PublicationIssue',
+        '@id': `${CANONICAL_MIMI_ORIGIN}/z/${predSlug}#publication`,
+        identifier: formatCanonicalRef({ entityType: 'publication', id: predSlug }),
+        url: `${CANONICAL_MIMI_ORIGIN}/z/${predSlug}`,
+        ...(pred.title ? { name: pred.title.trim() } : {}),
+      };
+    });
+
+  // Approved public source attribution (strictly public-permitted citations & public grounding URLs;
+  // private Knowledge Ledger items and privateNotes are NEVER projected into JSON-LD)
+  const publicCitationList: Array<Record<string, unknown>> = [];
+  const seenCitationKeys = new Set<string>();
+
+  for (const cit of source.approvedCitations || []) {
+    if (!cit.publicationPermission) continue;
+    const safeUrl = cit.url && /^https?:\/\//i.test(cit.url.trim()) ? cit.url.trim() : undefined;
+    const key = safeUrl || cit.title.trim().toLowerCase();
+    if (!key || seenCitationKeys.has(key)) continue;
+    seenCitationKeys.add(key);
+    publicCitationList.push({
+      '@type': 'CreativeWork',
+      name: cit.title.trim(),
+      ...(safeUrl ? { url: safeUrl } : {}),
+      // Only include canonicalRef if it is an Edition Ledger publication URN (never private Knowledge Ledger URN)
+      ...(cit.canonicalRef && cit.canonicalRef.startsWith('urn:mimi:edition:publication:')
+        ? { identifier: cit.canonicalRef }
+        : {}),
+    });
+  }
+
+  for (const entry of safeZine?.content?.concordanceManifest || []) {
+    if (!entry?.publicationPermission) continue;
+    const titleText = String(entry.title || '').trim();
+    if (!titleText) continue;
+    const key = titleText.toLowerCase();
+    if (seenCitationKeys.has(key)) continue;
+    seenCitationKeys.add(key);
+    publicCitationList.push({
+      '@type': 'CreativeWork',
+      name: titleText,
+      additionalType: entry.sourceType,
+    });
+  }
+
   const publicationNode: Record<string, unknown> = {
     '@type': 'PublicationIssue',
     '@id': eligibility.publicationId,
+    identifier: canonicalUrn,
     url: eligibility.canonicalUrl,
     mainEntityOfPage: eligibility.canonicalUrl,
     name: title,
@@ -286,6 +360,8 @@ export function buildPublicPublicationJsonLd(
     ...(datePublished ? { datePublished } : {}),
     ...(dateModified ? { dateModified } : {}),
     ...(publicCoverImage ? { image: publicCoverImage } : {}),
+    ...(approvedIsBasedOn.length > 0 ? { isBasedOn: approvedIsBasedOn } : {}),
+    ...(publicCitationList.length > 0 ? { citation: publicCitationList } : {}),
     ...(safeAuthorName
       ? {
           author: {

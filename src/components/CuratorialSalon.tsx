@@ -7,6 +7,7 @@ import {
   generateAmbientMusic,
 } from '../services/geminiService';
 import { saveCompletePocketItem } from '../services/workspaceRecords';
+import { requestRealtimeWsTicket } from '../services/wsTicketClient';
 import { useUser } from '../contexts/UserContext';
 import { buildSalonPocketItem } from '../utils/salonArtifact';
 import {
@@ -207,9 +208,13 @@ export const CuratorialSalon: React.FC = () => {
       return;
     }
     try {
+      setLiveStatus('Authorizing live session...');
+      const { ticket } = await requestRealtimeWsTicket({ targetPath: '/live' });
       setLiveStatus('Connecting to Gemini 3.8 Live...');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${protocol}//${window.location.host}/live`);
+      const ws = new WebSocket(
+        `${protocol}//${window.location.host}/live?ticket=${encodeURIComponent(ticket)}`
+      );
       wsRef.current = ws;
 
       ws.onopen = async () => {

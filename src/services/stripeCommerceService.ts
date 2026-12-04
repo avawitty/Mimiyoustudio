@@ -38,7 +38,6 @@ import {
   resolveCatalogOffer,
 } from '../data/commercialCatalog';
 import { isLiveOrTestStripeSecretConfigured, buildMimiAttributionParam } from '../data/patronageData';
-import { isFounderCuratorEmail } from '../utils/founderAndTierDiscernment';
 import {
   isCallerEffectiveAdmin,
   TokenVerificationResult,
@@ -735,6 +734,16 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     };
   }
 
+  function isServerConfiguredFounderAdminUid(uid: string): boolean {
+    const raw = (env.MIMI_FOUNDER_ADMIN_UIDS || env.MIMI_ADMIN_UIDS || '').trim();
+    if (!raw || !uid) return false;
+    const allowlist = raw
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    return allowlist.includes(uid);
+  }
+
   async function recomputeUserEntitlementInTx(
     tx: DistributedTxContext,
     uid: string,
@@ -743,6 +752,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       mimiKeys?: ServerMimiKeyRecord[];
       existingEntitlement?: EntitlementRecordV2 | null;
       preserveOneTimeBillingAction?: boolean;
+      callerIsAdmin?: boolean;
       callerEmail?: string | null;
       callerEmailVerified?: boolean | null;
     }
@@ -788,8 +798,9 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     const winningSub = patronSub || atelierSub || corpsSub || null;
 
     const isFounderDiscernment =
-      isFounderCuratorEmail(preloaded?.callerEmail, preloaded?.callerEmailVerified) ||
-      (preloaded?.callerEmail === undefined &&
+      preloaded?.callerIsAdmin === true ||
+      isServerConfiguredFounderAdminUid(uid) ||
+      (preloaded?.callerIsAdmin === undefined &&
         existingEnt?.sourceSubscriptionId === FOUNDER_PATRON_SOURCE_ID);
 
     const preserveAsyncFailureFlag =
@@ -2353,7 +2364,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
   async function buildUserCommerceSnapshotInTx(
     tx: DistributedTxContext,
     uid: string,
-    callerIdentity?: { email?: string | null; emailVerified?: boolean | null }
+    callerIdentity?: { email?: string | null; emailVerified?: boolean | null; isAdmin?: boolean }
   ): Promise<UserCommerceSnapshot> {
     const nowIso = new Date(nowFn()).toISOString();
     const loaded = await loadUserLedgerAndRecordsInTx(tx, uid, nowIso);
@@ -2361,6 +2372,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     const entitlement = await recomputeUserEntitlementInTx(tx, uid, {
       subscriptions: loaded.subscriptions,
       mimiKeys: loaded.mimiKeys,
+      callerIsAdmin: callerIdentity?.isAdmin,
       callerEmail: callerIdentity?.email,
       callerEmailVerified: callerIdentity?.emailVerified,
     });
@@ -2411,7 +2423,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
 
   async function buildUserCommerceSnapshot(
     uid: string,
-    callerIdentity?: { email?: string | null; emailVerified?: boolean | null }
+    callerIdentity?: { email?: string | null; emailVerified?: boolean | null; isAdmin?: boolean }
   ): Promise<UserCommerceSnapshot> {
     return runCommerceTx((tx) => buildUserCommerceSnapshotInTx(tx, uid, callerIdentity));
   }
@@ -2478,6 +2490,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       return buildUserCommerceSnapshotInTx(tx, caller.uid, {
         email: caller.email,
         emailVerified: caller.emailVerified,
+        isAdmin: isCallerEffectiveAdmin(caller, null),
       });
     });
 
@@ -2721,6 +2734,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
 
     const record = await runCommerceTx(async (tx) => {
       const entitlement = await recomputeUserEntitlementInTx(tx, caller.uid, {
+        callerIsAdmin: isCallerEffectiveAdmin(caller, null),
         callerEmail: caller.email,
         callerEmailVerified: caller.emailVerified,
       });
@@ -2913,6 +2927,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
 
     return runCommerceTx(async (tx) => {
       const entitlement = await recomputeUserEntitlementInTx(tx, caller.uid, {
+        callerIsAdmin: isCallerEffectiveAdmin(caller, null),
         callerEmail: caller.email,
         callerEmailVerified: caller.emailVerified,
       });

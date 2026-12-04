@@ -525,7 +525,8 @@ test('Emulator 1 — V1 Backward Compatibility: existing V1 clients retain autho
     })
   );
 
-  await assertSucceeds(
+  // Retired legacy client-writable collections (/apiKeys & /usageLogs) MUST reject client creates & updates
+  await assertFails(
     setDoc(doc(aliceDb, 'apiKeys', 'key_v1_1'), {
       userId: 'alice_v1',
       keyHash: '0123456789abcdef0123456789abcdef',
@@ -537,8 +538,22 @@ test('Emulator 1 — V1 Backward Compatibility: existing V1 clients retain autho
       createdAt: serverTimestamp(),
     })
   );
-  await assertSucceeds(
-    updateDoc(doc(aliceDb, 'apiKeys', 'key_v1_1'), { isValid: false })
+  await assertFails(
+    setDoc(doc(aliceDb, 'usageLogs', 'log_v1_1'), {
+      userId: 'alice_v1',
+      endpoint: '/api/gemini/generate',
+      tokens: 120,
+      createdAt: serverTimestamp(),
+    })
+  );
+  // Server-only account deletion ledger MUST deny all client reads & writes
+  await assertFails(getDoc(doc(aliceDb, 'account_deletions_v1', 'del_alice_1')));
+  await assertFails(
+    setDoc(doc(aliceDb, 'account_deletions_v1', 'del_alice_1'), {
+      id: 'del_alice_1',
+      uid: 'alice_v1',
+      status: 'in_progress',
+    })
   );
 
   // Client self-promotion of /subscriptions/{uid} must ALWAYS be denied (server webhook only)
@@ -558,14 +573,28 @@ test('Emulator 1 — V1 Backward Compatibility: existing V1 clients retain autho
 });
 
 test('Emulator 2 — Validated Admin Role & Custom Claim (Zero Hardcoded Emails): blocks self-promotion and unverified claim spoofing', async () => {
-  // Verify DRAFT_firestore.rules only allows the explicitly authorized founder curator email (gated by isVerified())
+  // Verify firestore.rules contains ZERO hardcoded email addresses and delegates isFounderCurator() to isAdmin()
   const rulesText = fs.readFileSync(
-    path.resolve(process.cwd(), 'DRAFT_firestore.rules'),
+    path.resolve(process.cwd(), 'firestore.rules'),
     'utf8'
   );
   const emailsFound = rulesText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
-  assert.deepEqual(emailsFound, ['avaawittkop@gmail.com']);
-  assert.match(rulesText, /function isFounderCurator\(\)\s*\{\s*return isVerified\(\) && request\.auth\.token\.email == 'avaawittkop@gmail\.com';\s*\}/);
+  assert.deepEqual(emailsFound, []);
+  assert.match(rulesText, /function isFounderCurator\(\)\s*\{\s*return isAdmin\(\);\s*\}/);
+
+  // Non-admin user presenting the former hardcoded email MUST NOT gain founder/admin privileges
+  const formerEmailNonAdminDb = authedDb('former_email_user', {
+    email: 'avaawittkop@gmail.com',
+    email_verified: true,
+  });
+  await assertFails(
+    setDoc(doc(formerEmailNonAdminDb, 'foundational_overrides', 'fg_test_1'), {
+      editionId: 'fg_test_1',
+      curatorUid: 'former_email_user',
+      title: 'Unauthorized Override',
+      updatedAt: serverTimestamp(),
+    })
+  );
 
   const regularUserDb = authedDb('regular_user');
   // 1. Client cannot self-assign /admins/{uid}

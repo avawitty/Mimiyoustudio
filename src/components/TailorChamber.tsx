@@ -40,6 +40,7 @@ import {
   synthesizeInformedCosmicReading,
 } from '../utils/celestialReadingEngine';
 import { CosmicCoordinatesEditor } from './CosmicCoordinatesEditor';
+import { NarrativeVoiceCalibrator } from './NarrativeVoiceCalibrator';
 import { FILM_FRAME_SPECS, createDefaultContactSheetSlots } from '../utils/contactSheetPresets';
 import {
   canvasToPngBlob,
@@ -3526,6 +3527,19 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                   })}
                 </div>
               </div>
+
+              {/* Narrative Voice Calibrator (embedded directly in the Tone Tags / Register area) */}
+              <NarrativeVoiceCalibrator
+                value={calibration.narrativeVoice}
+                activeToneTags={calibration.narrativeRegister}
+                onChange={(nextVoice) => {
+                  setCalibration((prev) => ({
+                    ...prev,
+                    narrativeVoice: nextVoice,
+                  }));
+                  setApprovalStatus('draft');
+                }}
+              />
             </section>
 
             <section id="tailor-axis-06" className="porcelain-card rounded-3xl p-6 space-y-4">

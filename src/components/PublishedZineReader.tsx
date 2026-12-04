@@ -30,12 +30,23 @@ import {
   Code2,
   BookAudio,
   Globe,
+  Bookmark,
 } from 'lucide-react';
+import { useUser } from '../contexts/UserContext';
+import { addToPocket } from '../services/firebase';
+import { getLocalPocket } from '../services/localArchive';
 import { ZineReadAloudPlayer } from './ZineReadAloudPlayer';
 import { useLiveTranslation } from '../contexts/LiveTranslationContext';
 import { SonicDecouplingPlayer } from './SonicDecouplingPlayer';
 import { SonicColophonBar } from './SonicColophonBar';
 import { MaterialIndexPanel } from './MaterialIndexPanel';
+import { SemioticTouchpointsPlate } from './SemioticTouchpointsPlate';
+import { CelestialCalibrationPlate } from './CelestialCalibrationPlate';
+import { BiosemioticsPlateComponent } from './BiosemioticsPlateComponent';
+import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
+import { buildIssueCreationCelestialPlate } from '../utils/celestialReadingEngine';
+import { isAuthorizedCelestialPlate } from '../utils/celestialProvider';
+import { enrichSemioticTouchpointsWithGroundingLinks } from '../utils/semioticGrounding';
 import { ZineMetadata, ZinePublication } from '../types';
 import { executeZineWebShare } from '../utils/zineShare';
 import {
@@ -97,6 +108,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [embedBlockedNotice, setEmbedBlockedNotice] = useState<string | null>(null);
   const [showEmbedModal, setShowEmbedModal] = useState(false);
   const [isReadAloudOpen, setIsReadAloudOpen] = useState(false);
+  const [isSavedToPocket, setIsSavedToPocket] = useState(false);
+  const [isSavingPocket, setIsSavingPocket] = useState(false);
+  const { user } = useUser();
+  const uid = user?.uid || 'ghost_user';
   const { targetLanguage, isTranslating, openTranslationModal } = useLiveTranslation();
 
 
@@ -214,6 +229,22 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   useEffect(() => {
     setActiveGrammarOverride(null);
   }, [slugOrToken]);
+
+  useEffect(() => {
+    if (!zine?.id) {
+      setIsSavedToPocket(false);
+      return;
+    }
+    try {
+      const existing = getLocalPocket(uid);
+      const alreadySaved = existing.some(
+        (item) => item.type === 'zine_card' && item.content?.zineId === zine.id
+      );
+      setIsSavedToPocket(alreadySaved);
+    } catch {
+      setIsSavedToPocket(false);
+    }
+  }, [uid, zine?.id]);
 
   useEffect(() => {
     setViewStyle(
@@ -359,12 +390,21 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     );
   }
 
-  const semioticTouchpoints =
+  const rawSemioticTouchpoints =
     zine.content.semioticTouchpoints ||
     buildDefaultSemioticTouchpoints(zine.title, zine.tone, zine.content.seedPrompt);
-  const celestialCalibration =
-    zine.content.celestialCalibration ||
-    buildDefaultCelestialPlate(null, zine.title);
+  const semioticTouchpoints = enrichSemioticTouchpointsWithGroundingLinks(
+    rawSemioticTouchpoints,
+    (zine.content.referenceLedger || []).map((r) => ({ title: r.title, uri: r.uri }))
+  );
+  const celestialCalibration = isAuthorizedCelestialPlate(zine.content.celestialCalibration)
+    ? zine.content.celestialCalibration!
+    : buildIssueCreationCelestialPlate({
+        createdAtMs: zine.timestamp,
+        zineTitle: zine.title,
+        zineArchetype: zine.content.archetype_identity,
+        includedInPublication: true,
+      });
   const screenwritePlate =
     zine.content.screenwritePlate ||
     buildDefaultScreenwritePlate(
@@ -446,6 +486,25 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
 
   const handleDownloadMonograph = () => {
     downloadA4MonographHtml(manifest, zine);
+  };
+
+  const handleSaveToPocket = async () => {
+    if (isSavingPocket || !zine) return;
+    setIsSavingPocket(true);
+    try {
+      await addToPocket(uid, 'zine_card', {
+        zineId: zine.id,
+        zineTitle: zine.title,
+        imageUrl: zine.coverImageUrl || zine.content.coverMediaUrl || undefined,
+        prompt: zine.content.oracular_mirror || zine.abstract || zine.title,
+        tags: [zine.tone, 'Published Zine'],
+      });
+      setIsSavedToPocket(true);
+    } catch (err) {
+      console.warn('Could not save published zine to pocket:', err);
+    } finally {
+      setIsSavingPocket(false);
+    }
   };
 
   if (isEmbedMode) {
@@ -781,6 +840,23 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
 
           <button
             type="button"
+            data-testid="reader-save-pocket"
+            onClick={handleSaveToPocket}
+            disabled={isSavingPocket}
+            aria-pressed={isSavedToPocket}
+            className={`px-3.5 py-1.5 border font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors ${
+              isSavedToPocket
+                ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                : 'border-[#0D7A53] bg-[#E6F7F0] text-[#0D7A53] hover:bg-[#0D7A53] hover:text-white'
+            }`}
+            title="Save this zine edition directly to your Pocket"
+          >
+            {isSavedToPocket ? <Check size={12} /> : <Bookmark size={12} />}
+            <span>{isSavedToPocket ? 'SAVED IN POCKET' : 'SAVE TO POCKET'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleCopyReaderLink}
             className="px-3.5 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
           >
@@ -1004,6 +1080,21 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   className="px-5 py-2.5 bg-[#141413] text-white font-mono text-[10px] uppercase tracking-widest hover:opacity-90 cursor-pointer"
                 >
                   Read Full Monograph ({manifest.plates.length} Plates)
+                </button>
+                <button
+                  type="button"
+                  data-testid="reader-hero-save-pocket"
+                  onClick={handleSaveToPocket}
+                  disabled={isSavingPocket}
+                  aria-pressed={isSavedToPocket}
+                  className={`px-4 py-2.5 border font-mono text-[10px] font-semibold uppercase tracking-widest flex items-center gap-2 transition-colors cursor-pointer ${
+                    isSavedToPocket
+                      ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                      : 'border-[#0D7A53] bg-[#E6F7F0] text-[#0D7A53] hover:bg-[#0D7A53] hover:text-white'
+                  }`}
+                >
+                  {isSavedToPocket ? <Check size={13} /> : <Bookmark size={13} />}
+                  <span>{isSavedToPocket ? 'Saved in Pocket' : 'Save to Pocket'}</span>
                 </button>
                 <button
                   type="button"
@@ -1434,6 +1525,44 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 mode="public"
               />
             )}
+
+          {/* Semiotic Touchpoints (Item to Buy/Observe, Word to Learn, Concept to Learn with external grounding links) */}
+          <SemioticTouchpointsPlate
+            plate={semioticTouchpoints}
+            zineId={zine.id}
+            zineTitle={zine.title}
+            canLinkWardrobeCommerce={false}
+            isReadingMode={true}
+          />
+
+          {/* Optional Biosemiotic Reading (only when opted in for this issue) */}
+          {zine.content.biosemioticsPlate && (
+            <BiosemioticsPlateComponent
+              plate={zine.content.biosemioticsPlate}
+              zineTitle={zine.title}
+            />
+          )}
+
+          {/* Optional Obsidian Mirror Reading (only when opted in for this issue) */}
+          {zine.content.mirrorSpecimenPlate && (
+            <MirrorSpecimenPlateComponent
+              plate={zine.content.mirrorSpecimenPlate}
+              zineTitle={zine.title}
+              userHandle={zine.userHandle || 'edition'}
+            />
+          )}
+
+          {/* Automatic Celestial Calibration Plate */}
+          {celestialCalibration.includedInPublication !== false && (
+            <CelestialCalibrationPlate
+              plate={celestialCalibration}
+              zineTitle={zine.title}
+              zineArchetype={zine.content.archetype_identity}
+              createdAtMs={zine.timestamp}
+              defaultExpanded={false}
+              isReadingMode={true}
+            />
+          )}
 
           {relatedEditions.length > 0 && (
             <section className="pt-8 border-t border-[#D8D3CA] space-y-4">

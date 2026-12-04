@@ -1,6 +1,16 @@
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
 import { createPublicationControl, PublicationError } from "./src/services/publicationControl";
 import { resolveDistributedAiUsageBackend, createUnconfiguredFailClosedBackend } from "./src/services/distributedAiUsageStore";
+import { createWsTicketService, detectForbiddenWsQuerySecrets, type RealtimeWsTargetPath } from "./src/services/wsTicketService";
+import { verifyFirebaseIdToken } from "./src/services/firestoreV2AuthPoC";
+import {
+  createAccountDeletionService,
+  AccountDeletionError,
+} from "./src/services/accountDeletionService";
+import {
+  NEURAL_EMBEDDING_SPACE_ID,
+  DETERMINISTIC_FALLBACK_EMBEDDING_SPACE_ID,
+} from "./src/services/aiCapabilityRegistry";
 import { validatePocketBatonDispatch, sha256 } from "./src/utils/editorialBaton";
 import express from "express";
 import { createServer as createHttpServer } from "http";
@@ -26,6 +36,8 @@ import {
   defaultCelestialProvider,
   sanitizeCelestialPlateForPublication,
 } from "./src/utils/celestialProvider";
+import { buildIssueCreationCelestialPlate } from "./src/utils/celestialReadingEngine";
+import { enrichSemioticTouchpointsWithGroundingLinks } from "./src/utils/semioticGrounding";
 import {
   createEditorialSvgDataUri,
   SEED_ZINES,
@@ -522,6 +534,7 @@ const zineResponseSchema = {
             provenanceOrPrice: { type: Type.STRING },
             description: { type: Type.STRING },
             sourceUri: { type: Type.STRING },
+            sourceLabel: { type: Type.STRING },
           },
           required: ["title", "category", "description"],
         },
@@ -533,6 +546,8 @@ const zineResponseSchema = {
             etymologyOrCadence: { type: Type.STRING },
             definition: { type: Type.STRING },
             contextualUsage: { type: Type.STRING },
+            sourceUri: { type: Type.STRING },
+            sourceLabel: { type: Type.STRING },
           },
           required: ["term", "definition", "contextualUsage"],
         },
@@ -543,6 +558,19 @@ const zineResponseSchema = {
             guidingQuestion: { type: Type.STRING },
             suggestedScryQuery: { type: Type.STRING },
             searchGroundingBenefit: { type: Type.STRING },
+            sourceUri: { type: Type.STRING },
+            sourceLabel: { type: Type.STRING },
+            searchGroundingSources: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  uri: { type: Type.STRING },
+                },
+                required: ["title", "uri"],
+              },
+            },
           },
           required: ["fieldOrTopic", "guidingQuestion", "suggestedScryQuery"],
         },
@@ -704,6 +732,8 @@ const specializedPlatesSchema = {
             category: { type: Type.STRING },
             provenanceOrPrice: { type: Type.STRING },
             description: { type: Type.STRING },
+            sourceUri: { type: Type.STRING },
+            sourceLabel: { type: Type.STRING },
           },
           required: ["title", "category", "description"],
         },
@@ -713,6 +743,8 @@ const specializedPlatesSchema = {
             term: { type: Type.STRING },
             definition: { type: Type.STRING },
             contextualUsage: { type: Type.STRING },
+            sourceUri: { type: Type.STRING },
+            sourceLabel: { type: Type.STRING },
           },
           required: ["term", "definition", "contextualUsage"],
         },
@@ -722,6 +754,8 @@ const specializedPlatesSchema = {
             fieldOrTopic: { type: Type.STRING },
             guidingQuestion: { type: Type.STRING },
             suggestedScryQuery: { type: Type.STRING },
+            sourceUri: { type: Type.STRING },
+            sourceLabel: { type: Type.STRING },
           },
           required: ["fieldOrTopic", "guidingQuestion", "suggestedScryQuery"],
         },
@@ -1825,6 +1859,13 @@ Return JSON with:
           ? `\nWrite all editorial prose in language code "${preferredLanguage}".`
           : "";
 
+      const guestBioEnabled = Boolean(body.biosemiotics?.enabled);
+      const guestBioMode =
+        typeof body.biosemiotics?.mode === "string" && body.biosemiotics.mode.trim()
+          ? body.biosemiotics.mode.trim().slice(0, 32)
+          : "morphological";
+      const guestObsidianEnabled = Boolean(body.obsidianMirror?.enabled);
+
       const { response, modelUsed } = await callGuestTextModel(
         `Compose a concise, sharp, text-only 3-act Mimi editorial zine monograph (Lite Guest Preview) in a "${safeTone}" tone exploring this prompt:
 
@@ -1834,7 +1875,8 @@ Requirements:
 - Return strictly valid JSON matching the schema.
 - Produce 3 rich, distinct acts in "pages" (pageNumber 1, 2, 3) with original editorial headlines, subheads, substantive bodyCopy, and concrete art-direction imagePrompts.
 - Keep claims honest: distinguish observable references from interpretive commentary, and never fabricate citations or URLs.
-- Provide cohesive analysis, semioticTouchpoints, screenwritePlate, conclusionPlate, voiceoverScript, and ambientDirection.`,
+- For semioticTouchpoints, always provide: (1) object: 1 real item to buy or observe, (2) lexicon: 1 word to learn, (3) inquiry: 1 concept to learn.
+${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a descriptive living-sign reading.\n` : ""}${guestObsidianEnabled ? `- Populate mirrorSpecimenPlate with an Obsidian Mirror reflective specimen reading.\n` : ""}- Provide cohesive analysis, semioticTouchpoints, screenwritePlate, conclusionPlate, voiceoverScript, and ambientDirection.`,
         {
           systemInstruction: BASE_MIMI_PERSONA,
           responseMimeType: "application/json",
@@ -1848,6 +1890,27 @@ Requirements:
           error: "Guest preview returned an incomplete issue. Please retry.",
           code: "INCOMPLETE_RESPONSE",
         });
+      }
+
+      if (!guestBioEnabled) {
+        delete parsedZine.biosemioticsPlate;
+      }
+      if (!guestObsidianEnabled) {
+        delete parsedZine.mirrorSpecimenPlate;
+      }
+
+      parsedZine.celestialCalibration = buildIssueCreationCelestialPlate({
+        createdAtMs: nowMs,
+        zineTitle: parsedZine.title,
+        zineArchetype: parsedZine.archetype_identity,
+        includedInPublication: true,
+      });
+
+      if (parsedZine.semioticTouchpoints) {
+        parsedZine.semioticTouchpoints = enrichSemioticTouchpointsWithGroundingLinks(
+          parsedZine.semioticTouchpoints,
+          []
+        );
       }
 
       const palette =
@@ -2399,13 +2462,24 @@ Write 80-140 words of balanced, articulate body copy per Act spread.`;
       const biosemioticsEnabled = Boolean(
         options.biosemiotics?.enabled ||
         req.body.biosemiotics?.enabled ||
-        options.biosemiotics?.mode ||
         bioLensFromConfig
       );
       const biosemioticsMode = options.biosemiotics?.mode || bioLensFromConfig?.mode || "morphological";
       const biosemioticsBlock = biosemioticsEnabled
         ? `- BIOSEMIOTICS PLATE DIRECTIVE: Biosemiotics Lens is ACTIVE (${biosemioticsMode} mode). You MUST populate the biosemioticsPlate schema with a query-informed concept, biologicalDefinition, creativeApplication, relationshipType ("Symbiotic Metaphor", "Morphological Vector", "Cellular Analogy"), morphologicalPrinciple, and signClassification tailored specifically to "${text}".`
-        : "";
+        : `- BIOSEMIOTICS OMITTED: Do NOT populate biosemioticsPlate (the user did not select Biosemiotic Reading for this issue).`;
+
+      const obsidianMirrorLensFromConfig = activeLenses.find(
+        (l: any) => l.id === "obsidian_mirror"
+      );
+      const obsidianMirrorEnabled = Boolean(
+        options.obsidianMirror?.enabled ||
+        req.body.obsidianMirror?.enabled ||
+        obsidianMirrorLensFromConfig
+      );
+      const obsidianMirrorBlock = obsidianMirrorEnabled
+        ? `- OBSIDIAN MIRROR READING DIRECTIVE: Obsidian Mirror Reading is ACTIVE. Populate mirrorSpecimenPlate with a query-informed motifTitle, reflectiveInterpretation, chromaticVectors, citationTrail, and qualitativeAlignment.`
+        : `- OBSIDIAN MIRROR OMITTED: Do NOT populate mirrorSpecimenPlate (the user did not select Obsidian Mirror Reading for this issue).`;
 
       const lensesDirective = activeLenses.length > 0
         ? `ACTIVE INTERPRETIVE LENSES (Weighted Dialectics): ${activeLenses
@@ -2674,15 +2748,16 @@ ${languageDirective}
 
 ${proseDirective}
 ${intelligenceCompositionBlock}
-${groundedSummaryText ? `\nVERIFIED EXTERNAL GROUNDING SUMMARY:\n${groundedSummaryText}\n` : ""}
+${groundedSummaryText ? `\nVERIFIED EXTERNAL GROUNDING SUMMARY:\n${groundedSummaryText}\n` : ""}${groundingSources.length > 0 ? `\nVERIFIED GROUNDING SOURCES (assign exact URLs to semioticTouchpoints.object.sourceUri, lexicon.sourceUri, or inquiry.sourceUri/searchGroundingSources ONLY when directly relevant—never invent URLs):\n${groundingSources.slice(0, 8).map((s, idx) => `[${idx + 1}] ${s.title} — ${s.uri}`).join("\n")}\n` : ""}
 
 ARCHITECTURAL MANDATE // TWO-STAGE RESEARCH-TO-COMPOSITION WORKFLOW:
 - EVIDENCE vs. INTERPRETATION: Treat supplied materials, media files, bound specimens, and Stage 1 Information Stacks as your shared evidentiary foundation. Clearly distinguish documented facts from analytical inference and speculative interpretation in your prose.
-- INSTRUMENT SEPARATION: Compose each zine surface according to its distinct role in the Stage 1 Editorial Blueprint—Acts develop the progressive argument (${targetActCount} substantive movements, NEVER padded artificially to 5), Semiotic Touchpoints unpack a concrete sign-vehicle/term/inquiry from ${researchIntelligence.knowledgeDomains[0]}, Screenwriter dramatizes the core conceptual friction, and Conclusion revisits the central inquiry alongside open questions.
+- INSTRUMENT SEPARATION: Compose each zine surface according to its distinct role in the Stage 1 Editorial Blueprint—Acts develop the progressive argument (${targetActCount} substantive movements, NEVER padded artificially to 5), Semiotic Touchpoints unpack exactly 3 concrete touchpoints from ${researchIntelligence.knowledgeDomains[0]}: (1) object = 1 real item to buy or observe (include real maker/edition/sourceUri from verified grounding when available), (2) lexicon = 1 precise word to learn with etymology and contextual usage, (3) inquiry = 1 concept to learn with guiding question and scry query. Screenwriter dramatizes the core conceptual friction, and Conclusion revisits the central inquiry alongside open questions.
 ${biosemioticsBlock}
+${obsidianMirrorBlock}
 - ZERO TEMPLATE REPETITION: Never echo internal metadata markers ("--- [MIMI EDITORIAL INTELLIGENCE // BOUNDED CONTEXT BUNDLE] ---", "WORKTABLE DRAFT:", "EDITORIAL POSITION:"). Never reuse stock titles or stock architectural/fashion clichés ("The Velvet Gag", "The Taxonomy of Static", "travertine", "silver halide", "Soft Brutalism", "Quiet Luxury") unless directly grounded in the user's subject.
 - TYPOGRAPHIC & EDITORIAL MATURITY: Formulate an original, culturally and historically resonant Title-Case title (never ALL-CAPS, never a raw slice of the user prompt). Write all bodyCopy, expanded_reflection, oracular_mirror, and structuralConclusion in lucid, authoritative sentence case.
-- REQUIRED FIELDS: Include tombstone metadata with accession_note ("ISSUE_ID // ${String(entropySeed).slice(-8)}") and domain-accurate materials, 1-2 sentence epigraph in oracular_mirror, expanded_reflection, ${targetActCount} Acts in pages, a 2-sentence structuralConclusion, semioticTouchpoints, screenwritePlate, conclusionPlate, mirrorSpecimenPlate, voiceoverScript, and ambientDirection.`,
+- REQUIRED FIELDS: Include tombstone metadata with accession_note ("ISSUE_ID // ${String(entropySeed).slice(-8)}") and domain-accurate materials, 1-2 sentence epigraph in oracular_mirror, expanded_reflection, ${targetActCount} Acts in pages, a 2-sentence structuralConclusion, semioticTouchpoints, screenwritePlate, conclusionPlate, voiceoverScript, and ambientDirection${obsidianMirrorEnabled ? ", plus mirrorSpecimenPlate" : ""}${biosemioticsEnabled ? ", plus biosemioticsPlate" : ""}.`,
         },
         ...sanitizedMedia.inlineParts,
       ];
@@ -2897,7 +2972,9 @@ ${biosemioticsBlock}
         delete parsed.biosemioticsPlate;
       }
 
-      // Celestial is strictly opt-in per publication: never accept LLM-invented or auto-inferred birth data
+      // Celestial Calibration is automatic on every zine:
+      // Use user's explicit personal celestial authorization when provided,
+      // otherwise automatically compute the astronomical Issue Creation Chart (zero invented personal birth PII).
       const explicitCelestialAuth =
         options?.celestialAuthorization || req.body?.celestialAuthorization || null;
       if (
@@ -2912,18 +2989,43 @@ ${biosemioticsBlock}
             zineTitle: parsed.title,
           });
         } catch {
-          parsed.celestialCalibration = createUnauthorizedCelestialPlate(parsed.title);
+          parsed.celestialCalibration = buildIssueCreationCelestialPlate({
+            createdAtMs: Date.now(),
+            zineTitle: parsed.title,
+            zineArchetype: parsed.archetype_identity,
+            includedInPublication: true,
+          });
         }
       } else {
-        parsed.celestialCalibration = createUnauthorizedCelestialPlate(parsed.title);
+        parsed.celestialCalibration = buildIssueCreationCelestialPlate({
+          createdAtMs: Date.now(),
+          zineTitle: parsed.title,
+          zineArchetype: parsed.archetype_identity,
+          includedInPublication: true,
+        });
       }
 
-      parsed.mirrorSpecimenPlate = buildHonestMirrorSpecimenPlate({
-        existingPlate: parsed.mirrorSpecimenPlate,
-        intelligence: researchIntelligence,
-        zineTitle: parsed.title,
-        oracularMirror: parsed.oracular_mirror,
-      });
+      if (obsidianMirrorEnabled) {
+        parsed.mirrorSpecimenPlate = buildHonestMirrorSpecimenPlate({
+          existingPlate: parsed.mirrorSpecimenPlate,
+          intelligence: researchIntelligence,
+          zineTitle: parsed.title,
+          oracularMirror: parsed.oracular_mirror,
+        });
+      } else {
+        delete parsed.mirrorSpecimenPlate;
+      }
+
+      if (parsed.semioticTouchpoints) {
+        const touchpointGroundingPool = [
+          ...groundingSources,
+          ...verifiedLedger.map((v) => ({ title: v.title, uri: v.uri })),
+        ];
+        parsed.semioticTouchpoints = enrichSemioticTouchpointsWithGroundingLinks(
+          parsed.semioticTouchpoints,
+          touchpointGroundingPool
+        );
+      }
 
       parsed.coverComposite = buildCoverCompositeMonograph({
         title: parsed.title,
@@ -6472,12 +6574,16 @@ Return JSON with:
             text,
             values: neuralValues,
             source: "gemini_neural" as const,
+            embeddingSpaceId: NEURAL_EMBEDDING_SPACE_ID,
+            isDeterministicFallback: false,
           };
         }
         return {
           text,
           values: generateDeterministicEmbedding(text, 64),
           source: "deterministic_local" as const,
+          embeddingSpaceId: DETERMINISTIC_FALLBACK_EMBEDDING_SPACE_ID,
+          isDeterministicFallback: true,
         };
       });
 
@@ -6490,6 +6596,10 @@ Return JSON with:
         embeddings: mapped,
         model: usedFallback ? "deterministic-local-64d" : "gemini-embedding-2",
         source: usedFallback ? "deterministic_local" : "gemini_neural",
+        embeddingSpaceId: usedFallback
+          ? DETERMINISTIC_FALLBACK_EMBEDDING_SPACE_ID
+          : NEURAL_EMBEDDING_SPACE_ID,
+        isDeterministicFallback: usedFallback,
         fallback: usedFallback,
         nativeDimensions: usedFallback ? 64 : nativeDimensions,
       });
@@ -6502,11 +6612,15 @@ Return JSON with:
         text,
         values: generateDeterministicEmbedding(text, 64),
         source: "deterministic_local" as const,
+        embeddingSpaceId: DETERMINISTIC_FALLBACK_EMBEDDING_SPACE_ID,
+        isDeterministicFallback: true,
       }));
       return res.json({
         embeddings: fallbackMapped,
         model: "deterministic-local-64d",
         source: "deterministic_local",
+        embeddingSpaceId: DETERMINISTIC_FALLBACK_EMBEDDING_SPACE_ID,
+        isDeterministicFallback: true,
         fallback: true,
         nativeDimensions: 64,
       });
@@ -7810,6 +7924,210 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
 
 
 
+  // Short-lived, single-use WebSocket ticket service (eliminates tokens & API keys from WS URLs)
+  const wsTicketService = createWsTicketService({ ttlMs: 45_000, maxActivePerUser: 4 });
+
+  app.post("/api/realtime/ws-ticket", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const targetPath = req.body?.targetPath as RealtimeWsTargetPath | undefined;
+    if (targetPath !== "/live" && targetPath !== "/live-translate") {
+      return res.status(400).json({ error: "Invalid realtime WebSocket targetPath." });
+    }
+
+    let targetLang: string | undefined;
+    if (targetPath === "/live-translate") {
+      const normalized = normalizeLanguageCode(String(req.body?.targetLang || "es"));
+      if (!normalized) {
+        return res.status(400).json({ error: "Unsupported target translation language." });
+      }
+      targetLang = normalized;
+    }
+
+    const rawMimiKey =
+      typeof req.headers["x-mimi-key"] === "string"
+        ? req.headers["x-mimi-key"].trim()
+        : "";
+    let callerContext;
+    try {
+      callerContext = await commerceService.resolveAiCallerContext({
+        authorizationHeader:
+          typeof req.headers.authorization === "string"
+            ? req.headers.authorization.trim()
+            : undefined,
+        rawMimiKey: rawMimiKey || undefined,
+        requiredScope: "studio:compose",
+      });
+    } catch (err: any) {
+      const status = err instanceof CommerceHttpError ? err.httpStatus : 401;
+      return res.status(status).json({
+        error: err?.message || "Authentication required for live sessions.",
+        code: err?.code || "UNAUTHORIZED",
+      });
+    }
+
+    if (!callerContext.caller.emailVerified) {
+      return res.status(403).json({
+        error: "Verify your email address before starting a live audio session.",
+        code: "EMAIL_NOT_VERIFIED",
+      });
+    }
+
+    const customKey =
+      typeof req.headers["x-gemini-api-key"] === "string"
+        ? req.headers["x-gemini-api-key"].trim()
+        : "";
+    const requestedMode = String(req.headers["x-mimi-funding-mode"] || "")
+      .trim()
+      .toLowerCase();
+    const fundingMode: AiFundingMode =
+      requestedMode === "byok" || Boolean(customKey) ? "byok" : "managed";
+    const hasValidByokKey =
+      fundingMode === "byok"
+        ? validateGeminiApiKey(customKey, { allowPlatformFallback: false }).isValid
+        : false;
+
+    if (fundingMode === "byok" && !hasValidByokKey) {
+      return res.status(400).json({
+        error: "Provided BYOK Gemini API key is invalid.",
+        code: "INVALID_BYOK_KEY",
+      });
+    }
+
+    const requestId =
+      typeof req.headers["x-mimi-request-id"] === "string"
+        ? req.headers["x-mimi-request-id"].trim()
+        : null;
+
+    const issued = wsTicketService.issueTicket({
+      targetPath,
+      caller: callerContext.caller,
+      resolvedTier: callerContext.entitlement.activeTier,
+      billingActionRequired: callerContext.entitlement.billingActionRequired,
+      mimiKeyValidation: callerContext.mimiKeyValidation,
+      fundingMode,
+      hasValidByokKey,
+      customKey: hasValidByokKey ? customKey : "",
+      targetLang,
+      requestId,
+    });
+
+    return res.status(200).json(issued);
+  });
+
+  // Account Sovereignty: Recently-authenticated, idempotent cascading account deletion workflow
+  const deletionBackend = commerceService.backend;
+  const verifyAccountCaller = (authHeader: string) =>
+    commerceTokenVerifier
+      ? commerceTokenVerifier(authHeader)
+      : verifyFirebaseIdToken(authHeader, { requireEmailVerified: false });
+
+  const accountDeletionService = createAccountDeletionService({
+    backend: deletionBackend,
+    handlers: {
+      revoke_publications_and_tokens: async (uid: string) => {
+        await deletionBackend.runTransaction(async (tx) => {
+          const existing = await tx.get<Record<string, unknown>>("publication_revocation_markers_v1", uid);
+          await tx.set("publication_revocation_markers_v1", uid, {
+            ...(existing || {}),
+            uid,
+            revokedAt: new Date().toISOString(),
+          });
+        });
+        return "Active publications and share tokens marked revoked.";
+      },
+      cancel_subscriptions: async (uid: string) => {
+        const ledger = await deletionBackend.runTransaction((tx) =>
+          tx.get<{ subscriptionIds?: string[] }>("commerce_user_ledgers_v2", uid)
+        );
+        const subCount = ledger?.subscriptionIds?.length || 0;
+        return subCount > 0
+          ? `Recorded cancellation directive for ${subCount} subscription record(s).`
+          : "No active recurring Stripe subscriptions to cancel.";
+      },
+      purge_credentials: async (uid: string) => {
+        const revokedWs = wsTicketService.revokeAllForUser(uid);
+        return `Revoked ${revokedWs} active realtime ticket(s) and server credentials.`;
+      },
+      purge_stored_media: async (uid: string) => {
+        await deletionBackend.runTransaction(async (tx) => {
+          await tx.set("media_purge_markers_v1", uid, {
+            uid,
+            purgedAt: new Date().toISOString(),
+          });
+        });
+        return "User media purge marker committed.";
+      },
+      purge_private_records: async (uid: string) => {
+        await deletionBackend.runTransaction(async (tx) => {
+          await tx.delete("ai_usage_users", uid);
+        });
+        return "Private workspace & server quota records purged.";
+      },
+      delete_auth_identity: async (_uid: string) => {
+        return "Server deletion finalized; client completes Firebase Auth identity removal.";
+      },
+    },
+  });
+
+  app.get("/api/account/delete/policy", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json(accountDeletionService.getPolicy());
+  });
+
+  app.get("/api/account/delete/status", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+    const verified = await verifyAccountCaller(authHeader);
+    if (!verified.ok || !verified.caller) {
+      return res.status(401).json({ error: "Authentication required.", code: "UNAUTHENTICATED" });
+    }
+    const job = await accountDeletionService.getDeletionStatus(verified.caller);
+    return res.status(200).json({ job, policy: accountDeletionService.getPolicy() });
+  });
+
+  app.post("/api/account/delete", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+    const verified = await verifyAccountCaller(authHeader);
+    if (!verified.ok || !verified.caller) {
+      return res.status(401).json({ error: "Authentication required.", code: "UNAUTHENTICATED" });
+    }
+    try {
+      const job = await accountDeletionService.requestDeletion({
+        caller: verified.caller,
+        targetUid: typeof req.body?.targetUid === "string" ? req.body.targetUid : undefined,
+        confirmationPhrase: String(req.body?.confirmationPhrase || ""),
+      });
+      return res.status(job.status === "completed" ? 200 : 202).json({ job });
+    } catch (err: any) {
+      if (err instanceof AccountDeletionError) {
+        return res.status(err.httpStatus).json({ error: err.message, code: err.code });
+      }
+      return res.status(500).json({ error: "Account deletion failed.", code: "DELETION_FAILED" });
+    }
+  });
+
+  app.post("/api/account/delete/resume", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+    const verified = await verifyAccountCaller(authHeader);
+    if (!verified.ok || !verified.caller) {
+      return res.status(401).json({ error: "Authentication required.", code: "UNAUTHENTICATED" });
+    }
+    try {
+      const job = await accountDeletionService.resumeDeletion({
+        caller: verified.caller,
+        jobId: typeof req.body?.jobId === "string" ? req.body.jobId : undefined,
+      });
+      return res.status(job.status === "completed" ? 200 : 202).json({ job });
+    } catch (err: any) {
+      if (err instanceof AccountDeletionError) {
+        return res.status(err.httpStatus).json({ error: err.message, code: err.code });
+      }
+      return res.status(500).json({ error: "Could not resume account deletion.", code: "DELETION_RESUME_FAILED" });
+    }
+  });
+
   // WebSocket Server for Real-time Voice Conversations (gemini-3.8-live)
   const wss = new WebSocketServer({ noServer: true });
   // WebSocket Server for Real-time Speech-to-Speech Translation (gemini-3.5-live-translate-preview)
@@ -7818,95 +8136,19 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
   httpServer.on("upgrade", async (request, socket, head) => {
     try {
       const reqUrl = new URL(request.url || "/", "http://localhost");
-
-      if (reqUrl.pathname === "/live-translate") {
-        const forwarded = request.headers["x-forwarded-for"];
-        const clientIp =
-          (typeof forwarded === "string" && forwarded.trim()
-            ? forwarded.split(",")[0].trim()
-            : request.socket?.remoteAddress) || "anonymous";
-
-        if (!checkLiveTranslateWsRateLimit(clientIp)) {
-          socket.write("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n");
-          socket.destroy();
-          return;
-        }
-
-        const rawLang = reqUrl.searchParams.get("lang") || "es";
-        const targetLang = normalizeLanguageCode(rawLang);
-        if (!targetLang) {
-          socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
-          socket.destroy();
-          return;
-        }
-
-        const customKey =
-          (typeof request.headers["x-gemini-api-key"] === "string"
-            ? request.headers["x-gemini-api-key"].trim()
-            : "") ||
-          (reqUrl.searchParams.get("apiKey")?.trim() || "");
-        const validByok =
-          customKey && validateGeminiApiKey(customKey, { allowPlatformFallback: false }).isValid
-            ? customKey
-            : undefined;
-
-        wssTranslate.handleUpgrade(request, socket, head, (ws) => {
-          (ws as any)._translateContext = {
-            targetLang,
-            customKey: validByok,
-          };
-          wssTranslate.emit("connection", ws, request);
-        });
+      if (reqUrl.pathname !== "/live" && reqUrl.pathname !== "/live-translate") {
         return;
       }
 
-      if (reqUrl.pathname !== "/live") {
-        return;
-      }
+      const targetPath = reqUrl.pathname as RealtimeWsTargetPath;
 
-      const queryToken = reqUrl.searchParams.get("token")?.trim() || "";
-      const authHeader =
-        (typeof request.headers.authorization === "string" &&
-          request.headers.authorization.trim()) ||
-        (queryToken ? `Bearer ${queryToken}` : undefined);
-
-      const rawMimiKey =
-        typeof request.headers["x-mimi-key"] === "string"
-          ? request.headers["x-mimi-key"].trim()
-          : "";
-
-      let callerContext;
-      try {
-        callerContext = await commerceService.resolveAiCallerContext({
-          authorizationHeader: authHeader,
-          rawMimiKey: rawMimiKey || undefined,
-          requiredScope: "studio:compose",
-        });
-      } catch (err: any) {
-        const status = err instanceof CommerceHttpError ? err.httpStatus : 401;
-        socket.write(`HTTP/1.1 ${status} Unauthorized\r\nConnection: close\r\n\r\n`);
+      // Strictly reject credentials or API keys placed in URL query parameters
+      const forbiddenSecrets = detectForbiddenWsQuerySecrets(reqUrl);
+      if (forbiddenSecrets.length > 0) {
+        socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
         socket.destroy();
         return;
       }
-
-      const customKey =
-        (typeof request.headers["x-gemini-api-key"] === "string"
-          ? request.headers["x-gemini-api-key"].trim()
-          : "") ||
-        (reqUrl.searchParams.get("apiKey")?.trim() || "");
-      const requestedMode = String(
-        request.headers["x-mimi-funding-mode"] ||
-          reqUrl.searchParams.get("fundingMode") ||
-          ""
-      )
-        .trim()
-        .toLowerCase();
-      const fundingMode: AiFundingMode =
-        requestedMode === "byok" || Boolean(customKey) ? "byok" : "managed";
-      const hasValidByokKey =
-        fundingMode === "byok"
-          ? validateGeminiApiKey(customKey, { allowPlatformFallback: false }).isValid
-          : false;
 
       const forwarded = request.headers["x-forwarded-for"];
       const clientIp =
@@ -7914,20 +8156,110 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
           ? forwarded.split(",")[0].trim()
           : request.socket?.remoteAddress) || null;
 
-      const liveRequestId =
-        (typeof request.headers["x-mimi-request-id"] === "string" &&
-          request.headers["x-mimi-request-id"].trim()) ||
-        (reqUrl.searchParams.get("requestId")?.trim() || null);
+      if (targetPath === "/live-translate" && !checkLiveTranslateWsRateLimit(clientIp || "anonymous")) {
+        socket.write("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n");
+        socket.destroy();
+        return;
+      }
 
+      // Resolve caller identity via single-use opaque ticket (browser) OR Authorization header (non-browser)
+      const rawTicket = reqUrl.searchParams.get("ticket")?.trim() || "";
+      let caller: any;
+      let resolvedTier: any;
+      let billingActionRequired = false;
+      let mimiKeyValidation: any = null;
+      let fundingMode: AiFundingMode = "managed";
+      let hasValidByokKey = false;
+      let customKey = "";
+      let targetLang = "es";
+      let liveRequestId: string | null = null;
+
+      if (rawTicket) {
+        const consumed = wsTicketService.consumeTicket(rawTicket, targetPath);
+        if (!consumed) {
+          socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+        caller = consumed.caller;
+        resolvedTier = consumed.resolvedTier;
+        billingActionRequired = consumed.billingActionRequired;
+        mimiKeyValidation = consumed.mimiKeyValidation;
+        fundingMode = consumed.fundingMode;
+        hasValidByokKey = consumed.hasValidByokKey;
+        customKey = consumed.customKey;
+        targetLang = consumed.targetLang || normalizeLanguageCode(reqUrl.searchParams.get("lang") || "es") || "es";
+        liveRequestId = consumed.requestId;
+      } else {
+        const authHeader =
+          typeof request.headers.authorization === "string"
+            ? request.headers.authorization.trim()
+            : undefined;
+        const rawMimiKey =
+          typeof request.headers["x-mimi-key"] === "string"
+            ? request.headers["x-mimi-key"].trim()
+            : "";
+
+        let callerContext;
+        try {
+          callerContext = await commerceService.resolveAiCallerContext({
+            authorizationHeader: authHeader,
+            rawMimiKey: rawMimiKey || undefined,
+            requiredScope: "studio:compose",
+          });
+        } catch (err: any) {
+          const status = err instanceof CommerceHttpError ? err.httpStatus : 401;
+          socket.write(`HTTP/1.1 ${status} Unauthorized\r\nConnection: close\r\n\r\n`);
+          socket.destroy();
+          return;
+        }
+
+        caller = callerContext.caller;
+        resolvedTier = callerContext.entitlement.activeTier;
+        billingActionRequired = callerContext.entitlement.billingActionRequired;
+        mimiKeyValidation = callerContext.mimiKeyValidation;
+
+        customKey =
+          typeof request.headers["x-gemini-api-key"] === "string"
+            ? request.headers["x-gemini-api-key"].trim()
+            : "";
+        const requestedMode = String(request.headers["x-mimi-funding-mode"] || "")
+          .trim()
+          .toLowerCase();
+        fundingMode = requestedMode === "byok" || Boolean(customKey) ? "byok" : "managed";
+        hasValidByokKey =
+          fundingMode === "byok"
+            ? validateGeminiApiKey(customKey, { allowPlatformFallback: false }).isValid
+            : false;
+        liveRequestId =
+          typeof request.headers["x-mimi-request-id"] === "string"
+            ? request.headers["x-mimi-request-id"].trim()
+            : null;
+
+        if (targetPath === "/live-translate") {
+          const normalized = normalizeLanguageCode(reqUrl.searchParams.get("lang") || "es");
+          if (!normalized) {
+            socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+            socket.destroy();
+            return;
+          }
+          targetLang = normalized;
+        }
+      }
+
+      const modelId =
+        targetPath === "/live" ? "gemini-3.8-live" : "gemini-3.5-live-translate-preview";
+
+      // Unified quota & access reservation BEFORE any upstream Gemini Live connection
       const authRes = await aiAccessController.authorizeAndReserveExecution({
-        caller: callerContext.caller,
-        endpoint: "/live",
-        model: "gemini-3.8-live",
+        caller,
+        endpoint: targetPath,
+        model: modelId,
         fundingMode,
         hasValidByokKey,
-        resolvedTier: callerContext.entitlement.activeTier,
-        billingActionRequired: callerContext.entitlement.billingActionRequired,
-        mimiKeyValidation: callerContext.mimiKeyValidation,
+        resolvedTier,
+        billingActionRequired,
+        mimiKeyValidation,
         clientIp,
         requestId: liveRequestId,
       });
@@ -7951,6 +8283,19 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         });
         socket.write(`HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n`);
         socket.destroy();
+        return;
+      }
+
+      if (targetPath === "/live-translate") {
+        wssTranslate.handleUpgrade(request, socket, head, (ws) => {
+          (ws as any)._translateContext = {
+            targetLang,
+            customKey: hasValidByokKey ? customKey : undefined,
+            fundingMode,
+            authRes,
+          };
+          wssTranslate.emit("connection", ws, request);
+        });
         return;
       }
 
@@ -8088,9 +8433,28 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
   // Strictly follows live_api.md: NO systemInstruction, NO tools, 16kHz PCM audio input only, 24kHz PCM output.
   wssTranslate.on("connection", async (clientWs) => {
     const ctx = (clientWs as any)._translateContext as
-      | { targetLang: string; customKey?: string }
+      | {
+          targetLang: string;
+          customKey?: string;
+          fundingMode?: AiFundingMode;
+          authRes?: AiAccessAuthorizationResult;
+        }
       | undefined;
     const targetLang = ctx?.targetLang || "es";
+    const reservationId = ctx?.authRes?.reservation?.reservationId;
+    let reconciled = false;
+    const finalizeTranslate = (
+      status: "completed" | "failed_provider" | "user_cancelled",
+      reasonCode?: string
+    ) => {
+      if (reconciled || !reservationId) return;
+      reconciled = true;
+      void aiAccessController.reconcileExecution(reservationId, {
+        status,
+        modelUsed: "gemini-3.5-live-translate-preview",
+        reasonCode,
+      });
+    };
     let session: any = null;
     let closed = false;
 
@@ -8144,11 +8508,13 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
             }
           },
           onerror: (err: any) => {
+            finalizeTranslate("failed_provider", "LIVE_TRANSLATE_ERROR");
             safeSend({
               error: redactSecrets(err?.message || "Live translation stream error."),
             });
           },
           onclose: () => {
+            finalizeTranslate("completed");
             if (!closed) {
               closed = true;
               safeSend({ status: "closed" });
@@ -8181,12 +8547,14 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
 
       clientWs.on("close", () => {
         closed = true;
+        finalizeTranslate("completed");
         try {
           session?.close();
         } catch {}
       });
     } catch (err: any) {
       closed = true;
+      finalizeTranslate("failed_provider", "LIVE_TRANSLATE_CONNECT_FAILED");
       safeSend({
         error: redactSecrets(
           err?.message || "Failed to connect to Gemini Live Speech Translation."

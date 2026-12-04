@@ -1,4 +1,9 @@
 import {
+  compileNarrativeVoiceDirective,
+  normalizeNarrativeVoice,
+} from './narrativeVoiceCalibrator';
+import { enrichSemioticTouchpointsWithGroundingLinks } from './semioticGrounding';
+import {
   Anchor,
   AspectRatio,
   CelestialCalibrationPlate,
@@ -326,6 +331,11 @@ export function compileStyleDna(calibration: TailorCalibrationInput): StyleDNA {
   const printFin = detailing.printFinishing || DEFAULT_TAILOR_DETAILING.printFinishing;
   const proseMech = detailing.proseMechanics || DEFAULT_TAILOR_DETAILING.proseMechanics;
   const freq = calibration.editorialFrequency || DEFAULT_TAILOR_FREQUENCY;
+  const narrativeVoice = normalizeNarrativeVoice(calibration.narrativeVoice);
+  const narrativeVoiceDirective = compileNarrativeVoiceDirective(
+    narrativeVoice,
+    calibration.narrativeRegister || []
+  );
 
   const opticalDirective = `${optical.lensCharacter} lens · ${optical.lightingKey} lighting · ${optical.filmEmulsion} emulsion · ${optical.apertureDepth}`;
   const printFinishingDirective = `${printFin.paperStock} · ${printFin.grainIntensity}% tactile grain · ${printFin.borderRule} · ${printFin.cornerStyle}`;
@@ -344,6 +354,7 @@ export function compileStyleDna(calibration: TailorCalibrationInput): StyleDNA {
     `OPTICAL & LIGHTING SIGNATURE: ${opticalDirective}.`,
     `PRINT FINISHING & BORDER RULES: ${printFinishingDirective}.`,
     `PROSE CADENCE & MARGINALIA: ${proseVoiceDirective}.`,
+    narrativeVoiceDirective,
     `5-AXIS EDITORIAL FREQUENCY: ${frequencyDirective}.`,
     `EDITORIAL INTENT: ${calibration.editorialIntent || 'Communicate quiet structural authority to an aesthetically literate reader.'}`,
     celestialNote ? `CELESTIAL INFLECTION: ${celestialNote}` : '',
@@ -371,6 +382,9 @@ export function compileStyleDna(calibration: TailorCalibrationInput): StyleDNA {
     negativeConstraints,
     compiledPromptBlock,
     celestialNote,
+    narrativeRegister: calibration.narrativeRegister,
+    narrativeVoice,
+    narrativeVoiceDirective,
   };
 }
 
@@ -423,9 +437,15 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
 
   const personalActive = Boolean(guide.enabled && resolvedDna);
 
+  const voiceDirective =
+    resolvedDna?.narrativeVoiceDirective ||
+    (cal?.narrativeVoice
+      ? compileNarrativeVoiceDirective(cal.narrativeVoice, cal.narrativeRegister || [])
+      : '');
+
   const textDirective =
     personalActive && guide.applyToText && resolvedDna
-      ? `[TAILOR PROFILE GUIDE — TEXT & PROSE ACTIVE]: Write in a ${registers} narrative register with ${detailing.proseMechanics.sentenceCadence} sentence cadence (${detailing.proseMechanics.syntaxDensity}% syntax density). Marginalia & framing style: ${detailing.proseMechanics.marginaliaStyle} in a ${detailing.proseMechanics.citationRegister} register. 5-Axis Frequency: Melancholy ${freq.melancholy}%, Irony ${freq.irony}%, Glamour ${freq.glamour}%, Grit ${freq.grit}%, Esotericism ${freq.esotericism}%. Editorial Intent: "${cal?.editorialIntent || resolvedDna.summaryStatement}". ${exclusions}`
+      ? `[TAILOR PROFILE GUIDE — TEXT & PROSE ACTIVE]: Write in a ${registers} narrative register with ${detailing.proseMechanics.sentenceCadence} sentence cadence (${detailing.proseMechanics.syntaxDensity}% syntax density). ${voiceDirective} Marginalia & framing style: ${detailing.proseMechanics.marginaliaStyle} in a ${detailing.proseMechanics.citationRegister} register. 5-Axis Frequency: Melancholy ${freq.melancholy}%, Irony ${freq.irony}%, Glamour ${freq.glamour}%, Grit ${freq.grit}%, Esotericism ${freq.esotericism}%. Editorial Intent: "${cal?.editorialIntent || resolvedDna.summaryStatement}". ${exclusions}`
       : '';
 
   const suggestionsDirective =
@@ -1334,17 +1354,20 @@ export function buildDefaultSemioticTouchpoints(
     searchGroundingBenefit: `Identifies primary archival records, peer-reviewed studies, and institutional documentation across ${domainLead}.`,
   };
 
-  return {
-    id: `semiotic_${zineId}`,
-    zineId,
-    generationRunId: `run_${hash}`,
-    noveltyKey,
-    numberCode: 'PLATE 06 // SEMIOTIC TOUCHPOINTS',
-    subtitle: 'Three things to carry forward.',
-    object,
-    lexicon,
-    inquiry,
-  };
+  return enrichSemioticTouchpointsWithGroundingLinks(
+    {
+      id: `semiotic_${zineId}`,
+      zineId,
+      generationRunId: `run_${hash}`,
+      noveltyKey,
+      numberCode: 'PLATE 06 // SEMIOTIC TOUCHPOINTS',
+      subtitle: 'Three things to carry forward.',
+      object,
+      lexicon,
+      inquiry,
+    },
+    verifiedGroundingSources
+  );
 }
 
 export function buildDefaultCelestialPlate(
@@ -1888,6 +1911,7 @@ export function buildFallbackZine(
     entropySeed?: number;
     tailorGuide?: TailorStudioGuideConfig | null;
     biosemiotics?: { enabled?: boolean; mode?: string; analysis?: any };
+    obsidianMirror?: { enabled?: boolean };
     studioConfig?: StudioSessionConfig;
     sessionProvenance?: StudioSessionProvenance;
     outputType?: StudioOutputType;
@@ -2068,7 +2092,13 @@ export function buildFallbackZine(
     (l) => l.id === 'biosemiotic'
   );
   const biosemioticsEnabled = Boolean(
-    options?.biosemiotics?.enabled || options?.biosemiotics?.mode || bioLensFromConfig
+    options?.biosemiotics?.enabled || bioLensFromConfig
+  );
+  const obsidianMirrorLensFromConfig = options?.studioConfig?.studio?.intelligence?.lenses?.find(
+    (l) => l.id === 'obsidian_mirror'
+  );
+  const obsidianMirrorEnabled = Boolean(
+    options?.obsidianMirror?.enabled || obsidianMirrorLensFromConfig
   );
   const biosemioticsPlate = biosemioticsEnabled ? {
     mode: (options?.biosemiotics?.mode as any) || bioLensFromConfig?.mode || 'morphological',
@@ -2325,11 +2355,13 @@ export function buildFallbackZine(
     title
   );
 
-  baseZine.mirrorSpecimenPlate = buildHonestMirrorSpecimenPlate({
-    intelligence: researchIntelligence,
-    zineTitle: title,
-    oracularMirror: oracular_mirror,
-  });
+  if (obsidianMirrorEnabled) {
+    baseZine.mirrorSpecimenPlate = buildHonestMirrorSpecimenPlate({
+      intelligence: researchIntelligence,
+      zineTitle: title,
+      oracularMirror: oracular_mirror,
+    });
+  }
 
   if (Array.isArray(baseZine.pages)) {
     baseZine.pages = attachIntelligenceProvenanceToPages(

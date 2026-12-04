@@ -15,6 +15,10 @@ import { EvidenceItem } from './EvidenceDrawer';
 import { buildEditReportJsonLd, serializeJsonLdForScript } from '../utils/semanticGraph';
 import { EDIT_EMBED_ITEM_SPECTRUM } from '../utils/editIntelligenceDesk';
 import {
+  evaluateEditReportEmbedAuthorization,
+  EMBED_REVOCABILITY_NOTICE,
+} from '../utils/embedDistribution';
+import {
   canvasToPngBlob,
   captureElementToPngBlob,
   createPngExportAsset,
@@ -95,22 +99,14 @@ export const EmbedPreviewModal: React.FC<EmbedPreviewModalProps> = ({
 
   const origin = window.location.origin;
   const token = report.embedToken || '';
-  const canEmbed = Boolean(token && report.status === 'published' && report.visibility !== 'private');
-  const embedUrl = `${origin}/embed/edit/${token}?template=${activeTemplate}`;
-
-  const iframeCode = `<iframe src="${embedUrl}" width="100%" height="620" frameborder="0" style="border:1px solid rgba(28,25,23,0.12);border-radius:16px;overflow:hidden;" title="${report.title}"></iframe>`;
-
-  const shopifyLiquidCode = `<!-- Mimi Editorial Review & Commerce Block (${activeTemplate}) -->
-<div class="mimi-editorial-embed" data-mimi-token="${token}" data-mimi-template="${activeTemplate}" data-mimi-mode="${report.editorialMode || 'independent_critique'}">
-  <iframe 
-    src="${embedUrl}" 
-    width="100%" 
-    height="620" 
-    frameborder="0" 
-    style="border:1px solid rgba(28,25,23,0.12);border-radius:16px;overflow:hidden;" 
-    loading="lazy"
-  ></iframe>
-</div>`;
+  const editEmbedAuth = evaluateEditReportEmbedAuthorization({
+    report,
+    template: activeTemplate,
+    origin,
+  });
+  const canEmbed = editEmbedAuth.allowed;
+  const iframeCode = editEmbedAuth.iframeHtml;
+  const shopifyLiquidCode = editEmbedAuth.shopifyLiquidHtml;
 
   const jsonLdCode = `<script type="application/ld+json">
 ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
@@ -530,6 +526,24 @@ ${serializeJsonLdForScript(buildEditReportJsonLd(report), true)}
                   </div>
                 ))}
               </dl>
+            </div>
+
+            <div
+              data-testid="edit-embed-revocability-notice"
+              className="rounded-xl border border-nous-border bg-nous-base/80 p-3 space-y-1.5 text-[11px] font-sans leading-relaxed"
+            >
+              <p className="text-nous-text">
+                <span className="font-mono text-[9.5px] uppercase tracking-wider font-bold text-[#0D7A53] dark:text-[#109E6C] mr-1.5">
+                  Revocable:
+                </span>
+                {EMBED_REVOCABILITY_NOTICE.hostedIframe.detail}
+              </p>
+              <p className="text-nous-subtle">
+                <span className="font-mono text-[9.5px] uppercase tracking-wider font-bold text-amber-700 dark:text-amber-300 mr-1.5">
+                  Static (Non-Recallable):
+                </span>
+                {EMBED_REVOCABILITY_NOTICE.staticDistribution.detail}
+              </p>
             </div>
 
             <div>

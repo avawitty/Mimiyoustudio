@@ -1704,24 +1704,8 @@ export async function generateApiKey(
     rateLimitPerMinute: options?.rateLimitPerMinute,
   });
 
-  if (isCloudUser(userId)) {
-    try {
-      const keyDocRef = doc(db, 'apiKeys', generated.record.id);
-      await setDoc(keyDocRef, {
-        userId: sanitizeId(userId),
-        keyHash: generated.keyHash,
-        keyPrefix: generated.keyPrefix,
-        isValid: true,
-        usageCount: 0,
-        rateLimitPerMinute: generated.record.rateLimitPerMinute,
-        expiresAt: serverTimestamp(),
-        createdAt: serverTimestamp(),
-      });
-    } catch (error) {
-      console.warn('[Firebase] generateApiKey cloud sync skipped; saved locally:', error);
-    }
-  }
-
+  // Legacy client-writable Firestore `apiKeys` collection is retired;
+  // server-issued API keys are persisted exclusively in server-only `mimi_keys_v2`.
   return {
     rawKey: generated.rawKey,
     keyPrefix: generated.keyPrefix,

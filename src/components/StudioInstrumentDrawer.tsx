@@ -151,6 +151,7 @@ export const StudioInstrumentDrawer: React.FC<StudioInstrumentDrawerProps> = ({
       case 'lens_taste':
       case 'lens_semiotic':
       case 'lens_biosemiotic':
+      case 'lens_obsidian_mirror':
       case 'lens_cultural':
       case 'lens_historical':
       case 'lens_aesthetic':
