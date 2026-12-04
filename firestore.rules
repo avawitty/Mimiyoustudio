@@ -334,7 +334,7 @@ service cloud.firestore {
         'id', 'userId', 'userHandle', 'userAvatar', 'title', 'tone',
         'oracularMirror', 'expandedReflection', 'archetypeIdentity',
         'colorTheory', 'centralMetaphor', 'voiceoverScript', 'ambientDirection',
-        'pagesSummary', 'likes', 'isPublic', 'isDeepThinking', 'createdAt', 'updatedAt'
+        'coverImageUrl', 'pagesSummary', 'likes', 'isPublic', 'isDeepThinking', 'createdAt', 'updatedAt'
       ])
       && data.id is string && data.id == zineId && isValidId(data.id)
       && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
@@ -349,6 +349,7 @@ service cloud.firestore {
       && data.centralMetaphor is string && data.centralMetaphor.size() >= 1 && data.centralMetaphor.size() <= 400
       && data.voiceoverScript is string && data.voiceoverScript.size() >= 1 && data.voiceoverScript.size() <= 2000
       && data.ambientDirection is string && data.ambientDirection.size() >= 1 && data.ambientDirection.size() <= 600
+      && (!('coverImageUrl' in data) || (data.coverImageUrl is string && data.coverImageUrl.size() <= 2000 && !data.coverImageUrl.matches('^(data|blob):.*')))
       && data.pagesSummary is string && data.pagesSummary.size() >= 2 && data.pagesSummary.size() <= 20000
       && data.likes is int && data.likes >= 0 && data.likes <= 1000000
       && data.isPublic is bool
@@ -1469,7 +1470,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['pagesSummary', 'title', 'isPublic', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['pagesSummary', 'title', 'isPublic', 'coverImageUrl', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'updatedAt'])
         );
       allow delete: if isVerified() && isValidId(zineId) && (existing().userId == request.auth.uid || isAdmin());

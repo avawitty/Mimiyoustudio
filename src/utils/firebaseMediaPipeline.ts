@@ -1,0 +1,472 @@
+import type { ZineContent, ZinePage } from '../types';
+
+export interface DecodedMediaPayload {
+  bytes: Uint8Array;
+  mimeType: string;
+  extension: string;
+}
+
+const MIME_TO_EXTENSION: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/svg+xml': 'svg',
+  'image/avif': 'avif',
+  'audio/webm': 'webm',
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'audio/wav': 'wav',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'application/json': 'json',
+};
+
+const EXTENSION_TO_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  svg: 'image/svg+xml',
+  avif: 'image/avif',
+  webm: 'audio/webm',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  m4a: 'audio/mp4',
+  mp4: 'video/mp4',
+  json: 'application/json',
+};
+
+/**
+ * Inspects binary magic bytes to identify common image, audio, video, and JSON payloads
+ * even when a Blob has an empty or generic `application/octet-stream` MIME type.
+ */
+export function detectMimeTypeFromBytes(bytes: Uint8Array): string | null {
+  if (!bytes || bytes.length < 4) return null;
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+
+  // GIF: GIF87a / GIF89a
+  if (
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38
+  ) {
+    return 'image/gif';
+  }
+
+  // WebP: RIFF....WEBP
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+
+  // SVG / JSON text heuristics
+  const prefix = new TextDecoder('utf-8', { fatal: false })
+    .decode(bytes.subarray(0, Math.min(bytes.length, 64)))
+    .trimStart();
+  if (prefix.startsWith('<svg') || prefix.startsWith('<?xml')) {
+    return 'image/svg+xml';
+  }
+  if (prefix.startsWith('{') || prefix.startsWith('[')) {
+    return 'application/json';
+  }
+
+  return null;
+}
+
+export function normalizeMimeType(rawMime?: string | null, filename?: string): string {
+  const cleaned = String(rawMime || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+
+  if (cleaned === 'image/jpg') return 'image/jpeg';
+  if (
+    cleaned &&
+    cleaned !== 'application/octet-stream' &&
+    cleaned !== 'binary/octet-stream' &&
+    (cleaned.startsWith('image/') ||
+      cleaned.startsWith('audio/') ||
+      cleaned.startsWith('video/') ||
+      cleaned === 'application/json')
+  ) {
+    return cleaned;
+  }
+
+  if (filename) {
+    const ext = filename.split('?')[0].split('.').pop()?.toLowerCase() || '';
+    if (ext && EXTENSION_TO_MIME[ext]) {
+      return EXTENSION_TO_MIME[ext];
+    }
+  }
+
+  return 'image/png';
+}
+
+export function extensionForMimeType(mimeType: string): string {
+  const normalized = normalizeMimeType(mimeType);
+  return MIME_TO_EXTENSION[normalized] || 'png';
+}
+
+export function ensureFilenameMatchesMime(filename: string, mimeType: string): string {
+  const safeBase = String(filename || `asset_${Date.now()}`)
+    .replace(/[^a-zA-Z0-9._\-]/g, '_')
+    .replace(/^\.+/, '');
+  const ext = extensionForMimeType(mimeType);
+  const dotIdx = safeBase.lastIndexOf('.');
+  const stem = dotIdx > 0 ? safeBase.slice(0, dotIdx) : safeBase || `asset_${Date.now()}`;
+  return `${stem}.${ext}`;
+}
+
+export function decodeBase64ToUint8Array(base64: string): Uint8Array {
+  const cleaned = base64.replace(/\s+/g, '');
+  if (typeof Buffer !== 'undefined') {
+    return new Uint8Array(Buffer.from(cleaned, 'base64'));
+  }
+  const binary = atob(cleaned);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/**
+ * Decodes any `data:` URI (base64 or URL-encoded, e.g. `data:image/png;base64,...`,
+ * `data:image/jpeg;base64,...`, `data:image/webp;base64,...`, `data:image/svg+xml;utf8,...`)
+ * into raw bytes + canonical Storage-safe MIME type + extension.
+ */
+export function parseDataUrlToMediaPayload(
+  dataUrl: string,
+  fallbackFilename?: string
+): DecodedMediaPayload {
+  const commaIdx = dataUrl.indexOf(',');
+  if (!dataUrl.startsWith('data:') || commaIdx < 0) {
+    throw new Error('Invalid data URL payload.');
+  }
+
+  const header = dataUrl.slice(5, commaIdx);
+  const body = dataUrl.slice(commaIdx + 1);
+  const headerParts = header.split(';').map((part) => part.trim()).filter(Boolean);
+  const isBase64 = headerParts.some((part) => part.toLowerCase() === 'base64');
+  const declaredMime =
+    headerParts[0] && headerParts[0].includes('/') ? headerParts[0] : '';
+
+  const bytes = isBase64
+    ? decodeBase64ToUint8Array(body)
+    : new TextEncoder().encode(decodeURIComponent(body));
+
+  const detectedMime = detectMimeTypeFromBytes(bytes);
+  const mimeType = normalizeMimeType(
+    declaredMime || detectedMime || undefined,
+    fallbackFilename
+  );
+
+  return {
+    bytes,
+    mimeType,
+    extension: extensionForMimeType(mimeType),
+  };
+}
+
+export function isDurableMediaUrl(url?: string | null): url is string {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 2000) return false;
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return false;
+  return (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/')
+  );
+}
+
+export function isTransientOrInlineMediaUrl(url?: string | null): url is string {
+  if (typeof url !== 'string') return false;
+  return url.startsWith('data:') || url.startsWith('blob:');
+}
+
+export type ZineMediaFolder = 'specimens' | 'covers' | 'portraits' | 'echoes' | 'exports';
+
+export interface ZineMediaPersistenceDeps {
+  uploadAsset: (
+    url: string,
+    folder: ZineMediaFolder,
+    filename: string
+  ) => Promise<string>;
+  materializeBlobUrl?: (blobUrl: string) => Promise<string>;
+}
+
+/**
+ * Walks every cover, page plate, image candidate, custom layout image element,
+ * voice note, and source artifact in a Zine, uploading any `data:` or `blob:` media
+ * to durable cloud storage (with deduplication and safe fallback so ephemeral `blob:`
+ * URLs are never saved across sessions).
+ */
+export async function persistZineMediaGraph(params: {
+  zineId: string;
+  zine: ZineContent;
+  coverUrl?: string;
+  deps: ZineMediaPersistenceDeps;
+}): Promise<{
+  zine: ZineContent;
+  coverUrl: string | undefined;
+  uploadedCount: number;
+  failedCount: number;
+}> {
+  const { zineId, deps } = params;
+  const inflight = new Map<string, Promise<string>>();
+  let uploadedCount = 0;
+  let failedCount = 0;
+
+  const resolveMediaRef = async (
+    rawUrl: string | undefined,
+    folder: ZineMediaFolder,
+    stem: string
+  ): Promise<string | undefined> => {
+    if (!rawUrl || !isTransientOrInlineMediaUrl(rawUrl)) return rawUrl;
+
+    const cacheKey = rawUrl;
+    const existing = inflight.get(cacheKey);
+    if (existing) return existing;
+
+    const promise = (async () => {
+      try {
+        const uploadedUrl: string = await deps.uploadAsset(rawUrl, folder, stem);
+        if (isDurableMediaUrl(uploadedUrl)) {
+          uploadedCount += 1;
+          return uploadedUrl;
+        }
+        // If uploadAsset returned a non-blob data URL (e.g. guest mode), keep it
+        const fallbackCandidate = String(uploadedUrl || '');
+        if (fallbackCandidate && !fallbackCandidate.startsWith('blob:')) {
+          return fallbackCandidate;
+        }
+      } catch {
+        failedCount += 1;
+      }
+
+      // Never allow an ephemeral blob: URL to survive into persisted state
+      if (rawUrl.startsWith('blob:') && deps.materializeBlobUrl) {
+        try {
+          const materialized = await deps.materializeBlobUrl(rawUrl);
+          if (materialized && !materialized.startsWith('blob:')) {
+            return materialized;
+          }
+        } catch {
+          // Retain rawUrl only if browser blob fetch itself fails
+        }
+      }
+      return rawUrl;
+    })();
+
+    inflight.set(cacheKey, promise);
+    return promise;
+  };
+
+  const rawCoverCandidate =
+    params.coverUrl ||
+    params.zine.coverMediaUrl ||
+    params.zine.coverComposite?.coverMediaUrl;
+
+  const resolvedCover = await resolveMediaRef(
+    rawCoverCandidate,
+    'covers',
+    `${zineId}_cover`
+  );
+
+  const resolvedPages: ZinePage[] = await Promise.all(
+    (params.zine.pages || []).map(async (page, pageIdx) => {
+      const pageTag = `${zineId}_p${page.pageNumber || pageIdx + 1}`;
+
+      const originalMediaUrl = await resolveMediaRef(
+        page.originalMediaUrl,
+        'specimens',
+        `${pageTag}_plate`
+      );
+
+      const voiceNoteUrl = await resolveMediaRef(
+        page.voiceNoteUrl,
+        'echoes',
+        `${pageTag}_voice`
+      );
+
+      const imageCandidates = page.imageCandidates
+        ? await Promise.all(
+            page.imageCandidates.map(async (cand, candIdx) => {
+              const persistedImageUrl =
+                (await resolveMediaRef(
+                  cand.imageUrl,
+                  'specimens',
+                  `${pageTag}_cand_${candIdx + 1}`
+                )) || cand.imageUrl;
+              const persistedSourceUrl = cand.sourceAssetUrl
+                ? (await resolveMediaRef(
+                    cand.sourceAssetUrl,
+                    'specimens',
+                    `${pageTag}_cand_src_${candIdx + 1}`
+                  )) || cand.sourceAssetUrl
+                : cand.sourceAssetUrl;
+              return {
+                ...cand,
+                imageUrl: persistedImageUrl,
+                ...(persistedSourceUrl !== undefined
+                  ? { sourceAssetUrl: persistedSourceUrl }
+                  : {}),
+              };
+            })
+          )
+        : page.imageCandidates;
+
+      const voiceComments = page.voiceComments
+        ? await Promise.all(
+            page.voiceComments.map(async (vc, vcIdx) => ({
+              ...vc,
+              audioUrl:
+                (await resolveMediaRef(
+                  vc.audioUrl,
+                  'echoes',
+                  `${pageTag}_vcomment_${vcIdx + 1}`
+                )) || vc.audioUrl,
+            }))
+          )
+        : page.voiceComments;
+
+      const customLayout = page.customLayout
+        ? {
+            ...page.customLayout,
+            elements: await Promise.all(
+              (page.customLayout.elements || []).map(async (el, elIdx) => {
+                const nextVoiceNoteUrl = el.voiceNoteUrl
+                  ? (await resolveMediaRef(
+                      el.voiceNoteUrl,
+                      'echoes',
+                      `${pageTag}_el_voice_${elIdx + 1}`
+                    )) || el.voiceNoteUrl
+                  : el.voiceNoteUrl;
+                if (
+                  el.type === 'image' ||
+                  isTransientOrInlineMediaUrl(el.content)
+                ) {
+                  const nextContent = await resolveMediaRef(
+                    el.content,
+                    'specimens',
+                    `${pageTag}_el_${elIdx + 1}`
+                  );
+                  return {
+                    ...el,
+                    content: nextContent || el.content,
+                    ...(nextVoiceNoteUrl !== undefined
+                      ? { voiceNoteUrl: nextVoiceNoteUrl }
+                      : {}),
+                  };
+                }
+                return nextVoiceNoteUrl !== undefined
+                  ? { ...el, voiceNoteUrl: nextVoiceNoteUrl }
+                  : el;
+              })
+            ),
+          }
+        : page.customLayout;
+
+      return {
+        ...page,
+        ...(originalMediaUrl !== undefined ? { originalMediaUrl } : {}),
+        ...(voiceNoteUrl !== undefined ? { voiceNoteUrl } : {}),
+        ...(imageCandidates !== undefined ? { imageCandidates } : {}),
+        ...(voiceComments !== undefined ? { voiceComments } : {}),
+        ...(customLayout !== undefined ? { customLayout } : {}),
+      };
+    })
+  );
+
+  const resolvedSourceArtifacts = params.zine.sourceArtifacts
+    ? await Promise.all(
+        params.zine.sourceArtifacts.map(async (art, idx) => ({
+          ...art,
+          url:
+            (await resolveMediaRef(
+              art.url,
+              art.type === 'audio' ? 'echoes' : 'specimens',
+              `${zineId}_artifact_${idx + 1}`
+            )) || art.url,
+        }))
+      )
+    : params.zine.sourceArtifacts;
+
+  const resolvedSoundtrackUrl = await resolveMediaRef(
+    params.zine.soundtrackUrl,
+    'echoes',
+    `${zineId}_soundtrack`
+  );
+
+  const resolvedCoverComposite = params.zine.coverComposite
+    ? {
+        ...params.zine.coverComposite,
+        coverMediaUrl:
+          (await resolveMediaRef(
+            params.zine.coverComposite.coverMediaUrl,
+            'covers',
+            `${zineId}_cover`
+          )) ||
+          resolvedCover ||
+          params.zine.coverComposite.coverMediaUrl,
+      }
+    : params.zine.coverComposite;
+
+  const finalCover =
+    resolvedCover ||
+    resolvedCoverComposite?.coverMediaUrl ||
+    resolvedPages[0]?.originalMediaUrl ||
+    undefined;
+
+  const nextZine: ZineContent = {
+    ...params.zine,
+    pages: resolvedPages,
+    ...(finalCover ? { coverMediaUrl: finalCover } : {}),
+    ...(resolvedCoverComposite ? { coverComposite: resolvedCoverComposite } : {}),
+    ...(resolvedSourceArtifacts ? { sourceArtifacts: resolvedSourceArtifacts } : {}),
+    ...(resolvedSoundtrackUrl !== undefined ? { soundtrackUrl: resolvedSoundtrackUrl } : {}),
+  };
+
+  return {
+    zine: nextZine,
+    coverUrl: finalCover,
+    uploadedCount,
+    failedCount,
+  };
+}

@@ -40,13 +40,20 @@ import {
   getStorage,
   ref as storageRef,
   uploadBytes,
-  uploadString,
   getDownloadURL,
 } from 'firebase/storage';
 import defaultFirebaseConfig from '../../firebase-applet-config.json';
 import { resolveFirebaseConfig } from './firebaseConfig';
 import { assertRevision, serializeProfile, deserializeProfile } from './userStatePersistence';
 import { prepareZineSave, type ZineSaveOptions } from '../utils/zinePersistence';
+import {
+  detectMimeTypeFromBytes,
+  ensureFilenameMatchesMime,
+  isDurableMediaUrl,
+  normalizeMimeType,
+  parseDataUrlToMediaPayload,
+  persistZineMediaGraph,
+} from '../utils/firebaseMediaPipeline';
 import {
   attachIntelligenceProvenanceToPages,
   projectCulturalAtlasFromIntelligence,
@@ -551,37 +558,82 @@ export const saveUserProfile = async (profile: UserProfile): Promise<number | nu
   );
 };
 
-export function serializeV1CloudPagesSummary(rawZine: ZineContent): string {
+export function serializeV1CloudPagesSummary(
+  rawZine: ZineContent,
+  resolvedCoverImageUrl?: string | null
+): string {
   const zine = sanitizeZineProvenanceAndCitations(rawZine);
   const intel = zine.researchIntelligence;
+  const durableCoverUrl = isDurableMediaUrl(resolvedCoverImageUrl)
+    ? truncateText(resolvedCoverImageUrl, 2000)
+    : isDurableMediaUrl(zine.coverMediaUrl)
+    ? truncateText(zine.coverMediaUrl, 2000)
+    : isDurableMediaUrl(zine.coverComposite?.coverMediaUrl)
+    ? truncateText(zine.coverComposite!.coverMediaUrl, 2000)
+    : undefined;
 
   const buildEnvelope = (bodyLimit: number, descLimit: number) => {
-    const compactPages = (zine.pages || []).map((p) => ({
-      pageNumber: p.pageNumber,
-      layoutType: p.layoutType,
-      headline: truncateText(p.headline || '', 180),
-      subhead: truncateText(p.subhead || '', 180),
-      bodyCopy: truncateText(p.bodyCopy || '', bodyLimit),
-      imagePrompt: truncateText(p.imagePrompt || '', Math.min(280, bodyLimit)),
-      informationStackIds: p.informationStackIds,
-      epistemicSummary: p.epistemicSummary
-        ? truncateText(p.epistemicSummary, Math.min(220, descLimit + 60))
-        : undefined,
-      // Reconstructed deterministically from researchIntelligence stacks + sources in hydrateCloudZine
-      groundingCitations: intel
-        ? undefined
-        : p.groundingCitations?.map((gc) => ({
-            ...gc,
-            sourceTitle: truncateText(gc.sourceTitle || '', 120),
-            citationText: truncateText(gc.citationText || '', Math.min(140, descLimit)),
-          })),
-      groundingSources: intel ? undefined : p.groundingSources,
-      customLayout: p.customLayout
-        ? {
-            elements: p.customLayout.elements.filter((el) => !el.content.startsWith('data:')),
-          }
-        : undefined,
-    }));
+    const compactPages = (zine.pages || []).map((p) => {
+      const durableOriginalMediaUrl = isDurableMediaUrl(p.originalMediaUrl)
+        ? truncateText(p.originalMediaUrl, 2000)
+        : undefined;
+      const durableVideoUrl = isDurableMediaUrl(p.generatedVideoUrl)
+        ? truncateText(p.generatedVideoUrl, 2000)
+        : undefined;
+      const durableVoiceUrl = isDurableMediaUrl(p.voiceNoteUrl)
+        ? truncateText(p.voiceNoteUrl, 2000)
+        : undefined;
+      const durableCandidates = p.imageCandidates
+        ?.filter((c) => isDurableMediaUrl(c?.imageUrl))
+        .slice(0, 4)
+        .map((c) => ({
+          ...c,
+          imageUrl: truncateText(c.imageUrl, 2000),
+          ...(isDurableMediaUrl(c.sourceAssetUrl)
+            ? { sourceAssetUrl: truncateText(c.sourceAssetUrl, 2000) }
+            : { sourceAssetUrl: undefined }),
+          prompt: truncateText(c.prompt || '', Math.min(180, descLimit)),
+        }));
+
+      return {
+        pageNumber: p.pageNumber,
+        layoutType: p.layoutType,
+        headline: truncateText(p.headline || '', 180),
+        subhead: truncateText(p.subhead || '', 180),
+        bodyCopy: truncateText(p.bodyCopy || '', bodyLimit),
+        imagePrompt: truncateText(p.imagePrompt || '', Math.min(280, bodyLimit)),
+        ...(durableOriginalMediaUrl ? { originalMediaUrl: durableOriginalMediaUrl } : {}),
+        ...(p.mediaType ? { mediaType: p.mediaType } : {}),
+        ...(durableVideoUrl ? { generatedVideoUrl: durableVideoUrl } : {}),
+        ...(durableVoiceUrl ? { voiceNoteUrl: durableVoiceUrl } : {}),
+        ...(durableCandidates && durableCandidates.length > 0
+          ? { imageCandidates: durableCandidates }
+          : {}),
+        informationStackIds: p.informationStackIds,
+        epistemicSummary: p.epistemicSummary
+          ? truncateText(p.epistemicSummary, Math.min(220, descLimit + 60))
+          : undefined,
+        // Reconstructed deterministically from researchIntelligence stacks + sources in hydrateCloudZine
+        groundingCitations: intel
+          ? undefined
+          : p.groundingCitations?.map((gc) => ({
+              ...gc,
+              sourceTitle: truncateText(gc.sourceTitle || '', 120),
+              citationText: truncateText(gc.citationText || '', Math.min(140, descLimit)),
+            })),
+        groundingSources: intel ? undefined : p.groundingSources,
+        customLayout: p.customLayout
+          ? {
+              elements: p.customLayout.elements.filter(
+                (el) =>
+                  typeof el.content === 'string' &&
+                  !el.content.startsWith('data:') &&
+                  !el.content.startsWith('blob:')
+              ),
+            }
+          : undefined,
+      };
+    });
 
     const compactBlueprint = zine.editorialBlueprint || intel?.blueprint;
     const boundedBlueprint = compactBlueprint
@@ -775,6 +827,7 @@ export function serializeV1CloudPagesSummary(rawZine: ZineContent): string {
 
     return JSON.stringify({
       __mimiV1Envelope: 2,
+      ...(durableCoverUrl ? { coverImageUrl: durableCoverUrl } : {}),
       pages: compactPages,
       editorialBlueprint: compactIntel ? undefined : boundedBlueprint,
       researchIntelligence: compactIntel,
@@ -810,8 +863,36 @@ export const saveZineToProfile = async (
   const existing = options?.existing || (options?.existingId
     ? getLocalZines(uid).find(issue => issue.id === options.existingId)
     : undefined);
-  const meta = prepareZineSave(uid, handle, avatar, zine, tone, coverUrl, deep, { ...options, existing });
-  const targetId = meta.id;
+  const initialMeta = prepareZineSave(uid, handle, avatar, zine, tone, coverUrl, deep, { ...options, existing });
+  const targetId = initialMeta.id;
+
+  // Materialize ephemeral blob: URLs and upload data: images/audio (PNG/JPEG/WebP/GIF/SVG/WebM)
+  // to Firebase Storage before persisting to durable workspace records and Firestore /zines/{id}.
+  const persistedMedia = await persistZineMediaGraph({
+    zineId: targetId,
+    zine,
+    coverUrl: coverUrl || initialMeta.coverImageUrl || undefined,
+    deps: {
+      uploadAsset: (assetUrl, folder, stem) =>
+        uploadMediaToStorage(uid, folder, assetUrl, stem),
+      materializeBlobUrl: async (blobUrl) => {
+        const res = await fetch(blobUrl);
+        if (!res.ok) throw new Error('Could not read local blob media.');
+        return blobToDataURL(await res.blob());
+      },
+    },
+  });
+
+  const meta = prepareZineSave(
+    uid,
+    handle,
+    avatar,
+    persistedMedia.zine,
+    tone,
+    persistedMedia.coverUrl,
+    deep,
+    { ...options, existing, existingId: targetId }
+  );
 
   await saveCompleteIssue(meta);
 
@@ -837,11 +918,20 @@ export const saveZineToProfile = async (
 
   const path = `zines/${targetId}`;
   try {
-    const pagesSummary = serializeV1CloudPagesSummary(zine);
+    const durableCoverUrl = isDurableMediaUrl(meta.coverImageUrl)
+      ? truncateText(meta.coverImageUrl, 2000)
+      : '';
+    const pagesSummary = serializeV1CloudPagesSummary(meta.content, durableCoverUrl || null);
 
     const docRef = doc(db, 'zines', targetId);
-    if (options?.existingId || existing) {
-      await updateDoc(docRef, { title: meta.title, pagesSummary, updatedAt: serverTimestamp() });
+    const existingCloudSnap = await getDoc(docRef).catch(() => null);
+    if (existingCloudSnap?.exists()) {
+      await updateDoc(docRef, {
+        title: truncateText(meta.title || meta.content.title || 'Untitled Issue', MAX_TITLE_LENGTH) || 'Untitled Issue',
+        coverImageUrl: durableCoverUrl,
+        pagesSummary,
+        updatedAt: serverTimestamp(),
+      });
       return targetId;
     }
     await setDoc(docRef, {
@@ -850,25 +940,29 @@ export const saveZineToProfile = async (
       userHandle:
         truncateText(handle || generateNeutralSubjectHandle(uid), MAX_HANDLE_LENGTH) ||
         'subject_11e2',
-      userAvatar: truncateText(avatar && !avatar.startsWith('data:') ? avatar : '', 2000),
-      title: truncateText(zine.title || 'Untitled Issue', MAX_TITLE_LENGTH) || 'Untitled Issue',
+      userAvatar: truncateText(
+        avatar && !avatar.startsWith('data:') && !avatar.startsWith('blob:') ? avatar : '',
+        2000
+      ),
+      title: truncateText(meta.content.title || 'Untitled Issue', MAX_TITLE_LENGTH) || 'Untitled Issue',
       tone,
-      oracularMirror: truncateText(zine.oracular_mirror || 'Silence is structural.', 600),
-      expandedReflection: truncateText(zine.expanded_reflection || 'Archival reflection.', 2500),
-      archetypeIdentity: truncateText(zine.archetype_identity || 'The Subject', 120),
+      oracularMirror: truncateText(meta.content.oracular_mirror || 'Silence is structural.', 600),
+      expandedReflection: truncateText(meta.content.expanded_reflection || 'Archival reflection.', 2500),
+      archetypeIdentity: truncateText(meta.content.archetype_identity || 'The Subject', 120),
       colorTheory: truncateText(
-        zine.analysis?.colorTheory || 'Neutral monochrome balance.',
+        meta.content.analysis?.colorTheory || 'Neutral monochrome balance.',
         600
       ),
       centralMetaphor: truncateText(
-        zine.analysis?.centralMetaphor || 'A quiet corridor.',
+        meta.content.analysis?.centralMetaphor || 'A quiet corridor.',
         400
       ),
       voiceoverScript: truncateText(
-        zine.voiceoverScript || zine.oracular_mirror || 'Transmission.',
+        meta.content.voiceoverScript || meta.content.oracular_mirror || 'Transmission.',
         2000
       ),
-      ambientDirection: truncateText(zine.ambientDirection || 'Room tone.', 600),
+      ambientDirection: truncateText(meta.content.ambientDirection || 'Room tone.', 600),
+      coverImageUrl: durableCoverUrl,
       pagesSummary,
       likes: 0,
       isPublic: false,
@@ -878,13 +972,14 @@ export const saveZineToProfile = async (
     });
     return targetId;
   } catch (error) {
-    console.warn('[Firebase] saveZineToProfile cloud sync skipped; saved locally:', error);
+    console.warn(`[Firebase] saveZineToProfile cloud sync skipped for ${path}; saved durably via workspaceRecords:`, error);
     return targetId;
   }
 };
 
 export function hydrateCloudZine(data: any): ZineMetadata {
   let pages: any[] = [];
+  let envelopeCoverUrl: string | null = null;
   let editorialBlueprint: ZineContent['editorialBlueprint'] = undefined;
   let researchIntelligence: ZineContent['researchIntelligence'] = undefined;
   try {
@@ -893,12 +988,21 @@ export function hydrateCloudZine(data: any): ZineMetadata {
       pages = parsed;
     } else if (parsed && typeof parsed === 'object' && parsed.__mimiV1Envelope === 2) {
       pages = Array.isArray(parsed.pages) ? parsed.pages : [];
+      if (isDurableMediaUrl(parsed.coverImageUrl)) {
+        envelopeCoverUrl = parsed.coverImageUrl;
+      }
       editorialBlueprint = parsed.editorialBlueprint;
       researchIntelligence = parsed.researchIntelligence;
     }
   } catch {
     pages = [];
   }
+
+  const firstPageMedia =
+    pages.find((p) => isDurableMediaUrl(p?.originalMediaUrl))?.originalMediaUrl || null;
+  const resolvedCoverImageUrl = isDurableMediaUrl(data.coverImageUrl)
+    ? data.coverImageUrl
+    : envelopeCoverUrl || firstPageMedia || null;
 
   const resolvedTone: ToneTag = data.tone || 'Academic';
   const rawContent: ZineContent = {
@@ -913,6 +1017,7 @@ export function hydrateCloudZine(data: any): ZineMetadata {
     },
     oracular_mirror: data.oracularMirror,
     expanded_reflection: data.expandedReflection,
+    ...(resolvedCoverImageUrl ? { coverMediaUrl: resolvedCoverImageUrl } : {}),
     analysis: {
       visualPalette: ['#FBF9F5', '#EBE6DF', '#78716C', '#109E6C', '#141413'],
       colorTheory: data.colorTheory,
@@ -940,7 +1045,7 @@ export function hydrateCloudZine(data: any): ZineMetadata {
     userAvatar: data.userAvatar || undefined,
     title: data.title,
     tone: resolvedTone,
-    coverImageUrl: null,
+    coverImageUrl: resolvedCoverImageUrl,
     timestamp: data.createdAt?.toMillis?.() || Date.now(),
     likes: data.likes || 0,
     isDeepThinking: Boolean(data.isDeepThinking),
@@ -973,12 +1078,36 @@ export const fetchUserZines = async (uid: string): Promise<ZineMetadata[]> => {
     cloud.forEach((z) => cloudMap.set(z.id, z));
 
     const merged = new Map<string, ZineMetadata>();
-    // Preserve full local zine content/media first; merge cloud engagement/visibility metadata
+    // Preserve full local zine content/media first; merge cloud engagement, visibility, and durable media URLs
     local.forEach((localZine) => {
       const cloudMatch = cloudMap.get(localZine.id);
       if (cloudMatch) {
+        const localCoverValid =
+          Boolean(localZine.coverImageUrl) && !String(localZine.coverImageUrl).startsWith('blob:');
+        const mergedCover = localCoverValid
+          ? localZine.coverImageUrl
+          : cloudMatch.coverImageUrl || localZine.coverImageUrl || null;
+        const mergedPages = (localZine.content?.pages || []).map((lp, idx) => {
+          const cp =
+            cloudMatch.content?.pages?.find((p) => p.pageNumber === lp.pageNumber) ||
+            cloudMatch.content?.pages?.[idx];
+          const localMediaValid =
+            Boolean(lp.originalMediaUrl) && !String(lp.originalMediaUrl).startsWith('blob:');
+          return {
+            ...lp,
+            originalMediaUrl: localMediaValid
+              ? lp.originalMediaUrl
+              : cp?.originalMediaUrl || lp.originalMediaUrl,
+          };
+        });
         merged.set(localZine.id, {
           ...localZine,
+          coverImageUrl: mergedCover,
+          content: {
+            ...localZine.content,
+            ...(mergedCover ? { coverMediaUrl: mergedCover } : {}),
+            pages: mergedPages,
+          },
           likes: Math.max(localZine.likes || 0, cloudMatch.likes || 0),
           isPublic: Boolean(localZine.isPublic || cloudMatch.isPublic),
         });
@@ -1469,30 +1598,77 @@ export const uploadMediaToStorage = async (
   dataOrBlob: Blob | File | string,
   filename?: string
 ): Promise<string> => {
-  if (!auth.currentUser || !uid || uid.startsWith('ghost_')) {
-    // Return direct string / fallback if guest or offline
-    if (typeof dataOrBlob === 'string') return dataOrBlob;
-    return blobToDataURL(dataOrBlob);
+  // Resolve ephemeral blob: URLs to real Blobs immediately so they never leak into persistence
+  let resolvedInput: Blob | File | string = dataOrBlob;
+  if (typeof resolvedInput === 'string' && resolvedInput.startsWith('blob:')) {
+    const response = await fetch(resolvedInput);
+    if (!response.ok) {
+      throw new Error('Could not read selected media blob before upload.');
+    }
+    resolvedInput = await response.blob();
+  }
+
+  // Already a durable external or bundled asset URL
+  if (typeof resolvedInput === 'string' && !resolvedInput.startsWith('data:')) {
+    return resolvedInput;
+  }
+
+  // Guest / unauthenticated fallback: always persist as a durable data URL (never a dead blob: URL)
+  if (!isCloudUser(uid)) {
+    if (typeof resolvedInput === 'string') return resolvedInput;
+    return blobToDataURL(resolvedInput);
+  }
+
+  let uploadBlob: Blob;
+  let contentType: string;
+
+  if (typeof resolvedInput === 'string') {
+    const parsed = parseDataUrlToMediaPayload(resolvedInput, filename);
+    contentType = parsed.mimeType;
+    const exactBytes = new Uint8Array(parsed.bytes.byteLength);
+    exactBytes.set(parsed.bytes);
+    uploadBlob = new Blob([exactBytes.buffer], { type: contentType });
+  } else {
+    const rawType = resolvedInput.type || '';
+    let detectedMime: string | null = null;
+    if (
+      !rawType ||
+      rawType === 'application/octet-stream' ||
+      rawType === 'binary/octet-stream'
+    ) {
+      try {
+        const headerBytes = new Uint8Array(await resolvedInput.slice(0, 64).arrayBuffer());
+        detectedMime = detectMimeTypeFromBytes(headerBytes);
+      } catch {
+        detectedMime = null;
+      }
+    }
+    const blobName =
+      filename ||
+      (typeof File !== 'undefined' && resolvedInput instanceof File ? resolvedInput.name : undefined);
+    contentType = normalizeMimeType(rawType || detectedMime || undefined, blobName);
+    uploadBlob =
+      resolvedInput.type === contentType
+        ? resolvedInput
+        : new Blob([resolvedInput], { type: contentType });
   }
 
   const cleanUid = sanitizeId(uid);
-  const name = filename || `${folder}_${Date.now()}`;
-  const path = `users/${cleanUid}/${folder}/${name}`;
+  const resolvedName = ensureFilenameMatchesMime(
+    filename || `${folder}_${Date.now()}`,
+    contentType
+  );
+  const path = `users/${cleanUid}/${folder}/${resolvedName}`;
   const fileRef = storageRef(storage, path);
 
   try {
-    if (typeof dataOrBlob === 'string') {
-      if (dataOrBlob.startsWith('data:')) {
-        await uploadString(fileRef, dataOrBlob, 'data_url');
-      } else {
-        return dataOrBlob;
-      }
-    } else {
-      await uploadBytes(fileRef, dataOrBlob);
-    }
+    await uploadBytes(fileRef, uploadBlob, {
+      contentType,
+      cacheControl: 'public, max-age=31536000',
+    });
     return await getDownloadURL(fileRef);
   } catch (error) {
-    console.warn('[Firebase Storage] Upload failed; existing asset retained:', error);
+    console.warn(`[Firebase Storage] Upload failed for ${path} (${contentType}); existing asset retained:`, error);
     throw error;
   }
 };

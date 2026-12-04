@@ -16,6 +16,7 @@ service firebase.storage {
     function isPermittedContentType() {
       return request.resource.contentType.matches('image/.*')
         || request.resource.contentType.matches('audio/.*')
+        || request.resource.contentType.matches('video/.*')
         || request.resource.contentType == 'application/json';
     }
 

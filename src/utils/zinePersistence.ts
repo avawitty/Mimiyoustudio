@@ -28,7 +28,13 @@ export function prepareZineSave(
     userAvatar: avatar || undefined,
     title: truncateText(content.title || 'Untitled Issue', MAX_TITLE_LENGTH),
     tone,
-    coverImageUrl: coverUrl || content.pages?.[0]?.originalMediaUrl || null,
+    coverImageUrl:
+      coverUrl ||
+      content.coverMediaUrl ||
+      content.coverComposite?.coverMediaUrl ||
+      content.pages?.[0]?.originalMediaUrl ||
+      previous?.coverImageUrl ||
+      null,
     timestamp: previous?.timestamp ?? Date.now(),
     likes: previous?.likes ?? 0,
     content,
