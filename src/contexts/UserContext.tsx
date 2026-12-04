@@ -1,4 +1,9 @@
-import { migrateWorkspaceIdentity } from '../services/workspaceRecords';
+import {
+  fetchCompleteIdiolect,
+  fetchCompleteTreatmentRecipes,
+  migrateWorkspaceIdentity,
+} from '../services/workspaceRecords';
+import { fetchCompleteSemioticSlips } from '../services/semioticSlips';
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { UserProfile, EditorialFrequencyProfile } from '../types';
@@ -252,6 +257,12 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           providerIds: fbUser.providerData.map((p) => p.providerId),
         });
         saveProfileLocally(normalized);
+        // Hydrate account-scoped durable collections in background so Darkroom treatments, Saved Slips, and Idiolect are immediately available across devices
+        void Promise.allSettled([
+          fetchCompleteTreatmentRecipes(fbUser.uid),
+          fetchCompleteSemioticSlips(fbUser.uid),
+          fetchCompleteIdiolect(fbUser.uid),
+        ]);
         setSyncStatus(next.syncStatus === 'local' || next.syncStatus === 'failed' ? 'local' : 'synced');
         if (!cloud || next.syncStatus === 'local' || next.syncStatus === 'failed' || !cloud.cloudRevision) {
           const revision = await saveUserProfile(normalized);

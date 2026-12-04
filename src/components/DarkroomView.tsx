@@ -22,9 +22,14 @@ import {
   saveLocalTreatmentRecipes,
   saveLocalAnchor,
   getAccountDefaultTreatmentId,
-  setAccountDefaultTreatmentId,
 } from '../services/localArchive';
-import { saveCompletePocketItem } from '../services/workspaceRecords';
+import {
+  fetchCompleteTreatmentRecipes,
+  saveAccountDefaultTreatment,
+  saveCompletePocketItem,
+  saveCompleteTreatmentRecipe,
+  saveCompleteTreatmentRecipes,
+} from '../services/workspaceRecords';
 import { TreatmentExtractorPanel } from './TreatmentExtractorPanel';
 import { TreatmentCabinetPanel } from './TreatmentCabinetPanel';
 import { TreatmentBatchPanel } from './TreatmentBatchPanel';
@@ -157,14 +162,48 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   const [compareOriginal, setCompareOriginal] = useState(true);
 
   useEffect(() => {
-    const loaded = getLocalTreatmentRecipes(uid);
-    setRecipes(loaded);
-    setAccountDefaultId(getAccountDefaultTreatmentId(uid));
-    if (loaded.length > 0) {
-      const mh = loaded.find((r) => r.id === 'recipe_monolith_haze') || loaded[0];
-      setActiveRecipe(mh);
-      setSelectedBatchRecipeId(mh.id);
-    }
+    let cancelled = false;
+    const applyLoaded = (loaded: TreatmentRecipe[]) => {
+      setRecipes(loaded);
+      const defaultId = getAccountDefaultTreatmentId(uid);
+      setAccountDefaultId(defaultId);
+      setActiveRecipe((prev) => {
+        if (prev && loaded.some((r) => r.id === prev.id)) {
+          return loaded.find((r) => r.id === prev.id) || prev;
+        }
+        if (loaded.length > 0) {
+          return (
+            (defaultId && loaded.find((r) => r.id === defaultId)) ||
+            loaded.find((r) => r.id === 'recipe_monolith_haze') ||
+            loaded[0]
+          );
+        }
+        return null;
+      });
+      setSelectedBatchRecipeId((prev) => {
+        if (prev && loaded.some((r) => r.id === prev)) return prev;
+        return loaded[0]?.id || null;
+      });
+    };
+
+    applyLoaded(getLocalTreatmentRecipes(uid));
+    void fetchCompleteTreatmentRecipes(uid)
+      .then((hydrated) => {
+        if (!cancelled) applyLoaded(hydrated);
+      })
+      .catch(() => {});
+
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ uid?: string; recipes?: TreatmentRecipe[] }>).detail;
+      if (!detail?.uid || detail.uid === uid) {
+        applyLoaded(detail?.recipes || getLocalTreatmentRecipes(uid));
+      }
+    };
+    window.addEventListener('mimi:treatments-changed', onChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('mimi:treatments-changed', onChanged);
+    };
   }, [uid]);
 
   const validPocketHandoff = isPocketHandoffValidForOwner(incomingPocketHandoff, uid)
@@ -287,22 +326,37 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   };
 
   const handleSaveExtractedRecipe = (recipe: TreatmentRecipe) => {
-    const updated = saveLocalTreatmentRecipe(uid, recipe);
-    setRecipes(updated);
+    const optimistic = saveLocalTreatmentRecipe(uid, recipe);
+    setRecipes(optimistic);
     setActiveRecipe(recipe);
     setSelectedBatchRecipeId(recipe.id);
     setEditingRevisionRecipe(null);
+    setStudioHandoffNotice(
+      `Saved "${recipe.name}" (v${recipe.version || 1}) to your account & Treatment Cabinet.`
+    );
+    setTimeout(() => setStudioHandoffNotice(null), 5000);
+    void saveCompleteTreatmentRecipe(uid, recipe)
+      .then((persisted) => {
+        setRecipes(persisted);
+        const saved = persisted.find((r) => r.id === recipe.id);
+        if (saved) setActiveRecipe(saved);
+      })
+      .catch(() => {});
   };
 
   const handleUpdateAllRecipes = (nextRecipes: TreatmentRecipe[]) => {
     saveLocalTreatmentRecipes(nextRecipes, uid);
     setRecipes(nextRecipes);
+    void saveCompleteTreatmentRecipes(uid, nextRecipes)
+      .then((persisted) => setRecipes(persisted))
+      .catch(() => {});
   };
 
   const handleToggleDefaultTreatment = (recipeId: string | null) => {
-    setAccountDefaultTreatmentId(uid, recipeId);
     setAccountDefaultId(recipeId);
-    setRecipes(getLocalTreatmentRecipes(uid));
+    void saveAccountDefaultTreatment(uid, recipeId)
+      .then((persisted) => setRecipes(persisted))
+      .catch(() => setRecipes(getLocalTreatmentRecipes(uid)));
   };
 
   const handleSendTreatmentToStudio = (recipe: TreatmentRecipe) => {

@@ -7,8 +7,11 @@ import {
 import {
   getAccountDefaultTreatmentId,
   getLocalTreatmentRecipes,
-  setAccountDefaultTreatmentId,
 } from '../services/localArchive';
+import {
+  fetchCompleteTreatmentRecipes,
+  saveAccountDefaultTreatment,
+} from '../services/workspaceRecords';
 import {
   CANONICAL_TREATMENT_SETS,
   TreatmentSetManifest,
@@ -50,25 +53,42 @@ export const VisualTreatmentsDrawer: React.FC<VisualTreatmentsDrawerProps> = ({
   const [accountDefaultId, setAccountDefaultId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      const saved = getLocalTreatmentRecipes(uid).filter(
-        (r) => r.status !== 'archived'
-      );
+    if (!isOpen) return;
+    let cancelled = false;
+    const applyList = (list: TreatmentRecipe[]) => {
+      const saved = list.filter((r) => r.status !== 'archived');
       const custom = saved.filter(
         (r) => !CANONICAL_TREATMENT_SETS.some((c) => c.id === r.id)
       );
       setRecipes([...custom, ...CANONICAL_TREATMENT_SETS]);
-      setIntensity(activeIntensity);
       setAccountDefaultId(getAccountDefaultTreatmentId(uid));
-    }
+    };
+    applyList(getLocalTreatmentRecipes(uid));
+    setIntensity(activeIntensity);
+    void fetchCompleteTreatmentRecipes(uid)
+      .then((hydrated) => {
+        if (!cancelled) applyList(hydrated);
+      })
+      .catch(() => {});
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ uid?: string; recipes?: TreatmentRecipe[] }>).detail;
+      if (!detail?.uid || detail.uid === uid) {
+        applyList(detail?.recipes || getLocalTreatmentRecipes(uid));
+      }
+    };
+    window.addEventListener('mimi:treatments-changed', onChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('mimi:treatments-changed', onChanged);
+    };
   }, [isOpen, uid, activeIntensity]);
 
   if (!isOpen) return null;
 
   const handleToggleAccountDefault = (recId: string) => {
     const nextDefault = accountDefaultId === recId ? null : recId;
-    setAccountDefaultTreatmentId(uid, nextDefault);
     setAccountDefaultId(nextDefault);
+    void saveAccountDefaultTreatment(uid, nextDefault);
   };
 
   return (

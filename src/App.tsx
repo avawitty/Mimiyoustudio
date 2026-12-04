@@ -269,7 +269,7 @@ const MainApp: React.FC = () => {
     };
   }, []);
 
-  // Cross-chamber bridge listeners (e.g. Wardrobe -> The Edit or Studio)
+  // Cross-chamber bridge listeners (e.g. Wardrobe -> The Edit, Studio, or Dossier Tabs)
   useEffect(() => {
     const handleBridgeToEdit = () => {
       setViewMode('the_edit');
@@ -277,11 +277,23 @@ const MainApp: React.FC = () => {
     const handleBridgeToStudio = () => {
       setViewMode('studio');
     };
+    const handleOpenDossierTab = (ev: Event) => {
+      const tab = (ev as CustomEvent<{ tab?: string }>).detail?.tab;
+      if (tab) {
+        try {
+          sessionStorage.setItem('mimi_pending_dossier_tab', tab);
+        } catch {}
+      }
+      setAppState(AppState.IDLE);
+      setViewMode('dossier');
+    };
     window.addEventListener('mimi:bridge-to-edit', handleBridgeToEdit);
     window.addEventListener('mimi:bridge-to-studio', handleBridgeToStudio);
+    window.addEventListener('mimi:open-dossier-tab', handleOpenDossierTab);
     return () => {
       window.removeEventListener('mimi:bridge-to-edit', handleBridgeToEdit);
       window.removeEventListener('mimi:bridge-to-studio', handleBridgeToStudio);
+      window.removeEventListener('mimi:open-dossier-tab', handleOpenDossierTab);
     };
   }, []);
 

@@ -1,7 +1,7 @@
 import { ChamberInterior, ChamberInstruments, MobileBottomSheet } from './ChamberInterior';
 import { describeStudioContinuity } from '../utils/interiorContinuity';
 import { useRecordDraft } from '../hooks/useRecordDraft';
-import { fetchCompleteDrafts, saveCompleteDraft, workspaceRecords } from '../services/workspaceRecords';
+import { fetchCompleteDrafts, fetchCompleteTreatmentRecipes, saveCompleteDraft, workspaceRecords } from '../services/workspaceRecords';
 import { getLocalPocket } from '../services/localArchive';
 import { compilePocketBaton } from '../utils/editorialBaton';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
@@ -1131,10 +1131,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setAllContinuumZines(getLocalZines(uid));
     setProtocolPresets(getLocalProtocolPresets(uid));
     fetchCompleteDrafts(uid).then(drafts => setSavedDrafts(drafts.filter(draft => draft.id !== 'worktable_active'))).catch(error => setSaveDraftFeedback(error.message));
+    void fetchCompleteTreatmentRecipes(uid).then(() => refreshStarTagCatalog()).catch(() => {});
     refreshStarTagCatalog();
 
     const handleOverflowHydrated = () => setAllContinuumZines(getLocalZines(uid));
     window.addEventListener('mimi:vault-overflow-hydrated', handleOverflowHydrated);
+    const handleTreatmentsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ uid?: string }>).detail;
+      if (!detail?.uid || detail.uid === uid) refreshStarTagCatalog();
+    };
+    window.addEventListener('mimi:treatments-changed', handleTreatmentsChanged);
     const handleCollectionHydrated = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (detail?.uid === uid && ['wardrobe', 'capsules'].includes(detail.family)) refreshStarTagCatalog();
@@ -1143,6 +1149,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
     return () => {
       window.removeEventListener('mimi:vault-overflow-hydrated', handleOverflowHydrated);
+      window.removeEventListener('mimi:treatments-changed', handleTreatmentsChanged);
       window.removeEventListener('mimi:collections-hydrated', handleCollectionHydrated);
     };
   }, [uid]);

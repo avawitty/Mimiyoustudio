@@ -2,9 +2,28 @@ import { DurableRecordRepository, type RecordFamily, type RecordSaveStatus, type
 import { recordLocalStore } from './recordLocalStore';
 import { recordCloudStore } from './recordCloudStore';
 import { preserveRecordMedia } from './recordPayload';
-import { getLocalPocket, getLocalPocketFolders, getLocalWorktableDrafts, getLocalZines, savePocketItemLocally, saveLocalPocketFolders } from './localArchive';
+import {
+  getLocalPocket,
+  getLocalPocketFolders,
+  getLocalWorktableDrafts,
+  getLocalZines,
+  savePocketItemLocally,
+  saveLocalPocketFolders,
+  getLocalTreatmentRecipes,
+  saveLocalTreatmentRecipes,
+  setAccountDefaultTreatmentId,
+  getLocalLinguisticSignature,
+  saveLocalLinguisticSignature,
+} from './localArchive';
 import { saveZineWithControlledOverflow, readZinesWithOverflow } from './controlledOverflow';
-import type { PocketItem, PocketFolder, WorktableDraft, ZineMetadata } from '../types';
+import type {
+  LinguisticSignatureRecord,
+  PocketItem,
+  PocketFolder,
+  TreatmentRecipe,
+  WorktableDraft,
+  ZineMetadata,
+} from '../types';
 
 const recordBroadcast = typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function'
   ? new window.BroadcastChannel('mimi_private_records_v1') : null;
@@ -16,7 +35,23 @@ export const workspaceRecords = new DurableRecordRepository(recordLocalStore, re
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent<RecordSaveStatus>('mimi:record-save-status', { detail: status }));
   recordBroadcast?.postMessage(status);
 }, preserveRecordMedia);
-export const workspaceFamilies: RecordFamily[] = ['issues', 'revisions', 'worktable', 'pocket', 'folders', 'wardrobe', 'capsules', 'wardrobeDrafts', 'editObjects', 'editCompilations', 'editReports', 'editObservations'];
+export const workspaceFamilies: RecordFamily[] = [
+  'issues',
+  'revisions',
+  'worktable',
+  'pocket',
+  'folders',
+  'wardrobe',
+  'capsules',
+  'wardrobeDrafts',
+  'editObjects',
+  'editCompilations',
+  'editReports',
+  'editObservations',
+  'treatmentRecipes',
+  'semioticSlips',
+  'idiolect',
+];
 export async function retryWorkspaceSync(uid: string) {
   await Promise.all(workspaceFamilies.map(family => workspaceRecords.retry(uid, family)));
 }
@@ -84,7 +119,15 @@ export async function saveCompleteDraft(uid: string, draft: WorktableDraft): Pro
 }
 export async function migrateWorkspaceIdentity(fromUid: string, toUid: string): Promise<void> {
   if (!fromUid.startsWith('ghost_') || fromUid === toUid) return;
-  const sources = { issues: getLocalZines(fromUid), pocket: getLocalPocket(fromUid), folders: getLocalPocketFolders(fromUid), worktable: getLocalWorktableDrafts(fromUid), revisions: [] };
+  const sources = {
+    issues: getLocalZines(fromUid),
+    pocket: getLocalPocket(fromUid),
+    folders: getLocalPocketFolders(fromUid),
+    worktable: getLocalWorktableDrafts(fromUid),
+    revisions: [],
+    treatmentRecipes: getLocalTreatmentRecipes(fromUid),
+    idiolect: [getLocalLinguisticSignature(fromUid)],
+  };
   for (const family of workspaceFamilies) {
     const old = await workspaceRecords.list<any>(fromUid, family, sources[family as keyof typeof sources] || []);
     const target = new Set((await workspaceRecords.list<any>(toUid, family)).map(value => value.id));
@@ -93,6 +136,144 @@ export async function migrateWorkspaceIdentity(fromUid: string, toUid: string): 
       await saveWorkspaceRecord(toUid, family, { ...data, ...('userId' in data ? { userId: toUid } : {}), ...('ownerId' in data ? { ownerId: toUid } : {}) });
     }
   }
+}
+
+export async function fetchCompleteTreatmentRecipes(uid: string): Promise<TreatmentRecipe[]> {
+  const local = getLocalTreatmentRecipes(uid);
+  let records: TreatmentRecipe[];
+  try {
+    records = await workspaceRecords.list<TreatmentRecipe>(uid, 'treatmentRecipes', local);
+  } catch {
+    records = local;
+  }
+  const byId = new Map<string, TreatmentRecipe>();
+  for (const item of local) {
+    if (item?.id) byId.set(item.id, item);
+  }
+  for (const item of records) {
+    if (!item?.id) continue;
+    const prev = byId.get(item.id);
+    if (!prev || (item.updatedAt || item.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)) {
+      byId.set(item.id, item);
+    }
+  }
+  const merged = Array.from(byId.values()).sort((a, b) => {
+    const aCustom = a.id.startsWith('recipe_monolith_') || a.id.startsWith('recipe_velvet_') || a.id.startsWith('recipe_silver_') ? 0 : 1;
+    const bCustom = b.id.startsWith('recipe_monolith_') || b.id.startsWith('recipe_velvet_') || b.id.startsWith('recipe_silver_') ? 0 : 1;
+    if (aCustom !== bCustom) return bCustom - aCustom;
+    return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+  });
+  saveLocalTreatmentRecipes(merged, uid);
+  const defaultRecipe = merged.find((r) => r.isAccountDefault && r.status !== 'archived');
+  if (defaultRecipe) {
+    try {
+      localStorage.setItem(`mimi_account_default_treatment_v1_${uid}`, defaultRecipe.id);
+    } catch {}
+  }
+  return merged;
+}
+
+export async function saveCompleteTreatmentRecipe(
+  uid: string,
+  recipe: TreatmentRecipe
+): Promise<TreatmentRecipe[]> {
+  const normalized: TreatmentRecipe = {
+    ...recipe,
+    ownerId: uid,
+    updatedAt: Date.now(),
+    createdAt: recipe.createdAt || Date.now(),
+  };
+  const saved = await saveWorkspaceRecord(uid, 'treatmentRecipes', normalized);
+  const existing = getLocalTreatmentRecipes(uid);
+  const updated = [saved, ...existing.filter((r) => r.id !== saved.id)];
+  saveLocalTreatmentRecipes(updated, uid);
+  return updated;
+}
+
+export async function saveCompleteTreatmentRecipes(
+  uid: string,
+  recipes: TreatmentRecipe[]
+): Promise<TreatmentRecipe[]> {
+  saveLocalTreatmentRecipes(recipes, uid);
+  const persisted: TreatmentRecipe[] = [];
+  for (const recipe of recipes) {
+    if (!recipe?.id) continue;
+    try {
+      const saved = await saveWorkspaceRecord(uid, 'treatmentRecipes', {
+        ...recipe,
+        ownerId: uid,
+        updatedAt: recipe.updatedAt || Date.now(),
+      });
+      persisted.push(saved);
+    } catch {
+      persisted.push(recipe);
+    }
+  }
+  if (persisted.length > 0) {
+    saveLocalTreatmentRecipes(persisted, uid);
+  }
+  return persisted.length > 0 ? persisted : recipes;
+}
+
+export async function saveAccountDefaultTreatment(
+  uid: string,
+  recipeId: string | null
+): Promise<TreatmentRecipe[]> {
+  setAccountDefaultTreatmentId(uid, recipeId);
+  const current = getLocalTreatmentRecipes(uid);
+  const updated = current.map((r) => ({
+    ...r,
+    isAccountDefault: Boolean(recipeId && r.id === recipeId),
+    updatedAt: r.id === recipeId || r.isAccountDefault ? Date.now() : r.updatedAt,
+  }));
+  saveLocalTreatmentRecipes(updated, uid);
+  const changed = updated.filter(
+    (r) => r.id === recipeId || current.find((c) => c.id === r.id)?.isAccountDefault !== r.isAccountDefault
+  );
+  await Promise.all(
+    changed.map((r) =>
+      saveWorkspaceRecord(uid, 'treatmentRecipes', { ...r, ownerId: uid }).catch(() => r)
+    )
+  );
+  return updated;
+}
+
+export async function fetchCompleteIdiolect(uid: string): Promise<LinguisticSignatureRecord> {
+  const local = getLocalLinguisticSignature(uid);
+  try {
+    const records = await workspaceRecords.list<LinguisticSignatureRecord>(uid, 'idiolect', [
+      { ...local, id: `idiolect_primary_${uid}` },
+    ]);
+    const latest = records
+      .filter((r) => r && r.corpus && r.metrics)
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+    if (latest && (latest.updatedAt || 0) >= (local.updatedAt || 0)) {
+      saveLocalLinguisticSignature(latest, uid);
+      return latest;
+    }
+  } catch {
+    // Keep local copy if offline
+  }
+  return local;
+}
+
+export async function saveCompleteIdiolect(
+  uid: string,
+  signature: LinguisticSignatureRecord
+): Promise<LinguisticSignatureRecord> {
+  const record: LinguisticSignatureRecord = {
+    ...signature,
+    id: `idiolect_primary_${uid}`,
+    userId: uid,
+    updatedAt: Date.now(),
+  };
+  saveLocalLinguisticSignature(record, uid);
+  try {
+    await saveWorkspaceRecord(uid, 'idiolect', record);
+  } catch {
+    // Local save already succeeded; queued for retry
+  }
+  return record;
 }
 
 export async function deleteCompleteFolder(uid: string, folderId: string) {

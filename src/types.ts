@@ -84,6 +84,31 @@ export interface SemioticTouchpointsPlate {
   noveltyKey?: string;
 }
 
+export type SavedSemioticSlipColor = 'yellow' | 'pink' | 'white';
+export type SavedSemioticSlipStatus = 'saved' | 'revisited' | 'archived';
+
+export interface SavedSemioticSlip {
+  id: string;
+  userId: string;
+  slipColor: SavedSemioticSlipColor;
+  status: SavedSemioticSlipStatus;
+  title: string;
+  subtitle?: string;
+  body: string;
+  provenanceOrContext?: string;
+  sourceUrl?: string;
+  sourceLabel?: string;
+  imageUrl?: string;
+  suggestedScryQuery?: string;
+  zineId?: string;
+  zineTitle?: string;
+  personalNote?: string;
+  tags?: string[];
+  savedAt: number;
+  updatedAt: number;
+  revisitedAt?: number;
+}
+
 export interface ChromaticSwatch {
   hex: string;
   name: string;
@@ -2580,11 +2605,13 @@ export interface LinguisticCorpusSample {
   title: string;
   text: string;
   modality: 'speech' | 'writing';
-  source: 'journal' | 'studio' | 'calibration' | 'pasted' | 'memo';
+  source: 'journal' | 'studio' | 'calibration' | 'pasted' | 'memo' | 'zine';
   createdAt: number;
   wordCount: number;
   consented: boolean;
   transcriptionType?: 'verbatim' | 'editorial' | 'none';
+  zineId?: string;
+  zineTitle?: string;
 }
 
 export interface LinguisticSignatureRecord {

@@ -35,7 +35,18 @@ import { SovereignBenefitsDisplay } from './SovereignBenefitsDisplay';
 import { UsageInsightsDashboard } from './UsageInsightsDashboard';
 import { AccountAccessPanel, AccountAuthMode } from './AccountAccessPanel';
 import { checkUsernameAvailability, db, generateApiKey } from '../services/firebase';
-import { getLocalPocket, getLocalZines } from '../services/localArchive';
+import {
+  getAccountDefaultTreatmentId,
+  getLocalPocket,
+  getLocalTreatmentRecipes,
+  getLocalZines,
+} from '../services/localArchive';
+import {
+  fetchCompleteTreatmentRecipes,
+  saveAccountDefaultTreatment,
+  saveCompleteTreatmentRecipes,
+} from '../services/workspaceRecords';
+import type { TreatmentRecipe } from '../types';
 import { collection, query, where, getDocs, doc, updateDoc } from 'firebase/firestore';
 import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
 import { formatStarTag } from '../utils/starTagLedger';
@@ -240,15 +251,81 @@ export const UserProfileView: React.FC = () => {
     }
   }, [checkoutBanner]);
 
+  // Saved Darkroom Treatments synced to profile/account
+  const [savedTreatments, setSavedTreatments] = useState<TreatmentRecipe[]>(() =>
+    getLocalTreatmentRecipes(uid)
+  );
+  const [accountDefaultTreatmentId, setAccountDefaultTreatmentId] = useState<string | null>(() =>
+    getAccountDefaultTreatmentId(uid)
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    setSavedTreatments(getLocalTreatmentRecipes(uid));
+    setAccountDefaultTreatmentId(getAccountDefaultTreatmentId(uid));
+    void fetchCompleteTreatmentRecipes(uid)
+      .then((hydrated) => {
+        if (!cancelled) {
+          setSavedTreatments(hydrated);
+          setAccountDefaultTreatmentId(getAccountDefaultTreatmentId(uid));
+        }
+      })
+      .catch(() => {});
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ uid?: string; recipes?: TreatmentRecipe[] }>).detail;
+      if (!detail?.uid || detail.uid === uid) {
+        setSavedTreatments(detail?.recipes || getLocalTreatmentRecipes(uid));
+        setAccountDefaultTreatmentId(getAccountDefaultTreatmentId(uid));
+      }
+    };
+    window.addEventListener('mimi:treatments-changed', onChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('mimi:treatments-changed', onChanged);
+    };
+  }, [uid]);
+
+  const handleProfileToggleDefaultTreatment = async (recipeId: string) => {
+    const nextDefault = accountDefaultTreatmentId === recipeId ? null : recipeId;
+    setAccountDefaultTreatmentId(nextDefault);
+    const updated = await saveAccountDefaultTreatment(uid, nextDefault);
+    setSavedTreatments(updated);
+    setFeedbackMessage(
+      nextDefault
+        ? 'Updated your account default Darkroom treatment.'
+        : 'Cleared account default Darkroom treatment.'
+    );
+  };
+
+  const handleProfileToggleArchiveTreatment = async (recipe: TreatmentRecipe) => {
+    const nextStatus = recipe.status === 'archived' ? 'active' : 'archived';
+    const nextList = savedTreatments.map((r) =>
+      r.id === recipe.id ? { ...r, status: nextStatus as TreatmentRecipe['status'], updatedAt: Date.now() } : r
+    );
+    setSavedTreatments(nextList);
+    if (nextStatus === 'archived' && accountDefaultTreatmentId === recipe.id) {
+      setAccountDefaultTreatmentId(null);
+      await saveAccountDefaultTreatment(uid, null);
+    }
+    await saveCompleteTreatmentRecipes(uid, nextList);
+    setFeedbackMessage(
+      nextStatus === 'archived'
+        ? `Archived treatment "${recipe.name}".`
+        : `Restored treatment "${recipe.name}".`
+    );
+  };
+
   // Real archive counts (replaces legacy hardcoded 8 / 16 values)
   const archiveCounts = useMemo(() => {
     const zines = getLocalZines(uid);
     const pocket = getLocalPocket(uid);
+    const activeTreatments = savedTreatments.filter((r) => r.status !== 'archived');
     return {
       zinesCount: zines.length,
       pocketCount: pocket.length,
+      treatmentsCount: activeTreatments.length,
     };
-  }, [uid]);
+  }, [uid, savedTreatments]);
 
   const syncLocalAndCloudVault = async () => {
     const summary = loadSovereignUsageSummary(uid);
@@ -1945,6 +2022,143 @@ export const UserProfileView: React.FC = () => {
                 />
               )}
             </div>
+          </section>
+
+          {/* Saved Darkroom Treatments synced to account */}
+          <section
+            data-testid="profile-darkroom-treatments-section"
+            className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-5 shadow-xs"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-nous-border/60 pb-4">
+              <div className="space-y-1">
+                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C]">
+                  Darkroom Treatments · Synced to Account
+                </p>
+                <h2 className="font-serif italic text-2xl text-nous-text">
+                  Saved Visual Treatment Recipes
+                </h2>
+                <p className="text-xs font-sans text-nous-subtle max-w-2xl">
+                  Every treatment saved in The Darkroom persists to your profile across sessions and is ready to bind in Studio and Batch Processor.
+                </p>
+              </div>
+              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle tabular-nums shrink-0">
+                {archiveCounts.treatmentsCount} Active · {savedTreatments.length} Total
+              </span>
+            </div>
+
+            {savedTreatments.length === 0 ? (
+              <div className="p-6 rounded-2xl border border-dashed border-nous-border bg-nous-base/50 text-center space-y-1.5">
+                <p className="font-serif italic text-base text-nous-text">
+                  No Darkroom treatments saved yet.
+                </p>
+                <p className="font-sans text-xs text-nous-subtle">
+                  Extract a visual treatment in The Darkroom to persist it to your profile.
+                </p>
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-4">
+                {savedTreatments.map((recipe) => {
+                  const isDefault =
+                    accountDefaultTreatmentId === recipe.id || Boolean(recipe.isAccountDefault);
+                  const isArchived = recipe.status === 'archived';
+                  const swatches = (recipe.palette || []).slice(0, 5);
+                  return (
+                    <div
+                      key={recipe.id}
+                      data-testid={`profile-treatment-card-${recipe.id}`}
+                      className={`p-4 rounded-2xl border bg-nous-base/60 flex flex-col justify-between gap-3 ${
+                        isArchived
+                          ? 'border-dashed border-nous-border/60 opacity-65'
+                          : isDefault
+                          ? 'border-[#109E6C]'
+                          : 'border-nous-border'
+                      }`}
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-2 font-mono text-[10px] text-nous-subtle">
+                              <span>{recipe.catalogueCode || 'TRM'}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">v{recipe.version || 1}</span>
+                              {isDefault && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                                    Account Default
+                                  </span>
+                                </>
+                              )}
+                              {isArchived && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>Archived</span>
+                                </>
+                              )}
+                            </div>
+                            <h3 className="font-serif italic text-lg text-nous-text truncate">
+                              {recipe.name}
+                            </h3>
+                          </div>
+                          {recipe.referenceThumbnailUrl && (
+                            <img
+                              src={recipe.referenceThumbnailUrl}
+                              alt={recipe.name}
+                              referrerPolicy="no-referrer"
+                              className="w-12 h-12 rounded-xl object-cover border border-nous-border shrink-0"
+                            />
+                          )}
+                        </div>
+
+                        {(recipe.editorialCommentary || recipe.description) && (
+                          <p className="font-sans text-xs text-nous-subtle leading-relaxed line-clamp-2">
+                            {recipe.editorialCommentary || recipe.description}
+                          </p>
+                        )}
+
+                        {swatches.length > 0 && (
+                          <div className="flex items-center gap-1.5 pt-0.5">
+                            {swatches.map((hex, i) => (
+                              <span
+                                key={`${recipe.id}_sw_${i}`}
+                                title={hex}
+                                className="w-5 h-5 rounded-md border border-black/15 shrink-0"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                            <span className="font-mono text-[10px] text-nous-subtle truncate ml-1">
+                              {swatches.slice(0, 3).join(' · ')}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-2.5 border-t border-nous-border/60 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleProfileToggleDefaultTreatment(recipe.id)}
+                          disabled={isArchived}
+                          className={`min-h-[36px] px-3 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap ${
+                            isDefault
+                              ? 'bg-[#0D7A53] text-white'
+                              : 'border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C]'
+                          }`}
+                        >
+                          {isDefault ? 'Default Active' : 'Set as Default'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleProfileToggleArchiveTreatment(recipe)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          {isArchived ? 'Restore' : 'Archive'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </div>
       )}

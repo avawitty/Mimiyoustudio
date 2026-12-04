@@ -1282,11 +1282,46 @@ export const getLocalTreatmentRecipes = (uid: string = 'ghost_user'): TreatmentR
   }
 };
 
+const compactTreatmentForLocalCache = (recipe: TreatmentRecipe): TreatmentRecipe => {
+  const thumb = recipe.referenceThumbnailUrl;
+  const trimmedThumb =
+    typeof thumb === 'string' && thumb.startsWith('data:') && thumb.length > 65_000
+      ? undefined
+      : thumb;
+  return {
+    ...recipe,
+    referenceThumbnailUrl: trimmedThumb,
+  };
+};
+
+const emitTreatmentsChanged = (uid: string, recipes: TreatmentRecipe[]) => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('mimi:treatments-changed', {
+        detail: { uid, recipes },
+      })
+    );
+  }
+};
+
 export const saveLocalTreatmentRecipes = (
   recipes: TreatmentRecipe[],
   uid: string = 'ghost_user'
 ) => {
-  safeStorageSet(scopedKey(LOCAL_RECIPES_KEY, uid), JSON.stringify(recipes));
+  const key = scopedKey(LOCAL_RECIPES_KEY, uid);
+  const fullJson = JSON.stringify(recipes);
+  if (fullJson.length <= 450_000) {
+    try {
+      localStorage.setItem(key, fullJson);
+      emitTreatmentsChanged(uid, recipes);
+      return;
+    } catch {
+      // Fall through to compacted cache below if localStorage quota is tight
+    }
+  }
+  const compacted = recipes.map(compactTreatmentForLocalCache);
+  safeStorageSet(key, JSON.stringify(compacted));
+  emitTreatmentsChanged(uid, recipes);
 };
 
 export const saveLocalTreatmentRecipe = (

@@ -17,6 +17,8 @@ import {
   LinguisticRefractionItem,
   LexicalRecord,
   LexiconAdoptionState,
+  SavedSemioticSlip,
+  ZineMetadata,
 } from '../types';
 import { useUser } from '../contexts/UserContext';
 import {
@@ -46,7 +48,20 @@ import {
   synthesizeLinguisticSignature,
   computeDeterministicStylometry,
   extractStructuralAnnotations,
+  extractWritingSamplesFromZines,
+  mergeZineSamplesIntoLinguisticSignature,
+  buildDeterministicObservationsFromSamples,
 } from '../services/idiolectService';
+import {
+  fetchCompleteIdiolect,
+  fetchCompleteIssues,
+  fetchCompleteTreatmentRecipes,
+  saveCompleteIdiolect,
+} from '../services/workspaceRecords';
+import {
+  fetchCompleteSemioticSlips,
+  getLocalSemioticSlips,
+} from '../services/semioticSlips';
 import { buildAccountDossierJsonLd } from '../utils/dossierIntelligence';
 import {
   getUnratifiedLexicon,
@@ -61,6 +76,7 @@ import { DossierJsonLdModal } from './DossierJsonLdModal';
 import { DialecticEvolutionChart } from './DialecticEvolutionChart';
 import { DestinationControls } from './DestinationControls';
 import { UnratifiedLexiconPanel } from './UnratifiedLexiconPanel';
+import { SemioticSlipsCabinet } from './SemioticSlipsCabinet';
 import {
   Sliders,
   Sparkles,
@@ -113,11 +129,27 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
     reconcileAccountAestheticDossier(uid, profile, { userEmail: user?.email })
   );
 
-  // Snapshot ledger & live zines for temporal synthesis evolution
+  // Snapshot ledger & live zines (local + cloud hydrated) for temporal synthesis & Idiolect corpus
   const [snapshots, setSnapshots] = useState<AestheticDossierRecord[]>(() =>
     getLocalDossierSnapshots(uid)
   );
-  const accountZines = useMemo(() => getLocalZines(), [uid, dossier.updatedAt]);
+  const [accountZines, setAccountZines] = useState<ZineMetadata[]>(() =>
+    getLocalZines(uid)
+  );
+  const [savedSlips, setSavedSlips] = useState<SavedSemioticSlip[]>(() =>
+    getLocalSemioticSlips(uid)
+  );
+  const [treatmentsVersion, setTreatmentsVersion] = useState(0);
+
+  const savedSlipsCounts = useMemo(() => {
+    const active = savedSlips.filter((s) => s.status !== 'archived');
+    return {
+      total: active.length,
+      yellow: active.filter((s) => s.slipColor === 'yellow').length,
+      pink: active.filter((s) => s.slipColor === 'pink').length,
+      white: active.filter((s) => s.slipColor === 'white').length,
+    };
+  }, [savedSlips]);
 
   // The Unratified Lexicon state (researched vs adopted personal terms)
   const [lexiconRecords, setLexiconRecords] = useState<LexicalRecord[]>(() =>
@@ -144,7 +176,7 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
         dossier,
         overrides: signatureOverrides,
       }),
-    [uid, accountZines, dossier, signatureOverrides]
+    [uid, accountZines, dossier, signatureOverrides, treatmentsVersion]
   );
 
   const handleToggleSignatureSignal = (signalId: string, nextState: 'approved' | 'excluded') => {
@@ -190,7 +222,7 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
     }
   };
 
-  // UI state — defaults to the new Bento Dashboard
+  // UI state — defaults to the new Bento Dashboard (or deep-linked pending tab such as 'slips')
   const [activeTab, setActiveTab] = useState<
     | 'bento'
     | 'audit'
@@ -204,7 +236,23 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
     | 'idiolect'
     | 'jsonld'
     | 'lexicon'
-  >('bento');
+    | 'slips'
+  >(() => {
+    try {
+      const pending = sessionStorage.getItem('mimi_pending_dossier_tab');
+      if (pending) {
+        sessionStorage.removeItem('mimi_pending_dossier_tab');
+        const allowed = new Set([
+          'bento', 'audit', 'formal', 'atmospheric', 'cultural', 'symbolic',
+          'dialectics', 'boundaries', 'provenance', 'idiolect', 'jsonld', 'lexicon', 'slips',
+        ]);
+        if (allowed.has(pending)) return pending as any;
+      }
+    } catch {}
+    return 'bento';
+  });
+  const [showZinePickerForIdiolect, setShowZinePickerForIdiolect] = useState(false);
+  const [selectedZineIdsForIdiolect, setSelectedZineIdsForIdiolect] = useState<string[]>([]);
   const [showJsonLdModal, setShowJsonLdModal] = useState(false);
   const [copiedDirectiveId, setCopiedDirectiveId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -263,8 +311,9 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
     isPrivilegedCurator: isSignedInCloudAccount && isPrivilegedCurator,
   });
 
-  // Reactive sync whenever uid, user email, or profile updates
+  // Reactive sync whenever uid, user email, or profile updates (+ cloud hydration for Zines, Slips, Idiolect & Treatments)
   useEffect(() => {
+    let active = true;
     const reconciled = reconcileAccountAestheticDossier(uid, profile, {
       userEmail: user?.email,
     });
@@ -273,6 +322,62 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
     setSnapshots(getLocalDossierSnapshots(uid));
     setLinguisticSignature(getLocalLinguisticSignature(uid));
     setLexiconRecords(getUnratifiedLexicon(uid));
+    const localZines = getLocalZines(uid);
+    setAccountZines(localZines);
+    setSavedSlips(getLocalSemioticSlips(uid));
+
+    fetchCompleteIssues(uid, localZines)
+      .then((issues) => {
+        if (active && Array.isArray(issues)) {
+          setAccountZines(issues);
+        }
+      })
+      .catch(() => {});
+
+    fetchCompleteSemioticSlips(uid)
+      .then((slips) => {
+        if (active) setSavedSlips(slips);
+      })
+      .catch(() => {});
+
+    fetchCompleteIdiolect(uid)
+      .then((sig) => {
+        if (active && sig) setLinguisticSignature(sig);
+      })
+      .catch(() => {});
+
+    fetchCompleteTreatmentRecipes(uid)
+      .then(() => {
+        if (active) setTreatmentsVersion((v) => v + 1);
+      })
+      .catch(() => {});
+
+    const onSlipsChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ uid?: string; slips?: SavedSemioticSlip[] }>).detail;
+      if (!detail || !detail.uid || detail.uid === uid) {
+        setSavedSlips(detail?.slips || getLocalSemioticSlips(uid));
+      }
+    };
+    const onTreatmentsChanged = () => setTreatmentsVersion((v) => v + 1);
+    const onOpenDossierTab = (ev: Event) => {
+      const tab = (ev as CustomEvent<{ tab?: string }>).detail?.tab;
+      if (tab) {
+        setActiveTab(tab as typeof activeTab);
+        try {
+          sessionStorage.removeItem('mimi_pending_dossier_tab');
+        } catch {}
+      }
+    };
+
+    window.addEventListener('mimi:semiotic-slips-changed', onSlipsChanged);
+    window.addEventListener('mimi:treatments-changed', onTreatmentsChanged);
+    window.addEventListener('mimi:open-dossier-tab', onOpenDossierTab);
+    return () => {
+      active = false;
+      window.removeEventListener('mimi:semiotic-slips-changed', onSlipsChanged);
+      window.removeEventListener('mimi:treatments-changed', onTreatmentsChanged);
+      window.removeEventListener('mimi:open-dossier-tab', onOpenDossierTab);
+    };
   }, [uid, profile, user?.email]);
 
   // Escape key dismissal for Dossier modal drawers
@@ -779,6 +884,44 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
     return () => window.removeEventListener('mimi_idiolect_signature_changed', handleSigChanged);
   }, []);
 
+  const persistIdiolectSignature = (nextSig: LinguisticSignatureRecord) => {
+    setLinguisticSignature(nextSig);
+    saveLocalLinguisticSignature(nextSig, uid);
+    void saveCompleteIdiolect(uid, nextSig).catch(() => {});
+  };
+
+  const extractableZineSamples = useMemo(
+    () => extractWritingSamplesFromZines(accountZines),
+    [accountZines]
+  );
+
+  const handleCollectFromZines = (onlySelectedIds?: string[]) => {
+    if (extractableZineSamples.length === 0) {
+      setStatusMessage('No Zines with enough writing found yet. Create or save a Zine first.');
+      setTimeout(() => setStatusMessage(null), 3200);
+      return;
+    }
+    const { signature, importedCount, updatedCount, extractedSamples } =
+      mergeZineSamplesIntoLinguisticSignature(linguisticSignature, accountZines, {
+        selectedZineIds:
+          onlySelectedIds && onlySelectedIds.length > 0 ? onlySelectedIds : undefined,
+        replaceDemoSamples: true,
+      });
+    if (extractedSamples.length === 0) {
+      setStatusMessage('Selected Zines did not contain extractable writing samples.');
+      setTimeout(() => setStatusMessage(null), 3000);
+      return;
+    }
+    persistIdiolectSignature(signature);
+    setShowZinePickerForIdiolect(false);
+    setStatusMessage(
+      `Collected ${extractedSamples.length} Zine writing sample${
+        extractedSamples.length === 1 ? '' : 's'
+      } (${importedCount} new, ${updatedCount} refreshed) · ${signature.metrics.totalTokens.toLocaleString()} words analyzed.`
+    );
+    setTimeout(() => setStatusMessage(null), 3600);
+  };
+
   const handleToggleSampleConsent = (sampleId: string) => {
     const currentSamples = linguisticSignature.corpus.samples || [];
     const updatedSamples = currentSamples.map((s) =>
@@ -786,6 +929,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
     );
     const consented = updatedSamples.filter((s) => s.consented);
     const newMetrics = computeDeterministicStylometry(consented.map((s) => s.text));
+    const deterministic = buildDeterministicObservationsFromSamples(consented, newMetrics);
     const nextSig: LinguisticSignatureRecord = {
       ...linguisticSignature,
       updatedAt: Date.now(),
@@ -798,10 +942,44 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
         samples: updatedSamples,
       },
       metrics: newMetrics,
+      observations:
+        deterministic.observations.length > 0
+          ? deterministic.observations
+          : linguisticSignature.observations,
+      semanticClusters:
+        deterministic.semanticClusters.length > 0
+          ? deterministic.semanticClusters
+          : linguisticSignature.semanticClusters,
     };
-    setLinguisticSignature(nextSig);
-    saveLocalLinguisticSignature(nextSig, uid);
-    setStatusMessage('Sample consent updated.');
+    persistIdiolectSignature(nextSig);
+    setStatusMessage('Sample consent updated and metrics recalculated.');
+    setTimeout(() => setStatusMessage(null), 2500);
+  };
+
+  const handleRemoveSample = (sampleId: string) => {
+    const currentSamples = linguisticSignature.corpus.samples || [];
+    const updatedSamples = currentSamples.filter((s) => s.id !== sampleId);
+    const consented = updatedSamples.filter((s) => s.consented);
+    const newMetrics = computeDeterministicStylometry(consented.map((s) => s.text));
+    const deterministic = buildDeterministicObservationsFromSamples(consented, newMetrics);
+    const nextSig: LinguisticSignatureRecord = {
+      ...linguisticSignature,
+      updatedAt: Date.now(),
+      corpus: {
+        ...linguisticSignature.corpus,
+        sampleCount: consented.length,
+        totalTokens: newMetrics.totalTokens,
+        modalities: Array.from(new Set(consented.map((s) => s.modality))),
+        sampleIds: consented.map((s) => s.id),
+        samples: updatedSamples,
+      },
+      metrics: newMetrics,
+      observations: deterministic.observations,
+      semanticClusters: deterministic.semanticClusters,
+      refractions: deterministic.refractions,
+    };
+    persistIdiolectSignature(nextSig);
+    setStatusMessage('Removed sample from Idiolect corpus.');
     setTimeout(() => setStatusMessage(null), 2500);
   };
 
@@ -824,6 +1002,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
     const updatedSamples = [sample, ...currentSamples];
     const consented = updatedSamples.filter((s) => s.consented);
     const newMetrics = computeDeterministicStylometry(consented.map((s) => s.text));
+    const deterministic = buildDeterministicObservationsFromSamples(consented, newMetrics);
     const nextSig: LinguisticSignatureRecord = {
       ...linguisticSignature,
       updatedAt: Date.now(),
@@ -836,9 +1015,15 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
         samples: updatedSamples,
       },
       metrics: newMetrics,
+      observations: deterministic.observations,
+      semanticClusters: deterministic.semanticClusters,
+      refractions: deterministic.refractions,
+      approvedDirectives:
+        deterministic.approvedDirectives.length > 0
+          ? deterministic.approvedDirectives
+          : linguisticSignature.approvedDirectives,
     };
-    setLinguisticSignature(nextSig);
-    saveLocalLinguisticSignature(nextSig, uid);
+    persistIdiolectSignature(nextSig);
     setNewSampleTitle('');
     setNewSampleText('');
     setShowAddSampleDrawer(false);
@@ -885,10 +1070,9 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
     setStatusMessage('Analyzing calibration corpus with Idiolect engine...');
 
     const nextSig = await synthesizeLinguisticSignature(updatedSamples, uid);
-    setLinguisticSignature(nextSig);
-    saveLocalLinguisticSignature(nextSig, uid);
+    persistIdiolectSignature(nextSig);
     setIsSynthesizingIdiolect(false);
-    setStatusMessage('Calibration completed. Linguistic Signature updated.');
+    setStatusMessage('Calibration completed. Linguistic Signature saved to profile.');
     setTimeout(() => setStatusMessage(null), 3000);
   };
 
@@ -903,9 +1087,8 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
     setStatusMessage('Synthesizing evidence-backed linguistic signature...');
     try {
       const nextSig = await synthesizeLinguisticSignature(currentSamples, uid);
-      setLinguisticSignature(nextSig);
-      saveLocalLinguisticSignature(nextSig, uid);
-      setStatusMessage('Linguistic Signature successfully synthesized.');
+      persistIdiolectSignature(nextSig);
+      setStatusMessage('Linguistic Signature synthesized and saved.');
     } catch (err) {
       console.error(err);
       setStatusMessage('Linguistic synthesis completed locally.');
@@ -920,8 +1103,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
       obs.id === obsId ? { ...obs, userApproved: !obs.userApproved } : obs
     );
     const nextSig = { ...linguisticSignature, observations: updated, updatedAt: Date.now() };
-    setLinguisticSignature(nextSig);
-    saveLocalLinguisticSignature(nextSig, uid);
+    persistIdiolectSignature(nextSig);
   };
 
   const handleApplyLinguisticDirective = (directive: string) => {
@@ -953,6 +1135,10 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
     {
       id: 'lexicon',
       label: `11. Unratified Lexicon (${lexiconRecords.length})`,
+    },
+    {
+      id: 'slips',
+      label: `12. Saved Slips (${savedSlipsCounts.total})`,
     },
   ];
 
@@ -1250,6 +1436,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               researched: lexiconPartition.researched.length,
               adopted: lexiconPartition.adopted.length,
             }}
+            savedSlipsCounts={savedSlipsCounts}
             profile={profile}
             tierMeta={activeTierMeta}
             linguisticSignature={linguisticSignature}
@@ -1425,6 +1612,16 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
             triggerToast('Removed term from Unratified Lexicon.');
           }}
           onApplyToStudio={onApplyToStudio}
+        />
+      )}
+
+      {/* TAB 12: Saved Semiotic Touchpoints Slips Cabinet (Yellow, Pink, White) */}
+      {activeTab === 'slips' && (
+        <SemioticSlipsCabinet
+          uid={uid}
+          onApplyToStudio={onApplyToStudio}
+          onExploreInScry={onExploreInScry}
+          onNotify={triggerToast}
         />
       )}
 
@@ -2497,8 +2694,37 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  data-testid="idiolect-collect-zines-btn"
+                  onClick={() => handleCollectFromZines()}
+                  disabled={extractableZineSamples.length === 0}
+                  className="px-3.5 py-2 rounded-2xl border border-[#0D7A53] bg-[#0D7A53]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#0D7A53] hover:text-white font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors disabled:opacity-45 cursor-pointer shadow-2xs"
+                >
+                  <Layers size={12} />
+                  <span>COLLECT FROM MY ZINES ({extractableZineSamples.length})</span>
+                </button>
+
+                {extractableZineSamples.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="idiolect-pick-zines-btn"
+                    onClick={() => {
+                      setShowZinePickerForIdiolect((prev) => !prev);
+                      if (selectedZineIdsForIdiolect.length === 0) {
+                        setSelectedZineIdsForIdiolect(
+                          extractableZineSamples.map((s) => s.zineId || '').filter(Boolean)
+                        );
+                      }
+                    }}
+                    className="px-3 py-2 rounded-2xl border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] font-semibold uppercase tracking-wider text-nous-text transition-colors cursor-pointer"
+                  >
+                    {showZinePickerForIdiolect ? 'CLOSE ZINE PICKER' : 'SELECT ZINES'}
+                  </button>
+                )}
+
+                <button
+                  type="button"
                   onClick={() => setShowCalibrationModal(true)}
-                  className="px-3.5 py-2 rounded-2xl border border-nous-border bg-nous-base hover:border-[#109E6C] font-mono text-[10px] font-bold uppercase tracking-wider text-nous-text flex items-center gap-1.5 transition-colors shadow-2xs"
+                  className="px-3.5 py-2 rounded-2xl border border-nous-border bg-nous-base hover:border-[#109E6C] font-mono text-[10px] font-bold uppercase tracking-wider text-nous-text flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
                 >
                   <BookOpen size={12} className="text-[#109E6C]" />
                   <span>CALIBRATION (ROUTE B)</span>
@@ -2507,7 +2733,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                 <button
                   type="button"
                   onClick={() => setShowAddSampleDrawer(true)}
-                  className="px-3.5 py-2 rounded-2xl border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] font-bold uppercase tracking-wider text-nous-text flex items-center gap-1.5 transition-colors shadow-2xs"
+                  className="px-3.5 py-2 rounded-2xl border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] font-bold uppercase tracking-wider text-nous-text flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
                 >
                   <Plus size={12} />
                   <span>ADD SAMPLE</span>
@@ -2517,7 +2743,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                   type="button"
                   onClick={handleRunFullSynthesis}
                   disabled={isSynthesizingIdiolect}
-                  className="px-4 py-2 rounded-2xl bg-[#109E6C] text-white hover:bg-[#0D7A53] font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors disabled:opacity-50 shadow-2xs"
+                  className="px-4 py-2 rounded-2xl bg-[#109E6C] text-white hover:bg-[#0D7A53] font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors disabled:opacity-50 shadow-2xs cursor-pointer"
                 >
                   <RefreshCw
                     size={12}
@@ -2528,12 +2754,103 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               </div>
             </div>
 
+            {showZinePickerForIdiolect && extractableZineSamples.length > 0 && (
+              <div
+                data-testid="idiolect-zine-picker"
+                className="p-4 rounded-2xl border border-nous-border bg-nous-base space-y-3 animate-in fade-in duration-150"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle font-semibold">
+                    CHOOSE ZINES TO PULL WRITING SAMPLES FROM ({selectedZineIdsForIdiolect.length} SELECTED)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedZineIdsForIdiolect(
+                          extractableZineSamples.map((s) => s.zineId || '').filter(Boolean)
+                        )
+                      }
+                      className="font-mono text-[9.5px] uppercase text-[#0D7A53] dark:text-emerald-300 hover:underline cursor-pointer"
+                    >
+                      Select All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedZineIdsForIdiolect([])}
+                      className="font-mono text-[9.5px] uppercase text-nous-subtle hover:text-nous-text cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
+                  {extractableZineSamples.map((zs) => {
+                    const zId = zs.zineId || '';
+                    const checked = selectedZineIdsForIdiolect.includes(zId);
+                    return (
+                      <label
+                        key={zs.id}
+                        className={`p-3 rounded-xl border cursor-pointer flex items-start gap-2.5 transition-colors ${
+                          checked
+                            ? 'border-[#0D7A53] bg-[#0D7A53]/10'
+                            : 'border-nous-border bg-nous-surface hover:border-nous-subtle'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedZineIdsForIdiolect((prev) =>
+                              prev.includes(zId)
+                                ? prev.filter((id) => id !== zId)
+                                : [...prev, zId]
+                            )
+                          }
+                          className="mt-0.5 accent-[#0D7A53]"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <span className="block font-serif italic text-sm text-nous-text truncate">
+                            {zs.zineTitle || zs.title}
+                          </span>
+                          <span className="block font-mono text-[9.5px] text-nous-subtle tabular-nums">
+                            {zs.wordCount} words · {new Date(zs.createdAt).toLocaleDateString()}
+                          </span>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowZinePickerForIdiolect(false)}
+                    className="px-3 py-1.5 rounded-xl border border-nous-border font-mono text-[10px] uppercase text-nous-subtle cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedZineIdsForIdiolect.length === 0}
+                    onClick={() => handleCollectFromZines(selectedZineIdsForIdiolect)}
+                    className="px-4 py-1.5 rounded-xl bg-[#0D7A53] hover:bg-[#096041] text-white font-mono text-[10px] font-bold uppercase tracking-wider disabled:opacity-40 cursor-pointer"
+                  >
+                    Import Selected Zines ({selectedZineIdsForIdiolect.length})
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-3 pt-2 text-nous-subtle font-mono text-[10px]">
               <span>CORPUS: {linguisticSignature.corpus.sampleCount} SAMPLES</span>
               <span aria-hidden="true">·</span>
               <span>TOKENS: {linguisticSignature.corpus.totalTokens.toLocaleString()} WORDS</span>
               <span aria-hidden="true">·</span>
-              <span>MODALITIES: {linguisticSignature.corpus.modalities.join(' & ').toUpperCase()}</span>
+              <span>
+                ZINE SAMPLES: {(linguisticSignature.corpus.samples || []).filter((s) => s.source === 'zine' && s.consented).length}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>MODALITIES: {(linguisticSignature.corpus.modalities || ['writing']).join(' & ').toUpperCase()}</span>
               <span aria-hidden="true">·</span>
               <span>STATUS: {linguisticSignature.status.toUpperCase()} (v{linguisticSignature.version})</span>
             </div>
@@ -2551,7 +2868,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                 </h3>
               </div>
               <span className="font-mono text-[10px] text-nous-subtle">
-                Only consented user-authored text enters the stylometric engine.
+                Only consented user-authored text & selected Zines enter the stylometric engine.
               </span>
             </div>
 
@@ -2559,6 +2876,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               {(linguisticSignature.corpus.samples || []).map((sample) => (
                 <div
                   key={sample.id}
+                  data-testid={`idiolect-sample-${sample.source}`}
                   className={`p-4 rounded-2xl border transition-all ${
                     sample.consented
                       ? 'border-nous-border bg-nous-base shadow-2xs'
@@ -2568,12 +2886,12 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-bold">
-                        {sample.modality === 'speech' ? '🎙️ SPOKEN' : '✍️ WRITING'} · {sample.source.toUpperCase()}
+                        {sample.modality === 'speech' ? 'SPOKEN' : 'WRITING'} · {sample.source.toUpperCase()}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleToggleSampleConsent(sample.id)}
-                        className={`px-2 py-0.5 rounded-lg font-mono text-[9px] uppercase tracking-wider transition-colors ${
+                        className={`px-2 py-0.5 rounded-lg font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer ${
                           sample.consented
                             ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/30 font-bold'
                             : 'bg-nous-surface text-nous-subtle border border-nous-border'
@@ -2592,11 +2910,23 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                     </p>
                   </div>
 
-                  <div className="pt-2 border-t border-nous-border/60 flex items-center justify-between font-mono text-[9px] text-nous-subtle">
-                    <span>{sample.wordCount} words</span>
+                  <div className="pt-2 border-t border-nous-border/60 flex items-center justify-between gap-2 font-mono text-[9px] text-nous-subtle">
                     <span>
-                      {sample.transcriptionType === 'verbatim' ? 'Verbatim fidelity' : 'Authored text'}
+                      {sample.wordCount} words ·{' '}
+                      {sample.source === 'zine'
+                        ? 'Zine archive'
+                        : sample.transcriptionType === 'verbatim'
+                        ? 'Verbatim fidelity'
+                        : 'Authored text'}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveSample(sample.id)}
+                      aria-label={`Remove sample ${sample.title}`}
+                      className="text-nous-subtle hover:text-rose-700 dark:hover:text-rose-300 cursor-pointer"
+                    >
+                      Remove
+                    </button>
                   </div>
                 </div>
               ))}
@@ -2629,7 +2959,11 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                   </span>
                 </div>
                 <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                  High lexical range. You introduce distinct vocabulary rather than cycling repetitive idioms.
+                  {linguisticSignature.metrics.typeTokenRatio >= 0.62
+                    ? 'High lexical range. Distinct vocabulary appears frequently across your corpus.'
+                    : linguisticSignature.metrics.typeTokenRatio >= 0.45
+                    ? 'Balanced lexical range. Combines recurring thematic anchors with fresh phrasing.'
+                    : 'Focused lexical repetition. Anchors consistently on core motifs and terms.'}
                 </p>
               </div>
 
@@ -2647,7 +2981,11 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                   </span>
                 </div>
                 <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                  Periodic cadence rhythm. Alternates concise aphorisms with sprawling, qualified dependent clauses.
+                  {linguisticSignature.metrics.averageSentenceLength >= 20
+                    ? 'Extended periodic rhythm favoring multi-clause, layered reflection.'
+                    : linguisticSignature.metrics.averageSentenceLength <= 12
+                    ? 'Crisp, aphoristic sentence cadence with direct line breaks.'
+                    : 'Measured editorial rhythm alternating concise statements with developed clauses.'}
                 </p>
               </div>
 
@@ -2665,7 +3003,9 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                   </span>
                 </div>
                 <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                  Frequent dialectical framing ("insofar as", "although", "whereas") opening conditional boundaries.
+                  {linguisticSignature.metrics.subordinationIndex >= 2
+                    ? 'Frequent conditional and dialectical framing ("although", "while", "because").'
+                    : 'Paratactic structure favoring standalone declarative clauses over nested conditionals.'}
                 </p>
               </div>
 
@@ -2686,7 +3026,9 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                   </span>
                 </div>
                 <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                  Marked reliance on em-dashes for mid-sentence self-correction and parenthetical asides.
+                  {linguisticSignature.metrics.punctuationCadence.dashesPer1k >= 10
+                    ? 'Frequent em-dashes and parenthetical pauses for mid-sentence qualification.'
+                    : 'Restrained secondary punctuation, letting primary sentence stops carry pacing.'}
                 </p>
               </div>
 
@@ -2704,7 +3046,9 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                   </span>
                 </div>
                 <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                  Non-dogmatic stance. Softens claims with speculative qualifiers before concluding assertions.
+                  {linguisticSignature.metrics.hedgingDensity >= 1.2
+                    ? 'Exploratory stance that softens assertions with speculative qualifiers.'
+                    : 'Direct epistemic posture with minimal hedging around core claims.'}
                 </p>
               </div>
 
@@ -2722,7 +3066,9 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                   </span>
                 </div>
                 <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                  Substantive conceptual weight. Favors nouns and sensory materials over kinetic action verbs.
+                  {linguisticSignature.metrics.nominalRatio >= 1.6
+                    ? 'High conceptual density leaning heavily on concrete nouns and modifiers.'
+                    : 'Fluid, conversational balance between content words and relational connectives.'}
                 </p>
               </div>
             </div>

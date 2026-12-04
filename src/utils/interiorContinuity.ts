@@ -590,7 +590,8 @@ export type DossierTabId =
   | 'provenance'
   | 'idiolect'
   | 'jsonld'
-  | 'lexicon';
+  | 'lexicon'
+  | 'slips';
 
 export interface DossierFolioChapter {
   index: string;
@@ -646,9 +647,9 @@ export const DOSSIER_FOLIO_CHAPTERS: readonly DossierFolioChapter[] = [
   {
     index: '07',
     role: 'Provenance & Versions',
-    summary: 'Cross-chamber anchors, reusable directives & JSON-LD graph',
+    summary: 'Cross-chamber anchors, saved semiotic slips, directives & JSON-LD graph',
     primaryTab: 'provenance',
-    relatedTabs: ['provenance', 'jsonld'],
+    relatedTabs: ['provenance', 'jsonld', 'slips'],
   },
 ] as const;
 

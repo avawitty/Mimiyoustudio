@@ -23,6 +23,7 @@ import {
   saveLocalTreatmentRecipe,
   savePocketItemLocally,
 } from '../services/localArchive';
+import { saveCompleteTreatmentRecipe } from '../services/workspaceRecords';
 import { getLocalConcordanceMotifs } from '../utils/continuumMotifLineage';
 import {
   buildDeterministicSynthesisFromPackage,
@@ -865,10 +866,11 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
       source: 'seasonal_intelligence',
     };
     saveLocalTreatmentRecipe(uid, recipe);
+    void saveCompleteTreatmentRecipe(uid, recipe).catch(() => {});
     if (onBridgeToDarkroom) {
       onBridgeToDarkroom(recipe);
     }
-    showNotice('Created Darkroom Treatment recipe from Curatorial Mandate.');
+    showNotice('Saved Darkroom Treatment recipe to your profile from Curatorial Mandate.');
   };
 
   const handleSaveToPocket = () => {

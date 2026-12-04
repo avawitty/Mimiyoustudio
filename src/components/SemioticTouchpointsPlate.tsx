@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   canvasToPngBlob,
   captureElementToPngBlob,
@@ -7,6 +7,8 @@ import {
   sanitizePngFilename,
 } from '../utils/pngExportEngine';
 import {
+  SavedSemioticSlip,
+  SavedSemioticSlipColor,
   SemioticActionDestination,
   SemioticActionExecutionResult,
   SemioticTouchpointsPlate as SemioticPlateType,
@@ -52,6 +54,14 @@ import {
   extractDisplayHost,
   sanitizeExternalGroundingUrl,
 } from '../utils/semioticGrounding';
+import {
+  buildSlipFromTouchpointPlate,
+  deleteSemioticSlip,
+  fetchCompleteSemioticSlips,
+  findSavedSlipForTouchpoint,
+  getLocalSemioticSlips,
+  saveSemioticSlip,
+} from '../services/semioticSlips';
 
 interface SemioticTouchpointsPlateProps {
   plate: SemioticPlateType;
@@ -132,6 +142,93 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
     () => enrichSemioticTouchpointsWithGroundingLinks(plate),
     [plate]
   );
+  const [savedSlips, setSavedSlips] = useState<SavedSemioticSlip[]>(() =>
+    getLocalSemioticSlips(uid)
+  );
+  const [slipNotice, setSlipNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setSavedSlips(getLocalSemioticSlips(uid));
+    fetchCompleteSemioticSlips(uid)
+      .then((slips) => {
+        if (active) setSavedSlips(slips);
+      })
+      .catch(() => {});
+    const onSlipsChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ uid?: string; slips?: SavedSemioticSlip[] }>).detail;
+      if (!detail || !detail.uid || detail.uid === uid) {
+        setSavedSlips(detail?.slips || getLocalSemioticSlips(uid));
+      }
+    };
+    window.addEventListener('mimi:semiotic-slips-changed', onSlipsChanged);
+    return () => {
+      active = false;
+      window.removeEventListener('mimi:semiotic-slips-changed', onSlipsChanged);
+    };
+  }, [uid]);
+
+  const savedYellowSlip = React.useMemo(
+    () => findSavedSlipForTouchpoint(savedSlips, 'yellow', enrichedPlate.object.title || '', zineId),
+    [savedSlips, enrichedPlate.object.title, zineId]
+  );
+  const savedPinkSlip = React.useMemo(
+    () => findSavedSlipForTouchpoint(savedSlips, 'pink', enrichedPlate.lexicon.term || '', zineId),
+    [savedSlips, enrichedPlate.lexicon.term, zineId]
+  );
+  const savedWhiteSlip = React.useMemo(
+    () => findSavedSlipForTouchpoint(savedSlips, 'white', enrichedPlate.inquiry.fieldOrTopic || '', zineId),
+    [savedSlips, enrichedPlate.inquiry.fieldOrTopic, zineId]
+  );
+
+  const showSlipToast = (msg: string) => {
+    setSlipNotice(msg);
+    setTimeout(() => setSlipNotice(null), 2800);
+  };
+
+  const persistSlipForColor = async (
+    color: SavedSemioticSlipColor,
+    overridePlate?: SemioticPlateType
+  ) => {
+    const candidate = buildSlipFromTouchpointPlate(overridePlate || enrichedPlate, color, {
+      uid,
+      zineId,
+      zineTitle,
+    });
+    const res = await saveSemioticSlip(uid, candidate);
+    setSavedSlips(res.list);
+    return res;
+  };
+
+  const handleToggleSaveSlip = async (color: SavedSemioticSlipColor) => {
+    const existing =
+      color === 'yellow'
+        ? savedYellowSlip
+        : color === 'pink'
+        ? savedPinkSlip
+        : savedWhiteSlip;
+    if (existing) {
+      const nextList = await deleteSemioticSlip(uid, existing.id);
+      setSavedSlips(nextList);
+      showSlipToast(
+        `Removed ${color === 'yellow' ? 'Yellow' : color === 'pink' ? 'Pink' : 'White'} slip from Saved Slips.`
+      );
+      return;
+    }
+    await persistSlipForColor(color);
+    showSlipToast(
+      `Saved ${color === 'yellow' ? 'Yellow' : color === 'pink' ? 'Pink' : 'White'} slip for later in your Dossier.`
+    );
+  };
+
+  const handleOpenSavedSlipsInDossier = () => {
+    try {
+      sessionStorage.setItem('mimi_pending_dossier_tab', 'slips');
+    } catch {}
+    window.dispatchEvent(
+      new CustomEvent('mimi:open-dossier-tab', { detail: { tab: 'slips' } })
+    );
+  };
 
   const [isEditingInline, setIsEditingInline] = useState(false);
   const [draftObjectTitle, setDraftObjectTitle] = useState(enrichedPlate.object.title || '');
@@ -305,6 +402,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   const handleSaveObject = () => {
     setSavedObj(true);
     setTriplicateSlip((prev) => executeTriplicateSlipPathway(prev, 'to_acquire'));
+    void persistSlipForColor('yellow');
     if (onSaveObjectToPocket) {
       onSaveObjectToPocket(plate.object);
     }
@@ -313,6 +411,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   const handleSaveLexicon = () => {
     setSavedLex(true);
     setTriplicateSlip((prev) => executeTriplicateSlipPathway(prev, 'to_make'));
+    void persistSlipForColor('pink');
     proposeLexiconTerm(uid, {
       term: plate.lexicon.term,
       partOfSpeech: plate.lexicon.partOfSpeech,
@@ -390,12 +489,14 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
     setSavedObj(true);
     setTriplicateSlip((prev) => executeTriplicateSlipPathway(prev, 'to_acquire'));
 
+    const nextPlate = {
+      ...plate,
+      object: updatedObject,
+    };
     if (onUpdatePlate) {
-      onUpdatePlate({
-        ...plate,
-        object: updatedObject,
-      });
+      onUpdatePlate(nextPlate);
     }
+    void persistSlipForColor('yellow', enrichSemioticTouchpointsWithGroundingLinks(nextPlate));
     if (onSaveObjectToPocket) {
       onSaveObjectToPocket(updatedObject);
     }
@@ -413,6 +514,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   };
 
   const handleLaunchScrySlip = () => {
+    void persistSlipForColor('white');
     handleExploreInScry();
     handleApproveSemioticAction('TO_RESEARCH');
   };
@@ -774,16 +876,43 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
         data-testid="triplicate-slip-portal"
         className="space-y-4"
       >
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-nous-subtle font-semibold block">
               THREE THINGS TO CARRY FORWARD // TRIPLICATE CARBON-COPY SLIP
             </span>
           </div>
-          <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
-            {triplicateSlip.starTag} · {registrationMark}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
+              {triplicateSlip.starTag} · {registrationMark}
+            </span>
+            <button
+              type="button"
+              data-testid="open-saved-slips-dossier-btn"
+              onClick={handleOpenSavedSlipsInDossier}
+              className="no-print inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface hover:border-[#0D7A53] font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-text transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Bookmark size={11} className="text-[#0D7A53]" />
+              <span>View Saved Slips ({savedSlips.filter((s) => s.status !== 'archived').length})</span>
+            </button>
+          </div>
         </div>
+        {slipNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="no-print px-3.5 py-2 rounded-xl border border-[#0D7A53]/30 bg-[#E6F7F0] dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-200 font-mono text-[10px] flex items-center justify-between gap-2"
+          >
+            <span>{slipNotice}</span>
+            <button
+              type="button"
+              onClick={handleOpenSavedSlipsInDossier}
+              className="underline font-semibold cursor-pointer whitespace-nowrap"
+            >
+              Open in Dossier
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
           {/* 01 // YELLOW SLIP — OBJECT OF INTEREST (THE EDIT / WARDROBE COMMERCE PORTAL) */}
@@ -861,7 +990,22 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               )}
             </div>
 
-            <div className="pt-3 border-t border-amber-300/70 dark:border-amber-700/50 space-y-3">
+            <div className="pt-3 border-t border-amber-300/70 dark:border-amber-700/50 space-y-2.5">
+              <button
+                type="button"
+                data-testid="save-yellow-slip-btn"
+                aria-pressed={Boolean(savedYellowSlip)}
+                onClick={() => void handleToggleSaveSlip('yellow')}
+                className={`no-print w-full py-2 px-3 rounded-[10px] border font-mono text-[10px] uppercase tracking-[0.16em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  savedYellowSlip
+                    ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                    : 'border-amber-900/30 dark:border-amber-600/50 bg-white/80 dark:bg-amber-950/50 text-amber-950 dark:text-amber-100 hover:border-amber-900'
+                }`}
+              >
+                {savedYellowSlip ? <Check size={12} /> : <Bookmark size={12} />}
+                <span>{savedYellowSlip ? 'Saved Yellow Slip · Remove' : 'Save Yellow Slip for Later'}</span>
+              </button>
+
               {canLinkWardrobeCommerce && (
                 <button
                   type="button"
@@ -1028,7 +1172,22 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               )}
             </div>
 
-            <div className="pt-3 border-t border-rose-300/70 dark:border-rose-800/50">
+            <div className="pt-3 border-t border-rose-300/70 dark:border-rose-800/50 space-y-2.5">
+              <button
+                type="button"
+                data-testid="save-pink-slip-btn"
+                aria-pressed={Boolean(savedPinkSlip)}
+                onClick={() => void handleToggleSaveSlip('pink')}
+                className={`no-print w-full py-2 px-3 rounded-[10px] border font-mono text-[10px] uppercase tracking-[0.16em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  savedPinkSlip
+                    ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                    : 'border-rose-900/30 dark:border-rose-700/50 bg-white/80 dark:bg-rose-950/50 text-rose-950 dark:text-rose-100 hover:border-rose-900'
+                }`}
+              >
+                {savedPinkSlip ? <Check size={12} /> : <Bookmark size={12} />}
+                <span>{savedPinkSlip ? 'Saved Pink Slip · Remove' : 'Save Pink Slip for Later'}</span>
+              </button>
+
               <button
                 type="button"
                 data-testid="triplicate-save-lexicon-button"
@@ -1111,7 +1270,22 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               )}
             </div>
 
-            <div className="pt-3 border-t border-nous-border">
+            <div className="pt-3 border-t border-nous-border space-y-2.5">
+              <button
+                type="button"
+                data-testid="save-white-slip-btn"
+                aria-pressed={Boolean(savedWhiteSlip)}
+                onClick={() => void handleToggleSaveSlip('white')}
+                className={`no-print w-full py-2 px-3 rounded-[10px] border font-mono text-[10px] uppercase tracking-[0.16em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  savedWhiteSlip
+                    ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                    : 'border-nous-border bg-[#FAF8F5] dark:bg-zinc-800/70 text-nous-text hover:border-[#141413]'
+                }`}
+              >
+                {savedWhiteSlip ? <Check size={12} /> : <Bookmark size={12} />}
+                <span>{savedWhiteSlip ? 'Saved White Slip · Remove' : 'Save White Slip for Later'}</span>
+              </button>
+
               <button
                 type="button"
                 data-testid="triplicate-explore-scry-button"

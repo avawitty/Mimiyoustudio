@@ -25,6 +25,7 @@ export interface DossierBentoDashboardProps {
   snapshots?: AestheticDossierRecord[];
   zines?: ZineMetadata[];
   lexiconCounts?: { researched: number; adopted: number };
+  savedSlipsCounts?: { total: number; yellow: number; pink: number; white: number };
   profile: UserProfile | null;
   tierMeta: TierDisplayMeta;
   linguisticSignature: LinguisticSignatureRecord;
@@ -49,6 +50,7 @@ export interface DossierBentoDashboardProps {
       | 'idiolect'
       | 'jsonld'
       | 'lexicon'
+      | 'slips'
   ) => void;
   onOpenJsonLdModal: () => void;
   onExportJsonLd: () => void;
@@ -74,6 +76,7 @@ export const DossierBentoDashboard: React.FC<DossierBentoDashboardProps> = ({
   snapshots = [],
   zines = [],
   lexiconCounts,
+  savedSlipsCounts,
   profile,
   tierMeta,
   linguisticSignature,
@@ -950,6 +953,22 @@ export const DossierBentoDashboard: React.FC<DossierBentoDashboardProps> = ({
               className="text-[#0D7A53] dark:text-emerald-300 hover:underline cursor-pointer whitespace-nowrap"
             >
               Open Lexicon →
+            </button>
+          </div>
+        )}
+
+        {savedSlipsCounts && (
+          <div className="pt-2.5 border-t border-nous-border/60 flex items-center justify-between gap-2 text-[10.5px] font-mono">
+            <span className="text-nous-subtle tabular-nums truncate">
+              Slips: {savedSlipsCounts.yellow}Y · {savedSlipsCounts.pink}P · {savedSlipsCounts.white}W ({savedSlipsCounts.total} saved)
+            </span>
+            <button
+              type="button"
+              data-testid="bento-open-saved-slips-btn"
+              onClick={() => onNavigateTab('slips')}
+              className="text-[#0D7A53] dark:text-emerald-300 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Saved Slips →
             </button>
           </div>
         )}

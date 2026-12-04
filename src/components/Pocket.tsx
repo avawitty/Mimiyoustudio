@@ -78,13 +78,35 @@ import {
   Sliders,
   Info,
   ArrowUpDown,
+  Upload,
+  Film,
+  Music,
+  File as FileIcon,
+  Download,
+  FolderPlus,
 } from 'lucide-react';
 import {
   calculatePocketCapacity,
   generateDynamicRefractionAudit,
 } from '../utils/zineLogic';
+import {
+  POCKET_UPLOAD_ACCEPT,
+  formatMediaDuration,
+  formatPocketFileSize,
+  uploadFileToPocket,
+} from '../utils/pocketUpload';
 
-type PocketFilter = 'all' | 'image' | 'zine_card' | 'palette' | 'omen' | 'mirror_reading' | 'script';
+type PocketFilter =
+  | 'all'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'file'
+  | 'zine_card'
+  | 'palette'
+  | 'omen'
+  | 'mirror_reading'
+  | 'script';
 
 export const Pocket: React.FC<{
   onSelectZine: (zine: ZineMetadata) => void;
@@ -119,6 +141,17 @@ export const Pocket: React.FC<{
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
   const [pendingDeleteItemId, setPendingDeleteItemId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  // Direct Pocket Upload (images, videos, audio, files) + Curated Folder Assignment
+  const [showUploadPanel, setShowUploadPanel] = useState(false);
+  const [uploadTargetFolderId, setUploadTargetFolderId] = useState<string>('');
+  const [uploadNewFolderName, setUploadNewFolderName] = useState('');
+  const [uploadNote, setUploadNote] = useState('');
+  const [uploadTagsInput, setUploadTagsInput] = useState('');
+  const [isUploadingFiles, setIsUploadingFiles] = useState(false);
+  const [uploadProgressLabel, setUploadProgressLabel] = useState<string | null>(null);
+  const [isDragOverPocket, setIsDragOverPocket] = useState(false);
+  const pocketUploadInputRef = useRef<HTMLInputElement | null>(null);
 
   // App-wide Gemini intelligence states in Pocket (Smart Match, Auto-Triage, Doc Analysis)
   const [smartMatchScores, setSmartMatchScores] = useState<Record<string, number> | null>(null);
@@ -470,6 +503,107 @@ export const Pocket: React.FC<{
     setItems(updated);
   };
 
+  // Keep upload folder target synced when user navigates into a curated folder
+  useEffect(() => {
+    if (activeFolderId !== 'all') {
+      setUploadTargetFolderId(activeFolderId);
+    }
+  }, [activeFolderId]);
+
+  const handleUploadFilesToPocket = async (fileList: FileList | File[]) => {
+    const selectedFiles = Array.from(fileList || []).filter(Boolean);
+    if (selectedFiles.length === 0 || isUploadingFiles) return;
+
+    setIsUploadingFiles(true);
+    setSaveError('');
+    setStatusNotice(null);
+
+    try {
+      let resolvedFolderId: string | undefined =
+        uploadTargetFolderId || (activeFolderId !== 'all' ? activeFolderId : undefined);
+      let resolvedFolderName: string | undefined = resolvedFolderId
+        ? folders.find((f) => f.id === resolvedFolderId)?.name
+        : undefined;
+
+      // If user typed a new curated folder name inside the upload composer, create it first
+      if (uploadNewFolderName.trim()) {
+        const now = Date.now();
+        const createdFolder: PocketFolder = {
+          id: `folder_${now}`,
+          ownerId: uid,
+          createdAt: now,
+          updatedAt: now,
+          schemaVersion: 1,
+          source: 'user_stated',
+          approvalState: 'approved',
+          visibility: 'private',
+          name: uploadNewFolderName.trim(),
+          description: 'User-curated Pocket folder.',
+          parentFolderId: null,
+        };
+        await saveCompleteFolder(uid, createdFolder);
+        const refreshedFolders = await fetchCompleteFolders(uid);
+        setFolders(refreshedFolders);
+        resolvedFolderId = createdFolder.id;
+        resolvedFolderName = createdFolder.name;
+        setActiveFolderId(createdFolder.id);
+        setUploadTargetFolderId(createdFolder.id);
+        setUploadNewFolderName('');
+      }
+
+      const parsedTags = uploadTagsInput
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+
+      const uploadedResults: string[] = [];
+      const failures: string[] = [];
+
+      for (let i = 0; i < selectedFiles.length; i++) {
+        const file = selectedFiles[i];
+        setUploadProgressLabel(
+          `Uploading ${i + 1} of ${selectedFiles.length}: ${file.name}`
+        );
+        try {
+          const result = await uploadFileToPocket({
+            uid,
+            file,
+            folderId: resolvedFolderId,
+            note: uploadNote.trim() || undefined,
+            tags: parsedTags,
+          });
+          uploadedResults.push(result.fileName);
+        } catch (err: any) {
+          failures.push(err?.message || `Failed to upload ${file.name}`);
+        }
+      }
+
+      const refreshedItems = await fetchPocketItems(uid);
+      setItems(refreshedItems);
+
+      if (uploadedResults.length > 0) {
+        const folderSuffix = resolvedFolderName
+          ? ` into “${resolvedFolderName}”`
+          : '';
+        setStatusNotice(
+          `Uploaded ${uploadedResults.length} ${
+            uploadedResults.length === 1 ? 'file' : 'files'
+          }${folderSuffix}.`
+        );
+        setUploadNote('');
+        setUploadTagsInput('');
+      }
+      if (failures.length > 0) {
+        setSaveError(failures.join(' · '));
+      }
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setIsUploadingFiles(false);
+      setUploadProgressLabel(null);
+    }
+  };
+
   const handleToggleItemAnchorImpl = async (item: PocketItem, anchorId: string) => {
     const current = item.anchorIds || [];
     const next = current.includes(anchorId)
@@ -635,6 +769,19 @@ export const Pocket: React.FC<{
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
+            ) : item.type === 'video' && item.content.posterImageUrl ? (
+              <img
+                src={item.content.posterImageUrl}
+                alt={desc.title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : item.type === 'video' ? (
+              <Film size={20} className="text-[#0D7A53] dark:text-emerald-400" aria-hidden="true" />
+            ) : item.type === 'audio' ? (
+              <Music size={20} className="text-[#0D7A53] dark:text-emerald-400" aria-hidden="true" />
+            ) : item.type === 'file' ? (
+              <FileIcon size={20} className="text-[#0D7A53] dark:text-emerald-400" aria-hidden="true" />
             ) : (
               <Layers size={20} className="text-nous-subtle" aria-hidden="true" />
             )}
@@ -707,7 +854,7 @@ export const Pocket: React.FC<{
           })}
         </div>
 
-        {/* Visual preview or honest missing-media note */}
+        {/* Visual, video, audio, or document preview */}
         {item.type === 'image' && (
           <div className="rounded-2xl overflow-hidden border border-nous-border bg-nous-panel">
             {item.content.imageUrl ? (
@@ -725,6 +872,133 @@ export const Pocket: React.FC<{
                 </p>
               </div>
             )}
+          </div>
+        )}
+
+        {item.type === 'video' && (
+          <div className="rounded-2xl overflow-hidden border border-nous-border bg-black space-y-2">
+            {item.content.videoUrl ? (
+              <video
+                src={item.content.videoUrl}
+                poster={item.content.posterImageUrl}
+                controls
+                playsInline
+                preload="metadata"
+                className="w-full max-h-64 bg-black"
+              />
+            ) : (
+              <div className="p-6 flex flex-col items-center justify-center text-center gap-2 text-nous-subtle bg-nous-panel">
+                <Film size={22} aria-hidden="true" />
+                <p className="font-sans text-xs">Video file unavailable.</p>
+              </div>
+            )}
+            {item.content.videoUrl && (
+              <div className="px-3 pb-2.5 flex items-center justify-between gap-2 bg-nous-panel text-xs text-nous-subtle">
+                <span className="font-mono text-[11px] tabular-nums truncate">
+                  {[
+                    item.content.fileName,
+                    formatMediaDuration(item.content.duration),
+                    formatPocketFileSize(item.content.fileSize),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+                <a
+                  href={item.content.videoUrl}
+                  download={item.content.fileName || `${desc.title}.mp4`}
+                  className="inline-flex items-center gap-1 font-sans text-xs font-medium text-[#0D7A53] dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
+                >
+                  <Download size={12} aria-hidden="true" />
+                  <span>Download</span>
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+
+        {item.type === 'audio' && (
+          <div className="p-4 rounded-2xl border border-nous-border bg-nous-panel space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Music size={15} className="text-[#0D7A53] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <span className="font-sans text-xs font-medium text-nous-text truncate">
+                  {item.content.fileName || desc.title}
+                </span>
+              </div>
+              <span className="font-mono text-[11px] text-nous-subtle tabular-nums shrink-0">
+                {[
+                  formatMediaDuration(item.content.duration),
+                  formatPocketFileSize(item.content.fileSize),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </div>
+            {item.content.audioUrl ? (
+              <>
+                <audio
+                  src={item.content.audioUrl}
+                  controls
+                  preload="metadata"
+                  className="w-full"
+                />
+                <div className="flex justify-end">
+                  <a
+                    href={item.content.audioUrl}
+                    download={item.content.fileName || `${desc.title}.mp3`}
+                    className="inline-flex items-center gap-1 font-sans text-xs font-medium text-[#0D7A53] dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    <Download size={12} aria-hidden="true" />
+                    <span>Download audio</span>
+                  </a>
+                </div>
+              </>
+            ) : (
+              <p className="font-sans text-xs text-nous-subtle">Audio file unavailable.</p>
+            )}
+          </div>
+        )}
+
+        {item.type === 'file' && (
+          <div className="p-4 rounded-2xl border border-nous-border bg-nous-panel space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileIcon size={16} className="text-[#0D7A53] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="font-sans text-xs font-semibold text-nous-text truncate">
+                    {item.content.fileName || desc.title}
+                  </p>
+                  <p className="font-mono text-[11px] text-nous-subtle tabular-nums">
+                    {[item.content.mimeType, formatPocketFileSize(item.content.fileSize)]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+              </div>
+              {item.content.fileUrl && (
+                <a
+                  href={item.content.fileUrl}
+                  download={item.content.fileName || desc.title}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-sans text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Download size={12} aria-hidden="true" />
+                  <span>Download</span>
+                </a>
+              )}
+            </div>
+            {item.content.textExcerpt && (
+              <pre className="p-3 rounded-xl bg-nous-base border border-nous-border/80 font-mono text-[11px] text-nous-text whitespace-pre-wrap max-h-48 overflow-y-auto leading-relaxed">
+                {item.content.textExcerpt}
+              </pre>
+            )}
+            {item.content.fileUrl &&
+              item.content.mimeType === 'application/pdf' && (
+                <iframe
+                  title={item.content.fileName || desc.title}
+                  src={item.content.fileUrl}
+                  className="w-full h-56 rounded-xl border border-nous-border bg-white"
+                />
+              )}
           </div>
         )}
 
@@ -959,7 +1233,59 @@ export const Pocket: React.FC<{
   };
 
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div
+      className="space-y-6 sm:space-y-8 relative"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          setIsDragOverPocket(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setIsDragOverPocket(false);
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+          e.preventDefault();
+          setIsDragOverPocket(false);
+          handleUploadFilesToPocket(e.dataTransfer.files);
+        }
+      }}
+    >
+      {/* Hidden Global Multi-File Picker for Pocket Uploads */}
+      <input
+        ref={pocketUploadInputRef}
+        data-testid="pocket-upload-file-input"
+        type="file"
+        multiple
+        accept={POCKET_UPLOAD_ACCEPT}
+        className="hidden"
+        onChange={(e) => {
+          const files = e.target.files;
+          if (files && files.length > 0) {
+            handleUploadFilesToPocket(files);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {/* Active Drag-and-Drop Overlay */}
+      {isDragOverPocket && (
+        <div
+          aria-live="polite"
+          className="fixed inset-4 z-40 rounded-3xl border-2 border-dashed border-[#109E6C] bg-nous-surface/95 backdrop-blur-xs flex flex-col items-center justify-center text-center p-8 gap-3 pointer-events-none shadow-2xl"
+        >
+          <Upload size={32} className="text-[#109E6C]" aria-hidden="true" />
+          <p className="font-serif italic text-3xl text-nous-text">
+            Drop files into {activeFolderId === 'all' ? 'The Pocket' : activeFolderName}
+          </p>
+          <p className="font-sans text-sm text-nous-subtle">
+            Images, videos, audio clips, PDFs, and notes save directly into your curated archive.
+          </p>
+        </div>
+      )}
+
       {/* Actionable Save Error or Status Notice */}
       {saveError && (
         <div
@@ -1006,16 +1332,31 @@ export const Pocket: React.FC<{
               The Pocket
             </h1>
             <span className="font-mono text-xs text-nous-subtle tabular-nums">
-              {totalIndexed} {totalIndexed === 1 ? 'artifact' : 'artifacts'} · Saved on this device
+              {totalIndexed} {totalIndexed === 1 ? 'artifact' : 'artifacts'} · {folders.length}{' '}
+              {folders.length === 1 ? 'folder' : 'folders'}
             </span>
           </div>
           <p className="font-sans text-sm text-nous-subtle leading-relaxed">
-            Organize, retrieve, and inspect saved creative references. Binding an artifact into Studio requires explicit selection in the Reference Picker.
+            Upload images, videos, audio, and documents to build curated reference folders, or collect specimens across chambers.
           </p>
         </div>
 
-        {/* Primary Contextual Action + Ascension Drawer + Demoted Secondary Instrument Trigger */}
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
+        {/* Primary Contextual Action + Upload + Ascension Drawer + Refraction */}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            data-testid="pocket-upload-btn"
+            aria-expanded={showUploadPanel}
+            onClick={() => setShowUploadPanel((prev) => !prev)}
+            className={`min-h-[44px] px-5 py-2.5 rounded-full font-sans text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              showUploadPanel
+                ? 'bg-[#0D7A53] text-white'
+                : 'bg-[#109E6C] hover:bg-[#0D7A53] text-white shadow-xs'
+            }`}
+          >
+            <Upload size={14} aria-hidden="true" />
+            <span>{showUploadPanel ? 'Close Uploader' : 'Upload to Pocket'}</span>
+          </button>
           <button
             type="button"
             data-testid="pocket-open-ascension-drawer"
@@ -1023,7 +1364,7 @@ export const Pocket: React.FC<{
               setAscensionFocusObjectId(null);
               setShowAscensionDrawer(true);
             }}
-            className="min-h-[44px] px-4 py-2.5 rounded-full border border-[#109E6C]/45 bg-[#E6F7F0] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs font-semibold hover:border-[#109E6C] flex items-center gap-2 transition-colors cursor-pointer"
+            className="min-h-[44px] px-4 py-2.5 rounded-full border border-[#109E6C]/45 bg-[#E6F7F0] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs font-semibold hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
             <Layers size={14} aria-hidden="true" />
             <span>Ascension Drawer ({ascensionSelections.length})</span>
@@ -1032,7 +1373,7 @@ export const Pocket: React.FC<{
             <button
               type="button"
               onClick={onComposeInStudio}
-              className="min-h-[44px] px-5 py-2.5 rounded-full bg-nous-text text-nous-base font-sans text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+              className="min-h-[44px] px-5 py-2.5 rounded-full bg-nous-text text-nous-base font-sans text-sm font-medium hover:opacity-90 whitespace-nowrap shrink-0 transition-opacity cursor-pointer shadow-xs"
             >
               Compose with Pocket →
             </button>
@@ -1041,7 +1382,7 @@ export const Pocket: React.FC<{
             type="button"
             onClick={() => handleRunRefraction()}
             disabled={isCalibrating || items.length === 0}
-            className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-surface text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-45"
+            className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-surface text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-45"
           >
             {isCalibrating ? (
               <>
@@ -1057,6 +1398,155 @@ export const Pocket: React.FC<{
           </button>
         </div>
       </header>
+
+      {/* Direct Upload & Curated Folder Composer Panel */}
+      {showUploadPanel && (
+        <section
+          aria-label="Upload media and files to Pocket"
+          data-testid="pocket-upload-panel"
+          className="rounded-3xl border border-nous-border bg-nous-surface paper-card p-5 sm:p-6 space-y-5 shadow-xs"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-nous-border pb-4">
+            <div className="space-y-1">
+              <h2 className="font-serif italic text-2xl text-nous-text leading-tight">
+                Upload to Pocket &amp; Curated Folders
+              </h2>
+              <p className="font-sans text-xs text-nous-subtle">
+                Images, video clips, audio recordings, PDFs, Markdown, and text documents (up to 24 MB each).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowUploadPanel(false)}
+              aria-label="Close upload panel"
+              className="min-h-[36px] min-w-[36px] rounded-full border border-nous-border flex items-center justify-center text-nous-subtle hover:text-nous-text cursor-pointer"
+            >
+              <X size={15} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            {/* Dropzone */}
+            <div className="lg:col-span-6 flex flex-col">
+              <button
+                type="button"
+                disabled={isUploadingFiles}
+                onClick={() => pocketUploadInputRef.current?.click()}
+                className="flex-1 min-h-[180px] p-6 rounded-2xl border border-dashed border-nous-border hover:border-[#109E6C] bg-nous-base/60 hover:bg-nous-panel/60 transition-colors flex flex-col items-center justify-center text-center gap-3 cursor-pointer disabled:opacity-60"
+              >
+                {isUploadingFiles ? (
+                  <>
+                    <Loader2 size={24} className="animate-spin text-[#109E6C]" aria-hidden="true" />
+                    <div className="space-y-1">
+                      <p className="font-sans text-sm font-medium text-nous-text">
+                        {uploadProgressLabel || 'Uploading files…'}
+                      </p>
+                      <p className="font-sans text-xs text-nous-subtle">
+                        Saving securely to your Pocket archive
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <Upload size={22} className="text-[#0D7A53] dark:text-emerald-400" aria-hidden="true" />
+                    <div className="space-y-1">
+                      <p className="font-sans text-sm font-medium text-nous-text">
+                        Drop files here or click to browse
+                      </p>
+                      <p className="font-sans text-xs text-nous-subtle">
+                        Images · Videos · Audio · PDFs &amp; Documents
+                      </p>
+                    </div>
+                    <span className="font-mono text-[11px] text-[#0D7A53] dark:text-emerald-400">
+                      Select multiple files at once
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Curated Folder Target + Optional Notes & Tags */}
+            <div className="lg:col-span-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="pocket-upload-folder-select"
+                    className="block font-sans text-xs font-medium text-nous-text"
+                  >
+                    Destination folder
+                  </label>
+                  <select
+                    id="pocket-upload-folder-select"
+                    value={uploadTargetFolderId}
+                    onChange={(e) => setUploadTargetFolderId(e.target.value)}
+                    disabled={Boolean(uploadNewFolderName.trim())}
+                    className="w-full min-h-[42px] rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C] disabled:opacity-50"
+                  >
+                    <option value="">Default folder by media type</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="pocket-upload-new-folder"
+                    className="flex items-center gap-1.5 font-sans text-xs font-medium text-nous-text"
+                  >
+                    <FolderPlus size={13} className="text-[#0D7A53] dark:text-emerald-400" aria-hidden="true" />
+                    <span>Or create new folder</span>
+                  </label>
+                  <input
+                    id="pocket-upload-new-folder"
+                    type="text"
+                    value={uploadNewFolderName}
+                    onChange={(e) => setUploadNewFolderName(e.target.value)}
+                    placeholder="e.g. Autumn Film References"
+                    className="w-full min-h-[42px] rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-sans text-xs text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-[#109E6C]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="pocket-upload-note"
+                  className="block font-sans text-xs font-medium text-nous-text"
+                >
+                  Curatorial note (optional)
+                </label>
+                <input
+                  id="pocket-upload-note"
+                  type="text"
+                  value={uploadNote}
+                  onChange={(e) => setUploadNote(e.target.value)}
+                  placeholder="Context, lighting note, credit, or why you're keeping this…"
+                  className="w-full min-h-[42px] rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-sans text-xs text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-[#109E6C]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="pocket-upload-tags"
+                  className="block font-sans text-xs font-medium text-nous-text"
+                >
+                  Tags (optional, comma-separated)
+                </label>
+                <input
+                  id="pocket-upload-tags"
+                  type="text"
+                  value={uploadTagsInput}
+                  onChange={(e) => setUploadTagsInput(e.target.value)}
+                  placeholder="reference, soundscape, texture, moodboard"
+                  className="w-full min-h-[42px] rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-sans text-xs text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-[#109E6C]"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Desktop 2-Column Spatial Architecture: Left Navigation Rail + Right Main Retrieval & 4-Col Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1127,7 +1617,7 @@ export const Pocket: React.FC<{
               </div>
             )}
 
-            <div className="space-y-0.5 max-h-48 overflow-y-auto pr-0.5">
+            <div className="space-y-1 max-h-60 overflow-y-auto pr-0.5">
               {folders.length === 0 ? (
                 <p className="px-2 py-1 font-sans text-[11px] text-nous-subtle">
                   No folders yet
@@ -1136,8 +1626,78 @@ export const Pocket: React.FC<{
                 folders.map((f) => {
                   const active = activeFolderId === f.id;
                   const count = items.filter((i) => i.folderId === f.id).length;
+                  const isEditingThis = editingFolderId === f.id;
+                  const isConfirmingDelete = pendingDeleteFolderId === f.id;
+
+                  if (isEditingThis) {
+                    return (
+                      <div
+                        key={f.id}
+                        className="p-2 rounded-xl bg-nous-panel border border-nous-border space-y-1.5"
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          aria-label={`Rename folder ${f.name}`}
+                          value={editingFolderName}
+                          onChange={(e) => setEditingFolderName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSaveRenameFolder();
+                            if (e.key === 'Escape') setEditingFolderId(null);
+                          }}
+                          className="w-full rounded-lg bg-nous-base border border-nous-border px-2 py-1 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleSaveRenameFolder}
+                            className="flex-1 py-1 rounded-lg bg-[#109E6C] text-white font-sans text-[11px] font-medium cursor-pointer"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingFolderId(null)}
+                            className="px-2 py-1 rounded-lg border border-nous-border text-nous-subtle hover:text-nous-text font-sans text-[11px] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (isConfirmingDelete) {
+                    return (
+                      <div
+                        key={f.id}
+                        className="p-2 rounded-xl border border-rose-500/40 bg-rose-500/10 space-y-1.5 text-[11px]"
+                      >
+                        <p className="font-sans text-rose-800 dark:text-rose-200 leading-snug">
+                          Delete “{f.name}”? Items stay in All objects.
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteFolder(f.id)}
+                            className="flex-1 py-1 rounded-lg bg-rose-600 text-white font-sans text-[11px] font-medium cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteFolderId(null)}
+                            className="px-2 py-1 rounded-lg border border-nous-border text-nous-text font-sans text-[11px] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
                   return (
-                    <div key={f.id} className="group flex items-center gap-1">
+                    <div key={f.id} className="group flex items-center gap-0.5">
                       <button
                         type="button"
                         onClick={() => setActiveFolderId(f.id)}
@@ -1155,6 +1715,28 @@ export const Pocket: React.FC<{
                           {count}
                         </span>
                       </button>
+                      <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleStartRenameFolder(f)}
+                          aria-label={`Rename folder ${f.name}`}
+                          title="Rename folder"
+                          className="p-1 rounded-lg text-nous-subtle hover:text-nous-text hover:bg-nous-panel cursor-pointer"
+                        >
+                          <Edit2 size={11} />
+                        </button>
+                        {folders.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteFolderId(f.id)}
+                            aria-label={`Delete folder ${f.name}`}
+                            title="Delete folder (items remain in All objects)"
+                            className="p-1 rounded-lg text-nous-subtle hover:text-rose-600 hover:bg-nous-panel cursor-pointer"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })
@@ -1165,11 +1747,14 @@ export const Pocket: React.FC<{
           {/* Artifact Type Navigation */}
           <div className="space-y-1 border-t border-nous-border/70 pt-3">
             <span className="block px-1 pb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
-              Reference Types
+              Media &amp; Types
             </span>
             {(
               [
                 { id: 'image', label: 'Images' },
+                { id: 'video', label: 'Videos' },
+                { id: 'audio', label: 'Audio' },
+                { id: 'file', label: 'Files' },
                 { id: 'zine_card', label: 'Editions' },
                 { id: 'palette', label: 'Palettes' },
                 { id: 'script', label: 'Text / Scripts' },
@@ -1177,18 +1762,26 @@ export const Pocket: React.FC<{
               ] as const
             ).map((cat) => {
               const active = filter === cat.id;
+              const typeCount = items.filter((i) =>
+                cat.id === 'omen'
+                  ? i.type === 'omen' || i.type === 'mirror_reading'
+                  : i.type === cat.id
+              ).length;
               return (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => setFilter(active ? 'all' : cat.id)}
-                  className={`w-full px-3 py-1.5 rounded-xl font-sans text-xs text-left transition-colors cursor-pointer ${
+                  className={`w-full px-3 py-1.5 rounded-xl font-sans text-xs flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 font-semibold'
                       : 'text-nous-subtle hover:text-nous-text hover:bg-nous-panel'
                   }`}
                 >
-                  {cat.label}
+                  <span className="truncate">{cat.label}</span>
+                  <span className="font-mono text-[10px] opacity-75 tabular-nums shrink-0">
+                    {typeCount}
+                  </span>
                 </button>
               );
             })}
@@ -1714,6 +2307,9 @@ export const Pocket: React.FC<{
                   [
                     { id: 'all', label: 'All' },
                     { id: 'image', label: 'Images' },
+                    { id: 'video', label: 'Videos' },
+                    { id: 'audio', label: 'Audio' },
+                    { id: 'file', label: 'Files' },
                     { id: 'zine_card', label: 'Editions' },
                     { id: 'palette', label: 'Palettes' },
                     { id: 'script', label: 'Scripts' },
@@ -1846,6 +2442,14 @@ export const Pocket: React.FC<{
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowUploadPanel(true)}
+                    className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Upload size={14} aria-hidden="true" />
+                    <span>Upload Images, Video, Audio or Files</span>
+                  </button>
                   {onComposeInStudio && (
                     <button
                       type="button"
@@ -1990,6 +2594,85 @@ export const Pocket: React.FC<{
                                 size="sm"
                                 uid={uid}
                               />
+                            </div>
+                          )}
+
+                          {item.type === 'video' && (
+                            <div className="relative aspect-video rounded-2xl overflow-hidden border border-nous-border bg-black flex items-center justify-center">
+                              {item.content.videoUrl ? (
+                                <video
+                                  src={item.content.videoUrl}
+                                  poster={item.content.posterImageUrl}
+                                  controls
+                                  playsInline
+                                  preload="metadata"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="p-4 text-center space-y-1.5 text-nous-subtle bg-nous-panel w-full h-full flex flex-col items-center justify-center">
+                                  <Film size={18} aria-hidden="true" />
+                                  <span className="block font-mono text-[10px]">Video unavailable</span>
+                                </div>
+                              )}
+                              {item.content.duration ? (
+                                <span className="pointer-events-none absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[10px] tabular-nums">
+                                  {formatMediaDuration(item.content.duration)}
+                                </span>
+                              ) : null}
+                            </div>
+                          )}
+
+                          {item.type === 'audio' && (
+                            <div className="p-3 rounded-2xl border border-nous-border bg-nous-panel space-y-2.5">
+                              <div className="flex items-center justify-between gap-2 text-nous-subtle">
+                                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
+                                  <Music size={13} aria-hidden="true" />
+                                  <span>Audio</span>
+                                </span>
+                                <span className="font-mono text-[10px] tabular-nums">
+                                  {[
+                                    formatMediaDuration(item.content.duration),
+                                    formatPocketFileSize(item.content.fileSize),
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </span>
+                              </div>
+                              {item.content.audioUrl ? (
+                                <audio
+                                  src={item.content.audioUrl}
+                                  controls
+                                  preload="metadata"
+                                  className="w-full h-9"
+                                />
+                              ) : (
+                                <span className="block font-mono text-[10px] text-nous-subtle">
+                                  Audio unavailable
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {item.type === 'file' && (
+                            <div className="p-3.5 rounded-2xl border border-nous-border bg-nous-panel space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[#0D7A53] dark:text-emerald-400">
+                                  <FileIcon size={14} aria-hidden="true" />
+                                  <span>
+                                    {item.content.fileName?.includes('.')
+                                      ? item.content.fileName.split('.').pop()!.toUpperCase()
+                                      : 'FILE'}
+                                  </span>
+                                </span>
+                                <span className="font-mono text-[10px] text-nous-subtle tabular-nums">
+                                  {formatPocketFileSize(item.content.fileSize)}
+                                </span>
+                              </div>
+                              {item.content.textExcerpt && (
+                                <p className="font-mono text-[11px] text-nous-subtle line-clamp-3 leading-relaxed">
+                                  {item.content.textExcerpt}
+                                </p>
+                              )}
                             </div>
                           )}
 
