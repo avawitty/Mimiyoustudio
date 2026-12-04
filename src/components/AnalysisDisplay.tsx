@@ -2686,15 +2686,54 @@ export const AnalysisDisplay: React.FC<{
                               <img
                                 src={plateMediaUrl}
                                 alt={activePlate.headline || plateRoleLabel}
+                                style={
+                                  activeTreatmentPresentation?.cssFilter
+                                    ? { filter: activeTreatmentPresentation.cssFilter }
+                                    : undefined
+                                }
                                 className={`w-full aspect-[4/5] object-cover ${
-                                  activeTreatmentPresentation?.imageFilterClass || ''
+                                  activeTreatmentPresentation && !activeTreatmentPresentation.cssFilter
+                                    ? activeTreatmentPresentation.imageFilterClass
+                                    : ''
                                 }`}
                               />
                               {activeTreatmentPresentation && (
-                                <div
-                                  aria-hidden="true"
-                                  className={`pointer-events-none absolute inset-0 ${activeTreatmentPresentation.overlayTintClass}`}
-                                />
+                                <>
+                                  <div
+                                    aria-hidden="true"
+                                    className={`pointer-events-none absolute inset-0 ${
+                                      activeTreatmentPresentation.cssFilter
+                                        ? ''
+                                        : activeTreatmentPresentation.overlayTintClass
+                                    }`}
+                                    style={
+                                      activeTreatmentPresentation.cssFilter &&
+                                      activeTreatmentPresentation.shadowTintHex &&
+                                      activeTreatmentPresentation.highlightTintHex
+                                        ? {
+                                            background: `linear-gradient(180deg, ${activeTreatmentPresentation.highlightTintHex}14 0%, transparent 45%, ${activeTreatmentPresentation.shadowTintHex}22 100%)`,
+                                            mixBlendMode: 'soft-light',
+                                          }
+                                        : undefined
+                                    }
+                                  />
+                                  {(activeTreatmentPresentation.grainOpacity ?? 0) > 0.02 && (
+                                    <div
+                                      aria-hidden="true"
+                                      className="pointer-events-none absolute inset-0 mix-blend-overlay"
+                                      style={{
+                                        opacity: Math.min(
+                                          0.26,
+                                          activeTreatmentPresentation.grainOpacity || 0
+                                        ),
+                                        backgroundImage:
+                                          'radial-gradient(rgba(255,255,255,0.22) 1px, transparent 0), radial-gradient(rgba(0,0,0,0.28) 1px, transparent 0)',
+                                        backgroundSize: '3px 3px',
+                                        backgroundPosition: '0 0, 1.5px 1.5px',
+                                      }}
+                                    />
+                                  )}
+                                </>
                               )}
                             </div>
                           ) : (

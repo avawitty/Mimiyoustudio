@@ -2839,9 +2839,13 @@ Write 80-140 words of balanced, articulate body copy per Act spread.`;
         options.treatmentIntensity
       );
       const treatmentDirective = treatmentPresentation
-        ? `VISUAL TREATMENT SET DIRECTIVE: Apply "${treatmentPresentation.fullName}" (Intensity: ${treatmentPresentation.intensity}%) — ${treatmentPresentation.generativeDirective}${
+        ? `VISUAL TREATMENT & DARKROOM ART-DIRECTION SPEC: Apply "${treatmentPresentation.fullName}" (Intensity: ${treatmentPresentation.intensity}%). ${
+            treatmentPresentation.artDirectionSpecText || treatmentPresentation.generativeDirective
+          }${
             treatmentPresentation.palette.length > 0
-              ? ` Harmonize visualPalette and plate imagePrompts with chromatic tokens: ${treatmentPresentation.palette.join(", ")}.`
+              ? ` REQUIRED CHROMATIC LOCK: Set analysis.visualPalette to these exact hex colors (${treatmentPresentation.palette
+                  .slice(0, 5)
+                  .join(", ")}) and echo their tonal register, lighting geometry, and film grain inside analysis.colorTheory and every page's imagePrompt.`
               : ""
           } Framing Rule: ${treatmentPresentation.cropRule}.`
         : "";
@@ -3282,20 +3286,37 @@ ${obsidianMirrorBlock}
         parsed.treatmentIntensity = options.treatmentIntensity;
       }
 
-      const palette =
+      const hasDarkroomPalette = Boolean(
         treatmentPresentation && treatmentPresentation.palette.length >= 3
-          ? [...treatmentPresentation.palette, "#0D7A53"]
-          : Array.isArray(parsed.analysis?.visualPalette) && parsed.analysis.visualPalette.length >= 3
-          ? parsed.analysis.visualPalette
-          : ["#FAF8F5", "#171413", "#23272E", "#0D7A53", "#1C1917"];
+      );
+      const palette = hasDarkroomPalette
+        ? treatmentPresentation!.palette.slice(0, 6)
+        : Array.isArray(parsed.analysis?.visualPalette) && parsed.analysis.visualPalette.length >= 3
+        ? parsed.analysis.visualPalette
+        : ["#FAF8F5", "#171413", "#23272E", "#0D7A53", "#1C1917"];
+
+      if (hasDarkroomPalette) {
+        parsed.analysis = {
+          ...(parsed.analysis || {}),
+          visualPalette: palette.slice(0, 5),
+          colorTheory:
+            parsed.analysis?.colorTheory ||
+            treatmentPresentation?.artDirectionSpecText ||
+            treatmentPresentation?.description ||
+            "",
+        };
+      }
+
+      const coverAccentHex = palette[Math.min(3, palette.length - 1)] || palette[2] || "#0D7A53";
+      const coverInkHex = palette[palette.length - 1] || "#1C1917";
 
       if (!parsed.coverMediaUrl) {
         parsed.coverMediaUrl = createEditorialSvgDataUri(
           parsed.title || "Mimi Edition",
           `${String(tone).toUpperCase()} // ${parsed.tombstone?.accession_note || entropySeed}`,
           palette[0] || "#FAF8F5",
-          palette[4] || "#1C1917",
-          palette[3] || "#0D7A53"
+          coverInkHex,
+          coverAccentHex
         );
       }
 
@@ -3305,14 +3326,14 @@ ${obsidianMirrorBlock}
           if (!page.originalMediaUrl) {
             const bg =
               palette[(idx + 1) % palette.length] || (idx % 2 === 0 ? "#18181B" : "#F4F0EA");
-            const isDarkBg = /^#(0|1|2|3)/.test(String(bg));
+            const isDarkBg = /^#(0|1|2|3|4)/i.test(String(bg));
             const ink = isDarkBg ? "#FAF8F5" : "#141413";
             page.originalMediaUrl = createEditorialSvgDataUri(
               page.headline || `ACT 0${idx + 1}`,
               `${page.subhead || parsed.title} · ${(page.imagePrompt || "").slice(0, 28)}`,
               bg,
               ink,
-              "#109E6C"
+              coverAccentHex
             );
           }
         });

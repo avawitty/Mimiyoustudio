@@ -608,8 +608,15 @@ export const Visualizer: React.FC<VisualizerProps> = ({
                 autoPlay
                 loop
                 muted
+                style={
+                  showCssOverlay && treatmentPresentation.cssFilter
+                    ? { filter: treatmentPresentation.cssFilter }
+                    : undefined
+                }
                 className={`w-full h-full object-cover ${
-                  showCssOverlay ? treatmentPresentation.imageFilterClass : ''
+                  showCssOverlay && !treatmentPresentation.cssFilter
+                    ? treatmentPresentation.imageFilterClass
+                    : ''
                 }`}
               />
             ) : imageSrc ? (
@@ -618,16 +625,50 @@ export const Visualizer: React.FC<VisualizerProps> = ({
                 src={imageSrc}
                 alt={prompt}
                 referrerPolicy="no-referrer"
+                style={
+                  showCssOverlay && treatmentPresentation.cssFilter
+                    ? { filter: treatmentPresentation.cssFilter }
+                    : undefined
+                }
                 className={`w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.01] ${
-                  showCssOverlay ? treatmentPresentation.imageFilterClass : ''
+                  showCssOverlay && !treatmentPresentation.cssFilter
+                    ? treatmentPresentation.imageFilterClass
+                    : ''
                 }`}
               />
             ) : null}
             {showCssOverlay && (imageSrc || videoUrl) && (
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute inset-0 ${treatmentPresentation.overlayTintClass}`}
-              />
+              <>
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 ${
+                    treatmentPresentation.cssFilter ? '' : treatmentPresentation.overlayTintClass
+                  }`}
+                  style={
+                    treatmentPresentation.cssFilter &&
+                    treatmentPresentation.shadowTintHex &&
+                    treatmentPresentation.highlightTintHex
+                      ? {
+                          background: `linear-gradient(180deg, ${treatmentPresentation.highlightTintHex}14 0%, transparent 45%, ${treatmentPresentation.shadowTintHex}22 100%)`,
+                          mixBlendMode: 'soft-light',
+                        }
+                      : undefined
+                  }
+                />
+                {(treatmentPresentation.grainOpacity ?? 0) > 0.02 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 mix-blend-overlay"
+                    style={{
+                      opacity: Math.min(0.28, treatmentPresentation.grainOpacity || 0),
+                      backgroundImage:
+                        'radial-gradient(rgba(255,255,255,0.22) 1px, transparent 0), radial-gradient(rgba(0,0,0,0.28) 1px, transparent 0)',
+                      backgroundSize: '3px 3px',
+                      backgroundPosition: '0 0, 1.5px 1.5px',
+                    }}
+                  />
+                )}
+              </>
             )}
 
             {/* Restrained Universal Pocket (♡/♥) & Open Desk (♧/♣) Plate Overlay */}

@@ -58,6 +58,13 @@ import {
   PocketObjectHandoff,
   isPocketHandoffValidForOwner,
 } from '../utils/interiorContinuity';
+import {
+  analyzeImageSourceLocally,
+  buildLocalOpticalReadingReport,
+  LocalOpticalAnalysis,
+  synthesizeLocalTreatmentFromAnalysis,
+} from '../utils/darkroomOpticalEngine';
+import { buildTreatmentRecipeFromExtraction } from '../utils/treatmentCompiler';
 
 type DarkroomTab =
   | 'extraction'
@@ -217,7 +224,28 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   const [anchoredReading, setAnchoredReading] = useState(false);
   const [readingIsSample, setReadingIsSample] = useState(true);
   const [readingError, setReadingError] = useState<string | null>(null);
+  const [readingOptical, setReadingOptical] = useState<LocalOpticalAnalysis | null>(null);
   const readingInputRef = useRef<HTMLInputElement>(null);
+
+  // Run instant pixel-level CIELAB optical reading whenever the Image Reading plate changes
+  useEffect(() => {
+    if (!readingPreviewUrl) return;
+    let cancelled = false;
+    void analyzeImageSourceLocally(readingPreviewUrl)
+      .then((measured) => {
+        if (cancelled) return;
+        setReadingOptical(measured);
+        if (!readingIsSample) {
+          setImageReading(buildLocalOpticalReadingReport(measured, readingFile?.name));
+        }
+      })
+      .catch(() => {
+        // Non-fatal if cross-origin image blocks canvas read
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [readingPreviewUrl, readingIsSample, readingFile?.name]);
 
   // Helper to read file to base64 MediaFile
   const readMediaFile = (file: File, cb: (media: MediaFile) => void) => {
@@ -310,29 +338,103 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
     }
   };
 
-  // Run Image Reading
-  const handleRunImageReading = async (media?: MediaFile | null) => {
-    const target = media || readingFile;
-    if (!target) {
-      setReadingError('Upload an image specimen first to run a live visual reading.');
-      return;
-    }
+  // Run Instant Local Optical Reading (Zero AI, exact CIELAB palette)
+  const handleRunLocalOpticalReading = async (media?: MediaFile | null) => {
+    const targetUrl = media?.url || readingFile?.url || readingPreviewUrl;
+    const targetName = media?.name || readingFile?.name || 'Darkroom Specimen';
+    if (!targetUrl) return;
     setIsReadingImage(true);
     setAnchoredReading(false);
     setReadingError(null);
     try {
-      const res = await performDarkroomImageReading(target);
-      setImageReading(res);
+      const measured = await analyzeImageSourceLocally(targetUrl);
+      setReadingOptical(measured);
+      setImageReading(buildLocalOpticalReadingReport(measured, targetName));
       setReadingIsSample(false);
     } catch (error) {
       setReadingError(
         error instanceof Error && error.message
-          ? `Visual reading failed (${error.message}). Local treatment inspection remains available.`
-          : 'Visual reading could not complete. Your specimen stays loaded so you can retry.'
+          ? `Optical pixel reading failed (${error.message}).`
+          : 'Could not decode image pixels for optical reading.'
       );
     } finally {
       setIsReadingImage(false);
     }
+  };
+
+  // Run Optional AI Visual Reading (locks measured CIELAB palette onto AI report)
+  const handleRunImageReading = async (media?: MediaFile | null) => {
+    const target = media || readingFile || {
+      id: 'reading_active',
+      name: 'Darkroom Specimen',
+      type: 'image' as const,
+      url: readingPreviewUrl,
+    };
+    setIsReadingImage(true);
+    setAnchoredReading(false);
+    setReadingError(null);
+    let measured = readingOptical;
+    if (!measured && target.url) {
+      measured = await analyzeImageSourceLocally(target.url).catch(() => null);
+      if (measured) setReadingOptical(measured);
+    }
+    try {
+      const res = await performDarkroomImageReading(target);
+      const exactColors = measured?.palette?.length
+        ? measured.palette.map((s) => s.hex)
+        : res.observedVisualFacts.dominantColors;
+      setImageReading({
+        ...res,
+        observedVisualFacts: {
+          ...res.observedVisualFacts,
+          dominantColors: exactColors,
+        },
+      });
+      setReadingIsSample(false);
+    } catch (error) {
+      if (measured) {
+        setImageReading(buildLocalOpticalReadingReport(measured, target.name));
+        setReadingIsSample(false);
+        setReadingError(
+          `AI Critique unavailable (${error instanceof Error ? error.message : 'provider error'}) — displaying exact local optical pixel reading instead.`
+        );
+      } else {
+        setReadingError(
+          error instanceof Error && error.message
+            ? `Visual reading failed (${error.message}). Local treatment inspection remains available.`
+            : 'Visual reading could not complete. Your specimen stays loaded so you can retry.'
+        );
+      }
+    } finally {
+      setIsReadingImage(false);
+    }
+  };
+
+  // Promote an Image Reading specimen directly into a saved Treatment Spec for Zines
+  const handlePromoteReadingToZineSpec = () => {
+    if (!readingOptical) return;
+    const synth = synthesizeLocalTreatmentFromAnalysis(
+      readingOptical,
+      readingFile?.name || 'Darkroom Specimen'
+    );
+    const created = buildTreatmentRecipeFromExtraction({
+      ownerId: uid,
+      title: synth.suggestedTitle,
+      catalogueSequence: recipes.length + 1,
+      sourceImageId: readingFile?.id || `reading_${Date.now()}`,
+      sourceImageLabel: readingFile?.name || 'Darkroom Reading Specimen',
+      sourceAnalysis: synth.editorialCommentary,
+      editInstructions: synth.extracted.machineEditSpec?.positiveInstructions || '',
+      editorialCommentary: synth.editorialCommentary,
+      calibration: synth.calibration,
+      machineEditSpec: synth.extracted.machineEditSpec,
+      referenceThumbnailUrl: readingPreviewUrl,
+      palette: synth.fullSpec.chromaticPalette.orderedHexes,
+      mode: 'photographic',
+      applicationScope: 'this_zine',
+    });
+    handleSaveExtractedRecipe(created);
+    handleSendTreatmentToStudio(created);
   };
 
   const darkroomTabs: Array<{
@@ -603,6 +705,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
               setSelectedBatchRecipeId(saved.id);
               setActiveTab('batch');
             }}
+            onUseInStudio={handleSendTreatmentToStudio}
           />
         )}
 
@@ -1305,21 +1408,44 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                 </p>
               )}
 
-              <button
-                type="button"
-                onClick={() => handleRunImageReading(readingFile)}
-                disabled={isReadingImage}
-                className="min-h-[44px] w-full py-3.5 px-5 rounded-xl bg-nous-text text-nous-base font-mono text-[11px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
-              >
-                {isReadingImage ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Eye size={14} />
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleRunLocalOpticalReading(readingFile)}
+                  disabled={isReadingImage}
+                  className="min-h-[44px] w-full py-3 px-5 rounded-xl bg-nous-text text-nous-base font-mono text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  {isReadingImage ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Eye size={14} />
+                  )}
+                  <span>
+                    {isReadingImage ? 'Analyzing Pixels...' : 'Analyze Exact Optical Spec (Zero AI)'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleRunImageReading(readingFile)}
+                  disabled={isReadingImage}
+                  className="min-h-[40px] w-full py-2.5 px-4 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-mono text-[10px] uppercase tracking-[0.16em] flex items-center justify-center gap-2 hover:border-nous-text transition-colors cursor-pointer"
+                >
+                  <Sparkles size={13} />
+                  <span>Optional: Deep AI Critique</span>
+                </button>
+
+                {readingOptical && (
+                  <button
+                    type="button"
+                    onClick={handlePromoteReadingToZineSpec}
+                    className="min-h-[44px] w-full py-3 px-4 rounded-xl text-white font-mono text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
+                    style={{ backgroundColor: currentPalette.accent }}
+                  >
+                    <span>Apply Reading Spec to Zine Studio →</span>
+                  </button>
                 )}
-                <span>
-                  {isReadingImage ? 'PERFORMING DUAL READING...' : 'READ VISUAL SPECIMEN'}
-                </span>
-              </button>
+              </div>
 
               <input
                 type="file"
@@ -1332,7 +1458,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                       setReadingFile(media);
                       setReadingPreviewUrl(media.url);
                       setReadingIsSample(false);
-                      handleRunImageReading(media);
+                      void handleRunLocalOpticalReading(media);
                     });
                   }
                 }}
@@ -1341,14 +1467,83 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
             </div>
 
             <div className="lg:col-span-7 space-y-6">
+              {/* Measured Chromatic Palette & Tonal Telemetry */}
+              {readingOptical && (
+                <div className="rounded-3xl border border-nous-border/80 bg-nous-surface p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border pb-3">
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text">
+                      Exact Chromatic Palette &amp; Optical Telemetry
+                    </span>
+                    <span className="font-mono text-[10px] text-nous-subtle tabular-nums">
+                      {readingOptical.colorHarmony} · {readingOptical.kelvinEstimate}K ({readingOptical.kelvinLabel})
+                    </span>
+                  </div>
+
+                  <div className="h-6 w-full rounded-lg overflow-hidden flex border border-nous-border">
+                    {readingOptical.palette.map((sw, idx) => (
+                      <div
+                        key={`${sw.hex}_read_${idx}`}
+                        title={`${sw.role} · ${sw.label} · ${sw.hex} (${sw.percentage}%)`}
+                        style={{ backgroundColor: sw.hex, flexGrow: Math.max(4, sw.percentage) }}
+                        className="h-full"
+                      />
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {readingOptical.palette.map((sw, idx) => (
+                      <div
+                        key={`${sw.hex}_card_${idx}`}
+                        className="p-2 rounded-xl border border-nous-border bg-nous-base/60 flex items-center gap-2"
+                      >
+                        <span
+                          className="w-7 h-7 rounded-md border border-black/15 shrink-0"
+                          style={{ backgroundColor: sw.hex }}
+                        />
+                        <div className="min-w-0">
+                          <div className="font-mono text-[10px] font-semibold text-nous-text tabular-nums">
+                            {sw.hex} · {sw.percentage}%
+                          </div>
+                          <div className="font-mono text-[9px] text-nous-subtle truncate">
+                            {sw.role} · {sw.label}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-nous-border text-[11px] font-mono text-nous-subtle tabular-nums">
+                    <div>
+                      <div className="h-9 flex items-end gap-[2px] mb-1.5">
+                        {readingOptical.histogram16.map((val, idx) => (
+                          <div
+                            key={idx}
+                            className="flex-1 rounded-t-xs bg-nous-text/70"
+                            style={{ height: `${Math.max(6, val)}%` }}
+                          />
+                        ))}
+                      </div>
+                      <span>
+                        {readingOptical.tonalKey} · Contrast {readingOptical.rmsContrast}/100 · {readingOptical.dynamicRangeStops} EV
+                      </span>
+                    </div>
+                    <div className="space-y-1">
+                      <div>Light Vector: <strong className="text-nous-text">{readingOptical.compositionalBalance.lightDirection}</strong></div>
+                      <div>Shadow {readingOptical.shadowCastHex} · Highlight {readingOptical.highlightCastHex}</div>
+                      <div>Grain {readingOptical.grainEstimate}/100 · Acutance {readingOptical.sharpnessIndex}/100</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Box 1: OBSERVED VISUAL ATTRIBUTES */}
               <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-xs p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border pb-3">
                   <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-text">
-                    01 · OBSERVED VISUAL ATTRIBUTES (DRAFT ANALYSIS)
+                    01 · Observed Visual Attributes
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-lg bg-nous-base border border-nous-border font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
-                    {readingIsSample ? 'ILLUSTRATIVE SAMPLE' : 'MODEL OBSERVATION'}
+                  <span className="font-mono text-[10px] text-nous-subtle">
+                    {readingIsSample ? 'Sample Specimen' : 'Verified Measurement'}
                   </span>
                 </div>
 
@@ -1384,10 +1579,10 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
               <div className="rounded-3xl border border-[#0D7A53]/40 bg-[#0D7A53]/10 shadow-xs p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border pb-3">
                   <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-[#0D7A53] dark:text-emerald-400">
-                    02 · INTERPRETIVE HYPOTHESES (CURATORIAL INFERENCE)
+                    02 · Interpretive Hypotheses
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-lg bg-nous-base text-[#0D7A53] dark:text-emerald-400 border border-[#0D7A53]/40 font-mono text-[9px] uppercase tracking-widest">
-                    UNAPPROVED UNTIL CONFIRMED
+                  <span className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400">
+                    Unapproved until confirmed
                   </span>
                 </div>
 

@@ -17,6 +17,10 @@ import {
   formatStarTag,
   resolveStarTagsForScene,
 } from './starTagLedger';
+import {
+  computeCalibrationCssPreview,
+  normalizeTreatmentCalibration,
+} from './treatmentCompiler';
 
 const GEMINI_SUPPORTED_INLINE_MIMES = new Set<string>([
   'image/png',
@@ -695,6 +699,26 @@ export interface VisualTreatmentPresentation {
   cropRule: string;
   imageFilterClass: string;
   overlayTintClass: string;
+  /** Calibration-accurate CSS filter derived from Darkroom optical analysis */
+  cssFilter?: string;
+  /** Subtle grain overlay opacity (0..0.36) derived from calibration */
+  grainOpacity?: number;
+  /** Highlight halation / bloom overlay opacity (0..0.22) derived from calibration */
+  highlightOverlayOpacity?: number;
+  /** Deep shadow cast hex color when extracted from a Darkroom reference */
+  shadowTintHex?: string;
+  /** Peak highlight / paper tint hex color when extracted from a Darkroom reference */
+  highlightTintHex?: string;
+  /** Complete art-direction specification directive for zine text + plate prompt replication */
+  artDirectionSpecText?: string;
+}
+
+const HEX_COLOR_RE = /#[0-9a-fA-F]{6}\b/;
+
+function extractHexFromString(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  const match = String(value).match(HEX_COLOR_RE);
+  return match ? match[0].toUpperCase() : undefined;
 }
 
 export function resolveVisualTreatmentPresentation(
@@ -770,6 +794,100 @@ export function resolveVisualTreatmentPresentation(
     overlayTintClass = 'bg-emerald-500/10 mix-blend-screen';
   }
 
+  // Exact chromatic palette preservation (no arbitrary green injection when Darkroom palette exists)
+  const resolvedPalette: string[] =
+    Array.isArray(matched.palette) && matched.palette.length >= 3
+      ? matched.palette
+          .filter((hex): hex is string => typeof hex === 'string' && hex.trim().length > 0)
+          .slice(0, 6)
+      : matched.parameters?.duotoneTint
+      ? ['#FAF8F5', matched.parameters.duotoneTint, '#1C1917']
+      : [];
+
+  // Calibration-accurate live CSS grade derived from Darkroom optical parameters
+  const rawCalibration = matched.calibration || matched.parameters || null;
+  let cssFilter: string | undefined;
+  let grainOpacity: number | undefined;
+  let highlightOverlayOpacity: number | undefined;
+  let shadowTintHex: string | undefined;
+  let highlightTintHex: string | undefined;
+
+  if (rawCalibration) {
+    const norm = normalizeTreatmentCalibration(rawCalibration);
+    const alpha = clampedIntensity / 100;
+    const lerp = (neutral: number, target: number) =>
+      Math.round(neutral + (target - neutral) * alpha);
+
+    const scaledCal = {
+      ...norm,
+      contrast: lerp(40, norm.contrast),
+      brightness: lerp(50, norm.brightness),
+      saturation: lerp(69, norm.saturation),
+      temperature: lerp(50, norm.temperature),
+      grain: Math.round(norm.grain * alpha),
+      highlightSoftness: Math.round(norm.highlightSoftness * alpha),
+      cyanToning: Math.round((norm.cyanToning || 0) * alpha),
+      hsl: norm.hsl
+        ? {
+            ...norm.hsl,
+            hueShift: Math.round(norm.hsl.hueShift * alpha),
+            saturationShift: lerp(69, norm.hsl.saturationShift),
+            luminanceShift: lerp(50, norm.hsl.luminanceShift),
+          }
+        : undefined,
+    };
+    const preview = computeCalibrationCssPreview(scaledCal);
+    cssFilter = preview.filter;
+    grainOpacity = preview.grainOpacity;
+    highlightOverlayOpacity = preview.highlightOverlayOpacity;
+
+    shadowTintHex =
+      extractHexFromString(norm.hsl?.shadowTint) ||
+      extractHexFromString(norm.duotoneTint) ||
+      resolvedPalette[0];
+    highlightTintHex =
+      extractHexFromString(norm.hsl?.highlightTint) ||
+      resolvedPalette[resolvedPalette.length - 1];
+  } else if (resolvedPalette.length >= 2) {
+    shadowTintHex = resolvedPalette[0];
+    highlightTintHex = resolvedPalette[resolvedPalette.length - 1];
+  }
+
+  // Compile rich Art Direction Spec directive for zine text, visualPalette, and plate prompts
+  const specSections: string[] = [];
+  if (matched.editorialCommentary) {
+    specSections.push(`Editorial art direction: ${matched.editorialCommentary}`);
+  } else if (matched.description) {
+    specSections.push(`Visual brief: ${matched.description}`);
+  }
+  if (matched.machineEditSpec?.compiledPrompt) {
+    specSections.push(`Optical replication directive: ${matched.machineEditSpec.compiledPrompt}`);
+  } else if (matched.generativeDirective) {
+    specSections.push(`Optical replication directive: ${matched.generativeDirective}`);
+  }
+  if (resolvedPalette.length > 0) {
+    specSections.push(
+      `Exact chromatic palette tokens (preserve faithfully in visualPalette, colorTheory, and plate imagePrompts): ${resolvedPalette.join(', ')}`
+    );
+  }
+  if (rawCalibration) {
+    const norm = normalizeTreatmentCalibration(rawCalibration);
+    specSections.push(
+      `Optical calibration: contrast ${norm.contrast}/100, brightness ${norm.brightness}/100, saturation ${norm.saturation}/100, temperature ${norm.temperature}/100, grain ${norm.grain}/100, highlight softness ${norm.highlightSoftness}/100${
+        norm.hsl?.shadowTint ? `, shadow tint ${norm.hsl.shadowTint}` : ''
+      }${norm.hsl?.highlightTint ? `, highlight tint ${norm.hsl.highlightTint}` : ''}.`
+    );
+  }
+  if (
+    Array.isArray(matched.machineEditSpec?.negativeConstraints) &&
+    matched.machineEditSpec.negativeConstraints.length > 0
+  ) {
+    specSections.push(
+      `Avoid: ${matched.machineEditSpec.negativeConstraints.slice(0, 6).join('; ')}.`
+    );
+  }
+  const artDirectionSpecText = specSections.join(' ');
+
   return {
     id,
     code,
@@ -782,16 +900,18 @@ export function resolveVisualTreatmentPresentation(
     description: matched.description || 'Non-destructive darkroom treatment.',
     generativeDirective:
       matched.generativeDirective ||
+      matched.machineEditSpec?.compiledPrompt ||
       `Apply ${fullName} (${matched.description || 'tactile darkroom grading'}) at ${clampedIntensity}% intensity while preserving subject fidelity.`,
-    palette:
-      Array.isArray(matched.palette) && matched.palette.length >= 3
-        ? matched.palette
-        : matched.parameters?.duotoneTint
-        ? ['#FAF8F5', matched.parameters.duotoneTint, '#1C1917', '#0D7A53']
-        : [],
+    palette: resolvedPalette,
     cropRule: matched.cropRule || 'Non-Destructive Archival Plate Frame',
     imageFilterClass,
     overlayTintClass,
+    cssFilter,
+    grainOpacity,
+    highlightOverlayOpacity,
+    shadowTintHex,
+    highlightTintHex,
+    artDirectionSpecText,
   };
 }
 

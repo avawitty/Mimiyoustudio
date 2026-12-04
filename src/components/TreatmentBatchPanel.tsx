@@ -27,6 +27,10 @@ import {
   exportImageSourceAsPngBlob,
   sanitizePngFilename,
 } from '../utils/pngExportEngine';
+import {
+  auditBatchCoherenceLocally,
+  renderTreatedImageLocally,
+} from '../utils/darkroomOpticalEngine';
 import { useTheme } from '../contexts/ThemeContext';
 import {
   Check,
@@ -111,6 +115,7 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
 
   const [overrideCal, setOverrideCal] = useState<TreatmentCalibrationParams | null>(null);
   const [intensity, setIntensity] = useState<number>(85);
+  const [batchEngine, setBatchEngine] = useState<'local_optical' | 'nano_banana'>('local_optical');
   const [customNote, setCustomNote] = useState<string>('');
   const [queueItems, setQueueItems] = useState<BatchQueueItem[]>(DEFAULT_BATCH_ITEMS);
   const [isBatchRunning, setIsBatchRunning] = useState(false);
@@ -181,25 +186,48 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
     item: BatchQueueItem,
     treatment: TreatmentRecipe
   ): Promise<BatchQueueItem> => {
-    const edited = await editImageWithTreatmentSpec({
-      imageUrl: item.originalUrl,
-      treatment,
-      intensity,
-      customAdjustment: customNote.trim() || undefined,
-    });
+    let editedImageUrl: string;
+    let editedModel: string;
+    let editedLatencyMs: number;
+    let resolvedPrompt = treatment.machineEditSpec?.compiledPrompt || treatment.name;
+
+    if (batchEngine === 'local_optical') {
+      const localRes = await renderTreatedImageLocally({
+        imageUrl: item.originalUrl,
+        calibration: treatment.calibration || treatment.parameters,
+        intensity,
+        maxDimension: 1440,
+        outputMime: 'image/jpeg',
+        quality: 0.9,
+      });
+      editedImageUrl = localRes.imageUrl;
+      editedModel = localRes.model;
+      editedLatencyMs = localRes.latencyMs;
+    } else {
+      const edited = await editImageWithTreatmentSpec({
+        imageUrl: item.originalUrl,
+        treatment,
+        intensity,
+        customAdjustment: customNote.trim() || undefined,
+      });
+      editedImageUrl = edited.imageUrl;
+      editedModel = edited.model;
+      editedLatencyMs = edited.latencyMs;
+      resolvedPrompt = edited.resolvedSpec.compiledPrompt;
+    }
 
     const provRecord: ProcessedAssetProvenance = {
       id: `prov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       originalAssetRef: item.originalUrl,
-      outputAssetRef: edited.imageUrl,
+      outputAssetRef: editedImageUrl,
       treatmentId: treatment.id,
       treatmentTitle: treatment.name,
       treatmentVersion: treatment.version || 1,
-      resolvedSpec: edited.resolvedSpec.compiledPrompt,
-      model: edited.model,
+      resolvedSpec: resolvedPrompt,
+      model: editedModel,
       executionMode: 'batch_edit',
       status: 'completed',
-      latencyMs: edited.latencyMs,
+      latencyMs: editedLatencyMs,
       approvalState: 'approved',
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -212,19 +240,19 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
       targetImageId: item.id,
       targetImageLabel: item.name,
       targetImageUrl: item.originalUrl,
-      outputImageUrl: edited.imageUrl,
+      outputImageUrl: editedImageUrl,
       intensity,
-      modelUsed: edited.model,
+      modelUsed: editedModel,
     });
     saveLocalTreatmentDerivative(uid, derivativeRecord);
 
     return {
       ...item,
       status: 'completed',
-      treatedUrl: edited.imageUrl,
+      treatedUrl: editedImageUrl,
       error: undefined,
-      model: edited.model,
-      latencyMs: edited.latencyMs,
+      model: editedModel,
+      latencyMs: editedLatencyMs,
       approved: true,
       provenanceId: provRecord.id,
       catalogueCode: derivativeRecord.catalogueCode,
@@ -243,7 +271,9 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
     setIsBatchRunning(true);
     setCoherenceReport(null);
     setBatchStatusMsg(
-      `Applying "${effectiveTreatment.name}" v${effectiveTreatment.version || 1} via Nano Banana across ${itemsToProcess.length} image(s)...`
+      `Applying "${effectiveTreatment.name}" v${effectiveTreatment.version || 1} via ${
+        batchEngine === 'local_optical' ? 'Local Optical Engine (Zero AI)' : 'Nano Banana AI'
+      } across ${itemsToProcess.length} image(s)...`
     );
 
     const results = await runBoundedBatchQueue({
@@ -270,7 +300,7 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
                 ? {
                     ...q,
                     status: 'failed',
-                    error: entry.error || 'Nano Banana edit failed',
+                    error: entry.error || 'Batch image grading failed',
                   }
                 : q
             )
@@ -293,20 +323,46 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
     if (!effectiveTreatment) return;
     setIsAuditing(true);
     try {
-      const report = await analyzeTreatmentBatchCoherence({
-        treatmentTitle: effectiveTreatment.name,
-        treatmentSpec: effectiveTreatment.machineEditSpec?.compiledPrompt || '',
-        items: queueItems.map((q) => ({
-          id: q.id,
-          name: q.name,
-          imageUrl: q.treatedUrl,
-          status: q.status,
-          model: q.model,
-          latencyMs: q.latencyMs,
-          error: q.error,
-        })),
-      });
-      setCoherenceReport(report);
+      if (batchEngine === 'local_optical') {
+        const localReport = await auditBatchCoherenceLocally({
+          treatmentTitle: effectiveTreatment.name,
+          items: queueItems.map((q) => ({
+            id: q.id,
+            name: q.name,
+            imageUrl: q.treatedUrl,
+            status: q.status,
+          })),
+        });
+        setCoherenceReport(localReport);
+        return;
+      }
+      try {
+        const report = await analyzeTreatmentBatchCoherence({
+          treatmentTitle: effectiveTreatment.name,
+          treatmentSpec: effectiveTreatment.machineEditSpec?.compiledPrompt || '',
+          items: queueItems.map((q) => ({
+            id: q.id,
+            name: q.name,
+            imageUrl: q.treatedUrl,
+            status: q.status,
+            model: q.model,
+            latencyMs: q.latencyMs,
+            error: q.error,
+          })),
+        });
+        setCoherenceReport(report);
+      } catch {
+        const localFallback = await auditBatchCoherenceLocally({
+          treatmentTitle: effectiveTreatment.name,
+          items: queueItems.map((q) => ({
+            id: q.id,
+            name: q.name,
+            imageUrl: q.treatedUrl,
+            status: q.status,
+          })),
+        });
+        setCoherenceReport(localFallback);
+      }
     } finally {
       setIsAuditing(false);
     }
@@ -647,6 +703,36 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
                       className="w-full cursor-pointer"
                       style={{ accentColor: currentPalette.accent }}
                     />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
+                    Processing Engine
+                  </span>
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-nous-base border border-nous-border">
+                    <button
+                      type="button"
+                      onClick={() => setBatchEngine('local_optical')}
+                      className={`px-3 py-1.5 rounded-lg font-mono text-[9.5px] uppercase tracking-wider cursor-pointer whitespace-nowrap transition-colors ${
+                        batchEngine === 'local_optical'
+                          ? 'bg-nous-text text-nous-base font-semibold'
+                          : 'text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      Local Optical (Zero AI)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBatchEngine('nano_banana')}
+                      className={`px-3 py-1.5 rounded-lg font-mono text-[9.5px] uppercase tracking-wider cursor-pointer whitespace-nowrap transition-colors ${
+                        batchEngine === 'nano_banana'
+                          ? 'bg-[#0D7A53] text-white font-semibold'
+                          : 'text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      Nano Banana AI
+                    </button>
                   </div>
                 </div>
 

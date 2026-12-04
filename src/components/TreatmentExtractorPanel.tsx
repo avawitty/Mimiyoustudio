@@ -25,6 +25,14 @@ import {
   getLocalTreatmentRecipes,
   saveLocalTreatmentDerivative,
 } from '../services/localArchive';
+import {
+  analyzeImageSourceLocally,
+  buildFullArtDirectionSpec,
+  FullArtDirectionSpec,
+  LocalOpticalAnalysis,
+  renderTreatedImageLocally,
+  synthesizeLocalTreatmentFromAnalysis,
+} from '../utils/darkroomOpticalEngine';
 import { useTheme } from '../contexts/ThemeContext';
 import {
   Upload,
@@ -40,6 +48,8 @@ import {
   Copy,
   Layers,
   ShieldCheck,
+  ArrowRight,
+  Aperture,
 } from 'lucide-react';
 
 interface TreatmentExtractorPanelProps {
@@ -48,6 +58,7 @@ interface TreatmentExtractorPanelProps {
   onCancelEditRevision?: () => void;
   onSaveRecipe: (recipe: TreatmentRecipe, isNewRevision: boolean) => void;
   onSaveAndOpenBatch?: (recipe: TreatmentRecipe) => void;
+  onUseInStudio?: (recipe: TreatmentRecipe) => void;
 }
 
 const REFERENCE_SPECIMENS: Array<{ id: string; label: string; url: string; name: string }> = [
@@ -71,6 +82,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
   onCancelEditRevision,
   onSaveRecipe,
   onSaveAndOpenBatch,
+  onUseInStudio,
 }) => {
   const { currentPalette } = useTheme();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -85,11 +97,16 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
   });
 
   const [extractionPrompt, setExtractionPrompt] = useState(
-    'Extract transferable lighting, tonal curve, palette, muted saturation, and 35mm grain without copying literal subjects or architecture.'
+    'Extract transferable lighting, tonal curve, exact chromatic palette, saturation, and film surface without copying literal subjects.'
   );
   const [isExtracting, setIsExtracting] = useState(false);
+  const [isAnalyzingLocally, setIsAnalyzingLocally] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
   const [extractSourceNote, setExtractSourceNote] = useState<string | null>(null);
+  const [opticalAnalysis, setOpticalAnalysis] = useState<LocalOpticalAnalysis | null>(null);
+  const [fullArtSpec, setFullArtSpec] = useState<FullArtDirectionSpec | null>(null);
+  const [copiedHex, setCopiedHex] = useState<string | null>(null);
+  const [copiedSpecFormat, setCopiedSpecFormat] = useState<'md' | 'json' | null>(null);
 
   const [title, setTitle] = useState<string>(
     editingRecipe?.name || 'Vapor Monolith'
@@ -176,7 +193,14 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
   const [revisionNote, setRevisionNote] = useState<string>('');
   const [showAdvancedHsl, setShowAdvancedHsl] = useState<boolean>(false);
   const [previewSampleUrl, setPreviewSampleUrl] = useState<string>(REFERENCE_SPECIMENS[1].url);
-  const [previewMode, setPreviewMode] = useState<'css' | 'nano_banana'>('css');
+  const [previewMode, setPreviewMode] = useState<'css' | 'local_render' | 'nano_banana'>('css');
+  const [localRenderResult, setLocalRenderResult] = useState<{
+    imageUrl: string;
+    latencyMs: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [isRenderingLocal, setIsRenderingLocal] = useState(false);
   const [nanoTestResult, setNanoTestResult] = useState<{
     imageUrl: string;
     model: string;
@@ -250,20 +274,121 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
 
   const cssPreview = useMemo(() => computeCalibrationCssPreview(calibration), [calibration]);
 
+  // Run deterministic pixel-level CIELAB optical & chromatic analysis (zero AI, instant)
+  const runLocalOpticalSpecExtraction = React.useCallback(
+    async (
+      target: MediaFile,
+      options?: { preserveExistingCopy?: boolean; silentStatus?: boolean }
+    ): Promise<LocalOpticalAnalysis | null> => {
+      if (!target?.url) return null;
+      setIsAnalyzingLocally(true);
+      setExtractError(null);
+      try {
+        const measured = await analyzeImageSourceLocally(target.url);
+        const synthesized = synthesizeLocalTreatmentFromAnalysis(measured, target.name);
+        setOpticalAnalysis(measured);
+        setFullArtSpec(synthesized.fullSpec);
+        setPalette(synthesized.fullSpec.chromaticPalette.orderedHexes);
+
+        if (!options?.preserveExistingCopy) {
+          setExtractedAesthetic(synthesized.extracted);
+          setCalibration(synthesized.calibration);
+          if (!editingRecipe) {
+            setTitle(synthesized.suggestedTitle);
+          }
+          setEditorialCommentary(synthesized.editorialCommentary);
+          if (synthesized.extracted.machineEditSpec) {
+            setPositiveInstructions(synthesized.extracted.machineEditSpec.positiveInstructions);
+            setPreservationText(
+              synthesized.extracted.machineEditSpec.preservationConstraints.join('\n')
+            );
+            setNegativeText(synthesized.extracted.machineEditSpec.negativeConstraints.join('\n'));
+          }
+        }
+        if (!options?.silentStatus) {
+          setExtractSourceNote(
+            `CIELAB pixel telemetry verified (${measured.width}×${measured.height}px · ${measured.palette.length} chromatic tokens · ${measured.kelvinEstimate}K ${measured.kelvinLabel}) — ready to apply to Zines.`
+          );
+        }
+        return measured;
+      } catch (err: any) {
+        if (!options?.silentStatus) {
+          setExtractError(
+            err?.message || 'Could not decode image pixels for local chromatic analysis.'
+          );
+        }
+        return null;
+      } finally {
+        setIsAnalyzingLocally(false);
+      }
+    },
+    [editingRecipe]
+  );
+
+  // Automatically measure exact pixel palette & optical spec whenever reference image changes
+  React.useEffect(() => {
+    if (!referenceFile?.url) return;
+    void runLocalOpticalSpecExtraction(referenceFile, {
+      preserveExistingCopy: Boolean(editingRecipe),
+      silentStatus: true,
+    });
+  }, [referenceFile?.url, referenceFile?.id]);
+
+  // Keep live FullArtDirectionSpec synchronized when the user tweaks title/commentary/calibration
+  const liveFullSpec: FullArtDirectionSpec | null = useMemo(() => {
+    if (!opticalAnalysis) return fullArtSpec;
+    return buildFullArtDirectionSpec(opticalAnalysis, {
+      title: title || 'Untitled Treatment',
+      sourceLabel: referenceFile?.name || 'Specimen Plate',
+      calibration,
+      editorialCommentary,
+      positiveInstructions,
+      preservationConstraints: preservationText
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean),
+      negativeConstraints: negativeText
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean),
+    });
+  }, [
+    opticalAnalysis,
+    fullArtSpec,
+    title,
+    referenceFile?.name,
+    calibration,
+    editorialCommentary,
+    positiveInstructions,
+    preservationText,
+    negativeText,
+  ]);
+
   const handleUploadReference = (file: File) => {
     const reader = new FileReader();
     reader.onload = (ev) => {
       const dataUrl = String(ev.target?.result || '');
-      setReferenceFile({
+      const nextMedia: MediaFile = {
         id: `ref_${Date.now()}`,
         name: file.name,
         type: 'image',
         url: dataUrl,
         data: dataUrl,
         mimeType: file.type || 'image/png',
-      });
+      };
+      setReferenceFile(nextMedia);
+      setLocalRenderResult(null);
+      setNanoTestResult(null);
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleExtractExactLocalSpec = async () => {
+    if (!referenceFile) return;
+    await runLocalOpticalSpecExtraction(referenceFile, {
+      preserveExistingCopy: false,
+      silentStatus: false,
+    });
   };
 
   const handleExtractSpec = async () => {
@@ -271,13 +396,44 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
     setIsExtracting(true);
     setExtractError(null);
     setExtractSourceNote(null);
+    // Always capture pixel-exact CIELAB palette first so AI never hallucinates wrong hex values
+    const verifiedOptical =
+      opticalAnalysis ||
+      (await runLocalOpticalSpecExtraction(referenceFile, {
+        preserveExistingCopy: true,
+        silentStatus: true,
+      }));
     try {
       const ext = await extractAestheticFromImage(referenceFile, extractionPrompt);
-      setExtractedAesthetic(ext);
-      const nextCal = calibrationFromExtractedAesthetic(ext);
+      const exactPalette = verifiedOptical?.palette?.length
+        ? verifiedOptical.palette.map((s) => s.hex)
+        : ext.observed?.palette || palette;
+      const mergedExtracted: ExtractedAesthetic = {
+        ...ext,
+        observed: {
+          palette: exactPalette,
+          contrast: ext.observed?.contrast ?? verifiedOptical?.rmsContrast ?? 50,
+          grain: ext.observed?.grain ?? verifiedOptical?.grainEstimate ?? 30,
+          exposureBias:
+            ext.observed?.exposureBias ??
+            (verifiedOptical ? Math.round(((verifiedOptical.meanLuminance - 128) / 128) * 100) : 0),
+          colorTemperature: ext.observed?.colorTemperature ?? verifiedOptical?.colorTemperature ?? 0,
+          composition:
+            ext.observed?.composition ??
+            verifiedOptical?.compositionalBalance.framingNote ??
+            'Balanced editorial frame',
+          lighting:
+            ext.observed?.lighting ??
+            verifiedOptical?.compositionalBalance.lightDirection ??
+            'Diffused directional gallery light',
+          texture: ext.observed?.texture ?? [],
+        },
+      };
+      setExtractedAesthetic(mergedExtracted);
+      const nextCal = calibrationFromExtractedAesthetic(mergedExtracted);
       setCalibration(nextCal);
-      if (ext.observed?.palette?.length) {
-        setPalette(ext.observed.palette);
+      if (exactPalette.length) {
+        setPalette(exactPalette);
       }
       if (ext.editableRecipe?.suggestedName && !editingRecipe) {
         setTitle(ext.editableRecipe.suggestedName);
@@ -293,9 +449,23 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
         setPreservationText(ext.machineEditSpec.preservationConstraints.join('\n'));
         setNegativeText(ext.machineEditSpec.negativeConstraints.join('\n'));
       }
-      setExtractSourceNote('Extraction complete — review and calibrate commentary or Nano Banana spec below.');
+      setExtractSourceNote(
+        verifiedOptical
+          ? 'AI art-direction enriched and locked to CIELAB pixel-verified chromatic palette.'
+          : 'AI art-direction extraction complete — review and calibrate below.'
+      );
     } catch (err: any) {
-      setExtractError(err?.message || 'Unable to extract treatment specification.');
+      if (verifiedOptical) {
+        await runLocalOpticalSpecExtraction(referenceFile, {
+          preserveExistingCopy: false,
+          silentStatus: true,
+        });
+        setExtractSourceNote(
+          `AI Vision unavailable (${err?.message || 'quota/network'}) — full chromatic spec synthesized locally from pixel telemetry instead.`
+        );
+      } else {
+        setExtractError(err?.message || 'Unable to extract treatment specification.');
+      }
     } finally {
       setIsExtracting(false);
     }
@@ -349,7 +519,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
     return { recipe: created, isRevision: false };
   };
 
-  const handleSave = (openBatchAfter: boolean = false) => {
+  const handleSave = (nextAction: 'cabinet' | 'batch' | 'studio' = 'cabinet') => {
     const { recipe, isRevision } = buildCurrentDraftRecipe();
     onSaveRecipe(recipe, isRevision);
     if (typeof window !== 'undefined') {
@@ -361,8 +531,36 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
         : `Saved Treatment Negative ${recipe.catalogueCode} · "${recipe.name}" (v1) to Treatment Cabinet`
     );
     setTimeout(() => setSavedBanner(null), 4500);
-    if (openBatchAfter && onSaveAndOpenBatch) {
+    if (nextAction === 'batch' && onSaveAndOpenBatch) {
       onSaveAndOpenBatch(recipe);
+    } else if (nextAction === 'studio' && onUseInStudio) {
+      onUseInStudio(recipe);
+    }
+  };
+
+  const handleRenderLocalOpticalPreview = async () => {
+    setIsRenderingLocal(true);
+    setNanoTestError(null);
+    try {
+      const rendered = await renderTreatedImageLocally({
+        imageUrl: previewSampleUrl,
+        calibration,
+        intensity: 85,
+        maxDimension: 1200,
+        outputMime: 'image/jpeg',
+        quality: 0.9,
+      });
+      setLocalRenderResult({
+        imageUrl: rendered.imageUrl,
+        latencyMs: rendered.latencyMs,
+        width: rendered.width,
+        height: rendered.height,
+      });
+      setPreviewMode('local_render');
+    } catch (err: any) {
+      setNanoTestError(err?.message || 'Local optical render failed.');
+    } finally {
+      setIsRenderingLocal(false);
     }
   };
 
@@ -401,11 +599,16 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
       targetImageLabel: distinctSpecimen.name,
       targetImageUrl: distinctSpecimen.url,
       outputImageUrl:
-        nanoTestResult && previewSampleUrl === distinctSpecimen.url
+        previewMode === 'local_render' && localRenderResult && previewSampleUrl === distinctSpecimen.url
+          ? localRenderResult.imageUrl
+          : nanoTestResult && previewSampleUrl === distinctSpecimen.url
           ? nanoTestResult.imageUrl
           : distinctSpecimen.url,
       intensity: 85,
-      modelUsed: nanoTestResult?.model || 'treatment-negative-calibration',
+      modelUsed:
+        previewMode === 'local_render' && localRenderResult
+          ? 'local-optical-engine'
+          : nanoTestResult?.model || 'treatment-negative-calibration',
     });
     saveLocalTreatmentDerivative(uid, derivative);
     if (typeof window !== 'undefined') {
@@ -433,7 +636,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
       });
       setPreviewMode('nano_banana');
     } catch (err: any) {
-      setNanoTestError(err?.message || 'Nano Banana test edit failed.');
+      setNanoTestError(err?.message || 'Nano Banana test edit failed. Try Local Optical Render instead.');
     } finally {
       setIsTestingNano(false);
     }
@@ -574,20 +777,41 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
             />
           </div>
 
-          <button
-            type="button"
-            onClick={handleExtractSpec}
-            disabled={isExtracting || !referenceFile}
-            className="w-full py-3.5 px-6 rounded-xl text-white font-mono text-[11px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
-            style={{ backgroundColor: currentPalette.accent }}
-          >
-            {isExtracting ? <Loader2 size={14} className="animate-spin" /> : <Eye size={14} />}
-            <span>
-              {isExtracting
-                ? 'ANALYZING VISUAL LANGUAGE...'
-                : 'EXTRACT NANO BANANA EDIT SPEC'}
-            </span>
-          </button>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              data-testid="darkroom-extract-local-spec-btn"
+              onClick={handleExtractExactLocalSpec}
+              disabled={isAnalyzingLocally || !referenceFile}
+              className="w-full min-h-[44px] py-3 px-5 rounded-xl text-white font-mono text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer whitespace-nowrap"
+              style={{ backgroundColor: currentPalette.accent }}
+            >
+              {isAnalyzingLocally ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Aperture size={14} />
+              )}
+              <span>
+                {isAnalyzingLocally
+                  ? 'Measuring CIELAB Palette...'
+                  : 'Analyze Image Spec (Exact Palette)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExtractSpec}
+              disabled={isExtracting || !referenceFile}
+              className="w-full min-h-[40px] py-2.5 px-4 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-mono text-[10px] font-medium uppercase tracking-[0.16em] flex items-center justify-center gap-2 hover:border-nous-text transition-colors disabled:opacity-40 cursor-pointer whitespace-nowrap"
+            >
+              {isExtracting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+              <span>
+                {isExtracting
+                  ? 'Enriching Art Direction...'
+                  : 'Optional: Enrich Art Direction with AI'}
+              </span>
+            </button>
+          </div>
 
           {extractError && (
             <p role="alert" className="text-xs font-mono text-rose-500">
@@ -600,17 +824,19 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
             </p>
           )}
 
-          {/* Live Preview & Real Nano Banana Single-Image Test Card */}
+          {/* Live Preview & Local Optical / Nano Banana Single-Image Test Card */}
           <div className="rounded-3xl border border-nous-border bg-nous-surface p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border pb-3">
               <div>
                 <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text">
-                  TREATMENT PREVIEW &amp; MODEL TEST
+                  Treatment Preview &amp; Optical Render
                 </span>
                 <span className="block font-mono text-[9px] text-nous-subtle">
-                  {previewMode === 'css'
-                    ? 'CSS Preview Approximation (calibrated target guides)'
-                    : `Real Nano Banana Render (${nanoTestResult?.model || 'gemini-nano-banana-2.1'})`}
+                  {previewMode === 'local_render' && localRenderResult
+                    ? `Local Optical Pixel Render (${localRenderResult.width}×${localRenderResult.height} · ${localRenderResult.latencyMs}ms · Zero AI)`
+                    : previewMode === 'nano_banana'
+                    ? `Nano Banana Render (${nanoTestResult?.model || 'gemini-nano-banana-2.1'})`
+                    : 'Live CSS Calibration Preview'}
                 </span>
               </div>
               <div className="flex items-center gap-1">
@@ -623,7 +849,19 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
                       : 'border border-nous-border text-nous-subtle'
                   }`}
                 >
-                  CSS Target
+                  Live CSS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode('local_render')}
+                  disabled={!localRenderResult}
+                  className={`px-2.5 py-1 rounded-lg font-mono text-[9px] uppercase cursor-pointer whitespace-nowrap disabled:opacity-40 ${
+                    previewMode === 'local_render'
+                      ? 'bg-[#0D7A53] text-white font-semibold'
+                      : 'border border-nous-border text-nous-subtle'
+                  }`}
+                >
+                  Local Plate
                 </button>
                 <button
                   type="button"
@@ -635,7 +873,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
                       : 'border border-nous-border text-nous-subtle'
                   }`}
                 >
-                  Nano Banana
+                  AI Render
                 </button>
               </div>
             </div>
@@ -643,7 +881,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <span className="font-mono text-[9px] uppercase text-nous-subtle block">
-                  ORIGINAL TARGET
+                  Original Target
                 </span>
                 <div className="aspect-square rounded-2xl overflow-hidden border border-nous-border bg-nous-base">
                   <img
@@ -656,12 +894,20 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
 
               <div className="space-y-1">
                 <span className="font-mono text-[9px] uppercase text-[#0D7A53] block">
-                  {previewMode === 'nano_banana' && nanoTestResult
-                    ? 'NANO BANANA OUTPUT'
-                    : 'CSS APPROXIMATION'}
+                  {previewMode === 'local_render' && localRenderResult
+                    ? 'Local Optical Grade'
+                    : previewMode === 'nano_banana' && nanoTestResult
+                    ? 'AI Rendered Output'
+                    : 'Live Calibration'}
                 </span>
                 <div className="aspect-square rounded-2xl overflow-hidden border border-[#0D7A53]/40 bg-nous-base relative">
-                  {previewMode === 'nano_banana' && nanoTestResult ? (
+                  {previewMode === 'local_render' && localRenderResult ? (
+                    <img
+                      src={localRenderResult.imageUrl}
+                      alt="Locally graded optical test sample"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : previewMode === 'nano_banana' && nanoTestResult ? (
                     <img
                       src={nanoTestResult.imageUrl}
                       alt="Nano Banana treated test sample"
@@ -704,6 +950,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
                     type="button"
                     onClick={() => {
                       setPreviewSampleUrl(sp.url);
+                      setLocalRenderResult(null);
                       setNanoTestResult(null);
                       setPreviewMode('css');
                     }}
@@ -720,25 +967,38 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={handleRenderLocalOpticalPreview}
+                  disabled={isRenderingLocal}
+                  className="px-3.5 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                >
+                  {isRenderingLocal ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <Aperture size={12} />
+                  )}
+                  <span>{isRenderingLocal ? 'Grading...' : 'Render Local Plate'}</span>
+                </button>
+                <button
+                  type="button"
                   data-testid="apply-negative-second-image-btn"
                   onClick={handleApplyNegativeToSecondImage}
                   className="px-3.5 py-2 rounded-xl border border-[#0D7A53] text-[#0D7A53] hover:bg-[#0D7A53]/10 font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Layers size={12} />
-                  <span>Apply Negative to Second Image</span>
+                  <span>Record Derivative</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleTestNanoBanana}
                   disabled={isTestingNano}
-                  className="px-3.5 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                  className="px-3 py-2 rounded-xl border border-nous-border text-nous-text hover:border-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
                 >
                   {isTestingNano ? (
                     <Loader2 size={12} className="animate-spin" />
                   ) : (
                     <Sparkles size={12} />
                   )}
-                  <span>{isTestingNano ? 'Testing...' : 'Test Treatment (Nano Banana)'}</span>
+                  <span>{isTestingNano ? 'Testing...' : 'AI Test'}</span>
                 </button>
               </div>
             </div>
@@ -776,12 +1036,199 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
               </div>
             </div>
 
-            {/* Palette + Observed traits */}
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Full Chromatic Palette & Art-Direction Spec Sheet (CIELAB Verified) */}
+            <div data-testid="darkroom-chromatic-spec-sheet" className="space-y-5">
+              {/* Proportional Palette Bar */}
+              {liveFullSpec && liveFullSpec.chromaticPalette.swatches.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle">
+                      <span className="text-nous-text font-semibold uppercase tracking-[0.16em]">
+                        Exact Chromatic Palette
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{liveFullSpec.chromaticPalette.harmony}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">
+                        {liveFullSpec.chromaticPalette.kelvinEstimate}K ({liveFullSpec.chromaticPalette.kelvinLabel})
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(liveFullSpec.zineReplicationSpec.formattedMarkdown);
+                          setCopiedSpecFormat('md');
+                          setTimeout(() => setCopiedSpecFormat(null), 2000);
+                        }}
+                        className="font-mono text-[10px] text-nous-subtle hover:text-nous-text inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        {copiedSpecFormat === 'md' ? <Check size={11} /> : <Copy size={11} />}
+                        <span>{copiedSpecFormat === 'md' ? 'Copied Spec' : 'Copy Spec'}</span>
+                      </button>
+                      <span className="text-nous-border" aria-hidden="true">/</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(liveFullSpec.zineReplicationSpec.jsonSpec);
+                          setCopiedSpecFormat('json');
+                          setTimeout(() => setCopiedSpecFormat(null), 2000);
+                        }}
+                        className="font-mono text-[10px] text-nous-subtle hover:text-nous-text inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        {copiedSpecFormat === 'json' ? <Check size={11} /> : <Copy size={11} />}
+                        <span>{copiedSpecFormat === 'json' ? 'Copied JSON' : 'JSON'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Proportional coverage strip */}
+                  <div
+                    className="h-7 w-full rounded-xl overflow-hidden flex border border-nous-border"
+                    role="img"
+                    aria-label={`Measured chromatic palette: ${liveFullSpec.chromaticPalette.swatches.map((s) => `${s.label} ${s.hex}`).join(', ')}`}
+                  >
+                    {liveFullSpec.chromaticPalette.swatches.map((sw, idx) => (
+                      <div
+                        key={`${sw.hex}_bar_${idx}`}
+                        title={`${sw.role.toUpperCase()} · ${sw.label} · ${sw.hex} (${sw.percentage}%)`}
+                        style={{
+                          backgroundColor: sw.hex,
+                          flexGrow: Math.max(4, sw.percentage),
+                        }}
+                        className="h-full transition-all"
+                      />
+                    ))}
+                  </div>
+
+                  {/* Swatch Table / Role Cards */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {liveFullSpec.chromaticPalette.swatches.map((sw, i) => (
+                      <button
+                        key={`${sw.hex}_${i}`}
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(sw.hex);
+                          setCopiedHex(sw.hex);
+                          setTimeout(() => setCopiedHex(null), 1600);
+                        }}
+                        className="text-left p-2.5 rounded-xl border border-nous-border bg-nous-base/60 hover:border-nous-text/50 transition-colors flex items-center gap-2.5 cursor-pointer"
+                        title="Click to copy exact HEX value"
+                      >
+                        <span
+                          className="w-8 h-8 rounded-lg border border-black/15 dark:border-white/15 shrink-0"
+                          style={{ backgroundColor: sw.hex }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-mono text-[10px] font-semibold text-nous-text tabular-nums">
+                              {copiedHex === sw.hex ? 'Copied' : sw.hex}
+                            </span>
+                            <span className="font-mono text-[9.5px] text-nous-subtle tabular-nums">
+                              {sw.percentage}%
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-serif italic text-nous-text truncate">
+                            {sw.label}
+                          </div>
+                          <div className="font-mono text-[9px] text-nous-subtle truncate tabular-nums">
+                            {sw.role} · HSL {sw.hsl[0]}°/{sw.hsl[1]}%/{sw.hsl[2]}%
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Split-Tone Cast & Zine Token Mapping */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-nous-border text-[11px] font-mono text-nous-subtle">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="w-3 h-3 rounded-sm border border-nous-border inline-block"
+                          style={{ backgroundColor: liveFullSpec.chromaticPalette.shadowCastHex }}
+                        />
+                        Shadow cast <strong className="text-nous-text tabular-nums">{liveFullSpec.chromaticPalette.shadowCastHex}</strong>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="w-3 h-3 rounded-sm border border-nous-border inline-block"
+                          style={{ backgroundColor: liveFullSpec.chromaticPalette.highlightCastHex }}
+                        />
+                        Highlight cast <strong className="text-nous-text tabular-nums">{liveFullSpec.chromaticPalette.highlightCastHex}</strong>
+                      </span>
+                    </div>
+                    <span className="tabular-nums">
+                      Sat {liveFullSpec.chromaticPalette.saturationIndex}/100 · Contrast {liveFullSpec.lightingAndExposure.rmsContrast}/100
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Full Art-Direction Spec Breakdown (Lighting / Optics / Zine Editorial Grammar) */}
+              {liveFullSpec && opticalAnalysis ? (
+                <div className="grid sm:grid-cols-3 gap-4 pt-3 border-t border-nous-border text-xs">
+                  {/* Column 1: Lighting & Histogram */}
+                  <div className="space-y-2">
+                    <span className="font-mono text-[10px] font-semibold text-nous-text block">
+                      Lighting &amp; Tonal Curve
+                    </span>
+                    <div
+                      className="h-10 flex items-end gap-[2px] pt-1"
+                      aria-label="16-bin luminance histogram"
+                    >
+                      {opticalAnalysis.histogram16.map((val, idx) => (
+                        <div
+                          key={idx}
+                          className="flex-1 rounded-t-xs bg-nous-text/70"
+                          style={{ height: `${Math.max(6, val)}%` }}
+                        />
+                      ))}
+                    </div>
+                    <p className="font-serif italic text-nous-text leading-snug">
+                      {liveFullSpec.lightingAndExposure.lightingCharacter}
+                    </p>
+                    <p className="font-mono text-[10px] text-nous-subtle tabular-nums">
+                      {liveFullSpec.lightingAndExposure.lightDirection} · {liveFullSpec.lightingAndExposure.dynamicRangeStops} EV · S {liveFullSpec.lightingAndExposure.zones.shadowsPct}% / M {liveFullSpec.lightingAndExposure.zones.midtonesPct}% / H {liveFullSpec.lightingAndExposure.zones.highlightsPct}%
+                    </p>
+                  </div>
+
+                  {/* Column 2: Optics & Emulsion */}
+                  <div className="space-y-2">
+                    <span className="font-mono text-[10px] font-semibold text-nous-text block">
+                      Optics &amp; Film Surface
+                    </span>
+                    <p className="font-serif italic text-nous-text leading-snug">
+                      {liveFullSpec.opticsAndSurface.filmStockAnalogue}
+                    </p>
+                    <p className="text-[11px] text-nous-subtle leading-snug">
+                      {liveFullSpec.opticsAndSurface.paperFinish}
+                    </p>
+                    <p className="font-mono text-[10px] text-nous-subtle tabular-nums">
+                      Grain {liveFullSpec.opticsAndSurface.grainEstimate} · Acutance {liveFullSpec.opticsAndSurface.sharpnessIndex} · Vignette {liveFullSpec.opticsAndSurface.vignetteEstimate}
+                    </p>
+                  </div>
+
+                  {/* Column 3: Zine Art-Direction Grammar */}
+                  <div className="space-y-2">
+                    <span className="font-mono text-[10px] font-semibold text-nous-text block">
+                      Zine Art Direction
+                    </span>
+                    <p className="font-serif italic text-nous-text leading-snug">
+                      {liveFullSpec.compositionAndEditorial.layoutPacing}
+                    </p>
+                    <p className="text-[11px] text-nous-subtle leading-snug">
+                      {liveFullSpec.compositionAndEditorial.typographyDirection}
+                    </p>
+                    <p className="font-mono text-[10px] text-nous-subtle tabular-nums">
+                      {liveFullSpec.compositionAndEditorial.dimensionsLabel} · {liveFullSpec.compositionAndEditorial.aspectRatioLabel}
+                    </p>
+                  </div>
+                </div>
+              ) : (
                 <div className="flex flex-wrap items-center gap-2.5">
                   <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
-                    PALETTE:
+                    Palette:
                   </span>
                   {palette.map((hex, i) => (
                     <div key={`${hex}_${i}`} className="flex items-center gap-1.5">
@@ -789,30 +1236,9 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
                         className="w-4 h-4 rounded-full border border-nous-border inline-block"
                         style={{ backgroundColor: hex }}
                       />
-                      <span className="font-mono text-[10px] text-nous-text">{hex}</span>
+                      <span className="font-mono text-[10px] text-nous-text tabular-nums">{hex}</span>
                     </div>
                   ))}
-                </div>
-              </div>
-
-              {extractedAesthetic && (
-                <div className="grid sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-nous-base/60 border border-nous-border text-xs">
-                  <div>
-                    <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle block">
-                      LIGHTING &amp; TONAL CURVE
-                    </span>
-                    <p className="font-serif italic text-nous-text mt-0.5">
-                      {extractedAesthetic.observed?.lighting || extractedAesthetic.lightingStyle}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle block">
-                      TEXTURE &amp; ATMOSPHERE
-                    </span>
-                    <p className="font-serif italic text-nous-text mt-0.5">
-                      {(extractedAesthetic.observed?.texture || [extractedAesthetic.surfaceTexture]).filter(Boolean).join(' · ')}
-                    </p>
-                  </div>
                 </div>
               )}
             </div>
@@ -1171,30 +1597,47 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
               </div>
             )}
 
-            {/* Save Actions */}
+            {/* Save & Apply Actions */}
             <div className="flex flex-wrap items-center gap-3 pt-2">
+              {onUseInStudio && (
+                <button
+                  type="button"
+                  data-testid="darkroom-apply-spec-to-zine-btn"
+                  onClick={() => handleSave('studio')}
+                  className="flex-1 min-w-[220px] min-h-[44px] py-3 px-5 rounded-xl text-white font-mono text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                  style={{ backgroundColor: currentPalette.accent }}
+                >
+                  <span>Apply Spec to Zine Studio</span>
+                  <ArrowRight size={14} />
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => handleSave(false)}
-                className="flex-1 min-w-[200px] py-3.5 px-5 rounded-xl text-white font-mono text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
-                style={{ backgroundColor: currentPalette.accent }}
+                onClick={() => handleSave('cabinet')}
+                className={`${
+                  onUseInStudio
+                    ? 'py-3 px-5 rounded-xl border border-nous-border bg-nous-base text-nous-text hover:border-nous-text'
+                    : 'flex-1 min-w-[200px] py-3.5 px-5 rounded-xl text-white'
+                } min-h-[44px] font-mono text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap`}
+                style={!onUseInStudio ? { backgroundColor: currentPalette.accent } : undefined}
               >
                 <Plus size={14} />
                 <span>
                   {editingRecipe
-                    ? `SAVE NEW REVISION (v${(editingRecipe.version || 1) + 1})`
-                    : 'SAVE TREATMENT TO CABINET'}
+                    ? `Save Revision (v${(editingRecipe.version || 1) + 1})`
+                    : 'Save to Cabinet'}
                 </span>
               </button>
 
               {onSaveAndOpenBatch && (
                 <button
                   type="button"
-                  onClick={() => handleSave(true)}
-                  className="py-3.5 px-5 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                  onClick={() => handleSave('batch')}
+                  className="min-h-[44px] py-3 px-5 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                 >
                   <Layers size={14} />
-                  <span>SAVE &amp; APPLY IN BATCH →</span>
+                  <span>Apply in Batch</span>
                 </button>
               )}
             </div>

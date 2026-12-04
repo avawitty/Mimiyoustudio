@@ -652,10 +652,30 @@ export const createZine = async (
     };
   }
 
-  const palette =
-    Array.isArray(result.analysis?.visualPalette) && result.analysis.visualPalette.length >= 3
+  const darkroomTreatmentPalette =
+    Array.isArray(options.activeTreatment?.palette) && options.activeTreatment.palette.length >= 3
+      ? options.activeTreatment.palette
+          .filter((hex): hex is string => typeof hex === 'string' && hex.trim().length > 0)
+          .slice(0, 6)
+      : null;
+
+  const palette = darkroomTreatmentPalette
+    ? darkroomTreatmentPalette
+    : Array.isArray(result.analysis?.visualPalette) && result.analysis.visualPalette.length >= 3
       ? result.analysis.visualPalette
       : ['#FBF9F5', '#18181B', '#27272A', '#109E6C', '#141413'];
+
+  if (darkroomTreatmentPalette) {
+    result.analysis = {
+      ...(result.analysis || ({} as any)),
+      visualPalette: darkroomTreatmentPalette.slice(0, 5),
+      colorTheory:
+        result.analysis?.colorTheory ||
+        options.activeTreatment?.editorialCommentary ||
+        options.activeTreatment?.description ||
+        '',
+    };
+  }
 
   result.title = toEditorialTitleCase(result.title);
   result.seedPrompt = cleanInputThought || stripEditorialContextBundle(result.seedPrompt || '');
@@ -765,6 +785,12 @@ export const createZine = async (
   });
   if (options.activeTreatment) {
     finalZine.activeTreatment = options.activeTreatment;
+    if (darkroomTreatmentPalette) {
+      finalZine.analysis = {
+        ...(finalZine.analysis || ({} as any)),
+        visualPalette: darkroomTreatmentPalette.slice(0, 5),
+      };
+    }
   }
   if (options.treatmentNegative !== undefined) {
     finalZine.treatmentNegative = options.treatmentNegative;
@@ -962,6 +988,23 @@ export const createExplicitFallbackDraft = (
   });
   if (options.activeTreatment) {
     finalDraft.activeTreatment = options.activeTreatment;
+    const draftTreatmentPalette =
+      Array.isArray(options.activeTreatment.palette) && options.activeTreatment.palette.length >= 3
+        ? options.activeTreatment.palette
+            .filter((hex): hex is string => typeof hex === 'string' && hex.trim().length > 0)
+            .slice(0, 5)
+        : null;
+    if (draftTreatmentPalette) {
+      finalDraft.analysis = {
+        ...(finalDraft.analysis || ({} as any)),
+        visualPalette: draftTreatmentPalette,
+        colorTheory:
+          options.activeTreatment.editorialCommentary ||
+          finalDraft.analysis?.colorTheory ||
+          options.activeTreatment.description ||
+          '',
+      };
+    }
   }
   if (options.treatmentNegative !== undefined) {
     finalDraft.treatmentNegative = options.treatmentNegative;
