@@ -133,6 +133,45 @@ export const LOCAL_WORKTABLE_DRAFTS_KEY = 'mimi_local_worktable_drafts_v1';
 const scopedKey = (base: string, uid?: string | null) =>
   uid ? `${base}_${uid}` : base;
 
+export type LocalArchiveSyncDomain =
+  | 'specimens'
+  | 'dolls'
+  | 'anchors'
+  | 'dossier'
+  | 'mirror'
+  | 'scry'
+  | 'taste'
+  | 'darkroom_meta'
+  | 'protocols'
+  | 'refraction';
+
+export const LOCAL_ARCHIVE_MUTATED_EVENT = 'mimi:local-archive-mutated';
+
+let cloudHydrationMuteDepth = 0;
+
+export function withCloudHydrationMuted<T>(fn: () => T): T {
+  cloudHydrationMuteDepth += 1;
+  try {
+    return fn();
+  } finally {
+    cloudHydrationMuteDepth = Math.max(0, cloudHydrationMuteDepth - 1);
+  }
+}
+
+export function emitLocalArchiveMutated(
+  domain: LocalArchiveSyncDomain,
+  uid?: string | null
+): void {
+  if (cloudHydrationMuteDepth > 0) return;
+  if (!uid || uid.startsWith('ghost_')) return;
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent(LOCAL_ARCHIVE_MUTATED_EVENT, {
+      detail: { domain, uid, timestamp: Date.now() },
+    })
+  );
+}
+
 export type StorageFailureReason =
   | 'quota_exceeded'
   | 'storage_unavailable'
@@ -856,6 +895,7 @@ export const saveRefractionAuditLocally = (
   uid?: string | null
 ): void => {
   safeStorageSet(scopedKey(LOCAL_REFRACTION_AUDIT_KEY, uid), JSON.stringify(audit));
+  emitLocalArchiveMutated('refraction', uid);
 };
 
 export const getSavedRefractionReportsLedger = (
@@ -872,6 +912,17 @@ export const getSavedRefractionReportsLedger = (
   } catch {
     return [];
   }
+};
+
+export const saveLocalRefractionReportsLedger = (
+  reports: ClinicalAuditReport[],
+  uid?: string | null
+): void => {
+  safeStorageSet(scopedKey(LOCAL_REFRACTION_LEDGER_KEY, uid), JSON.stringify(reports.slice(0, 30)));
+  if (reports[0]) {
+    safeStorageSet(scopedKey(LOCAL_REFRACTION_AUDIT_KEY, uid), JSON.stringify(reports[0]));
+  }
+  emitLocalArchiveMutated('refraction', uid);
 };
 
 export const saveRefractionReportToLedger = (
@@ -892,6 +943,7 @@ export const deleteRefractionReportFromLedger = (
   const existing = getSavedRefractionReportsLedger(uid);
   const updated = existing.filter((r) => r.id !== reportId);
   safeStorageSet(scopedKey(LOCAL_REFRACTION_LEDGER_KEY, uid), JSON.stringify(updated));
+  emitLocalArchiveMutated('refraction', uid);
   return updated;
 };
 
@@ -944,6 +996,7 @@ export const getLocalAnchors = (uid: string = 'ghost_user'): Anchor[] => {
 
 export const saveLocalAnchors = (anchors: Anchor[], uid: string = 'ghost_user') => {
   safeStorageSet(scopedKey(LOCAL_ANCHORS_KEY, uid), JSON.stringify(anchors));
+  emitLocalArchiveMutated('anchors', uid);
 };
 
 export const saveLocalAnchor = (uid: string, anchor: Anchor): Anchor[] => {
@@ -1001,6 +1054,7 @@ export const saveLocalTasteVersions = (
 ) => {
   const result = safeStorageSet(scopedKey(LOCAL_TASTE_VERSIONS_KEY, uid), JSON.stringify(versions));
   if (!result.ok) throw new Error('Could not save Tailor version history on this device.');
+  emitLocalArchiveMutated('taste', uid);
 };
 
 export const LOCAL_ACTIVE_STUDIO_PALETTE_KEY = 'mimi_active_studio_palette_v1';
@@ -1093,6 +1147,9 @@ export const saveLocalTasteGraph = (
   options?: { skipCloudSync?: boolean }
 ) => {
   safeStorageSet(scopedKey(LOCAL_TASTE_GRAPH_KEY, uid), JSON.stringify(graph));
+  if (!options?.skipCloudSync) {
+    emitLocalArchiveMutated('taste', uid);
+  }
   if (!options?.skipCloudSync && cloudTasteGraphSink && uid && !uid.startsWith('ghost_')) {
     try {
       cloudTasteGraphSink(uid, graph);
@@ -1121,6 +1178,7 @@ export const saveLocalTasteEvents = (
     scopedKey(LOCAL_TASTE_EVENTS_KEY, uid),
     JSON.stringify(events.slice(0, 150))
   );
+  emitLocalArchiveMutated('taste', uid);
 };
 
 export const recordLocalTasteEvent = (
@@ -1163,6 +1221,7 @@ export const saveLocalValidatedInquiries = (
     scopedKey(LOCAL_VALIDATED_INQUIRIES_KEY, uid),
     JSON.stringify(records.slice(0, 80))
   );
+  emitLocalArchiveMutated('taste', uid);
 };
 
 export const upsertLocalValidatedInquiry = (
@@ -1235,13 +1294,21 @@ export const getLocalTasteDecisions = (uid: string = 'ghost_user'): TasteDecisio
   }
 };
 
+export const saveLocalTasteDecisions = (
+  decisions: TasteDecision[],
+  uid: string = 'ghost_user'
+) => {
+  safeStorageSet(scopedKey(LOCAL_TASTE_DECISIONS_KEY, uid), JSON.stringify(decisions.slice(0, 100)));
+  emitLocalArchiveMutated('taste', uid);
+};
+
 export const recordLocalTasteDecision = (
   decision: TasteDecision,
   uid: string = 'ghost_user'
 ) => {
   const existing = getLocalTasteDecisions(uid);
   const updated = [decision, ...existing.filter((d) => d.id !== decision.id)].slice(0, 100);
-  safeStorageSet(scopedKey(LOCAL_TASTE_DECISIONS_KEY, uid), JSON.stringify(updated));
+  saveLocalTasteDecisions(updated, uid);
   const canonicalEvent = tasteDecisionToTasteEvent(decision, uid);
   recordLocalTasteEvent(canonicalEvent, uid);
 };
@@ -1268,6 +1335,7 @@ export const saveLocalScryFindings = (
   uid: string = 'ghost_user'
 ) => {
   safeStorageSet(scopedKey(LOCAL_SCRY_KEY, uid), JSON.stringify(findings.slice(0, 30)));
+  emitLocalArchiveMutated('scry', uid);
 };
 
 export const getLocalTreatmentRecipes = (uid: string = 'ghost_user'): TreatmentRecipe[] => {
@@ -1432,19 +1500,29 @@ export const getLocalAssetProvenance = (
   }
 };
 
+export const saveLocalAssetProvenanceList = (
+  records: ProcessedAssetProvenance[],
+  uid: string = 'ghost_user'
+): ProcessedAssetProvenance[] => {
+  const updated = records.slice(0, 40).map((record) => ({
+    ...record,
+    originalAssetRef: compactAssetRef(record.originalAssetRef),
+    outputAssetRef: record.outputAssetRef ? compactAssetRef(record.outputAssetRef) : undefined,
+  }));
+  safeStorageSet(scopedKey(LOCAL_ASSET_PROVENANCE_KEY, uid), JSON.stringify(updated));
+  emitLocalArchiveMutated('darkroom_meta', uid);
+  return updated;
+};
+
 export const saveLocalAssetProvenance = (
   uid: string = 'ghost_user',
   record: ProcessedAssetProvenance
 ): ProcessedAssetProvenance[] => {
   const existing = getLocalAssetProvenance(uid);
-  const compacted: ProcessedAssetProvenance = {
-    ...record,
-    originalAssetRef: compactAssetRef(record.originalAssetRef),
-    outputAssetRef: record.outputAssetRef ? compactAssetRef(record.outputAssetRef) : undefined,
-  };
-  const updated = [compacted, ...existing.filter((p) => p.id !== record.id)].slice(0, 40);
-  safeStorageSet(scopedKey(LOCAL_ASSET_PROVENANCE_KEY, uid), JSON.stringify(updated));
-  return updated;
+  return saveLocalAssetProvenanceList(
+    [record, ...existing.filter((p) => p.id !== record.id)],
+    uid
+  );
 };
 
 export const buildDefaultTreatmentDerivatives = (
@@ -1520,23 +1598,30 @@ export const getLocalTreatmentDerivatives = (
   }
 };
 
+export const saveLocalTreatmentDerivatives = (
+  derivatives: TreatmentDerivativeRecord[],
+  uid: string = 'ghost_user'
+): TreatmentDerivativeRecord[] => {
+  const updated = derivatives.slice(0, 60).map((derivative) => ({
+    ...derivative,
+    sourceImageUrl: derivative.sourceImageUrl ? compactAssetRef(derivative.sourceImageUrl) : undefined,
+    targetImageUrl: compactAssetRef(derivative.targetImageUrl),
+    outputImageUrl: compactAssetRef(derivative.outputImageUrl),
+  }));
+  safeStorageSet(scopedKey(LOCAL_TREATMENT_DERIVATIVES_KEY, uid), JSON.stringify(updated));
+  emitLocalArchiveMutated('darkroom_meta', uid);
+  return updated;
+};
+
 export const saveLocalTreatmentDerivative = (
   uid: string = 'ghost_user',
   derivative: TreatmentDerivativeRecord
 ): TreatmentDerivativeRecord[] => {
   const existing = getLocalTreatmentDerivatives(uid);
-  const compacted: TreatmentDerivativeRecord = {
-    ...derivative,
-    sourceImageUrl: derivative.sourceImageUrl ? compactAssetRef(derivative.sourceImageUrl) : undefined,
-    targetImageUrl: compactAssetRef(derivative.targetImageUrl),
-    outputImageUrl: compactAssetRef(derivative.outputImageUrl),
-  };
-  const updated = [
-    compacted,
-    ...existing.filter((d) => d.derivativeId !== derivative.derivativeId),
-  ].slice(0, 60);
-  safeStorageSet(scopedKey(LOCAL_TREATMENT_DERIVATIVES_KEY, uid), JSON.stringify(updated));
-  return updated;
+  return saveLocalTreatmentDerivatives(
+    [derivative, ...existing.filter((d) => d.derivativeId !== derivative.derivativeId)],
+    uid
+  );
 };
 
 export const getLocalMirrorReadings = (uid: string = 'ghost_user'): MirrorReading[] => {
@@ -1561,6 +1646,7 @@ export const saveLocalMirrorReadings = (
   uid: string = 'ghost_user'
 ) => {
   safeStorageSet(scopedKey(LOCAL_MIRROR_KEY, uid), JSON.stringify(readings.slice(0, 20)));
+  emitLocalArchiveMutated('mirror', uid);
 };
 
 export const saveLocalMirrorReading = (
@@ -1623,6 +1709,7 @@ export const saveLocalSpecimens = (
   uid: string = 'ghost_user'
 ) => {
   safeStorageSet(scopedKey(LOCAL_SPECIMENS_KEY, uid), JSON.stringify(specimens));
+  emitLocalArchiveMutated('specimens', uid);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('mimi:specimens-updated', { detail: { uid } }));
   }
@@ -2714,6 +2801,7 @@ export const saveLocalDollWithResult = (
     ];
     writeResult = safeStorageSet(key, JSON.stringify(trimmed));
     if (writeResult.ok) {
+      emitLocalArchiveMutated('dolls', uid);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
           new CustomEvent(DOLL_CABINET_UPDATED_EVENT, { detail: { uid, dollId: doll.id } })
@@ -2723,13 +2811,36 @@ export const saveLocalDollWithResult = (
     }
   }
 
-  if (writeResult.ok && typeof window !== 'undefined') {
-    window.dispatchEvent(
-      new CustomEvent(DOLL_CABINET_UPDATED_EVENT, { detail: { uid, dollId: doll.id } })
-    );
+  if (writeResult.ok) {
+    emitLocalArchiveMutated('dolls', uid);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(DOLL_CABINET_UPDATED_EVENT, { detail: { uid, dollId: doll.id } })
+      );
+    }
   }
 
   return { dolls: writeResult.ok ? updated : existing, writeResult };
+};
+
+export const saveLocalDolls = (
+  dolls: DollRecord[],
+  uid?: string | null
+): DollRecord[] => {
+  const compacted = dolls.map((d) => compactDollForStorage(d, false));
+  const key = scopedKey(LOCAL_DOLLS_KEY, uid);
+  let writeResult = safeStorageSet(key, JSON.stringify(compacted));
+  if (!writeResult.ok && writeResult.error?.reason === 'quota_exceeded') {
+    const aggressive = dolls.slice(0, 12).map((d) => compactDollForStorage(d, true));
+    writeResult = safeStorageSet(key, JSON.stringify(aggressive));
+  }
+  if (writeResult.ok) {
+    emitLocalArchiveMutated('dolls', uid);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(DOLL_CABINET_UPDATED_EVENT, { detail: { uid } }));
+    }
+  }
+  return getLocalDolls(uid);
 };
 
 export const saveLocalDoll = (
@@ -3010,13 +3121,15 @@ export const getLocalDossier = (
 
 export const saveLocalDossier = (
   dossier: AestheticDossierRecord,
-  uid: string = 'ghost_user'
+  uid: string = 'ghost_user',
+  options?: { preserveTimestamp?: boolean }
 ): AestheticDossierRecord => {
   const updated: AestheticDossierRecord = {
     ...dossier,
-    updatedAt: Date.now(),
+    updatedAt: options?.preserveTimestamp ? dossier.updatedAt || Date.now() : Date.now(),
   };
   safeStorageSet(scopedKey(LOCAL_DOSSIER_KEY, uid), JSON.stringify(updated));
+  emitLocalArchiveMutated('dossier', uid);
   return updated;
 };
 
@@ -3033,6 +3146,16 @@ export const getLocalDossierSnapshots = (
   }
 };
 
+export const saveLocalDossierSnapshots = (
+  snapshots: AestheticDossierRecord[],
+  uid: string = 'ghost_user'
+): AestheticDossierRecord[] => {
+  const trimmed = snapshots.slice(0, 15);
+  safeStorageSet(scopedKey(LOCAL_DOSSIER_SNAPSHOTS_KEY, uid), JSON.stringify(trimmed));
+  emitLocalArchiveMutated('dossier', uid);
+  return trimmed;
+};
+
 export const saveLocalDossierSnapshot = (
   dossier: AestheticDossierRecord,
   uid: string = 'ghost_user',
@@ -3046,9 +3169,7 @@ export const saveLocalDossierSnapshot = (
     versionLabel: snapshotLabel || `v${nextVersion}.0 (${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })})`,
     updatedAt: Date.now(),
   };
-  const updatedList = [snapshot, ...existing].slice(0, 15);
-  safeStorageSet(scopedKey(LOCAL_DOSSIER_SNAPSHOTS_KEY, uid), JSON.stringify(updatedList));
-  return updatedList;
+  return saveLocalDossierSnapshots([snapshot, ...existing], uid);
 };
 
 export function serializeReferencePayload(item: ReferenceMediaItem) {
@@ -4222,6 +4343,16 @@ export function getLocalProtocolPresets(uid: string = 'ghost_user'): StudioProto
   }
 }
 
+export function saveLocalProtocolPresets(
+  presets: StudioProtocolPreset[],
+  uid: string = 'ghost_user'
+): StudioProtocolPreset[] {
+  const customOnly = presets.filter((p) => p && !p.isBuiltin).slice(0, 20);
+  safeStorageSet(scopedKey(LOCAL_PROTOCOL_PRESETS_KEY, uid), JSON.stringify(customOnly));
+  emitLocalArchiveMutated('protocols', uid);
+  return [...customOnly, ...BUILTIN_PROTOCOL_PRESETS];
+}
+
 export function saveLocalProtocolPreset(
   preset: StudioProtocolPreset,
   uid: string = 'ghost_user'
@@ -4232,9 +4363,7 @@ export function saveLocalProtocolPreset(
     isBuiltin: false,
     updatedAt: Date.now(),
   };
-  const updatedCustom = [customPreset, ...existing.filter((p) => p.id !== preset.id)].slice(0, 20);
-  safeStorageSet(scopedKey(LOCAL_PROTOCOL_PRESETS_KEY, uid), JSON.stringify(customPreset ? updatedCustom : []));
-  return [...updatedCustom, ...BUILTIN_PROTOCOL_PRESETS];
+  return saveLocalProtocolPresets([customPreset, ...existing.filter((p) => p.id !== preset.id)], uid);
 }
 
 export function deleteLocalProtocolPreset(
@@ -4242,8 +4371,7 @@ export function deleteLocalProtocolPreset(
   uid: string = 'ghost_user'
 ): StudioProtocolPreset[] {
   const existing = getLocalProtocolPresets(uid).filter((p) => !p.isBuiltin && p.id !== presetId);
-  safeStorageSet(scopedKey(LOCAL_PROTOCOL_PRESETS_KEY, uid), JSON.stringify(existing));
-  return [...existing, ...BUILTIN_PROTOCOL_PRESETS];
+  return saveLocalProtocolPresets(existing, uid);
 }
 
 

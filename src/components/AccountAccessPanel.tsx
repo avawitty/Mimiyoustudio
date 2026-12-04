@@ -43,6 +43,8 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
   const {
     user,
     syncStatus,
+    lastFullSyncReport,
+    syncAllToAccount,
     linkAccount,
     loginWithEmail,
     registerWithEmail,
@@ -78,6 +80,7 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isResendingVerify, setIsResendingVerify] = useState(false);
+  const [isSyncingDevice, setIsSyncingDevice] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [deletionConfirmInput, setDeletionConfirmInput] = useState('');
   const [deletionJob, setDeletionJob] = useState<AccountDeletionJobRecord | null>(null);
@@ -106,11 +109,34 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
     setNotice(null);
     try {
       await linkAccount();
-      reportNotice('success', 'Signed in with Google. Your Identity Vault now syncs to the cloud.');
+      reportNotice('success', 'Signed in with Google. Your Identity Vault now syncs across devices.');
     } catch (err: any) {
       reportNotice('error', err?.message || 'Google sign-in could not be completed.');
     } finally {
       setIsGoogleLoading(false);
+    }
+  };
+
+  const handleSyncDeviceToAccount = async () => {
+    setIsSyncingDevice(true);
+    setNotice(null);
+    try {
+      const report = await syncAllToAccount(true);
+      if (report.ok) {
+        const absorbedCount = report.migratedGuestUids.length + report.migratedLegacyFamilies.length;
+        reportNotice(
+          'success',
+          absorbedCount > 0
+            ? `${report.message} Local device items were merged into your account.`
+            : report.message
+        );
+      } else {
+        reportNotice('error', report.message);
+      }
+    } catch (err: any) {
+      reportNotice('error', err?.message || 'Could not finish syncing this device.');
+    } finally {
+      setIsSyncingDevice(false);
     }
   };
 
@@ -674,20 +700,38 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
                 Archive Sync
               </dt>
               <dd className="font-sans text-sm font-medium text-nous-text">
-                {syncStatus === 'synced'
-                  ? 'Cloud Synced'
-                  : syncStatus === 'failed'
-                    ? 'Sync Interrupted'
-                    : 'Local Buffer'}
+                {!user?.emailVerified
+                  ? 'Verify Email to Sync'
+                  : syncStatus === 'synced' || lastFullSyncReport?.ok
+                    ? 'Synced Across Devices'
+                    : syncStatus === 'failed'
+                      ? 'Sync Interrupted'
+                      : 'Syncing to Cloud'}
               </dd>
               <dd className="font-mono text-[11px] text-nous-subtle truncate">
-                ID: {user?.uid.slice(0, 14)}…
+                {lastFullSyncReport?.syncedAt
+                  ? `Synced ${new Date(lastFullSyncReport.syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                  : `ID: ${user?.uid.slice(0, 14)}…`}
               </dd>
             </div>
           </dl>
 
-          {/* Action Bar for Email & Password Recovery / Updates */}
+          {/* Action Bar for Cross-Device Sync & Account Security */}
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleSyncDeviceToAccount}
+              disabled={isSyncingDevice}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+            >
+              {isSyncingDevice ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <RefreshCw size={13} />
+              )}
+              <span>{isSyncingDevice ? 'Syncing Device…' : 'Sync This Device to Account'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {

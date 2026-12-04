@@ -189,10 +189,12 @@ export function RecordSaveStatus() {
             {description || 'Workspace sync needs attention.'}
           </p>
           <p className="text-[11px] leading-relaxed text-nous-subtle">
-            This indicator covers observed durable workspace records, not every chamber’s session state. Device storage does not guarantee cross-device availability.
+            {user && !user.isAnonymous && !user.uid.startsWith('ghost_')
+              ? 'Signed into your cloud account. Workspace chambers and local archives sync automatically across your phone and desktop.'
+              : 'Local Ghost Mode saves only on this device. Sign in with Google or a verified email to sync across devices.'}
           </p>
           <div className="flex items-center justify-between gap-2 pt-1">
-            {user ? (
+            {user && !user.isAnonymous && !user.uid.startsWith('ghost_') ? (
               <button
                 type="button"
                 className="text-[11px] font-mono underline text-nous-text hover:text-[#0D7A53] dark:hover:text-emerald-300 cursor-pointer py-1"
@@ -200,13 +202,18 @@ export function RecordSaveStatus() {
                   setRetryError(false);
                   sawSavingCycleRef.current = true;
                   try {
-                    await retryWorkspaceSync(uid);
+                    const { syncFullAccountArchive } = await import('../services/accountArchiveSync');
+                    const [report] = await Promise.all([
+                      syncFullAccountArchive(uid, { includeDeviceGuestData: true }),
+                      retryWorkspaceSync(uid),
+                    ]);
+                    if (!report.ok) setRetryError(true);
                   } catch {
                     setRetryError(true);
                   }
                 }}
               >
-                Retry workspace sync
+                Sync device &amp; account now
               </button>
             ) : (
               <span />

@@ -4,6 +4,12 @@ import {
   migrateWorkspaceIdentity,
 } from '../services/workspaceRecords';
 import { fetchCompleteSemioticSlips } from '../services/semioticSlips';
+import {
+  migrateLocalArchivesToAccount,
+  startAccountArchiveAutoPush,
+  syncFullAccountArchive,
+  type AccountArchiveSyncReport,
+} from '../services/accountArchiveSync';
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { UserProfile, EditorialFrequencyProfile } from '../types';
@@ -66,8 +72,10 @@ interface UserContextType {
   profile: UserProfile | null;
   loading: boolean;
   syncStatus: 'local' | 'synced' | 'failed';
+  lastFullSyncReport: AccountArchiveSyncReport | null;
   updateProfile: (profile: Partial<UserProfile>) => Promise<void>;
   retrySync: () => Promise<void>;
+  syncAllToAccount: (includeDeviceGuestData?: boolean) => Promise<AccountArchiveSyncReport>;
   loadAccountVersion: () => Promise<void>;
   isOnboardingOpen: boolean;
   setIsOnboardingOpen: (open: boolean) => void;
@@ -154,6 +162,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState<'local' | 'synced' | 'failed'>('local');
+  const [lastFullSyncReport, setLastFullSyncReport] = useState<AccountArchiveSyncReport | null>(null);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isEnvironmentRestricted, setIsEnvironmentRestricted] = useState(false);
   const [sonicDecouplingEnabled, setSonicDecouplingEnabled] = useState<boolean>(() => {
@@ -171,6 +180,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const commerceRefreshEpoch = useRef(0);
   const handledStripeReturnRef = useRef<string | null>(null);
   const lastFocusSyncMsRef = useRef<number>(0);
+  const lastArchiveFocusSyncMsRef = useRef<number>(0);
 
   useEffect(() => {
     try {
@@ -229,24 +239,34 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
       try {
+        const previousGuest = profileRef.current?.uid.startsWith('ghost_') ? profileRef.current : null;
         const sameAccount = getLocalProfile(fbUser.uid);
         const cloud = await getUserProfile(fbUser.uid);
         if (!current()) return;
         let next: UserProfile;
         if (cloud) {
           next = reconcileProfile(sameAccount, cloud);
+          // Also preserve any local/Ghost work created on this device before signing into an existing account
+          if (previousGuest) {
+            await migrateTailorIdentity(previousGuest.uid, fbUser.uid).catch(() => {});
+            await migrateWorkspaceIdentity(previousGuest.uid, fbUser.uid).catch(() => {});
+            await migrateLocalArchivesToAccount(previousGuest.uid, fbUser.uid).catch(() => {});
+          }
         } else {
-          const guest = profileRef.current?.uid.startsWith('ghost_') ? profileRef.current : null;
           next = sameAccount || {
-            ...(guest || createDefaultGhostProfile()), uid: fbUser.uid,
+            ...(previousGuest || createDefaultGhostProfile()), uid: fbUser.uid,
             handle: coerceSafeFallbackUsername(
-              guest?.handle || fbUser.displayName || generateNeutralSubjectHandle(fbUser.uid),
+              previousGuest?.handle || fbUser.displayName || generateNeutralSubjectHandle(fbUser.uid),
               fbUser.uid
             ),
-            photoURL: guest?.photoURL || fbUser.photoURL || undefined,
+            photoURL: previousGuest?.photoURL || fbUser.photoURL || undefined,
             cloudRevision: 0, syncStatus: 'local',
           };
-          if (guest) { await migrateTailorIdentity(guest.uid, fbUser.uid); await migrateWorkspaceIdentity(guest.uid, fbUser.uid); }
+          if (previousGuest) {
+            await migrateTailorIdentity(previousGuest.uid, fbUser.uid).catch(() => {});
+            await migrateWorkspaceIdentity(previousGuest.uid, fbUser.uid).catch(() => {});
+            await migrateLocalArchivesToAccount(previousGuest.uid, fbUser.uid).catch(() => {});
+          }
         }
         const normalized = presentProfile(next);
         setUser({
@@ -257,12 +277,20 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           providerIds: fbUser.providerData.map((p) => p.providerId),
         });
         saveProfileLocally(normalized);
-        // Hydrate account-scoped durable collections in background so Darkroom treatments, Saved Slips, and Idiolect are immediately available across devices
-        void Promise.allSettled([
-          fetchCompleteTreatmentRecipes(fbUser.uid),
-          fetchCompleteSemioticSlips(fbUser.uid),
-          fetchCompleteIdiolect(fbUser.uid),
-        ]);
+        // Hydrate ALL account-scoped collections and local-only archives across devices
+        void syncFullAccountArchive(fbUser.uid, {
+          sourceGuestUid: previousGuest?.uid || null,
+        })
+          .then((report) => {
+            if (current()) setLastFullSyncReport(report);
+          })
+          .catch(() => {
+            void Promise.allSettled([
+              fetchCompleteTreatmentRecipes(fbUser.uid),
+              fetchCompleteSemioticSlips(fbUser.uid),
+              fetchCompleteIdiolect(fbUser.uid),
+            ]);
+          });
         setSyncStatus(next.syncStatus === 'local' || next.syncStatus === 'failed' ? 'local' : 'synced');
         if (!cloud || next.syncStatus === 'local' || next.syncStatus === 'failed' || !cloud.cloudRevision) {
           const revision = await saveUserProfile(normalized);
@@ -366,8 +394,9 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const guest = profileRef.current;
     const result = await signInWithEmail(email, password);
     if (guest?.uid.startsWith('ghost_')) {
-      await migrateTailorIdentity(guest.uid, result.user.uid);
-      await migrateWorkspaceIdentity(guest.uid, result.user.uid);
+      await migrateTailorIdentity(guest.uid, result.user.uid).catch(() => {});
+      await migrateWorkspaceIdentity(guest.uid, result.user.uid).catch(() => {});
+      await migrateLocalArchivesToAccount(guest.uid, result.user.uid).catch(() => {});
     }
   };
 
@@ -375,8 +404,9 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const guest = profileRef.current;
     const result = await signUpWithEmail(email, password);
     if (guest?.uid.startsWith('ghost_')) {
-      await migrateTailorIdentity(guest.uid, result.user.uid);
-      await migrateWorkspaceIdentity(guest.uid, result.user.uid);
+      await migrateTailorIdentity(guest.uid, result.user.uid).catch(() => {});
+      await migrateWorkspaceIdentity(guest.uid, result.user.uid).catch(() => {});
+      await migrateLocalArchivesToAccount(guest.uid, result.user.uid).catch(() => {});
     }
   };
 
@@ -398,6 +428,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     clearByokSessionKey();
+    setLastFullSyncReport(null);
     await signOutAccount();
   };
 
@@ -415,13 +446,70 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const linkAccount = async () => {
     const guest = profileRef.current;
     const result = await linkGoogleAccount();
-    // Preserve guest Tailor work separately, even if the linked account already exists.
-    if (guest?.uid.startsWith('ghost_')) { await migrateTailorIdentity(guest.uid, result.user.uid); await migrateWorkspaceIdentity(guest.uid, result.user.uid); }
+    // Preserve guest Tailor, workspace, and local archive work even if the linked account already exists.
+    if (guest?.uid.startsWith('ghost_')) {
+      await migrateTailorIdentity(guest.uid, result.user.uid).catch(() => {});
+      await migrateWorkspaceIdentity(guest.uid, result.user.uid).catch(() => {});
+      await migrateLocalArchivesToAccount(guest.uid, result.user.uid).catch(() => {});
+    }
   };
 
   const isSignedInCloudAccount = Boolean(
     user && !user.isAnonymous && !user.uid.startsWith('ghost_')
   );
+
+  const syncAllToAccount = useCallback(
+    async (includeDeviceGuestData = true): Promise<AccountArchiveSyncReport> => {
+      const targetUid = user?.uid || 'ghost_user';
+      if (profileRef.current && !profileRef.current.uid.startsWith('ghost_') && !hydrationFailed.current) {
+        try {
+          await updateProfile(profileRef.current);
+        } catch {
+          // Continue syncing workspace & archive collections even if profile write deferred
+        }
+      }
+      const report = await syncFullAccountArchive(targetUid, { includeDeviceGuestData });
+      setLastFullSyncReport(report);
+      if (report.ok) {
+        setSyncStatus('synced');
+      }
+      return report;
+    },
+    [user?.uid, updateProfile]
+  );
+
+  // Automatic local-archive cloud push + cross-device refresh when switching between phone & desktop
+  useEffect(() => {
+    if (!isSignedInCloudAccount || !user?.uid || !user?.emailVerified) return;
+    const uid = user.uid;
+    const stopAutoPush = startAccountArchiveAutoPush(uid);
+
+    const triggerCrossDeviceRefresh = () => {
+      const now = Date.now();
+      if (now - lastArchiveFocusSyncMsRef.current < 45_000) return;
+      lastArchiveFocusSyncMsRef.current = now;
+      void syncFullAccountArchive(uid)
+        .then((report) => setLastFullSyncReport(report))
+        .catch(() => {});
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        triggerCrossDeviceRefresh();
+      }
+    };
+
+    window.addEventListener('focus', triggerCrossDeviceRefresh);
+    window.addEventListener('online', triggerCrossDeviceRefresh);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      stopAutoPush();
+      window.removeEventListener('focus', triggerCrossDeviceRefresh);
+      window.removeEventListener('online', triggerCrossDeviceRefresh);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isSignedInCloudAccount, user?.uid, user?.emailVerified]);
 
   // Restore account-saved encrypted BYOK envelope on verified cloud sign-in so users never re-enter keys
   useEffect(() => {
@@ -663,8 +751,10 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         profile,
         loading,
         syncStatus,
+        lastFullSyncReport,
         updateProfile,
         retrySync,
+        syncAllToAccount,
         loadAccountVersion,
         isOnboardingOpen,
         setIsOnboardingOpen,
