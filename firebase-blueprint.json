@@ -2651,12 +2651,370 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "updatedAt"]
+    },
+    "TasteEventRecord": {
+      "title": "TasteEventRecord",
+      "description": "Canonical owner-governed Five-Gesture Taste Ledger record capturing provenance, polarity, origin, and supporting fragments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gesture": { "type": "string", "enum": ["capture", "generate", "calibrate", "discover", "evolve"] },
+        "polarity": { "type": "string", "enum": ["positive", "negative", "neutral"] },
+        "origin": { "type": "string", "enum": ["user_confirmed", "user_rejected", "inferred_model", "archive_derived"] },
+        "approvalState": { "type": "string", "enum": ["proposed", "approved", "rejected", "applied", "archived"] },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "note": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "sourceChamber": { "type": "string", "enum": ["identity", "wardrobe", "zine", "edit", "specimen", "anchor", "scry", "darkroom", "tailor", "studio"] },
+        "fragmentIds": { "type": "array", "description": "Up to 16 contributing fragment or artifact IDs." },
+        "dimensionTags": { "type": "array", "description": "Up to 12 aesthetic or material dimension tags." },
+        "weight": { "type": "number", "description": "Signed observation weight between -2 and 2." },
+        "schemaVersion": { "type": "integer", "description": "Schema version (1)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "gesture",
+        "polarity",
+        "origin",
+        "approvalState",
+        "targetType",
+        "targetId",
+        "label",
+        "note",
+        "sourceChamber",
+        "fragmentIds",
+        "dimensionTags",
+        "weight",
+        "schemaVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TasteGraphNodeRecord": {
+      "title": "TasteGraphNodeRecord",
+      "description": "Owner-scoped persistent Taste Graph node with semantic ring classification, approval state, and provenance note.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "nodeType": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "source": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "approvalState": { "type": "string", "enum": ["draft", "review", "approved", "archived", "rejected", "proposed", "applied"] },
+        "visibility": { "type": "string", "enum": ["private", "shared", "public", "unlisted", "clique"] },
+        "semanticRing": { "type": "string", "enum": ["core", "artifacts", "references", "boundary"] },
+        "subtitle": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 600 },
+        "colorHex": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "provenanceNote": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "linkedEntityId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "sourceChamber": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "accessionCode": { "type": "string", "minLength": 0, "maxLength": 48 },
+        "weight": { "type": "number", "description": "Node influence weight between 0 and 100." },
+        "schemaVersion": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "label",
+        "nodeType",
+        "source",
+        "approvalState",
+        "visibility",
+        "semanticRing",
+        "subtitle",
+        "description",
+        "colorHex",
+        "provenanceNote",
+        "linkedEntityId",
+        "sourceChamber",
+        "accessionCode",
+        "weight",
+        "schemaVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TasteGraphEdgeRecord": {
+      "title": "TasteGraphEdgeRecord",
+      "description": "Owner-scoped persistent Taste Graph relationship edge linking two validated Taste Graph nodes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceNodeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetNodeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "relation": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "approvalState": { "type": "string", "enum": ["draft", "review", "approved", "archived", "rejected", "proposed", "applied"] },
+        "source": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "rationale": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "weight": { "type": "number", "description": "Edge strength between 0 and 10." },
+        "schemaVersion": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "sourceNodeId",
+        "targetNodeId",
+        "relation",
+        "approvalState",
+        "source",
+        "rationale",
+        "weight",
+        "schemaVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SemanticEmbeddingRecord": {
+      "title": "SemanticEmbeddingRecord",
+      "description": "Durable owner-scoped verified Gemini neural 64d semantic embedding vector (strictly rejects deterministic fallback vectors).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "textHash": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-f0-9]{16,64}$" },
+        "normalizedText": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "artifactType": { "type": "string", "enum": ["zine", "pocket", "anchor", "decision", "finding", "query", "other"] },
+        "artifactId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "source": { "type": "string", "enum": ["gemini_neural"] },
+        "dimensions": { "type": "integer", "description": "Exact pooled vector length (64)." },
+        "values": { "type": "array", "description": "Unit-normalized 64-element float vector." },
+        "schemaVersion": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "textHash",
+        "normalizedText",
+        "artifactType",
+        "artifactId",
+        "model",
+        "source",
+        "dimensions",
+        "values",
+        "schemaVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ValidatedInquiryRecord": {
+      "title": "ValidatedInquiryRecord",
+      "description": "Owner-governed Inquiry-to-Knowledge record tracking original thought, structured assessment, intent, attached context, proposal, user review revisions, and linked creative artifacts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Validated inquiry identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short curated inquiry title.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "originalThought": {
+          "type": "string",
+          "description": "User's original raw thought or question.",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "intent": {
+          "type": "string",
+          "description": "Identified inquiry intent.",
+          "enum": ["retrieval", "discovery", "interpretation", "editorial_synthesis", "material_study", "action"]
+        },
+        "intentRationale": {
+          "type": "string",
+          "description": "Explanation for the identified inquiry intent.",
+          "minLength": 0,
+          "maxLength": 320
+        },
+        "stage": {
+          "type": "string",
+          "description": "Current stage in the 8-step Inquiry-to-Knowledge lifecycle.",
+          "enum": ["original_thought", "structured_assessment", "intent_identified", "context_attached", "proposal_generated", "user_review", "validated_inquiry", "knowledge_record"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Review lifecycle status.",
+          "enum": ["draft", "in_review", "revised", "validated", "archived"]
+        },
+        "coreThesis": {
+          "type": "string",
+          "description": "Structured core thesis distilled from the original thought.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "conceptualTension": {
+          "type": "string",
+          "description": "Identified aesthetic or editorial tension.",
+          "minLength": 0,
+          "maxLength": 400
+        },
+        "scopeNote": {
+          "type": "string",
+          "description": "Scope and governance note for the inquiry.",
+          "minLength": 0,
+          "maxLength": 320
+        },
+        "guidingQuestions": {
+          "type": "array",
+          "description": "Bounded list of guiding investigation questions (<= 8)."
+        },
+        "aestheticDimensions": {
+          "type": "array",
+          "description": "Bounded list of aesthetic dimensions implicated by the inquiry (<= 10)."
+        },
+        "supportingContextIds": {
+          "type": "array",
+          "description": "Bounded list of attached supporting reference IDs (<= 16)."
+        },
+        "supportingContextSummary": {
+          "type": "array",
+          "description": "Bounded list of human-readable supporting context summaries (<= 16)."
+        },
+        "proposalSummary": {
+          "type": "string",
+          "description": "Generated proposal or research brief summary.",
+          "minLength": 0,
+          "maxLength": 900
+        },
+        "editorialAngle": {
+          "type": "string",
+          "description": "Recommended editorial framing angle.",
+          "minLength": 0,
+          "maxLength": 400
+        },
+        "researchDirections": {
+          "type": "array",
+          "description": "Bounded list of actionable research directions (<= 8)."
+        },
+        "suggestedNextAction": {
+          "type": "string",
+          "description": "Recommended downstream chamber action.",
+          "enum": ["compose_zine", "research_in_scry", "curate_wardrobe", "refine_tailor"]
+        },
+        "generationSource": {
+          "type": "string",
+          "description": "Truthful synthesis provenance.",
+          "enum": ["deterministic_archive", "gemini_assisted"]
+        },
+        "userReviewNotes": {
+          "type": "array",
+          "description": "Bounded list of user review notes and newly added information (<= 16)."
+        },
+        "revisionCount": {
+          "type": "integer",
+          "description": "Monotonic count of user review revisions (0..1000)."
+        },
+        "linkedZineIds": {
+          "type": "array",
+          "description": "Bounded list of related Zine IDs seeded by or linked to this inquiry (<= 24)."
+        },
+        "linkedScryQueries": {
+          "type": "array",
+          "description": "Bounded list of Scry dialectical queries launched from this inquiry (<= 12)."
+        },
+        "tasteEventId": {
+          "type": "string",
+          "description": "Optional linked P1 TasteEvent ID emitted on validation.",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Schema version (1)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "originalThought",
+        "intent",
+        "intentRationale",
+        "stage",
+        "status",
+        "coreThesis",
+        "conceptualTension",
+        "scopeNote",
+        "guidingQuestions",
+        "aestheticDimensions",
+        "supportingContextIds",
+        "supportingContextSummary",
+        "proposalSummary",
+        "editorialAngle",
+        "researchDirections",
+        "suggestedNextAction",
+        "generationSource",
+        "userReviewNotes",
+        "revisionCount",
+        "linkedZineIds",
+        "linkedScryQueries",
+        "tasteEventId",
+        "schemaVersion",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Stores user aesthetic calibration and public handle (V1)."
+    },
+    "/users/{userId}/taste_events/{eventId}": {
+      "schema": { "$ref": "#/entities/TasteEventRecord" },
+      "description": "Owner-governed Five-Gesture Taste Ledger events with fragment provenance and polarity."
+    },
+    "/users/{userId}/taste_graph_nodes/{nodeId}": {
+      "schema": { "$ref": "#/entities/TasteGraphNodeRecord" },
+      "description": "Owner-scoped persistent Taste Graph nodes with semantic ring and approval lineage."
+    },
+    "/users/{userId}/taste_graph_edges/{edgeId}": {
+      "schema": { "$ref": "#/entities/TasteGraphEdgeRecord" },
+      "description": "Owner-scoped persistent Taste Graph relationship edges."
+    },
+    "/users/{userId}/semantic_embeddings/{embeddingId}": {
+      "schema": { "$ref": "#/entities/SemanticEmbeddingRecord" },
+      "description": "Durable owner-scoped verified Gemini neural 64d semantic embeddings."
+    },
+    "/users/{userId}/validated_inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/ValidatedInquiryRecord" },
+      "description": "Owner-governed validated inquiries and reusable creative knowledge records."
     },
     "/zines/{zineId}": {
       "schema": { "$ref": "#/entities/ZineRecord" },

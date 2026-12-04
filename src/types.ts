@@ -765,6 +765,8 @@ export interface ZineMetadata {
     posterAspectRatio?: string;
   };
   editorialPresentation?: EditorialPresentation;
+  /** Optional Phase P2 lineage binding back to the Validated Inquiry that seeded this edition */
+  validatedInquiryId?: string;
 }
 
 export interface Echo {
@@ -1448,6 +1450,8 @@ export interface PublicationEditionManifest {
   researchIntelligence?: ZineResearchIntelligence;
   editorialBlueprint?: EditorialBlueprint;
   editorialPresentation?: EditorialPresentation;
+  validatedInquiryId?: string;
+  contextColophon?: EditionContextColophon;
 }
 
 export interface PublicationLedgerRecord {
@@ -1793,14 +1797,33 @@ export interface TasteVectorNodeWeight {
     | 'tailor_dna'
     | 'scry_approved'
     | 'scry_rejected'
-    | 'pocket';
+    | 'pocket'
+    | 'taste_decision_approved'
+    | 'taste_decision_rejected';
   polarity: 'positive' | 'negative';
   weight: number;
+  origin?: 'explicit_user' | 'inferred_archive';
+  timestamp?: number;
+  recencyMultiplier?: number;
+}
+
+export interface TasteDimensionProvenance {
+  id: string;
+  label: string;
+  category: ScryKeywordCategory;
+  score: number;
+  observationCount: number;
+  origin: 'explicit_user' | 'inferred_archive' | 'mixed';
+  confirmedByUser: boolean;
+  lastObservedAt?: number;
+  contributingFragments: string[];
 }
 
 export interface CompositeTasteVectorSummary {
   dimensions: number;
   modelId: string;
+  embeddingOrigin?: 'gemini_neural' | 'deterministic_local';
+  neuralVectorCount?: number;
   positiveCount: number;
   negativeCount: number;
   topAttractors: TasteVectorNodeWeight[];
@@ -1809,6 +1832,13 @@ export interface CompositeTasteVectorSummary {
   queryVector: number[];
   formulaExpression: string;
   centroidPreview: number[];
+  dimensionProvenance?: TasteDimensionProvenance[];
+  lineageSignalsCount?: {
+    tombstones: number;
+    archetypes: number;
+    touchpoints: number;
+    tasteDecisions: number;
+  };
 }
 
 export type CommencerSlotRole =
@@ -2025,6 +2055,78 @@ export interface TasteDecision {
   targetType?: string;
   targetId?: string;
   note?: string;
+}
+
+export type TasteGesture =
+  | 'capture'
+  | 'generate'
+  | 'calibrate'
+  | 'discover'
+  | 'evolve';
+
+export type TasteEventPolarity = 'positive' | 'negative' | 'neutral';
+
+export type TasteEventOrigin =
+  | 'user_confirmed'
+  | 'user_rejected'
+  | 'inferred_model'
+  | 'archive_derived';
+
+export type TasteEventChamber =
+  | 'identity'
+  | 'wardrobe'
+  | 'zine'
+  | 'edit'
+  | 'specimen'
+  | 'anchor'
+  | 'scry'
+  | 'darkroom'
+  | 'tailor'
+  | 'studio';
+
+export interface TasteEventRecord {
+  id: string;
+  ownerId: string;
+  gesture: TasteGesture;
+  polarity: TasteEventPolarity;
+  origin: TasteEventOrigin;
+  approvalState: 'proposed' | 'approved' | 'rejected' | 'applied' | 'archived';
+  targetType: string;
+  targetId: string;
+  label: string;
+  note: string;
+  sourceChamber: TasteEventChamber;
+  fragmentIds: string[];
+  dimensionTags: string[];
+  weight: number;
+  schemaVersion: 1;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type SemanticEmbeddingArtifactType =
+  | 'zine'
+  | 'pocket'
+  | 'anchor'
+  | 'decision'
+  | 'finding'
+  | 'query'
+  | 'other';
+
+export interface PersistedSemanticEmbedding {
+  id: string;
+  ownerId: string;
+  textHash: string;
+  normalizedText: string;
+  artifactType: SemanticEmbeddingArtifactType;
+  artifactId: string;
+  model: string;
+  source: 'gemini_neural';
+  dimensions: 64;
+  values: number[];
+  schemaVersion: 1;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface TasteEdge {
@@ -5003,3 +5105,222 @@ export interface SeasonalStudioBridgePayload {
   sourceScope: SeasonalScope;
 }
 
+// ============================================================================
+// PHASE P2 — INQUIRY-TO-KNOWLEDGE LIFECYCLE & VALIDATED INQUIRY STORE
+// ============================================================================
+
+export type InquiryIntentKind =
+  | 'retrieval'
+  | 'discovery'
+  | 'interpretation'
+  | 'editorial_synthesis'
+  | 'material_study'
+  | 'action';
+
+export type InquiryLifecycleStage =
+  | 'original_thought'
+  | 'structured_assessment'
+  | 'intent_identified'
+  | 'context_attached'
+  | 'proposal_generated'
+  | 'user_review'
+  | 'validated_inquiry'
+  | 'knowledge_record';
+
+export type InquiryReviewStatus = 'draft' | 'in_review' | 'revised' | 'validated' | 'archived';
+
+export type InquiryContextSourceChamber =
+  | 'zine'
+  | 'pocket'
+  | 'wardrobe'
+  | 'anchor'
+  | 'taste_graph'
+  | 'tailor'
+  | 'scry';
+
+export interface InquirySupportingContextItem {
+  id: string;
+  sourceChamber: InquiryContextSourceChamber;
+  sourceId: string;
+  title: string;
+  snippet: string;
+  reason: string;
+  relevanceScore: number; // 0..1
+  included: boolean;
+}
+
+export interface InquiryStructuredAssessment {
+  coreThesis: string;
+  guidingQuestions: string[];
+  aestheticDimensions: string[];
+  conceptualTension: string;
+  scopeNote: string;
+}
+
+export interface InquiryProposalBrief {
+  summary: string;
+  editorialAngle: string;
+  researchDirections: string[];
+  suggestedNextAction: 'compose_zine' | 'research_in_scry' | 'curate_wardrobe' | 'refine_tailor';
+  generationSource: 'deterministic_archive' | 'gemini_assisted';
+}
+
+export interface ValidatedInquiryRecord {
+  id: string;
+  ownerId: string;
+  originalThought: string;
+  title: string;
+  intent: InquiryIntentKind;
+  intentRationale: string;
+  stage: InquiryLifecycleStage;
+  status: InquiryReviewStatus;
+  structuredAssessment: InquiryStructuredAssessment;
+  supportingContext: InquirySupportingContextItem[];
+  supportingContextIds: string[];
+  proposal: InquiryProposalBrief;
+  userReviewNotes: string[];
+  revisionCount: number;
+  linkedZineIds: string[];
+  linkedScryQueries: string[];
+  tasteEventId?: string;
+  origin?: InquiryOrigin;
+  queries?: InquiryQueryEntry[];
+  receiptIds?: string[];
+  schemaVersion: 1;
+  createdAt: number;
+  updatedAt: number;
+  validatedAt?: number;
+}
+
+// ============================================================================
+// THE INTELLECTUAL LINEAGE — INQUIRY OBJECT · CONTEXT COLOPHON · TWO LEDGERS
+// ============================================================================
+
+export type InquiryOrigin = 'scry' | 'studio' | 'query' | 'continuum' | 'manual';
+
+export type InquiryObjectStatus = 'active' | 'validated' | 'archived';
+
+export interface InquiryQueryEntry {
+  id: string;
+  queryText: string;
+  source: 'scry' | 'studio' | 'mimi_query';
+  mode?: string;
+  executedAt: number;
+  resultCount?: number;
+}
+
+/**
+ * Canonical addressable Inquiry Object projection distinguishing a persistent
+ * research question from a temporary MimiQuery execution.
+ */
+export interface InquiryObject {
+  id: string;
+  title: string;
+  status: InquiryObjectStatus;
+  origin: InquiryOrigin;
+  queries: InquiryQueryEntry[];
+  evidence_ids: string[];
+  receipt_ids: string[];
+  edition_ids: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type ColophonRecordKind =
+  | 'Inquiry'
+  | 'Evidence'
+  | 'Tailor'
+  | 'Studio'
+  | 'Receipt'
+  | 'Approval';
+
+export interface ContextColophonRow {
+  record: ColophonRecordKind;
+  contribution: string;
+  referenceCount: number;
+  disclosed: boolean;
+}
+
+export interface ContextColophonPublicReference {
+  id: string;
+  title: string;
+  kind: 'citation' | 'reference' | 'external_link' | 'edition_predecessor';
+  url?: string;
+  attribution?: string;
+}
+
+export interface ContextColophonPublicLayer {
+  editionTitle: string;
+  editionLabel: string;
+  publicationIdentity: string;
+  editionLineage: string;
+  publicAccount: string;
+  productionRows: ContextColophonRow[];
+  approvedReferences: ContextColophonPublicReference[];
+  predecessorEditionIds: string[];
+  disclosedInquiryTitle?: string;
+  compiledAt: string;
+}
+
+export interface ContextColophonPrivateLayer {
+  inquiryIds: string[];
+  queryIds: string[];
+  evidenceIds: string[];
+  receiptIds: string[];
+  withheldPrivateItemsCount: number;
+  redactedCategories: string[];
+  authorAuthorized: boolean;
+  compiledAt: string;
+}
+
+export interface EditionContextColophon {
+  schemaVersion: 1;
+  editionId: string;
+  revisionNumber: number;
+  visibility: PublicationVisibility;
+  publicLayer: ContextColophonPublicLayer;
+  /** Author-only workspace provenance — strictly stripped by Public Aperture before external release. */
+  privateLayer?: ContextColophonPrivateLayer;
+}
+
+export type KnowledgeLedgerKind = 'inquiry' | 'evidence' | 'approval' | 'provenance';
+
+export interface KnowledgeLedgerEntry {
+  id: string;
+  domain: 'knowledge';
+  kind: KnowledgeLedgerKind;
+  title: string;
+  summary: string;
+  origin: string;
+  confidenceLabel: string;
+  timestamp: number;
+  inquiryId?: string;
+  linkedEditionIds: string[];
+}
+
+export type EditionLedgerKind = 'edition' | 'revision' | 'receipt' | 'export';
+
+export interface EditionLedgerEntry {
+  id: string;
+  domain: 'edition';
+  kind: EditionLedgerKind;
+  title: string;
+  summary: string;
+  statusLabel: string;
+  timestamp: number;
+  editionId?: string;
+  linkedInquiryIds: string[];
+  receiptIds: string[];
+}
+
+export interface TwoLedgersSnapshot {
+  knowledgeLedger: KnowledgeLedgerEntry[];
+  editionLedger: EditionLedgerEntry[];
+  linkedLineagePairs: Array<{
+    inquiryId: string;
+    inquiryTitle: string;
+    editionId: string;
+    editionTitle: string;
+  }>;
+  compiledAt: string;
+}

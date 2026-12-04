@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Mic, Square, Play, Pause, Check, X, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
-import { transcribeAudioWithProvenance } from '../services/geminiService';
+import { Mic, Square, Play, Pause, Check, X, Loader2, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
+import { readIsolatedGeminiByokKey, transcribeAudioWithProvenance } from '../services/geminiService';
+import { hasSignedInFirebaseSession } from '../services/commerceClient';
+import { useOptionalUser } from '../contexts/UserContext';
 import { globalAudioSession } from '../utils/audioSessionController';
 import { ScribeTranscriptProvenance } from '../types';
 
@@ -46,10 +48,17 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
   >('untranscribed');
   const [transcript, setTranscript] = useState('');
 
+  const userCtx = useOptionalUser();
+  const hasTranscriptionAuth = Boolean(
+    userCtx?.user || hasSignedInFirebaseSession() || readIsolatedGeminiByokKey()
+  );
+
   // Explicit Scribe consent & audio retention boundary
   const [consentToScribe, setConsentToScribe] = useState(true);
   const [retainAudioAsset, setRetainAudioAsset] = useState(true);
+  const [autoTranscribe, setAutoTranscribe] = useState<boolean>(() => hasTranscriptionAuth);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [transcriptionNotice, setTranscriptionNotice] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -117,7 +126,15 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
     setTranscriptionStatus('untranscribed');
     setTranscript('');
     setErrorMessage(null);
+    setTranscriptionNotice(null);
   };
+
+  // Sync auto-transcribe default when modal opens or auth state upgrades
+  useEffect(() => {
+    if (isOpen) {
+      setAutoTranscribe(hasTranscriptionAuth);
+    }
+  }, [isOpen, hasTranscriptionAuth]);
 
   // Cleanup on close and on unmount
   useEffect(() => {
@@ -138,6 +155,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
   ) => {
     setIsTranscribing(true);
     setErrorMessage(null);
+    setTranscriptionNotice(null);
     try {
       const result = await transcribeAudioWithProvenance(
         base64Data,
@@ -159,9 +177,15 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
       console.warn('Transcription unavailable:', err);
       setTranscriptionStatus('unavailable');
       setTranscriptModel(undefined);
-      setErrorMessage(
-        err?.message ||
-          'Transcription service is unavailable. Your original audio recording is preserved and can still be attached.'
+      const isAuthErr =
+        err?.code === 'AUTH_REQUIRED' ||
+        err?.statusCode === 401 ||
+        /sign in|firebase id token|authentication/i.test(String(err?.message || ''));
+      setTranscriptionNotice(
+        isAuthErr
+          ? 'Audio recorded locally. Sign in with Google (or add a Gemini API key in Settings) to run AI transcription — you can still type a note or insert the raw voice memo now.'
+          : err?.message ||
+              'Transcription service is currently unavailable. Your original audio recording is preserved and can still be attached.'
       );
     } finally {
       if (captureGenerationRef.current === generationToken) {
@@ -241,13 +265,22 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
           const result = (reader.result as string) || '';
           const base64Data = result.includes(',') ? result.split(',')[1] : result;
           setAudioBase64(base64Data);
-          await runTranscriptionForCapture(
-            base64Data,
-            cleanMime,
-            transcriptionMode,
-            generationToken,
-            translateToLanguage
-          );
+          if (autoTranscribe) {
+            await runTranscriptionForCapture(
+              base64Data,
+              cleanMime,
+              transcriptionMode,
+              generationToken,
+              translateToLanguage
+            );
+          } else {
+            setTranscriptionStatus('untranscribed');
+            setTranscriptionNotice(
+              hasTranscriptionAuth
+                ? 'Audio recorded locally without AI transcription. You can attach the voice memo directly or run transcription below.'
+                : 'Audio recorded locally. Sign in with Google (or add a Gemini API key in Settings) to transcribe with Gemini, or attach the audio memo directly.'
+            );
+          }
         };
         reader.readAsDataURL(fullBlob);
       };
@@ -503,7 +536,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
           </div>
 
           {audioUrl && !isRecording && (
-            <div className="flex items-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={togglePlayback}
@@ -512,6 +545,25 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
                 {isPlaying ? <Pause size={12} /> : <Play size={12} />}
                 <span>{isPlaying ? 'PAUSE' : 'PREVIEW PLAYBACK'}</span>
               </button>
+
+              {audioBase64 && !isTranscribing && transcriptionStatus !== 'verified_model' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    runTranscriptionForCapture(
+                      audioBase64,
+                      audioMimeType,
+                      transcriptionMode,
+                      captureGenerationRef.current,
+                      translateToLanguage
+                    )
+                  }
+                  className="px-3.5 py-2 rounded-full border border-[#109E6C]/35 bg-[#109E6C]/10 text-[#0D7A53] hover:bg-[#109E6C] hover:text-white text-xs font-mono uppercase tracking-wider flex items-center gap-1.5 transition-colors"
+                >
+                  <Sparkles size={11} />
+                  <span>{transcriptionStatus === 'unavailable' ? 'RETRY TRANSCRIBE' : 'TRANSCRIBE'}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -526,10 +578,38 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
           )}
         </div>
 
-        {/* Error notice */}
+        {/* Auto-transcribe toggle */}
+        <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-white border border-black/10 text-xs cursor-pointer">
+          <div className="space-y-0.5">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-800 font-semibold block">
+              Auto-transcribe with Gemini
+            </span>
+            <span className="text-[11px] text-zinc-500 block">
+              {hasTranscriptionAuth
+                ? 'Automatically runs AI transcription after recording stops.'
+                : 'Requires Google sign-in or a Gemini API key. Local audio recording works without it.'}
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={autoTranscribe}
+            onChange={(e) => setAutoTranscribe(e.target.checked)}
+            disabled={isRecording || isTranscribing}
+            className="h-4 w-4 accent-[#109E6C] shrink-0"
+          />
+        </label>
+
+        {/* Microphone / recorder error notice */}
         {errorMessage && (
           <p className="font-sans text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
             {errorMessage}
+          </p>
+        )}
+
+        {/* Non-fatal transcription notice (audio capture succeeded locally) */}
+        {transcriptionNotice && !errorMessage && (
+          <p className="font-sans text-xs text-amber-900 bg-amber-50/90 border border-amber-200/90 rounded-xl p-3 leading-relaxed">
+            {transcriptionNotice}
           </p>
         )}
 

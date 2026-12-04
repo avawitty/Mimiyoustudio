@@ -26,6 +26,7 @@ import {
 import {
   createZine,
   createExplicitFallbackDraft,
+  generateSemanticEmbeddings,
   MediaFile,
 } from './services/geminiService';
 import {
@@ -37,7 +38,8 @@ import {
   loadTailorPresentationDefault,
   normalizeEditorialPresentation,
 } from './utils/editorialPresentation';
-import { saveZineToProfile } from './services/firebase';
+import { isCloudUser, saveZineToProfile } from './services/firebase';
+import { extractZineSemanticSignals } from './utils/scryTelemetryAndVectors';
 import { InputStudio } from './components/InputStudio';
 import { AnalysisDisplay } from './components/AnalysisDisplay';
 import { ElevatorLoader } from './components/ElevatorLoader';
@@ -385,6 +387,7 @@ const MainApp: React.FC = () => {
         sessionProvenance?: StudioSessionProvenance;
         outputType?: StudioOutputType;
         editorialPresentation?: EditorialPresentation;
+        validatedInquiryId?: string;
       }
     ) => {
       setGenerationError(null);
@@ -438,9 +441,12 @@ const MainApp: React.FC = () => {
           content,
           tone,
           undefined,
-          options.deepThinking
+          options.deepThinking,
+          options.validatedInquiryId
+            ? { validatedInquiryId: options.validatedInquiryId }
+            : undefined
         );
-        setZineMetadata({
+        const savedZineMeta: ZineMetadata = {
           id,
           userId: ownerId,
           userHandle: neutralHandle,
@@ -457,7 +463,21 @@ const MainApp: React.FC = () => {
           content,
           isDeepThinking: options.deepThinking,
           isPublic: false,
-        });
+          ...(options.validatedInquiryId
+            ? { validatedInquiryId: options.validatedInquiryId }
+            : {}),
+        };
+        setZineMetadata(savedZineMeta);
+        if (isCloudUser(ownerId)) {
+          const semanticDoc = extractZineSemanticSignals(savedZineMeta).semanticDocument;
+          if (semanticDoc) {
+            void generateSemanticEmbeddings([semanticDoc], {
+              ownerId,
+              artifactType: 'zine',
+              artifactId: id,
+            }).catch(() => {});
+          }
+        }
         setAppState(AppState.REVEALED);
       } catch (e) {
         const mode = resolveGenerationMode(resolvedOptions);
@@ -528,7 +548,7 @@ const MainApp: React.FC = () => {
           undefined,
           resolvedOptions.deepThinking
         );
-        setZineMetadata({
+        const regeneratedZineMeta: ZineMetadata = {
           id,
           userId: ownerId,
           userHandle: neutralHandle,
@@ -545,7 +565,18 @@ const MainApp: React.FC = () => {
           content,
           isDeepThinking: resolvedOptions.deepThinking,
           isPublic: false,
-        });
+        };
+        setZineMetadata(regeneratedZineMeta);
+        if (isCloudUser(ownerId)) {
+          const semanticDoc = extractZineSemanticSignals(regeneratedZineMeta).semanticDocument;
+          if (semanticDoc) {
+            void generateSemanticEmbeddings([semanticDoc], {
+              ownerId,
+              artifactType: 'zine',
+              artifactId: id,
+            }).catch(() => {});
+          }
+        }
         setAppState(AppState.REVEALED);
       } catch (e) {
         const mode = resolveGenerationMode(resolvedOptions);

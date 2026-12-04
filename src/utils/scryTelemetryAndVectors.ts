@@ -9,6 +9,7 @@ import {
   ScryKeywordCategory,
   ScryKeywordTelemetryItem,
   TasteDecision,
+  TasteDimensionProvenance,
   TasteProfileVersion,
   TasteVectorNodeWeight,
   VisualDirective,
@@ -48,6 +49,15 @@ const SEMANTIC_ONTOLOGY_AXES: {
   { axis: 18, category: 'lineage', canonical: 'Japanese Wabi-Sabi & Mono-ha', terms: ['mono-ha', 'wabi', 'sabi', 'ando', 'tadao', 'kyoto', 'ishimoto', 'katsura', 'sugimoto', 'ma'] },
   { axis: 19, category: 'lineage', canonical: 'Avant-Garde Tailoring & Deconstruction', terms: ['margiela', 'yohji', 'comme', 'rei', 'tailoring', 'atelier', 'seam', 'pattern', 'silhouette', 'coat'] },
 ];
+
+function matchesOntologyTerm(lowerText: string, term: string): boolean {
+  if (!lowerText || !term) return false;
+  if (term.length <= 3) {
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(lowerText);
+  }
+  return lowerText.includes(term);
+}
 
 export function l2Normalize(vec: number[]): number[] {
   let sumSq = 0;
@@ -110,7 +120,7 @@ export function computeDeterministicSemanticVector(
     if (entry.axis >= dimensions) continue;
     let score = 0;
     for (const term of entry.terms) {
-      if (clean.includes(term)) {
+      if (matchesOntologyTerm(clean, term)) {
         score += term.length >= 6 ? 1.45 : 1.0;
       }
     }
@@ -252,10 +262,169 @@ export function computeDialecticalQueryVector(
   };
 }
 
+export interface ZineSemanticSignals {
+  tombstoneTitle: string;
+  materials: string[];
+  temporalRange: string;
+  source: string;
+  archetypeIdentity: string;
+  semioticObjects: string[];
+  semioticLexiconTerms: string[];
+  scryQueries: string[];
+  themes: string[];
+  vibes: string[];
+  hasTombstone: boolean;
+  semanticDocument: string;
+}
+
+function splitCleanTokens(raw?: string): string[] {
+  if (!raw || typeof raw !== 'string') return [];
+  return Array.from(
+    new Set(
+      raw
+        .split(/[,;|·/•]+/)
+        .map((part) => part.trim())
+        .filter((part) => part.length >= 2)
+    )
+  );
+}
+
+/**
+ * Canonical lineage extractor pulling Tombstone metadata, Archetype Identity,
+ * Semiotic Touchpoints (objects, lexicon, inquiry), and analysis themes from a Zine
+ * so Scry vectors, Keyword Telemetry, and the Taste Graph share one structured source.
+ */
+export function extractZineSemanticSignals(zine: ZineMetadata): ZineSemanticSignals {
+  const content = zine?.content;
+  const tombstone = content?.tombstone;
+  const tombstoneTitle = (tombstone?.title || '').trim();
+  const materials = splitCleanTokens(tombstone?.materials);
+  const temporalRange = (tombstone?.temporal_range || '').trim();
+  const source = (tombstone?.source || '').trim();
+  const accessionNote = (tombstone?.accession_note || '').trim();
+  const hasTombstone = Boolean(
+    tombstoneTitle || materials.length > 0 || temporalRange || source || accessionNote
+  );
+
+  const archetypeIdentity = (content?.archetype_identity || '').trim();
+
+  const st = content?.semioticTouchpoints;
+  const semioticObjects = Array.from(
+    new Set(
+      [
+        st?.object?.title,
+        st?.object?.primaryObject,
+        st?.object?.secondaryObject,
+        st?.object?.materialSubstrate,
+        ...(st?.touchpoints || []).map((tp) => tp?.title),
+      ]
+        .map((v) => (typeof v === 'string' ? v.trim() : ''))
+        .filter((v) => v.length >= 2)
+    )
+  );
+
+  const semioticLexiconTerms = Array.from(
+    new Set(
+      [
+        st?.lexicon?.term,
+        st?.lexicon?.definition,
+        ...(st?.touchpoints || []).map((tp) => tp?.category),
+      ]
+        .map((v) => (typeof v === 'string' ? v.trim() : ''))
+        .filter((v) => v.length >= 2)
+    )
+  );
+
+  const scryQueries = splitCleanTokens(st?.inquiry?.suggestedScryQuery);
+  const themes = (content?.analysis?.recurringThemes || [])
+    .map((t) => (typeof t === 'string' ? t.trim() : ''))
+    .filter(Boolean);
+  const vibes = (content?.analysis?.vibeIndex || [])
+    .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    .filter(Boolean);
+
+  const semanticDocument = [
+    zine?.title || '',
+    content?.seedPrompt || '',
+    archetypeIdentity,
+    tombstoneTitle,
+    materials.join(' '),
+    temporalRange,
+    source,
+    semioticObjects.join(' '),
+    semioticLexiconTerms.slice(0, 4).join(' '),
+    themes.join(' '),
+    vibes.join(' '),
+    scryQueries.join(' '),
+  ]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' ')
+    .slice(0, 1100);
+
+  return {
+    tombstoneTitle,
+    materials,
+    temporalRange,
+    source,
+    archetypeIdentity,
+    semioticObjects,
+    semioticLexiconTerms,
+    scryQueries,
+    themes,
+    vibes,
+    hasTombstone,
+    semanticDocument,
+  };
+}
+
+/**
+ * Exponential recency multiplier with a 45-day half-life bounded in [0.45, 1.0].
+ * Recent taste decisions carry full authority while persistent historic taste retains durable weight.
+ */
+export function computeRecencyDecayWeight(
+  timestampMs?: number,
+  nowMs: number = Date.now()
+): number {
+  if (!timestampMs || !Number.isFinite(timestampMs) || timestampMs <= 0) {
+    return 0.85;
+  }
+  const ageDays = Math.max(0, (nowMs - timestampMs) / (1000 * 60 * 60 * 24));
+  const halfLifeDays = 45;
+  const decayed = Math.pow(0.5, ageDays / halfLifeDays);
+  return Number(Math.max(0.45, Math.min(1, 0.45 + 0.55 * decayed)).toFixed(3));
+}
+
+function classifyDecisionPolarity(
+  decision: TasteDecision
+): 'positive' | 'negative' | 'neutral' {
+  const state = String(decision.approvalState || decision.decision || '').toLowerCase();
+  if (
+    state === 'rejected' ||
+    state === 'excluded' ||
+    state === 'not_me' ||
+    state === 'dismissed' ||
+    state.includes('reject')
+  ) {
+    return 'negative';
+  }
+  if (
+    state === 'approved' ||
+    state === 'applied' ||
+    state === 'endorsed' ||
+    state === 'confirmed' ||
+    state.includes('approv')
+  ) {
+    return 'positive';
+  }
+  return 'neutral';
+}
+
 /**
  * Computes the user's Composite Taste Vector Centroid with positive attractors
- * (Approved Anchors, Zines, Tailor DNA, Approved Scry, Pocket) and negative repulsion weights
- * (Rejected Scry findings & Rejected TasteDecisions).
+ * (Approved Anchors, Zines + Tombstones/Touchpoints, Tailor DNA, Approved Scry,
+ * Pocket, and Confirmed TasteDecisions) and negative repulsion weights
+ * (Rejected Scry findings & Rejected TasteDecisions with recency decay).
  */
 export function computeCompositeTasteVector(params: {
   zines: ZineMetadata[];
@@ -268,60 +437,168 @@ export function computeCompositeTasteVector(params: {
   mode?: ScryDiscoveryMode;
   customVectors?: Record<string, number[]>;
   hasNeuralEmbeddings?: boolean;
+  nowMs?: number;
 }): CompositeTasteVectorSummary {
   const {
     zines = [],
     pocket = [],
     anchors = [],
     scryFindings = [],
+    tasteDecisions = [],
     tasteVersions = [],
     queryInputs = [],
     mode = 'Historical Lineage',
     customVectors,
     hasNeuralEmbeddings = false,
+    nowMs = Date.now(),
   } = params;
 
   const positiveNodes: TasteVectorNodeWeight[] = [];
   const negativeNodes: TasteVectorNodeWeight[] = [];
   const accumulator = new Array(EMBEDDING_DIMENSIONS).fill(0);
 
-  const addWeightedVector = (text: string, weight: number) => {
-    const vec = resolveVector(text, customVectors);
+  let tombstoneSignalCount = 0;
+  let archetypeSignalCount = 0;
+  let touchpointSignalCount = 0;
+  let appliedTasteDecisionCount = 0;
+  let neuralVectorHits = 0;
+
+  interface DimensionAcc {
+    axis: number;
+    label: string;
+    category: ScryKeywordCategory;
+    weightedActivation: number;
+    observationCount: number;
+    explicitCount: number;
+    inferredCount: number;
+    lastObservedAt?: number;
+    fragments: Set<string>;
+  }
+
+  const dimensionMap = new Map<number, DimensionAcc>();
+  for (const entry of SEMANTIC_ONTOLOGY_AXES) {
+    dimensionMap.set(entry.axis, {
+      axis: entry.axis,
+      label: entry.canonical,
+      category: entry.category,
+      weightedActivation: 0,
+      observationCount: 0,
+      explicitCount: 0,
+      inferredCount: 0,
+      fragments: new Set<string>(),
+    });
+  }
+
+  const recordDimensionProvenance = (
+    text: string,
+    fragmentLabel: string,
+    weight: number,
+    origin: 'explicit_user' | 'inferred_archive',
+    timestamp?: number
+  ) => {
+    if (weight <= 0 || !text) return;
+    const lower = text.toLowerCase();
+    for (const entry of SEMANTIC_ONTOLOGY_AXES) {
+      let termHits = 0;
+      for (const term of entry.terms) {
+        if (matchesOntologyTerm(lower, term)) termHits += 1;
+      }
+      if (termHits > 0) {
+        const acc = dimensionMap.get(entry.axis);
+        if (!acc) continue;
+        acc.weightedActivation += weight * Math.min(2.2, 0.75 + termHits * 0.45);
+        acc.observationCount += 1;
+        if (origin === 'explicit_user') {
+          acc.explicitCount += 1;
+        } else {
+          acc.inferredCount += 1;
+        }
+        if (fragmentLabel) {
+          acc.fragments.add(fragmentLabel);
+        }
+        if (timestamp && (!acc.lastObservedAt || timestamp > acc.lastObservedAt)) {
+          acc.lastObservedAt = timestamp;
+        }
+      }
+    }
+  };
+
+  const addWeightedVector = (
+    text: string,
+    weight: number,
+    fallbackLookupKeys: string[] = []
+  ) => {
+    const candidates = [text, ...fallbackLookupKeys]
+      .map((s) => (s || '').trim().toLowerCase())
+      .filter(Boolean);
+    let vec: number[] | null = null;
+    if (customVectors) {
+      for (const k of candidates) {
+        if (customVectors[k] && customVectors[k].length > 0) {
+          vec = projectVectorToDimensions(customVectors[k], EMBEDDING_DIMENSIONS);
+          neuralVectorHits += 1;
+          break;
+        }
+      }
+    }
+    if (!vec) {
+      vec = computeDeterministicSemanticVector(text, EMBEDDING_DIMENSIONS);
+    }
     for (let d = 0; d < EMBEDDING_DIMENSIONS; d++) {
       accumulator[d] += vec[d] * weight;
     }
   };
+
+  const handledTargetIds = new Set<string>();
 
   // 1. Approved Anchors (weight +1.5)
   const approvedAnchors = anchors.filter(
     (a) => a.approvalState === 'approved' || a.approvalState === 'applied'
   );
   for (const anc of approvedAnchors.slice(0, 12)) {
+    handledTargetIds.add(anc.id);
     const text = `${anc.label} ${anc.description || ''} ${anc.anchorType || ''}`;
-    addWeightedVector(text, 1.5);
+    addWeightedVector(text, 1.5, [anc.label]);
+    recordDimensionProvenance(text, anc.label, 1.5, 'explicit_user', anc.updatedAt || anc.createdAt);
     positiveNodes.push({
       id: anc.id,
       label: anc.label,
       sourceType: 'anchor',
       polarity: 'positive',
       weight: 1.5,
+      origin: 'explicit_user',
+      timestamp: anc.updatedAt || anc.createdAt,
     });
   }
 
-  // 2. Zine Issues (weight +1.25)
+  // 2. Zine Issues with full Tombstone, Archetype & Semiotic Touchpoint lineage (weight +1.25)
   for (const zine of zines.slice(0, 12)) {
-    const scryQueries =
-      zine.content?.semioticTouchpoints?.inquiry?.suggestedScryQuery || '';
-    const themes = (zine.content?.analysis?.recurringThemes || []).join(' ');
-    const vibes = (zine.content?.analysis?.vibeIndex || []).join(' ');
-    const text = `${zine.title} ${zine.content?.seedPrompt || ''} ${themes} ${vibes} ${scryQueries}`;
-    addWeightedVector(text, 1.25);
+    handledTargetIds.add(zine.id);
+    const signals = extractZineSemanticSignals(zine);
+    if (signals.hasTombstone) tombstoneSignalCount += 1;
+    if (signals.archetypeIdentity) archetypeSignalCount += 1;
+    if (signals.semioticObjects.length > 0 || signals.semioticLexiconTerms.length > 0) {
+      touchpointSignalCount += 1;
+    }
+    const recency = computeRecencyDecayWeight(zine.timestamp, nowMs);
+    const weight = Number((1.25 * (0.75 + 0.25 * recency)).toFixed(3));
+    addWeightedVector(signals.semanticDocument, weight, [zine.title]);
+    recordDimensionProvenance(
+      signals.semanticDocument,
+      zine.title,
+      weight,
+      'inferred_archive',
+      zine.timestamp
+    );
     positiveNodes.push({
       id: zine.id,
       label: zine.title,
       sourceType: 'zine',
       polarity: 'positive',
-      weight: 1.25,
+      weight,
+      origin: 'inferred_archive',
+      timestamp: zine.timestamp,
+      recencyMultiplier: recency,
     });
   }
 
@@ -331,18 +608,28 @@ export function computeCompositeTasteVector(params: {
       (v) => v.approvalState === 'applied' || v.approvalState === 'approved'
     ) || tasteVersions[0];
   if (activeVersion) {
+    handledTargetIds.add(activeVersion.id);
     const dnaText = `${activeVersion.styleDna?.summaryStatement || ''} ${(
       activeVersion.calibration?.visualVocabulary || []
     ).join(' ')} ${(activeVersion.calibration?.materiality || []).join(' ')} ${(
       activeVersion.calibration?.culturalLineage || []
     ).join(' ')}`;
     addWeightedVector(dnaText, 1.35);
+    recordDimensionProvenance(
+      dnaText,
+      `Tailor V${activeVersion.versionNumber}`,
+      1.35,
+      'explicit_user',
+      activeVersion.updatedAt || activeVersion.createdAt
+    );
     positiveNodes.push({
       id: activeVersion.id,
       label: `Tailor V${activeVersion.versionNumber}: ${activeVersion.label}`,
       sourceType: 'tailor_dna',
       polarity: 'positive',
       weight: 1.35,
+      origin: 'explicit_user',
+      timestamp: activeVersion.updatedAt || activeVersion.createdAt,
     });
   }
 
@@ -350,43 +637,119 @@ export function computeCompositeTasteVector(params: {
   for (const finding of scryFindings) {
     const fText = `${finding.title} ${finding.creatorOrEra} ${finding.category} ${finding.retrievedEvidence}`;
     if (finding.approvalState === 'approved') {
-      addWeightedVector(fText, 1.15);
+      handledTargetIds.add(finding.id);
+      addWeightedVector(fText, 1.15, [finding.title]);
+      recordDimensionProvenance(
+        fText,
+        finding.title,
+        1.15,
+        'explicit_user',
+        finding.updatedAt || finding.createdAt
+      );
       positiveNodes.push({
         id: finding.id,
         label: finding.title,
         sourceType: 'scry_approved',
         polarity: 'positive',
         weight: 1.15,
+        origin: 'explicit_user',
+        timestamp: finding.updatedAt || finding.createdAt,
       });
     } else if (finding.approvalState === 'rejected') {
-      addWeightedVector(fText, -0.85);
+      handledTargetIds.add(finding.id);
+      addWeightedVector(fText, -0.85, [finding.title]);
       negativeNodes.push({
         id: finding.id,
         label: finding.title,
         sourceType: 'scry_rejected',
         polarity: 'negative',
         weight: -0.85,
+        origin: 'explicit_user',
+        timestamp: finding.updatedAt || finding.createdAt,
       });
     }
   }
 
-  // 5. Pocket Specimens (weight +0.9)
+  // 5. Explicit TasteDecisions Ledger (positive reinforcements & negative repulsions with recency decay)
+  const sortedDecisions = [...tasteDecisions].sort(
+    (a, b) => (b.updatedAt || b.createdAt || b.timestamp || 0) - (a.updatedAt || a.createdAt || a.timestamp || 0)
+  );
+  const seenDecisionTargets = new Set<string>();
+  for (const dec of sortedDecisions.slice(0, 30)) {
+    const polarity = classifyDecisionPolarity(dec);
+    if (polarity === 'neutral') continue;
+    const targetKey = dec.targetId ? `${dec.targetType || 'target'}:${dec.targetId}` : dec.id;
+    if (seenDecisionTargets.has(targetKey)) continue;
+    seenDecisionTargets.add(targetKey);
+    // Avoid double-counting targets already applied from approved anchors, active Tailor DNA, or scryFindings
+    if (dec.targetId && handledTargetIds.has(dec.targetId)) continue;
+
+    const decisionText = [dec.note, dec.targetType, dec.decision]
+      .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+      .join(' ')
+      .trim();
+    if (!decisionText) continue;
+
+    const ts = dec.updatedAt || dec.createdAt || dec.timestamp;
+    const recency = computeRecencyDecayWeight(ts, nowMs);
+    const displayLabel = (dec.note || `${dec.targetType || 'Taste'} (${dec.decision})`)
+      .replace(/^(approved|rejected)\s+(scry finding|taste node|taste version)\s*:\s*/i, '')
+      .trim()
+      .slice(0, 64);
+
+    appliedTasteDecisionCount += 1;
+
+    if (polarity === 'positive') {
+      const weight = Number((1.1 * recency).toFixed(3));
+      addWeightedVector(decisionText, weight, [displayLabel]);
+      recordDimensionProvenance(decisionText, displayLabel, weight, 'explicit_user', ts);
+      positiveNodes.push({
+        id: dec.id,
+        label: displayLabel,
+        sourceType: 'taste_decision_approved',
+        polarity: 'positive',
+        weight,
+        origin: 'explicit_user',
+        timestamp: ts,
+        recencyMultiplier: recency,
+      });
+    } else {
+      const weight = Number((-0.95 * recency).toFixed(3));
+      addWeightedVector(decisionText, weight, [displayLabel]);
+      negativeNodes.push({
+        id: dec.id,
+        label: displayLabel,
+        sourceType: 'taste_decision_rejected',
+        polarity: 'negative',
+        weight,
+        origin: 'explicit_user',
+        timestamp: ts,
+        recencyMultiplier: recency,
+      });
+    }
+  }
+
+  // 6. Pocket Specimens (weight +0.9)
   for (const item of pocket.slice(0, 8)) {
     const pText = `${item.content?.zineTitle || ''} ${item.content?.prompt || ''} ${
       item.content?.scriptHeadline || ''
     } ${item.content?.omenText || ''}`.trim();
     if (pText) {
-      addWeightedVector(pText, 0.9);
+      const label =
+        item.content?.zineTitle ||
+        item.content?.scriptHeadline ||
+        item.content?.prompt?.slice(0, 28) ||
+        'Pocket Specimen';
+      addWeightedVector(pText, 0.9, [label]);
+      recordDimensionProvenance(pText, label, 0.9, 'inferred_archive', item.savedAt);
       positiveNodes.push({
         id: item.id,
-        label:
-          item.content?.zineTitle ||
-          item.content?.scriptHeadline ||
-          item.content?.prompt?.slice(0, 28) ||
-          'Pocket Specimen',
+        label,
         sourceType: 'pocket',
         polarity: 'positive',
         weight: 0.9,
+        origin: 'inferred_archive',
+        timestamp: item.savedAt,
       });
     }
   }
@@ -414,24 +777,61 @@ export function computeCompositeTasteVector(params: {
     centroidPreview.push(Math.min(100, Math.max(12, Math.round(avg * 340))));
   }
 
+  // Compute explainable per-dimension provenance (why each dimension carries its score)
+  const rawDims = Array.from(dimensionMap.values()).filter((d) => d.observationCount > 0);
+  const maxActivation = Math.max(1, ...rawDims.map((d) => d.weightedActivation));
+  const dimensionProvenance: TasteDimensionProvenance[] = rawDims
+    .sort((a, b) => b.weightedActivation - a.weightedActivation || b.observationCount - a.observationCount)
+    .slice(0, 5)
+    .map((d) => ({
+      id: `axis_${d.axis}`,
+      label: d.label,
+      category: d.category,
+      score: Number(Math.min(0.99, Math.max(0.12, d.weightedActivation / maxActivation)).toFixed(2)),
+      observationCount: d.observationCount,
+      origin:
+        d.explicitCount > 0 && d.inferredCount > 0
+          ? 'mixed'
+          : d.explicitCount > 0
+          ? 'explicit_user'
+          : 'inferred_archive',
+      confirmedByUser: d.explicitCount > 0,
+      ...(d.lastObservedAt ? { lastObservedAt: d.lastObservedAt } : {}),
+      contributingFragments: Array.from(d.fragments).slice(0, 3),
+    }));
+
+  const sortedAttractors = [...positiveNodes].sort((a, b) => b.weight - a.weight);
+  const sortedRepulsors = [...negativeNodes].sort((a, b) => a.weight - b.weight);
+
   const formulaExpression =
     negativeNodes.length > 0
-      ? `${queryFormula} · Centroid(+${positiveNodes.length} Attractors − 0.45·${negativeNodes.length} Repulsors)`
+      ? `${queryFormula} · Centroid(+${positiveNodes.length} Attractors − ${negativeNodes.length} Repulsors)`
       : `${queryFormula} · Centroid(+${positiveNodes.length} Verified Attractors)`;
+
+  const isTruthfullyNeural = Boolean(hasNeuralEmbeddings && (neuralVectorHits > 0 || (customVectors && Object.keys(customVectors).length > 0)));
 
   return {
     dimensions: EMBEDDING_DIMENSIONS,
-    modelId: hasNeuralEmbeddings
-      ? 'gemini-embedding-2-preview (64d projection)'
-      : 'gemini-embedding-2-preview · hybrid semantic index',
+    modelId: isTruthfullyNeural
+      ? 'gemini-embedding-2 (64d projection)'
+      : 'Deterministic local semantic index (64d fallback)',
+    embeddingOrigin: isTruthfullyNeural ? 'gemini_neural' : 'deterministic_local',
+    neuralVectorCount: neuralVectorHits,
     positiveCount: positiveNodes.length,
     negativeCount: negativeNodes.length,
-    topAttractors: positiveNodes.slice(0, 6),
-    topRepulsors: negativeNodes.slice(0, 4),
+    topAttractors: sortedAttractors.slice(0, 6),
+    topRepulsors: sortedRepulsors.slice(0, 4),
     centroidVector,
     queryVector,
     formulaExpression,
     centroidPreview,
+    dimensionProvenance,
+    lineageSignalsCount: {
+      tombstones: tombstoneSignalCount,
+      archetypes: archetypeSignalCount,
+      touchpoints: touchpointSignalCount,
+      tasteDecisions: appliedTasteDecisionCount,
+    },
   };
 }
 
@@ -598,6 +998,15 @@ export function extractScryKeywordTelemetry(params: {
 
     for (const scryTag of zine.content?.colophonProvenance?.activeScryTags || []) {
       recordPhrase(scryTag, { zineTitle: zTitle, isRecentZine: isRecent, weight: 3 });
+    }
+
+    // Index structured Zine Tombstone materials & Archetype Identity into Scry Keyword Telemetry
+    const signals = extractZineSemanticSignals(zine);
+    if (signals.archetypeIdentity) {
+      recordPhrase(signals.archetypeIdentity, { zineTitle: zTitle, isRecentZine: isRecent, weight: 2 });
+    }
+    for (const mat of signals.materials) {
+      recordPhrase(mat, { zineTitle: zTitle, isRecentZine: isRecent, weight: 2 });
     }
 
     // Scan Zine full text against curated ontology terms so natural prose motifs surface

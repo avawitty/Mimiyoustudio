@@ -11,11 +11,13 @@ import {
   SpecimenRecord,
   TasteDecision,
   TasteEdge,
+  TasteEventRecord,
   TasteNode,
   TasteProfileVersion,
   TreatmentDerivativeRecord,
   TreatmentRecipe,
   UserProfile,
+  ValidatedInquiryRecord,
   ZineContent,
   ZineLifecycleState,
   ZineMetadata,
@@ -61,6 +63,12 @@ import {
   buildDefaultWardrobeCapsules,
 } from '../utils/wardrobeIntelligence';
 import {
+  compileEditionContextColophon,
+  stripPrivateColophonForPublicAperture,
+} from '../utils/intellectualLineage';
+import { projectPublicAperture } from '../utils/publicAperture';
+import { getAuthorizedOperationRecords } from '../utils/editorialCheckpoint';
+import {
   buildDefaultAnchors,
   buildDefaultMirrorReading,
   buildDefaultPocketFolders,
@@ -80,6 +88,16 @@ import {
   toEditorialTitleCase,
 } from '../utils/zineLogic';
 import { computeCryptographicLedger, formatStarTag } from '../utils/starTagLedger';
+import { extractZineSemanticSignals } from '../utils/scryTelemetryAndVectors';
+import {
+  mergeTasteEvents,
+  normalizeTasteEvent,
+  tasteDecisionToTasteEvent,
+} from '../utils/tasteLedger';
+import {
+  linkZineToInquiryRecord,
+  mergeValidatedInquiries,
+} from '../utils/inquiryLifecycle';
 import {
   resolveSynchronousZineRecord,
   resolveSynchronousRevisionRecord,
@@ -98,6 +116,8 @@ const LOCAL_ANCHORS_KEY = 'mimi_local_anchors_v3';
 const LOCAL_TASTE_VERSIONS_KEY = 'mimi_local_taste_versions_v3';
 const LOCAL_TASTE_GRAPH_KEY = 'mimi_local_taste_graph_v3';
 const LOCAL_TASTE_DECISIONS_KEY = 'mimi_local_taste_decisions_v3';
+const LOCAL_TASTE_EVENTS_KEY = 'mimi_local_taste_events_v1';
+const LOCAL_VALIDATED_INQUIRIES_KEY = 'mimi_local_validated_inquiries_v1';
 const LOCAL_SCRY_KEY = 'mimi_local_scry_v3';
 const LOCAL_RECIPES_KEY = 'mimi_local_recipes_v3';
 const LOCAL_REVISIONS_KEY = 'mimi_local_revisions_v3';
@@ -1014,11 +1034,162 @@ export const getLocalTasteGraph = (
   }
 };
 
+let cloudTasteEventSink: ((uid: string, event: TasteEventRecord) => void) | null = null;
+let cloudTasteGraphSink:
+  | ((uid: string, graph: { nodes: TasteNode[]; edges: TasteEdge[] }) => void)
+  | null = null;
+let cloudValidatedInquirySink: ((uid: string, record: ValidatedInquiryRecord) => void) | null =
+  null;
+let cloudDeleteValidatedInquirySink: ((uid: string, inquiryId: string) => void) | null = null;
+
+export function registerCloudTastePersistenceSinks(sinks: {
+  onTasteEvent?: (uid: string, event: TasteEventRecord) => void;
+  onTasteGraph?: (uid: string, graph: { nodes: TasteNode[]; edges: TasteEdge[] }) => void;
+  onValidatedInquiry?: (uid: string, record: ValidatedInquiryRecord) => void;
+  onDeleteValidatedInquiry?: (uid: string, inquiryId: string) => void;
+}) {
+  if (sinks.onTasteEvent) cloudTasteEventSink = sinks.onTasteEvent;
+  if (sinks.onTasteGraph) cloudTasteGraphSink = sinks.onTasteGraph;
+  if (sinks.onValidatedInquiry) cloudValidatedInquirySink = sinks.onValidatedInquiry;
+  if (sinks.onDeleteValidatedInquiry) {
+    cloudDeleteValidatedInquirySink = sinks.onDeleteValidatedInquiry;
+  }
+}
+
 export const saveLocalTasteGraph = (
   graph: { nodes: TasteNode[]; edges: TasteEdge[] },
-  uid: string = 'ghost_user'
+  uid: string = 'ghost_user',
+  options?: { skipCloudSync?: boolean }
 ) => {
   safeStorageSet(scopedKey(LOCAL_TASTE_GRAPH_KEY, uid), JSON.stringify(graph));
+  if (!options?.skipCloudSync && cloudTasteGraphSink && uid && !uid.startsWith('ghost_')) {
+    try {
+      cloudTasteGraphSink(uid, graph);
+    } catch {
+      // Non-fatal: local graph is already persisted
+    }
+  }
+};
+
+export const getLocalTasteEvents = (uid: string = 'ghost_user'): TasteEventRecord[] => {
+  try {
+    const raw = localStorage.getItem(scopedKey(LOCAL_TASTE_EVENTS_KEY, uid));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveLocalTasteEvents = (
+  events: TasteEventRecord[],
+  uid: string = 'ghost_user'
+) => {
+  safeStorageSet(
+    scopedKey(LOCAL_TASTE_EVENTS_KEY, uid),
+    JSON.stringify(events.slice(0, 150))
+  );
+};
+
+export const recordLocalTasteEvent = (
+  eventInput: Partial<TasteEventRecord> & { label?: string; targetId?: string },
+  uid: string = 'ghost_user',
+  options?: { skipCloudSync?: boolean }
+): TasteEventRecord => {
+  const normalized = normalizeTasteEvent(eventInput, uid);
+  const existing = getLocalTasteEvents(uid);
+  const merged = mergeTasteEvents([normalized], existing, 150);
+  saveLocalTasteEvents(merged, uid);
+  if (!options?.skipCloudSync && cloudTasteEventSink && uid && !uid.startsWith('ghost_')) {
+    try {
+      cloudTasteEventSink(uid, normalized);
+    } catch {
+      // Non-fatal: local event is already persisted
+    }
+  }
+  return normalized;
+};
+
+export const getLocalValidatedInquiries = (
+  uid: string = 'ghost_user'
+): ValidatedInquiryRecord[] => {
+  try {
+    const raw = localStorage.getItem(scopedKey(LOCAL_VALIDATED_INQUIRIES_KEY, uid));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveLocalValidatedInquiries = (
+  records: ValidatedInquiryRecord[],
+  uid: string = 'ghost_user'
+) => {
+  safeStorageSet(
+    scopedKey(LOCAL_VALIDATED_INQUIRIES_KEY, uid),
+    JSON.stringify(records.slice(0, 80))
+  );
+};
+
+export const upsertLocalValidatedInquiry = (
+  record: ValidatedInquiryRecord,
+  uid: string = 'ghost_user',
+  options?: { skipCloudSync?: boolean }
+): ValidatedInquiryRecord[] => {
+  const existing = getLocalValidatedInquiries(uid);
+  const merged = mergeValidatedInquiries([record], existing);
+  saveLocalValidatedInquiries(merged, uid);
+  if (
+    !options?.skipCloudSync &&
+    cloudValidatedInquirySink &&
+    uid &&
+    !uid.startsWith('ghost_')
+  ) {
+    try {
+      cloudValidatedInquirySink(uid, record);
+    } catch {
+      // Non-fatal: local knowledge record remains persisted
+    }
+  }
+  return merged;
+};
+
+export const deleteLocalValidatedInquiry = (
+  inquiryId: string,
+  uid: string = 'ghost_user',
+  options?: { skipCloudSync?: boolean }
+): ValidatedInquiryRecord[] => {
+  const next = getLocalValidatedInquiries(uid).filter((r) => r.id !== inquiryId);
+  saveLocalValidatedInquiries(next, uid);
+  if (
+    !options?.skipCloudSync &&
+    cloudDeleteValidatedInquirySink &&
+    uid &&
+    !uid.startsWith('ghost_')
+  ) {
+    try {
+      cloudDeleteValidatedInquirySink(uid, inquiryId);
+    } catch {
+      // Non-fatal
+    }
+  }
+  return next;
+};
+
+export const linkZineToLocalValidatedInquiry = (
+  inquiryId: string,
+  zineId: string,
+  uid: string = 'ghost_user'
+): ValidatedInquiryRecord | null => {
+  const existing = getLocalValidatedInquiries(uid);
+  const target = existing.find((r) => r.id === inquiryId);
+  if (!target) return null;
+  const linked = linkZineToInquiryRecord(target, zineId);
+  upsertLocalValidatedInquiry(linked, uid);
+  return linked;
 };
 
 export const getLocalTasteDecisions = (uid: string = 'ghost_user'): TasteDecision[] => {
@@ -1037,8 +1208,10 @@ export const recordLocalTasteDecision = (
   uid: string = 'ghost_user'
 ) => {
   const existing = getLocalTasteDecisions(uid);
-  const updated = [decision, ...existing].slice(0, 100);
+  const updated = [decision, ...existing.filter((d) => d.id !== decision.id)].slice(0, 100);
   safeStorageSet(scopedKey(LOCAL_TASTE_DECISIONS_KEY, uid), JSON.stringify(updated));
+  const canonicalEvent = tasteDecisionToTasteEvent(decision, uid);
+  recordLocalTasteEvent(canonicalEvent, uid);
 };
 
 export const getLocalScryFindings = (uid: string = 'ghost_user'): ResearchFinding[] => {
@@ -2009,6 +2182,28 @@ export const buildEditionManifestFromZine = (
             zine.editorialPresentation || safeContent?.editorialPresentation,
         }
       : {}),
+    ...(zine.validatedInquiryId ? { validatedInquiryId: zine.validatedInquiryId } : {}),
+    contextColophon: (() => {
+      const ownerKey = zine.userId || 'ghost_user';
+      const inquiries = getLocalValidatedInquiries(ownerKey);
+      const linkedInq =
+        (zine.validatedInquiryId
+          ? inquiries.find((inq) => inq.id === zine.validatedInquiryId)
+          : undefined) ||
+        inquiries.find((inq) => inq.linkedZineIds.includes(zine.id)) ||
+        null;
+      const aperture = projectPublicAperture(zine, { visibility });
+      const fullColophon = compileEditionContextColophon({
+        zine,
+        linkedInquiry: linkedInq,
+        apertureReport: aperture.apertureReport,
+        operationReceipts: getAuthorizedOperationRecords(),
+        visibility,
+      });
+      return visibility === 'public' || visibility === 'unlisted'
+        ? stripPrivateColophonForPublicAperture(fullColophon)
+        : fullColophon;
+    })(),
     coverComposite:
       safeContent?.coverComposite ||
       buildCoverCompositeMonograph({
@@ -3142,6 +3337,138 @@ export function reconcileAccountTasteGraph(
       relation: 'derived_from',
       rationale: `Issue "${z.title}" applies approved editorial DNA.`,
     });
+
+    // Reconcile structured Tombstone materials, Archetype Identity, and Semiotic Lexicon into Taste Graph
+    const signals = extractZineSemanticSignals(z);
+    const toSlug = (val: string) =>
+      val
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 32);
+
+    signals.materials.slice(0, 2).forEach((material) => {
+      const slug = toSlug(material);
+      if (!slug) return;
+      const matNodeId = `node_tombstone_mat_${slug}`;
+      upsertAccountNode({
+        id: matNodeId,
+        ownerId: uid,
+        createdAt: z.timestamp || now,
+        updatedAt: now,
+        schemaVersion: 1,
+        source: 'model_inferred',
+        approvalState: 'approved',
+        visibility: 'private',
+        nodeType: 'color_material',
+        label: material,
+        subtitle: `Tombstone Material · ${signals.temporalRange || z.title}`,
+        description: `Material lineage extracted from "${z.title}" tombstone${signals.source ? ` (${signals.source})` : ''}.`,
+        colorHex: '#0D7A53',
+        provenanceNote: `Extracted from Zine Tombstone (${z.title}).`,
+        linkedEntityId: z.id,
+        sourceChamber: 'zine',
+        accessionCode: `MAT.${slug.slice(0, 4).toUpperCase()}`,
+        semanticRing: 'references',
+        weight: 6,
+      });
+      upsertAccountEdge({
+        id: `edge_${zNodeId}_${matNodeId}`,
+        ownerId: uid,
+        createdAt: now,
+        updatedAt: now,
+        schemaVersion: 1,
+        approvalState: 'approved',
+        visibility: 'private',
+        sourceNodeId: zNodeId,
+        targetNodeId: matNodeId,
+        relation: 'derived_from',
+        rationale: `Issue "${z.title}" records "${material}" in its archival tombstone.`,
+      });
+    });
+
+    if (signals.archetypeIdentity) {
+      const archSlug = toSlug(signals.archetypeIdentity);
+      if (archSlug) {
+        const archNodeId = `node_archetype_${archSlug}`;
+        upsertAccountNode({
+          id: archNodeId,
+          ownerId: uid,
+          createdAt: z.timestamp || now,
+          updatedAt: now,
+          schemaVersion: 1,
+          source: 'model_inferred',
+          approvalState: 'approved',
+          visibility: 'private',
+          nodeType: 'archetype',
+          label: signals.archetypeIdentity,
+          subtitle: 'Zine Archetype Identity',
+          description: `Archetype anchored in "${z.title}".`,
+          colorHex: '#109E6C',
+          provenanceNote: `Extracted from Zine Archetype Index (${z.title}).`,
+          linkedEntityId: z.id,
+          sourceChamber: 'zine',
+          accessionCode: `ARCH.${archSlug.slice(0, 4).toUpperCase()}`,
+          semanticRing: 'core',
+          weight: 7,
+        });
+        upsertAccountEdge({
+          id: `edge_${zNodeId}_${archNodeId}`,
+          ownerId: uid,
+          createdAt: now,
+          updatedAt: now,
+          schemaVersion: 1,
+          approvalState: 'approved',
+          visibility: 'private',
+          sourceNodeId: zNodeId,
+          targetNodeId: archNodeId,
+          relation: 'supports',
+          rationale: `Issue "${z.title}" expresses the "${signals.archetypeIdentity}" archetype.`,
+        });
+      }
+    }
+
+    const firstLexicon = signals.semioticLexiconTerms[0];
+    if (firstLexicon && firstLexicon.length <= 42) {
+      const lexSlug = toSlug(firstLexicon);
+      if (lexSlug) {
+        const lexNodeId = `node_lexicon_${lexSlug}`;
+        upsertAccountNode({
+          id: lexNodeId,
+          ownerId: uid,
+          createdAt: z.timestamp || now,
+          updatedAt: now,
+          schemaVersion: 1,
+          source: 'model_inferred',
+          approvalState: 'approved',
+          visibility: 'private',
+          nodeType: 'motif',
+          label: firstLexicon,
+          subtitle: 'Semiotic Lexicon Term',
+          description: `Semiotic touchpoint term surfaced in "${z.title}".`,
+          colorHex: '#6D3FA6',
+          provenanceNote: `Extracted from Semiotic Touchpoints (${z.title}).`,
+          linkedEntityId: z.id,
+          sourceChamber: 'zine',
+          accessionCode: `LEX.${lexSlug.slice(0, 4).toUpperCase()}`,
+          semanticRing: 'references',
+          weight: 6,
+        });
+        upsertAccountEdge({
+          id: `edge_${zNodeId}_${lexNodeId}`,
+          ownerId: uid,
+          createdAt: now,
+          updatedAt: now,
+          schemaVersion: 1,
+          approvalState: 'approved',
+          visibility: 'private',
+          sourceNodeId: zNodeId,
+          targetNodeId: lexNodeId,
+          relation: 'supports',
+          rationale: `Issue "${z.title}" defines semiotic term "${firstLexicon}".`,
+        });
+      }
+    }
   });
 
   savedEdits.slice(0, 3).forEach((edit, idx) => {
@@ -3445,7 +3772,7 @@ export function reconcileAccountTasteGraph(
   });
 
   const updatedGraph = { nodes: finalNodes, edges: finalEdges };
-  saveLocalTasteGraph(updatedGraph, uid);
+  saveLocalTasteGraph(updatedGraph, uid, { skipCloudSync: true });
   return updatedGraph;
 }
 

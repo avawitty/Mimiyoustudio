@@ -71,3 +71,58 @@
 | `/apiKeys/{keyId}` | Owner `get/list/create/update` | Hardened key bounds + Owner `delete`; preserves V1 `generateApiKey` & `{ isValid: false }` revoke | 100% V1 compatible |
 | `/subscriptions/{userId}` | Owner `get/create/update` (missing `list`) | Adds Owner `list` (used by `UserProfileView`) + strict key allowlist supporting Stripe `merge: true` | Backward-compatible bug fix |
 | `/usageLogs/{logId}` | Missing in deployed V1 rules | Adds Owner `get/list/create` (`update/delete: false`) matching `UsageInsightsDashboard` | Backward-compatible bug fix |
+
+---
+
+## 6. Phase P1 — Persistent Taste Intelligence, Graph, & Verified Neural Embeddings
+
+### 6.1 Collection Definitions & Invariants (`users/{userId}/...`)
+
+| Firestore Path | Entity | Access Policy | Hardened Structural Invariants |
+| :--- | :--- | :--- | :--- |
+| `/users/{userId}/taste_events/{eventId}` | `TasteEventRecord` | Strictly Owner-Only (`request.auth.uid == userId`, `list` enforces `resource.data.ownerId == request.auth.uid`); verified email required for writes | Five-gesture enum (`capture\|generate\|calibrate\|discover\|evolve`), polarity enum, origin enum, bounded `fragmentIds` (`<= 16`), bounded `dimensionTags` (`<= 12`), weight `-2..2`, `createdAt == request.time` immutable, `updatedAt == request.time`, strict `keys().hasAll` + `keys().hasOnly` |
+| `/users/{userId}/taste_graph_nodes/{nodeId}` | `TasteGraphNodeRecord` | Strictly Owner-Only (`request.auth.uid == userId`, `list` enforces `resource.data.ownerId == request.auth.uid`); verified email required for writes | Native typed fields (zero `JSON.stringify`), `isValidId(userId)` + `isValidId(nodeId)`, bounded strings, `semanticRing` enum, `approvalState` enum, immutable `id`/`ownerId`/`createdAt`, `updatedAt == request.time` |
+| `/users/{userId}/taste_graph_edges/{edgeId}` | `TasteGraphEdgeRecord` | Strictly Owner-Only (`request.auth.uid == userId`, `list` enforces `resource.data.ownerId == request.auth.uid`); verified email required for writes | Validated `isValidId(sourceNodeId)` and `isValidId(targetNodeId)` with `sourceNodeId != targetNodeId`, bounded `rationale` (`<= 400`), weight `0..10`, immutable `id`/`ownerId`/`sourceNodeId`/`targetNodeId`/`createdAt` |
+| `/users/{userId}/semantic_embeddings/{embeddingId}` | `SemanticEmbeddingRecord` | Strictly Owner-Only (`request.auth.uid == userId`, `list` enforces `resource.data.ownerId == request.auth.uid`); verified email required for writes | **No Fallback Pollution**: `source == 'gemini_neural'` strictly enforced; `dimensions == 64`; `values is list && values.size() == 64 && values[0] is number`; `textHash` hex (`16..64`); `normalizedText` (`1..1200`) |
+
+### 6.2 P1 Dirty Dozen Adversarial Payloads (Must All Return `PERMISSION_DENIED`)
+
+1. **Cross-Owner Read/Write**: Signed-in User B reading or writing `/users/{userA}/taste_events/evt_1`.
+2. **OwnerId Spoofing on Create**: User A creating `/users/{userA}/taste_events/evt_1` with `ownerId: userB`.
+3. **Unverified Email Write**: Authenticated user with `email_verified: false` creating a `taste_events`, `taste_graph_nodes`, `taste_graph_edges`, or `semantic_embeddings` document.
+4. **Shadow Field Injection**: Creating/updating a `TasteEventRecord` with an extra ghost key `{ "isAdmin": true }` or `{ "role": "super_admin" }`.
+5. **Fallback Vector Pollution**: Writing `/users/{userA}/semantic_embeddings/emb_1` with `source: "deterministic_local"`.
+6. **Embedding Dimension/Type Poisoning**: Writing `semantic_embeddings` with `values.size() != 64` or `values: ["bad", ...]` or `dimensions: 768`.
+7. **ID Poisoning / Path Traversal**: Writing with `eventId` containing `../`, spaces, or >128 characters.
+8. **Client Timestamp Forgery**: Setting `createdAt` or `updatedAt` to a client-chosen timestamp instead of `request.time`.
+9. **Immutable Field Tampering**: Updating `ownerId`, `id`, `gesture`, `targetId`, or `createdAt` on an existing `TasteEventRecord`.
+10. **Array Exhaustion (Denial of Wallet)**: Writing `fragmentIds` with 17 items (`> 16`) or `dimensionTags` with 13 items (`> 12`).
+11. **Self-Loop Edge Injection**: Creating a `TasteGraphEdgeRecord` where `sourceNodeId == targetNodeId`.
+12. **Blanket List Without Owner Predicate**: Attempting to list another user's subcollection or querying without `ownerId == request.auth.uid`.
+
+---
+
+## 7. Phase P2 — Inquiry-to-Knowledge Lifecycle & Validated Inquiry Store
+
+### 7.1 Collection Definition & Invariants (`users/{userId}/validated_inquiries/{inquiryId}`)
+
+| Firestore Path | Entity | Access Policy | Hardened Structural Invariants |
+| :--- | :--- | :--- | :--- |
+| `/users/{userId}/validated_inquiries/{inquiryId}` | `ValidatedInquiryRecord` | Strictly Owner-Only (`request.auth.uid == userId`, `list` enforces `resource.data.ownerId == request.auth.uid`); verified email required for writes | Strict 28-key `hasAll` + `hasOnly` schema, `isValidId(userId)` + `isValidId(inquiryId)`, intent enum, stage enum, status enum, bounded string sizes on all text fields, Total Array Guarding on `guidingQuestions` (`<= 8`), `aestheticDimensions` (`<= 10`), `supportingContextIds` (`<= 16`), `supportingContextSummary` (`<= 16`), `researchDirections` (`<= 8`), `userReviewNotes` (`<= 16`), `linkedZineIds` (`<= 24`), `linkedScryQueries` (`<= 12`), monotonic `revisionCount >= existing().revisionCount`, terminal-state lock when `existing().status == 'archived'`, immutable `id`/`ownerId`/`schemaVersion`/`createdAt`, server timestamp `updatedAt == request.time` |
+
+### 7.2 P2 Dirty Dozen Adversarial Payloads (Must All Return `PERMISSION_DENIED`)
+
+1. **Cross-Owner Access**: User B reading, listing, updating, or deleting `/users/{userA}/validated_inquiries/inq_1`.
+2. **OwnerId Spoofing**: User A creating `/users/{userA}/validated_inquiries/inq_1` with `ownerId: userB`.
+3. **Unverified Email Write**: Authenticated user with `email_verified: false` creating or updating a validated inquiry.
+4. **Shadow Field Injection**: Submitting a ghost field such as `{ "isApprovedBySystem": true }` or `{ "role": "admin" }`.
+5. **ID Poisoning**: Using an `inquiryId` with invalid characters (`../`, spaces) or length > 128.
+6. **Client Timestamp Forgery**: Providing a client timestamp for `createdAt` or `updatedAt` instead of `request.time`.
+7. **Immutable Lineage Tampering**: Changing `id`, `ownerId`, `schemaVersion`, or `createdAt` on an update.
+8. **Revision Counter Rollback**: Submitting an update where `revisionCount < existing().revisionCount`.
+9. **Terminal Archive Mutation**: Updating a `ValidatedInquiryRecord` after `existing().status == 'archived'`.
+10. **Array Exhaustion (Denial of Wallet)**: Exceeding list caps (`linkedZineIds.size() > 24`, `supportingContextIds.size() > 16`, or `userReviewNotes.size() > 16`).
+11. **Oversized Text Payload**: Submitting `originalThought` > 1500 chars or `proposalSummary` > 900 chars.
+12. **Blanket List Without Owner Predicate**: Attempting to list `validated_inquiries` without enforcing `resource.data.ownerId == request.auth.uid`.
+
+

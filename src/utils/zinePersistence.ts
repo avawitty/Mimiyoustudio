@@ -9,6 +9,7 @@ export interface ZineSaveOptions {
   revisionNumber?: number;
   parentZineId?: string | null;
   branchLabel?: string;
+  validatedInquiryId?: string;
 }
 
 export function prepareZineSave(
@@ -17,6 +18,7 @@ export function prepareZineSave(
 ): ZineMetadata {
   const previous = options.existing;
   if (previous && previous.userId !== uid) throw new Error('Only the author can edit this issue.');
+  const validatedInquiryId = options.validatedInquiryId || previous?.validatedInquiryId;
   return {
     ...previous,
     id: sanitizeId(options.existingId || previous?.id || `${uid.startsWith('ghost_') ? 'local' : `zine_${sanitizeId(uid)}`}_${Date.now()}`),
@@ -36,5 +38,6 @@ export function prepareZineSave(
     revisionNumber: options.revisionNumber || previous?.revisionNumber || 1,
     parentZineId: options.parentZineId ?? previous?.parentZineId ?? null,
     branchLabel: options.branchLabel || previous?.branchLabel,
+    ...(validatedInquiryId ? { validatedInquiryId } : {}),
   };
 }

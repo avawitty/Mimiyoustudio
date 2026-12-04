@@ -40,6 +40,12 @@ import {
   buildPublicPublicationJsonLd,
   evaluateSemanticEditionEligibility,
 } from '../utils/semanticGraph';
+import { ContextColophonCard } from './ContextColophonCard';
+import {
+  compileEditionContextColophon,
+  stripPrivateColophonForPublicAperture,
+} from '../utils/intellectualLineage';
+import { getAuthorizedOperationRecords } from '../utils/editorialCheckpoint';
 
 interface LinkPublisherProps {
   manifest: PublicationEditionManifest;
@@ -1156,6 +1162,46 @@ export const JSONBackupPanel: React.FC<JSONBackupPanelProps> = ({
           <span>DOWNLOAD WORKSPACE ARCHIVE (.JSON)</span>
         </button>
       </div>
+
+      {/* 1b. Edition Context Colophon (Public-Facing Account + Author Provenance Boundary) */}
+      {(manifest.contextColophon || zine) && (
+        <ContextColophonCard
+          colophon={
+            manifest.contextColophon ||
+            compileEditionContextColophon({
+              zine: zine!,
+              apertureReport: projectPublicAperture(zine!, { visibility: manifest.visibility }).apertureReport,
+              operationReceipts: getAuthorizedOperationRecords(),
+              visibility: manifest.visibility,
+            })
+          }
+          mode="author"
+          compact
+          onDownloadManifest={() => {
+            const baseColophon =
+              manifest.contextColophon ||
+              (zine
+                ? compileEditionContextColophon({
+                    zine,
+                    apertureReport: projectPublicAperture(zine, { visibility: manifest.visibility }).apertureReport,
+                    operationReceipts: getAuthorizedOperationRecords(),
+                    visibility: manifest.visibility,
+                  })
+                : null);
+            if (!baseColophon) return;
+            const publicSafe = stripPrivateColophonForPublicAperture(baseColophon);
+            const dataStr =
+              'data:text/json;charset=utf-8,' +
+              encodeURIComponent(JSON.stringify(publicSafe, null, 2));
+            const anchor = document.createElement('a');
+            anchor.setAttribute('href', dataStr);
+            anchor.setAttribute('download', `mimi_colophon_${manifest.editionId}.json`);
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+          }}
+        />
+      )}
 
       {/* 2. Semantic Edition (.jsonld) — Canonical PublicationIssue JSON-LD */}
       <div

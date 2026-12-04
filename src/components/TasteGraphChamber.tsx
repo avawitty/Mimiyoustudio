@@ -15,10 +15,20 @@ import { useTheme } from '../contexts/ThemeContext';
 import {
   computeNodeWeightBreakdown,
   getLocalDossier,
+  getLocalTasteEvents,
+  getLocalTasteGraph,
   recordLocalTasteDecision,
+  recordLocalTasteEvent,
   reconcileAccountTasteGraph,
   saveLocalTasteGraph,
 } from '../services/localArchive';
+import {
+  fetchTasteEventsFromCloud,
+  fetchTasteGraphFromCloud,
+  isCloudUser,
+  syncTasteGraphToCloud,
+} from '../services/firebase';
+import { mergeTasteGraphs } from '../utils/tasteLedger';
 import { filterPositiveTasteNodes } from '../utils/zineLogic';
 import {
   describeTasteGraphNodeSummary,
@@ -146,6 +156,12 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
   const [newEdgeRelation, setNewEdgeRelation] =
     useState<TasteEdgeRelation>('references');
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [cloudGraphSyncState, setCloudGraphSyncState] = useState<
+    'local' | 'hydrating' | 'synced'
+  >('local');
+  const [tasteLedgerCount, setTasteLedgerCount] = useState<number>(
+    () => getLocalTasteEvents(uid).length
+  );
   const [windowWidth, setWindowWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
   const isMobile = windowWidth < 640;
 
@@ -157,24 +173,74 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Reactive sync whenever uid or profile updates (e.g. Firebase Auth hydration or Tailor changes)
+  // Reactive sync whenever uid or profile updates (local-first + Firestore hydration for verified cloud users)
   useEffect(() => {
+    let cancelled = false;
     mimiIntelligenceService.setActiveOwner(uid);
     const reconciled = reconcileAccountTasteGraph(uid, profile);
     setGraph(reconciled);
+    setTasteLedgerCount(getLocalTasteEvents(uid).length);
     setSelectedNodeId((prev) =>
       reconciled.nodes.some((n) => n.id === prev)
         ? prev
         : reconciled.nodes[0]?.id || 'node_style_porcelain'
     );
+
+    if (!isCloudUser(uid)) {
+      setCloudGraphSyncState('local');
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setCloudGraphSyncState('hydrating');
+    Promise.all([
+      fetchTasteGraphFromCloud(uid).catch(() => null),
+      fetchTasteEventsFromCloud(uid).catch(() => getLocalTasteEvents(uid)),
+    ]).then(([cloudGraph, mergedEvents]) => {
+      if (cancelled) return;
+      setTasteLedgerCount(Array.isArray(mergedEvents) ? mergedEvents.length : 0);
+      if (cloudGraph && (cloudGraph.nodes.length > 0 || cloudGraph.edges.length > 0)) {
+        const merged = mergeTasteGraphs(getLocalTasteGraph(uid), cloudGraph);
+        saveLocalTasteGraph(merged, uid, { skipCloudSync: true });
+        const reReconciled = reconcileAccountTasteGraph(uid, profile);
+        setGraph(reReconciled);
+        setSelectedNodeId((prev) =>
+          reReconciled.nodes.some((n) => n.id === prev)
+            ? prev
+            : reReconciled.nodes[0]?.id || 'node_style_porcelain'
+        );
+      }
+      setCloudGraphSyncState('synced');
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [uid, profile]);
 
   const handleManualReconcile = () => {
     const reconciled = reconcileAccountTasteGraph(uid, profile);
     setGraph(reconciled);
-    setSyncNotice(
-      `Reconciled ${reconciled.nodes.length} nodes & ${reconciled.edges.length} edges across Identity Vault, Wardrobe, Zines, Specimens, Anchors, Scry & Darkroom.`
-    );
+    setTasteLedgerCount(getLocalTasteEvents(uid).length);
+    if (isCloudUser(uid)) {
+      void syncTasteGraphToCloud(uid, reconciled)
+        .then(({ nodesSynced, edgesSynced }) => {
+          setCloudGraphSyncState('synced');
+          setSyncNotice(
+            `Reconciled ${reconciled.nodes.length} nodes & ${reconciled.edges.length} edges · Synced ${nodesSynced} nodes & ${edgesSynced} edges to Firestore.`
+          );
+        })
+        .catch(() => {
+          setSyncNotice(
+            `Reconciled ${reconciled.nodes.length} nodes & ${reconciled.edges.length} edges locally (cloud sync deferred).`
+          );
+        });
+    } else {
+      setSyncNotice(
+        `Reconciled ${reconciled.nodes.length} nodes & ${reconciled.edges.length} edges across Identity Vault, Wardrobe, Zines, Specimens, Anchors, Scry & Darkroom.`
+      );
+    }
     setTimeout(() => setSyncNotice(null), 4000);
   };
 
@@ -605,6 +671,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
       },
       uid
     );
+    setTasteLedgerCount(getLocalTasteEvents(uid).length);
   };
 
   const handleAddManualNode = () => {
@@ -670,6 +737,27 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
     };
     setGraph(nextGraph);
     saveLocalTasteGraph(nextGraph, uid);
+    recordLocalTasteEvent(
+      {
+        id: `te_node_${now}`,
+        gesture: 'evolve',
+        polarity: isRejected ? 'negative' : 'positive',
+        origin: isRejected ? 'user_rejected' : 'user_confirmed',
+        approvalState: isRejected ? 'rejected' : 'approved',
+        targetType: newNodeType,
+        targetId: newNode.id,
+        label: newNode.label,
+        note: `Curator added ${NODE_TYPE_LABELS[newNodeType]} node to Taste Graph.`,
+        sourceChamber: 'identity',
+        fragmentIds: [newNode.id],
+        dimensionTags: [newNode.label, newNodeType],
+        weight: isRejected ? -1 : 1.15,
+        createdAt: now,
+        updatedAt: now,
+      },
+      uid
+    );
+    setTasteLedgerCount(getLocalTasteEvents(uid).length);
     setSelectedNodeId(newNode.id);
     setNewNodeLabel('');
   };
@@ -905,12 +993,16 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
         <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
           <span className="px-2.5 py-0.5 rounded-full bg-nous-base border border-nous-border text-nous-text font-semibold uppercase tracking-[0.14em]">
             {isSignedInCloudAccount
-              ? 'Local Workspace Graph · Reconciled'
+              ? cloudGraphSyncState === 'synced'
+                ? 'Cloud Taste Graph · Firestore Synced'
+                : cloudGraphSyncState === 'hydrating'
+                ? 'Cloud Taste Graph · Hydrating…'
+                : 'Cloud Account · Local Graph'
               : 'Guest Workspace Graph · Device Local'}
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            {positiveInfluenceCount} Approved · {proposedNodes.length} Proposed · {chamberSummary.boundary} Excluded
+            {positiveInfluenceCount} Approved · {proposedNodes.length} Proposed · {chamberSummary.boundary} Excluded · {tasteLedgerCount} Ledger Events
           </span>
         </div>
         <p className="font-sans text-[11px] text-nous-subtle">

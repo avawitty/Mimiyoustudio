@@ -825,6 +825,186 @@ service cloud.firestore {
     }
 
     // ============================================================================
+    // PHASE P1 VALIDATION BLUEPRINTS (TASTE LEDGER, GRAPH, & VERIFIED EMBEDDINGS)
+    // ============================================================================
+
+    function isValidTasteEventRecord(data, userId, eventId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'gesture', 'polarity', 'origin', 'approvalState',
+        'targetType', 'targetId', 'label', 'note', 'sourceChamber',
+        'fragmentIds', 'dimensionTags', 'weight', 'schemaVersion',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'ownerId', 'gesture', 'polarity', 'origin', 'approvalState',
+        'targetType', 'targetId', 'label', 'note', 'sourceChamber',
+        'fragmentIds', 'dimensionTags', 'weight', 'schemaVersion',
+        'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == eventId && isValidId(data.id)
+      && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+      && data.gesture is string && data.gesture in ['capture', 'generate', 'calibrate', 'discover', 'evolve']
+      && data.polarity is string && data.polarity in ['positive', 'negative', 'neutral']
+      && data.origin is string && data.origin in ['user_confirmed', 'user_rejected', 'inferred_model', 'archive_derived']
+      && data.approvalState is string && data.approvalState in ['proposed', 'approved', 'rejected', 'applied', 'archived']
+      && data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 64
+      && data.targetId is string && isValidId(data.targetId)
+      && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+      && data.note is string && data.note.size() >= 0 && data.note.size() <= 500
+      && data.sourceChamber is string && data.sourceChamber in ['identity', 'wardrobe', 'zine', 'edit', 'specimen', 'anchor', 'scry', 'darkroom', 'tailor', 'studio']
+      && data.fragmentIds is list && data.fragmentIds.size() <= 16
+      && (data.fragmentIds.size() == 0 || (data.fragmentIds[0] is string && data.fragmentIds[0].size() <= 128))
+      && data.dimensionTags is list && data.dimensionTags.size() <= 12
+      && (data.dimensionTags.size() == 0 || (data.dimensionTags[0] is string && data.dimensionTags[0].size() <= 80))
+      && data.weight is number && data.weight >= -2 && data.weight <= 2
+      && data.schemaVersion is int && data.schemaVersion == 1
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidTasteGraphNodeRecord(data, userId, nodeId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'label', 'nodeType', 'source', 'approvalState',
+        'visibility', 'semanticRing', 'subtitle', 'description', 'colorHex',
+        'provenanceNote', 'linkedEntityId', 'sourceChamber', 'accessionCode',
+        'weight', 'schemaVersion', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'ownerId', 'label', 'nodeType', 'source', 'approvalState',
+        'visibility', 'semanticRing', 'subtitle', 'description', 'colorHex',
+        'provenanceNote', 'linkedEntityId', 'sourceChamber', 'accessionCode',
+        'weight', 'schemaVersion', 'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == nodeId && isValidId(data.id)
+      && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+      && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+      && data.nodeType is string && data.nodeType.size() >= 1 && data.nodeType.size() <= 48
+      && data.source is string && data.source.size() >= 1 && data.source.size() <= 64
+      && data.approvalState is string && data.approvalState in ['draft', 'review', 'approved', 'archived', 'rejected', 'proposed', 'applied']
+      && data.visibility is string && data.visibility in ['private', 'shared', 'public', 'unlisted', 'clique']
+      && data.semanticRing is string && data.semanticRing in ['core', 'artifacts', 'references', 'boundary']
+      && data.subtitle is string && data.subtitle.size() >= 0 && data.subtitle.size() <= 160
+      && data.description is string && data.description.size() >= 0 && data.description.size() <= 600
+      && data.colorHex is string && data.colorHex.size() >= 0 && data.colorHex.size() <= 32
+      && data.provenanceNote is string && data.provenanceNote.size() >= 0 && data.provenanceNote.size() <= 400
+      && data.linkedEntityId is string && data.linkedEntityId.size() >= 0 && data.linkedEntityId.size() <= 128
+      && data.sourceChamber is string && data.sourceChamber.size() >= 0 && data.sourceChamber.size() <= 32
+      && data.accessionCode is string && data.accessionCode.size() >= 0 && data.accessionCode.size() <= 48
+      && data.weight is number && data.weight >= 0 && data.weight <= 100
+      && data.schemaVersion is int && data.schemaVersion == 1
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidTasteGraphEdgeRecord(data, userId, edgeId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'sourceNodeId', 'targetNodeId', 'relation',
+        'approvalState', 'source', 'rationale', 'weight', 'schemaVersion',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'ownerId', 'sourceNodeId', 'targetNodeId', 'relation',
+        'approvalState', 'source', 'rationale', 'weight', 'schemaVersion',
+        'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == edgeId && isValidId(data.id)
+      && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+      && data.sourceNodeId is string && isValidId(data.sourceNodeId)
+      && data.targetNodeId is string && isValidId(data.targetNodeId)
+      && data.sourceNodeId != data.targetNodeId
+      && data.relation is string && data.relation.size() >= 1 && data.relation.size() <= 48
+      && data.approvalState is string && data.approvalState in ['draft', 'review', 'approved', 'archived', 'rejected', 'proposed', 'applied']
+      && data.source is string && data.source.size() >= 1 && data.source.size() <= 64
+      && data.rationale is string && data.rationale.size() >= 0 && data.rationale.size() <= 400
+      && data.weight is number && data.weight >= 0 && data.weight <= 10
+      && data.schemaVersion is int && data.schemaVersion == 1
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSemanticEmbeddingRecord(data, userId, embeddingId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'textHash', 'normalizedText', 'artifactType',
+        'artifactId', 'model', 'source', 'dimensions', 'values',
+        'schemaVersion', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'ownerId', 'textHash', 'normalizedText', 'artifactType',
+        'artifactId', 'model', 'source', 'dimensions', 'values',
+        'schemaVersion', 'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == embeddingId && isValidId(data.id)
+      && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+      && data.textHash is string && data.textHash.size() >= 16 && data.textHash.size() <= 64 && data.textHash.matches('^[a-f0-9]{16,64}$')
+      && data.normalizedText is string && data.normalizedText.size() >= 1 && data.normalizedText.size() <= 1200
+      && data.artifactType is string && data.artifactType in ['zine', 'pocket', 'anchor', 'decision', 'finding', 'query', 'other']
+      && data.artifactId is string && data.artifactId.size() >= 0 && data.artifactId.size() <= 128
+      && data.model is string && data.model.size() >= 1 && data.model.size() <= 80
+      && data.source is string && data.source == 'gemini_neural'
+      && data.dimensions is int && data.dimensions == 64
+      && data.values is list && data.values.size() == 64 && data.values[0] is number
+      && data.schemaVersion is int && data.schemaVersion == 1
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // ============================================================================
+    // PHASE P2 VALIDATION BLUEPRINT (INQUIRY-TO-KNOWLEDGE LIFECYCLE)
+    // ============================================================================
+
+    function isValidValidatedInquiryRecord(data, userId, inquiryId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'title', 'originalThought', 'intent', 'intentRationale',
+        'stage', 'status', 'coreThesis', 'conceptualTension', 'scopeNote',
+        'guidingQuestions', 'aestheticDimensions', 'supportingContextIds',
+        'supportingContextSummary', 'proposalSummary', 'editorialAngle',
+        'researchDirections', 'suggestedNextAction', 'generationSource',
+        'userReviewNotes', 'revisionCount', 'linkedZineIds', 'linkedScryQueries',
+        'tasteEventId', 'schemaVersion', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'ownerId', 'title', 'originalThought', 'intent', 'intentRationale',
+        'stage', 'status', 'coreThesis', 'conceptualTension', 'scopeNote',
+        'guidingQuestions', 'aestheticDimensions', 'supportingContextIds',
+        'supportingContextSummary', 'proposalSummary', 'editorialAngle',
+        'researchDirections', 'suggestedNextAction', 'generationSource',
+        'userReviewNotes', 'revisionCount', 'linkedZineIds', 'linkedScryQueries',
+        'tasteEventId', 'schemaVersion', 'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == inquiryId && isValidId(data.id)
+      && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+      && data.originalThought is string && data.originalThought.size() >= 1 && data.originalThought.size() <= 1500
+      && data.intent is string && data.intent in ['retrieval', 'discovery', 'interpretation', 'editorial_synthesis', 'material_study', 'action']
+      && data.intentRationale is string && data.intentRationale.size() >= 0 && data.intentRationale.size() <= 320
+      && data.stage is string && data.stage in ['original_thought', 'structured_assessment', 'intent_identified', 'context_attached', 'proposal_generated', 'user_review', 'validated_inquiry', 'knowledge_record']
+      && data.status is string && data.status in ['draft', 'in_review', 'revised', 'validated', 'archived']
+      && data.coreThesis is string && data.coreThesis.size() >= 0 && data.coreThesis.size() <= 500
+      && data.conceptualTension is string && data.conceptualTension.size() >= 0 && data.conceptualTension.size() <= 400
+      && data.scopeNote is string && data.scopeNote.size() >= 0 && data.scopeNote.size() <= 320
+      && data.guidingQuestions is list && data.guidingQuestions.size() <= 8
+      && (data.guidingQuestions.size() == 0 || (data.guidingQuestions[0] is string && data.guidingQuestions[0].size() <= 200))
+      && data.aestheticDimensions is list && data.aestheticDimensions.size() <= 10
+      && (data.aestheticDimensions.size() == 0 || (data.aestheticDimensions[0] is string && data.aestheticDimensions[0].size() <= 80))
+      && data.supportingContextIds is list && data.supportingContextIds.size() <= 16
+      && (data.supportingContextIds.size() == 0 || (data.supportingContextIds[0] is string && data.supportingContextIds[0].size() <= 128))
+      && data.supportingContextSummary is list && data.supportingContextSummary.size() <= 16
+      && (data.supportingContextSummary.size() == 0 || (data.supportingContextSummary[0] is string && data.supportingContextSummary[0].size() <= 220))
+      && data.proposalSummary is string && data.proposalSummary.size() >= 0 && data.proposalSummary.size() <= 900
+      && data.editorialAngle is string && data.editorialAngle.size() >= 0 && data.editorialAngle.size() <= 400
+      && data.researchDirections is list && data.researchDirections.size() <= 8
+      && (data.researchDirections.size() == 0 || (data.researchDirections[0] is string && data.researchDirections[0].size() <= 220))
+      && data.suggestedNextAction is string && data.suggestedNextAction in ['compose_zine', 'research_in_scry', 'curate_wardrobe', 'refine_tailor']
+      && data.generationSource is string && data.generationSource in ['deterministic_archive', 'gemini_assisted']
+      && data.userReviewNotes is list && data.userReviewNotes.size() <= 16
+      && (data.userReviewNotes.size() == 0 || (data.userReviewNotes[0] is string && data.userReviewNotes[0].size() <= 400))
+      && data.revisionCount is int && data.revisionCount >= 0 && data.revisionCount <= 1000
+      && data.linkedZineIds is list && data.linkedZineIds.size() <= 24
+      && (data.linkedZineIds.size() == 0 || isValidId(data.linkedZineIds[0]))
+      && data.linkedScryQueries is list && data.linkedScryQueries.size() <= 12
+      && (data.linkedScryQueries.size() == 0 || (data.linkedScryQueries[0] is string && data.linkedScryQueries[0].size() <= 200))
+      && data.tasteEventId is string && data.tasteEventId.size() >= 0 && data.tasteEventId.size() <= 128
+      && data.schemaVersion is int && data.schemaVersion == 1
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // ============================================================================
     // TRUSTED ADMINISTRATOR ROLE LIFECYCLE LEDGER
     // - Initial super_admin bootstrap & break-glass recovery: Out-of-Band GCP IAM ONLY
     // - Subordinate grant / revocation: Verified super_admin ONLY (never self; never delete)
@@ -968,6 +1148,184 @@ service cloud.firestore {
           && revisionId == string(incoming().revision);
         allow update, delete: if false;
       }
+    }
+
+    // ============================================================================
+    // PHASE P1 — OWNER-GOVERNED TASTE LEDGER, TASTE GRAPH, & VERIFIED EMBEDDINGS
+    // ============================================================================
+
+    match /users/{userId}/taste_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(eventId)
+        && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && isValidId(userId)
+        && request.auth.uid == userId
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(userId) && isValidId(eventId)
+        && request.auth.uid == userId
+        && isValidTasteEventRecord(incoming(), userId, eventId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidId(eventId)
+        && request.auth.uid == userId
+        && isValidTasteEventRecord(incoming(), userId, eventId)
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().gesture == existing().gesture
+        && incoming().targetType == existing().targetType
+        && incoming().targetId == existing().targetId
+        && incoming().schemaVersion == existing().schemaVersion
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'polarity', 'origin', 'approvalState', 'label', 'note',
+          'fragmentIds', 'dimensionTags', 'weight', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(eventId)
+        && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/taste_graph_nodes/{nodeId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(nodeId)
+        && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && isValidId(userId)
+        && request.auth.uid == userId
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(userId) && isValidId(nodeId)
+        && request.auth.uid == userId
+        && isValidTasteGraphNodeRecord(incoming(), userId, nodeId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidId(nodeId)
+        && request.auth.uid == userId
+        && isValidTasteGraphNodeRecord(incoming(), userId, nodeId)
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().schemaVersion == existing().schemaVersion
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'label', 'nodeType', 'source', 'approvalState', 'visibility',
+          'semanticRing', 'subtitle', 'description', 'colorHex',
+          'provenanceNote', 'linkedEntityId', 'sourceChamber',
+          'accessionCode', 'weight', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(nodeId)
+        && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/taste_graph_edges/{edgeId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(edgeId)
+        && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && isValidId(userId)
+        && request.auth.uid == userId
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(userId) && isValidId(edgeId)
+        && request.auth.uid == userId
+        && isValidTasteGraphEdgeRecord(incoming(), userId, edgeId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidId(edgeId)
+        && request.auth.uid == userId
+        && isValidTasteGraphEdgeRecord(incoming(), userId, edgeId)
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().sourceNodeId == existing().sourceNodeId
+        && incoming().targetNodeId == existing().targetNodeId
+        && incoming().schemaVersion == existing().schemaVersion
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'relation', 'approvalState', 'source', 'rationale', 'weight', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(edgeId)
+        && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/semantic_embeddings/{embeddingId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(embeddingId)
+        && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && isValidId(userId)
+        && request.auth.uid == userId
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(userId) && isValidId(embeddingId)
+        && request.auth.uid == userId
+        && isValidSemanticEmbeddingRecord(incoming(), userId, embeddingId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidId(embeddingId)
+        && request.auth.uid == userId
+        && isValidSemanticEmbeddingRecord(incoming(), userId, embeddingId)
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().textHash == existing().textHash
+        && incoming().schemaVersion == existing().schemaVersion
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'normalizedText', 'artifactType', 'artifactId', 'model',
+          'source', 'dimensions', 'values', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(embeddingId)
+        && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // ============================================================================
+    // PHASE P2 — OWNER-GOVERNED VALIDATED INQUIRIES & KNOWLEDGE RECORDS
+    // ============================================================================
+
+    match /users/{userId}/validated_inquiries/{inquiryId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(inquiryId)
+        && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && isValidId(userId)
+        && request.auth.uid == userId
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(userId) && isValidId(inquiryId)
+        && request.auth.uid == userId
+        && isValidValidatedInquiryRecord(incoming(), userId, inquiryId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidId(inquiryId)
+        && request.auth.uid == userId
+        && isValidValidatedInquiryRecord(incoming(), userId, inquiryId)
+        && existing().ownerId == request.auth.uid
+        && existing().status != 'archived'
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().schemaVersion == existing().schemaVersion
+        && incoming().createdAt == existing().createdAt
+        && incoming().revisionCount >= existing().revisionCount
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Owner revision, review, validation, or archive transition
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'originalThought', 'intent', 'intentRationale', 'stage', 'status',
+            'coreThesis', 'conceptualTension', 'scopeNote', 'guidingQuestions',
+            'aestheticDimensions', 'supportingContextIds', 'supportingContextSummary',
+            'proposalSummary', 'editorialAngle', 'researchDirections',
+            'suggestedNextAction', 'generationSource', 'userReviewNotes',
+            'revisionCount', 'linkedZineIds', 'linkedScryQueries', 'tasteEventId', 'updatedAt'
+          ]) ||
+          // Action 2: Knowledge record linkage (linking related zine or Scry query)
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'stage', 'linkedZineIds', 'linkedScryQueries', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerified() && isValidId(userId) && isValidId(inquiryId)
+        && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid;
     }
 
     match /zines/{zineId} {

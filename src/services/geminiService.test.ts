@@ -6,9 +6,11 @@ import {
   discoverWithScry,
   generateAmbientMusic,
   generateContemplativeMirrorReading,
+  generateSemanticEmbeddings,
   extractTaskIntelligence,
   performDarkroomImageReading,
   performSonicDecoupling,
+  transcribeAudioWithProvenance,
   ZineGenerationError,
 } from './geminiService';
 
@@ -120,4 +122,64 @@ test('createZine and generateAmbientMusic map 401 Missing Firebase ID token into
       (err as Error & { code?: string }).code === 'AUTH_REQUIRED' &&
       /Sign in with Google/i.test(err.message)
   );
+
+  await assert.rejects(
+    transcribeAudioWithProvenance('aGVsbG8=', 'audio/webm', 'verbatim'),
+    (err: unknown) =>
+      err instanceof Error &&
+      (err as Error & { code?: string }).code === 'AUTH_REQUIRED' &&
+      /Voice memo recorded locally/i.test(err.message) &&
+      !/Missing Firebase ID token/i.test(err.message)
+  );
+});
+
+test('generateSemanticEmbeddings never caches deterministic fallback responses as neural vectors', async (t) => {
+  const prevStorage = (globalThis as any).localStorage;
+  const store = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => store.set(k, String(v)),
+    removeItem: (k: string) => store.delete(k),
+    clear: () => store.clear(),
+  };
+
+  try {
+    t.mock.method(globalThis, 'fetch', async () =>
+      Response.json({
+        embeddings: [{ text: 'Travertine threshold', values: [0.5, 0.5], source: 'deterministic_local' }],
+        model: 'deterministic-local-64d',
+        source: 'deterministic_local',
+        fallback: true,
+      })
+    );
+
+    const fallbackRes = await generateSemanticEmbeddings(['Travertine threshold']);
+    assert.equal(fallbackRes.fromServer, false);
+    assert.equal(fallbackRes.source, 'deterministic_local');
+    assert.equal(store.get('mimi_semantic_embeddings_cache_v2'), undefined);
+
+    t.mock.restoreAll();
+    t.mock.method(globalThis, 'fetch', async () =>
+      Response.json({
+        embeddings: [
+          {
+            text: 'Travertine threshold',
+            values: Array.from({ length: 128 }, (_, i) => (i % 2 === 0 ? 0.8 : 0.2)),
+            source: 'gemini_neural',
+          },
+        ],
+        model: 'gemini-embedding-2',
+        source: 'gemini_neural',
+        fallback: false,
+      })
+    );
+
+    const neuralRes = await generateSemanticEmbeddings(['Travertine threshold']);
+    assert.equal(neuralRes.fromServer, true);
+    assert.equal(neuralRes.source, 'gemini_neural');
+    assert.equal(neuralRes.neuralCount, 1);
+    assert.ok(store.get('mimi_semantic_embeddings_cache_v2'));
+  } finally {
+    (globalThis as any).localStorage = prevStorage;
+  }
 });

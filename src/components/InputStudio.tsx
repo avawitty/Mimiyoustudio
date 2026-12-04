@@ -44,6 +44,7 @@ import {
   UniversalReference,
   ConcordanceManifestEntry,
   EditorialThesis,
+  ValidatedInquiryRecord,
 } from '../types';
 import {
   buildVerifiedReferenceItem,
@@ -77,6 +78,8 @@ import {
   getLocalSavedEdits,
   getLocalScryFindings,
   getLocalDossier,
+  getLocalValidatedInquiries,
+  upsertLocalValidatedInquiry,
 } from '../services/localArchive';
 import {
   buildStarTagCatalog,
@@ -97,6 +100,12 @@ import {
   reconcileOperationResult,
 } from '../utils/editorialCheckpoint';
 import { EditorialCheckpointModal } from './EditorialCheckpointModal';
+import { InquiryWorkbenchModal } from './InquiryWorkbenchModal';
+import {
+  buildStudioSeedFromInquiry,
+  INQUIRY_INTENT_CATALOG,
+} from '../utils/inquiryLifecycle';
+import { attachReceiptToInquiryRecord } from '../utils/intellectualLineage';
 import {
   compileStudioSession,
   detectTrailingAtQuery,
@@ -195,6 +204,7 @@ import {
   Feather,
   Film,
   Search,
+  Compass,
 } from 'lucide-react';
 import { DailyTransmission } from './DailyTransmission';
 import { TONE_TAGS, SEED_ZINES } from '../utils/zineLogic';
@@ -318,6 +328,7 @@ interface InputStudioProps {
       sessionProvenance?: StudioSessionProvenance;
       outputType?: StudioOutputType;
       editorialPresentation?: EditorialPresentation;
+      validatedInquiryId?: string;
     }
   ) => void;
   isThinking: boolean;
@@ -383,6 +394,18 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   );
   const [isIdiolectPopoverOpen, setIsIdiolectPopoverOpen] = useState(false);
   const [isPromptHighlighted, setIsPromptHighlighted] = useState(false);
+
+  // Phase P2: Inquiry-to-Knowledge Lifecycle Workbench state
+  const [isInquiryWorkbenchOpen, setIsInquiryWorkbenchOpen] = useState(false);
+  const [activeValidatedInquiry, setActiveValidatedInquiry] =
+    useState<ValidatedInquiryRecord | null>(null);
+  const [validatedInquiriesCount, setValidatedInquiriesCount] = useState<number>(() =>
+    getLocalValidatedInquiries(uid).length
+  );
+
+  useEffect(() => {
+    setValidatedInquiriesCount(getLocalValidatedInquiries(uid).length);
+  }, [uid]);
 
   useEffect(() => {
     let highlightTimer: number | null = null;
@@ -1202,8 +1225,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         if (text) {
           setInput((prev) => (prev ? `${prev} ${text}` : text));
         }
-      } catch (err) {
+      } catch (err: any) {
         console.warn('Audio file transcription error:', err);
+        handleAddMediaFiles([file], 'audio_memo');
+        setValidationError(
+          err?.code === 'AUTH_REQUIRED'
+            ? 'Audio attached locally. Sign in with Google (or add a Gemini API key in Settings) to transcribe speech automatically.'
+            : 'Audio attached locally. Speech transcription is currently unavailable.'
+        );
       } finally {
         setIsTranscribing(false);
       }
@@ -1358,22 +1387,29 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
   useEffect(() => {
     if (audioBlob) {
+      const capturedBlob = audioBlob;
       const reader = new FileReader();
       reader.onload = async (e) => {
         setIsTranscribing(true);
         try {
-          const text = await transcribeAudio(e.target?.result as string, audioBlob.type);
+          const text = await transcribeAudio(e.target?.result as string, capturedBlob.type);
           if (text) {
             setInput((prev) => (prev ? `${prev} ${text}` : text));
           }
-        } catch (err) {
+        } catch (err: any) {
           console.warn('Audio transcription error:', err);
+          handleVoiceTranscriptionComplete('', capturedBlob);
+          setValidationError(
+            err?.code === 'AUTH_REQUIRED'
+              ? 'Voice memo saved to your media tray. Sign in with Google (or add a Gemini API key in Settings) to enable AI transcription.'
+              : 'Voice memo saved to your media tray. AI transcription is currently unavailable.'
+          );
         } finally {
           setIsTranscribing(false);
           resetRecording();
         }
       };
-      reader.readAsDataURL(audioBlob);
+      reader.readAsDataURL(capturedBlob);
     }
   }, [audioBlob, resetRecording]);
 
@@ -2896,6 +2932,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         sessionProvenance: compiledSession.provenance,
         outputType,
         editorialPresentation: editionPresentation,
+        validatedInquiryId: activeValidatedInquiry?.id,
       });
     } finally {
       submissionLock.current = false;
@@ -4136,8 +4173,30 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 </div>
               </div>
 
-              {/* Mobile Row 3: Primary Scribe & Compose Actions as balanced 2-col bar */}
-              <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:items-center">
+              {/* Mobile Row 3: Assess Inquiry, Scribe & Compose Actions */}
+              <div className="grid grid-cols-3 gap-2 w-full sm:flex sm:w-auto sm:items-center">
+                {/* Assess Inquiry — 8-Stage Inquiry-to-Knowledge Workbench */}
+                <button
+                  type="button"
+                  data-testid="studio-assess-inquiry-btn"
+                  onClick={() => setIsInquiryWorkbenchOpen(true)}
+                  disabled={isThinking}
+                  title="Assess Inquiry — Structure thought, attach archive context, review, and validate into reusable knowledge"
+                  aria-label="Assess Inquiry — Open Inquiry-to-Knowledge Workbench"
+                  className={`min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-3.5 rounded-xl border font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                    activeValidatedInquiry
+                      ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
+                      : 'border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text'
+                  }`}
+                >
+                  <Compass size={13} className="shrink-0" />
+                  <span>
+                    {validatedInquiriesCount > 0
+                      ? `Assess Inquiry (${validatedInquiriesCount})`
+                      : 'Assess Inquiry'}
+                  </span>
+                </button>
+
                 {/* Scribe — Save Note, Images, Video & Audio to Drafts (No Generation) */}
                 <button
                   type="button"
@@ -4146,9 +4205,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   disabled={isThinking}
                   title="Scribe — Save current note and attachments as a private draft without generating"
                   aria-label="Scribe — Save current work to drafts"
-                  className="min-h-[44px] sm:min-h-[40px] px-3.5 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                  className="min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-3.5 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                 >
-                  <Feather size={13} />
+                  <Feather size={13} className="shrink-0" />
                   <span>Scribe</span>
                 </button>
 
@@ -4160,7 +4219,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   disabled={isThinking}
                   title="Compose — Review assembled composition context before generating"
                   aria-label="Compose — Editorial Review Checkpoint"
-                  className="min-h-[44px] sm:min-h-[40px] px-5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
+                  className="min-h-[44px] sm:min-h-[40px] px-3 sm:px-5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
                 >
                   {isThinking ? (
                     <>
@@ -4174,6 +4233,40 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               </div>
             </div>
           </div>
+
+          {activeValidatedInquiry && (
+            <div
+              data-testid="studio-bound-inquiry-banner"
+              className="mt-2 px-3.5 py-2.5 rounded-[12px] border border-[#109E6C]/40 bg-[#F4FBF8] dark:bg-emerald-950/25 flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Compass size={13} className="text-[#109E6C] shrink-0" />
+                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300 font-semibold shrink-0">
+                  Validated Inquiry · {INQUIRY_INTENT_CATALOG[activeValidatedInquiry.intent]?.label || activeValidatedInquiry.intent}
+                </span>
+                <span className="font-serif italic text-sm text-nous-text truncate">
+                  {activeValidatedInquiry.title}
+                </span>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsInquiryWorkbenchOpen(true)}
+                  className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 underline cursor-pointer whitespace-nowrap"
+                >
+                  Edit in Workbench
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveValidatedInquiry(null)}
+                  aria-label="Clear bound validated inquiry"
+                  className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer whitespace-nowrap"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
 
           {saveDraftFeedback && !isDraftsModalOpen && (
             <div
@@ -5374,6 +5467,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           );
           setInput((prev) => (prev.trim() ? `${prev.trim()}\n${promptSeed}` : promptSeed));
         }}
+        onRevisitInquiry={(inquiry) => {
+          const seed = buildStudioSeedFromInquiry(inquiry);
+          setInput(seed.promptText);
+          setActiveValidatedInquiry(inquiry);
+          setIsContinuumDrawerOpen(false);
+        }}
         uid={uid}
       />
 
@@ -5487,7 +5586,35 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               activeApprovedProofCode ? `, proof ${activeApprovedProofCode}` : ''
             }).`,
           });
+          if (activeValidatedInquiry) {
+            const updatedInquiry = attachReceiptToInquiryRecord(activeValidatedInquiry, op.id);
+            upsertLocalValidatedInquiry(updatedInquiry, uid);
+            setActiveValidatedInquiry(updatedInquiry);
+          }
           handleSubmit();
+        }}
+      />
+
+      {/* Phase P2: 8-Stage Inquiry-to-Knowledge Lifecycle Workbench */}
+      <InquiryWorkbenchModal
+        isOpen={isInquiryWorkbenchOpen}
+        onClose={() => setIsInquiryWorkbenchOpen(false)}
+        uid={uid}
+        initialThought={input}
+        profile={profile}
+        onSeedStudioFromInquiry={({ record, promptText }) => {
+          setInput(promptText);
+          setActiveValidatedInquiry(record);
+        }}
+        onLaunchScryQuery={(queryText) => {
+          onOpenScry?.(queryText);
+        }}
+        onInquiriesUpdated={(records) => {
+          setValidatedInquiriesCount(records.length);
+          if (activeValidatedInquiry) {
+            const refreshed = records.find((r) => r.id === activeValidatedInquiry.id) || null;
+            setActiveValidatedInquiry(refreshed);
+          }
         }}
       />
 

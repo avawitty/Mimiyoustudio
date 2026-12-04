@@ -79,8 +79,15 @@ import {
   CommentaryBlock,
   EditorialPosition,
   PalimpsestDirectiveProvenance,
+  PersistedSemanticEmbedding,
+  SemanticEmbeddingArtifactType,
   SemioticTouchpoint,
 } from '../types';
+import {
+  auth,
+  isCloudUser,
+  saveSemanticEmbeddingsToCloud,
+} from './firebase';
 import {
   bindImmutableDirectiveToPlates,
   createImmutableDirectiveProvenance,
@@ -1245,20 +1252,43 @@ export const transcribeAudioWithProvenance = async (
   translateTo?: string
 ): Promise<AudioTranscriptionProvenanceResult> => {
   const customApiKey = readIsolatedGeminiByokKey();
-  const response = await fetch('/api/gemini/transcribe', {
+  const requestBody = JSON.stringify({
+    data: dataUrl,
+    mimeType,
+    mode,
+    ...(translateTo ? { translateTo } : {}),
+    customApiKey,
+  });
+
+  let response = await fetch('/api/gemini/transcribe', {
     method: 'POST',
     headers: await buildAiRequestHeaders(customApiKey),
-    body: JSON.stringify({
-      data: dataUrl,
-      mimeType,
-      mode,
-      ...(translateTo ? { translateTo } : {}),
-      customApiKey,
-    }),
+    body: requestBody,
   });
+
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch('/api/gemini/transcribe', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+      body: requestBody,
+    });
+  }
+
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
-    throw new Error(redactGeminiSecrets(err.error || 'Audio transcription failed'));
+    const rawMsg = redactGeminiSecrets(
+      String(err?.error || err?.message || 'Audio transcription failed')
+    );
+    const errCode = String(err?.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, rawMsg)) {
+      const authError = new Error(
+        'Voice memo recorded locally. Sign in with Google (or add a Gemini API key in Settings) to run AI transcription — or attach the audio memo directly.'
+      ) as Error & { code?: string; statusCode?: number };
+      authError.code = 'AUTH_REQUIRED';
+      authError.statusCode = 401;
+      throw authError;
+    }
+    throw new Error(rawMsg);
   }
   const data = await response.json();
   return {
@@ -2407,81 +2437,256 @@ export const generateClinicalAudit = async (
   }
 };
 
-const EMBEDDING_CACHE_KEY = 'mimi_semantic_embeddings_cache_v1';
+const EMBEDDING_CACHE_KEY = 'mimi_semantic_embeddings_cache_v2';
+
+interface CachedNeuralEmbeddingEntry {
+  values: number[];
+  model: string;
+  source: 'gemini_neural';
+  updatedAt: number;
+}
+
+export const hydrateNeuralEmbeddingsCache = (
+  entries: PersistedSemanticEmbedding[]
+): Record<string, number[]> => {
+  let neuralCache: Record<string, CachedNeuralEmbeddingEntry> = {};
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(EMBEDDING_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          for (const [k, entry] of Object.entries(parsed as Record<string, any>)) {
+            if (
+              entry &&
+              entry.source === 'gemini_neural' &&
+              Array.isArray(entry.values) &&
+              entry.values.length === 64
+            ) {
+              neuralCache[k] = entry as CachedNeuralEmbeddingEntry;
+            }
+          }
+        }
+      }
+    }
+  } catch {}
+
+  let changed = false;
+  for (const item of entries || []) {
+    if (
+      !item ||
+      item.source !== 'gemini_neural' ||
+      !item.normalizedText ||
+      !Array.isArray(item.values) ||
+      item.values.length !== 64
+    ) {
+      continue;
+    }
+    const key = item.normalizedText.trim().toLowerCase();
+    const existing = neuralCache[key];
+    if (!existing || (item.updatedAt || 0) >= (existing.updatedAt || 0)) {
+      neuralCache[key] = {
+        values: item.values,
+        model: item.model || 'gemini-embedding-2',
+        source: 'gemini_neural',
+        updatedAt: item.updatedAt || Date.now(),
+      };
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const keys = Object.keys(neuralCache);
+        if (keys.length > 140) {
+          const trimmed: Record<string, CachedNeuralEmbeddingEntry> = {};
+          for (const k of keys.slice(-120)) trimmed[k] = neuralCache[k];
+          neuralCache = trimmed;
+        }
+        localStorage.setItem(EMBEDDING_CACHE_KEY, JSON.stringify(neuralCache));
+      }
+    } catch {}
+  }
+
+  const out: Record<string, number[]> = {};
+  for (const [k, v] of Object.entries(neuralCache)) {
+    out[k] = v.values;
+  }
+  return out;
+};
 
 export const generateSemanticEmbeddings = async (
-  texts: string[]
-): Promise<{ vectors: Record<string, number[]>; fromServer: boolean }> => {
+  texts: string[],
+  options?: {
+    ownerId?: string;
+    artifactType?: SemanticEmbeddingArtifactType;
+    artifactId?: string;
+  }
+): Promise<{
+  vectors: Record<string, number[]>;
+  fromServer: boolean;
+  source: 'gemini_neural' | 'deterministic_local';
+  model: string;
+  neuralCount: number;
+}> => {
   const cleanTexts = Array.from(
     new Set(texts.map((t) => (t || '').trim()).filter(Boolean))
   ).slice(0, 24);
 
-  let cache: Record<string, number[]> = {};
+  let neuralCache: Record<string, CachedNeuralEmbeddingEntry> = {};
   try {
-    const raw = localStorage.getItem(EMBEDDING_CACHE_KEY);
-    if (raw) cache = JSON.parse(raw);
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(EMBEDDING_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          for (const [k, entry] of Object.entries(parsed as Record<string, any>)) {
+            if (
+              entry &&
+              entry.source === 'gemini_neural' &&
+              Array.isArray(entry.values) &&
+              entry.values.length > 0
+            ) {
+              neuralCache[k] = entry as CachedNeuralEmbeddingEntry;
+            }
+          }
+        }
+      }
+    }
   } catch {}
 
-  const missing = cleanTexts.filter((t) => !cache[t.toLowerCase()]);
+  const extractCachedVectors = (
+    cacheObj: Record<string, CachedNeuralEmbeddingEntry>
+  ): Record<string, number[]> => {
+    const out: Record<string, number[]> = {};
+    for (const [k, v] of Object.entries(cacheObj)) {
+      out[k] = v.values;
+    }
+    return out;
+  };
+
+  const missing = cleanTexts.filter((t) => !neuralCache[t.toLowerCase()]);
   if (missing.length === 0) {
-    return { vectors: cache, fromServer: true };
+    const cachedVectors = extractCachedVectors(neuralCache);
+    const hitCount = cleanTexts.filter((t) => Boolean(neuralCache[t.toLowerCase()])).length;
+    return {
+      vectors: cachedVectors,
+      fromServer: hitCount > 0,
+      source: hitCount > 0 ? 'gemini_neural' : 'deterministic_local',
+      model: hitCount > 0 ? 'gemini-embedding-2' : 'deterministic-local-64d',
+      neuralCount: hitCount,
+    };
   }
 
   try {
     const data = await requestEditorial<{
-      embeddings: { text: string; values: number[] }[];
-      model: string;
+      embeddings: { text: string; values: number[]; source?: 'gemini_neural' | 'deterministic_local' }[];
+      model?: string;
+      source?: 'gemini_neural' | 'deterministic_local';
+      fallback?: boolean;
     }>('embeddings', { texts: missing });
 
-    for (const item of data.embeddings || []) {
-      if (item.text && Array.isArray(item.values) && item.values.length > 0) {
-        // Fold/pool to 64 dimensions for compact local storage & fast cosine math
-        const targetDim = 64;
-        const out = new Array(targetDim).fill(0);
-        const counts = new Array(targetDim).fill(0);
-        for (let i = 0; i < item.values.length; i++) {
-          const slot = i % targetDim;
-          out[slot] += Number(item.values[i]) || 0;
-          counts[slot] += 1;
+    const serverUsedFallback =
+      Boolean(data?.fallback) || data?.source === 'deterministic_local';
+    let newlyCachedNeural = 0;
+    const newlyVerifiedForCloud: Array<{
+      text: string;
+      values: number[];
+      source: 'gemini_neural';
+      model: string;
+      artifactType?: SemanticEmbeddingArtifactType;
+      artifactId?: string;
+    }> = [];
+
+    for (const item of data?.embeddings || []) {
+      const isNeuralItem =
+        !serverUsedFallback &&
+        item.source !== 'deterministic_local' &&
+        Boolean(item.text) &&
+        Array.isArray(item.values) &&
+        item.values.length > 0;
+      if (!isNeuralItem) continue;
+
+      // Fold/pool to 64 dimensions for compact local storage & fast cosine math
+      const targetDim = 64;
+      const out = new Array(targetDim).fill(0);
+      const counts = new Array(targetDim).fill(0);
+      for (let i = 0; i < item.values.length; i++) {
+        const slot = i % targetDim;
+        out[slot] += Number(item.values[i]) || 0;
+        counts[slot] += 1;
+      }
+      let sumSq = 0;
+      for (let j = 0; j < targetDim; j++) {
+        if (counts[j] > 0) out[j] /= counts[j];
+        sumSq += out[j] * out[j];
+      }
+      const mag = Math.sqrt(sumSq) || 1;
+      const normalizedValues = out.map((v) => Number((v / mag).toFixed(5)));
+      const modelUsed = data?.model || 'gemini-embedding-2';
+      neuralCache[item.text.trim().toLowerCase()] = {
+        values: normalizedValues,
+        model: modelUsed,
+        source: 'gemini_neural',
+        updatedAt: Date.now(),
+      };
+      newlyVerifiedForCloud.push({
+        text: item.text,
+        values: normalizedValues,
+        source: 'gemini_neural',
+        model: modelUsed,
+        artifactType: options?.artifactType,
+        artifactId: options?.artifactId,
+      });
+      newlyCachedNeural += 1;
+    }
+
+    if (newlyCachedNeural > 0) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          const keys = Object.keys(neuralCache);
+          if (keys.length > 140) {
+            const trimmed: Record<string, CachedNeuralEmbeddingEntry> = {};
+            for (const k of keys.slice(-120)) trimmed[k] = neuralCache[k];
+            neuralCache = trimmed;
+          }
+          localStorage.setItem(EMBEDDING_CACHE_KEY, JSON.stringify(neuralCache));
         }
-        let sumSq = 0;
-        for (let j = 0; j < targetDim; j++) {
-          if (counts[j] > 0) out[j] /= counts[j];
-          sumSq += out[j] * out[j];
-        }
-        const mag = Math.sqrt(sumSq) || 1;
-        cache[item.text.trim().toLowerCase()] = out.map((v) =>
-          Number((v / mag).toFixed(5))
-        );
+      } catch {}
+
+      const targetUid = options?.ownerId || auth.currentUser?.uid;
+      if (targetUid && isCloudUser(targetUid) && newlyVerifiedForCloud.length > 0) {
+        void saveSemanticEmbeddingsToCloud(targetUid, newlyVerifiedForCloud).catch(() => {
+          // Non-fatal: verified neural vectors remain cached locally
+        });
       }
     }
 
-    for (const txt of missing) {
-      const key = txt.toLowerCase();
-      if (!cache[key]) {
-        cache[key] = computeDeterministicSemanticVector(txt, 64);
-      }
-    }
+    const neuralVectors = extractCachedVectors(neuralCache);
+    const totalNeuralHits = cleanTexts.filter((t) => Boolean(neuralVectors[t.toLowerCase()])).length;
+    const hasVerifiedNeural = !serverUsedFallback && newlyCachedNeural > 0;
 
-    try {
-      const keys = Object.keys(cache);
-      if (keys.length > 120) {
-        const trimmed: Record<string, number[]> = {};
-        for (const k of keys.slice(-100)) trimmed[k] = cache[k];
-        cache = trimmed;
-      }
-      localStorage.setItem(EMBEDDING_CACHE_KEY, JSON.stringify(cache));
-    } catch {}
-
-    return { vectors: cache, fromServer: true };
+    return {
+      vectors: neuralVectors,
+      fromServer: hasVerifiedNeural || totalNeuralHits > 0,
+      source: hasVerifiedNeural || totalNeuralHits > 0 ? 'gemini_neural' : 'deterministic_local',
+      model:
+        hasVerifiedNeural || totalNeuralHits > 0
+          ? data?.model || 'gemini-embedding-2'
+          : 'deterministic-local-64d',
+      neuralCount: totalNeuralHits,
+    };
   } catch {
-    for (const txt of missing) {
-      const key = txt.toLowerCase();
-      if (!cache[key]) {
-        cache[key] = computeDeterministicSemanticVector(txt, 64);
-      }
-    }
-    return { vectors: cache, fromServer: false };
+    const neuralVectors = extractCachedVectors(neuralCache);
+    const totalNeuralHits = cleanTexts.filter((t) => Boolean(neuralVectors[t.toLowerCase()])).length;
+    return {
+      vectors: neuralVectors,
+      fromServer: totalNeuralHits > 0,
+      source: totalNeuralHits > 0 ? 'gemini_neural' : 'deterministic_local',
+      model: totalNeuralHits > 0 ? 'gemini-embedding-2' : 'deterministic-local-64d',
+      neuralCount: totalNeuralHits,
+    };
   }
 };
 

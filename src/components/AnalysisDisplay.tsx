@@ -43,8 +43,12 @@ import {
   saveZinePublication,
   saveZineLocally,
   buildZineSlug,
+  getLocalValidatedInquiries,
 } from '../services/localArchive';
 import { projectPublicAperture } from '../utils/publicAperture';
+import { compileEditionContextColophon } from '../utils/intellectualLineage';
+import { getAuthorizedOperationRecords } from '../utils/editorialCheckpoint';
+import { ContextColophonCard } from './ContextColophonCard';
 import { saveCheckpointWithControlledOverflow } from '../services/controlledOverflow';
 import { sanitizeZineProvenanceAndCitations } from '../utils/zineResearchIntelligence';
 import { buildArchetypeAnchorList } from '../utils/tombstoneAnchors';
@@ -3920,30 +3924,52 @@ export const AnalysisDisplay: React.FC<{
                       </div>
                     </div>
 
-                    {/* 3. CONSOLIDATED COLOPHON & PROVENANCE (Single quiet ledger, zero per-plate noise) */}
+                    {/* 3. CONSOLIDATED COLOPHON & PROVENANCE (Two-Layer Context Colophon + Author Boundary) */}
                     <div
                       data-testid="colophon-session-provenance"
-                      className="pt-4 border-t border-nous-border/70 space-y-3 font-mono text-[10.5px] text-nous-subtle"
+                      className="pt-4 border-t border-nous-border/70 space-y-4"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="uppercase tracking-[0.2em] text-nous-text font-semibold">
-                          COLOPHON // PROVENANCE &amp; VERIFICATION
-                        </span>
-                        <span>
-                          ISSUE {metadata.id} · REV {metadata.revisionNumber || 1} · {String(privacy).toUpperCase()}
-                        </span>
+                      <ContextColophonCard
+                        colophon={(() => {
+                          const ownerKey = metadata.userId || 'ghost_user';
+                          const inquiries = getLocalValidatedInquiries(ownerKey);
+                          const linkedInq =
+                            (metadata.validatedInquiryId
+                              ? inquiries.find((i) => i.id === metadata.validatedInquiryId)
+                              : undefined) ||
+                            inquiries.find((i) => i.linkedZineIds.includes(metadata.id)) ||
+                            null;
+                          const aperture = projectPublicAperture(metadata, {
+                            visibility: metadata.visibility || (metadata.isPublic ? 'public' : 'private'),
+                          });
+                          return compileEditionContextColophon({
+                            zine: metadata,
+                            linkedInquiry: linkedInq,
+                            apertureReport: aperture.apertureReport,
+                            operationReceipts: getAuthorizedOperationRecords(),
+                            visibility: metadata.visibility || (metadata.isPublic ? 'public' : 'private'),
+                          });
+                        })()}
+                        mode="author"
+                        compact
+                      />
+
+                      <div className="font-mono text-[10.5px] text-nous-subtle space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            Issue {metadata.id} · Rev {metadata.revisionNumber || 1} · {String(privacy)}
+                          </span>
+                          {metadata.content.editorialValidation && (
+                            <span>
+                              Editorial Audit: {metadata.content.editorialValidation.overallScore}/100 (
+                              {metadata.content.editorialValidation.passed ? 'Verified' : 'Archival Draft'})
+                            </span>
+                          )}
+                        </div>
+                        {debrisModel.provenanceNote && (
+                          <p className="text-nous-text/80">{debrisModel.provenanceNote}</p>
+                        )}
                       </div>
-
-                      {debrisModel.provenanceNote && (
-                        <p className="text-nous-text/80">{debrisModel.provenanceNote}</p>
-                      )}
-
-                      {metadata.content.editorialValidation && (
-                        <p>
-                          Editorial Audit: {metadata.content.editorialValidation.overallScore}/100 (
-                          {metadata.content.editorialValidation.passed ? 'VERIFIED' : 'ARCHIVAL DRAFT'})
-                        </p>
-                      )}
 
                       {metadata.content.referenceLedger && metadata.content.referenceLedger.length > 0 && (
                         <div className="space-y-1.5 pt-1">

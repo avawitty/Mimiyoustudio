@@ -56,10 +56,16 @@ import {
   AestheticDossierRecord,
   Echo,
   FoundationalOverrideRecord,
+  PersistedSemanticEmbedding,
   PocketItem,
+  SemanticEmbeddingArtifactType,
+  TasteEdge,
+  TasteEventRecord,
+  TasteNode,
   TasteProfileVersion,
   ToneTag,
   UserProfile,
+  ValidatedInquiryRecord,
   ZineContent,
   ZineLifecycleState,
   ZineMetadata,
@@ -70,14 +76,38 @@ import {
   getFoundationalOverrides,
   getLocalEchoes,
   getLocalPocket,
+  getLocalTasteEvents,
+  getLocalValidatedInquiries,
   getLocalZines,
   getProsceniumPublicZines,
+  linkZineToLocalValidatedInquiry,
+  recordLocalTasteEvent,
+  registerCloudTastePersistenceSinks,
   saveEchoLocally,
   saveFoundationalOverride,
+  saveLocalTasteEvents,
+  saveLocalValidatedInquiries,
   savePocketItemLocally,
   saveProfileLocally,
   saveZineLocally,
 } from './localArchive';
+import {
+  buildZineGenerateTasteEvent,
+  firestoreTimestampToMs,
+  hydratePersistedEmbeddingFromCloud,
+  mergeTasteEvents,
+  normalizeTasteEvent,
+  sanitizeBlueprintId,
+  sanitizeSemanticEmbeddingForCloud,
+  sanitizeTasteEventForCloud,
+  sanitizeTasteGraphEdgeForCloud,
+  sanitizeTasteGraphNodeForCloud,
+} from '../utils/tasteLedger';
+import {
+  hydrateValidatedInquiryFromCloud,
+  mergeValidatedInquiries,
+  sanitizeValidatedInquiryForCloud,
+} from '../utils/inquiryLifecycle';
 import {
   generateNeutralSubjectHandle,
   MAX_ECHO_LENGTH,
@@ -754,6 +784,24 @@ export const saveZineToProfile = async (
   const targetId = meta.id;
 
   await saveCompleteIssue(meta);
+
+  // Phase P1: Emit provenance-rich 'generate' TasteEvent on zine save/publish (local-first + cloud sink)
+  try {
+    const generateEvent = buildZineGenerateTasteEvent(meta, uid);
+    recordLocalTasteEvent(generateEvent, uid);
+  } catch {
+    // Non-fatal: issue save remains durable
+  }
+
+  // Phase P2: Bidirectional lineage — link saved Zine back to its seeding Validated Inquiry
+  const linkedInquiryId = meta.validatedInquiryId || options?.existing?.validatedInquiryId;
+  if (linkedInquiryId) {
+    try {
+      linkZineToLocalValidatedInquiry(linkedInquiryId, targetId, uid);
+    } catch {
+      // Non-fatal
+    }
+  }
 
   if (!isCloudUser(uid)) return targetId;
 
@@ -1677,6 +1725,486 @@ export async function generateApiKey(
     allKeys: generated.allKeys,
   };
 }
+
+// ============================================================================
+// PHASE P1 — PERSISTENT TASTE LEDGER, TASTE GRAPH, & VERIFIED NEURAL EMBEDDINGS
+// ============================================================================
+
+export async function saveTasteEventToCloud(
+  uid: string,
+  event: TasteEventRecord
+): Promise<boolean> {
+  if (!isCloudUser(uid)) return false;
+  const payload = sanitizeTasteEventForCloud(event, uid);
+  const path = `users/${payload.ownerId}/taste_events/${payload.id}`;
+  try {
+    const docRef = doc(db, 'users', payload.ownerId, 'taste_events', payload.id);
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      await updateDoc(docRef, {
+        polarity: payload.polarity,
+        origin: payload.origin,
+        approvalState: payload.approvalState,
+        label: payload.label,
+        note: payload.note,
+        fragmentIds: payload.fragmentIds,
+        dimensionTags: payload.dimensionTags,
+        weight: payload.weight,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchTasteEventsFromCloud(
+  uid: string,
+  maxItems = 120
+): Promise<TasteEventRecord[]> {
+  const local = getLocalTasteEvents(uid);
+  if (!isCloudUser(uid)) return local;
+
+  const cleanUid = sanitizeBlueprintId(uid, 'usr');
+  const path = `users/${cleanUid}/taste_events`;
+  try {
+    const q = query(
+      collection(db, 'users', cleanUid, 'taste_events'),
+      where('ownerId', '==', cleanUid),
+      limit(Math.max(1, Math.min(200, maxItems)))
+    );
+    const snap = await getDocs(q);
+    const cloudEvents: TasteEventRecord[] = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data();
+      cloudEvents.push(
+        normalizeTasteEvent(
+          {
+            ...data,
+            id: docSnap.id,
+            createdAt: firestoreTimestampToMs(data.createdAt),
+            updatedAt: firestoreTimestampToMs(data.updatedAt),
+          },
+          cleanUid
+        )
+      );
+    });
+    const merged = mergeTasteEvents(local, cloudEvents, 150);
+    saveLocalTasteEvents(merged, uid);
+    return merged;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function syncTasteGraphToCloud(
+  uid: string,
+  graph: { nodes: TasteNode[]; edges: TasteEdge[] }
+): Promise<{ nodesSynced: number; edgesSynced: number }> {
+  if (!isCloudUser(uid)) return { nodesSynced: 0, edgesSynced: 0 };
+  const cleanUid = sanitizeBlueprintId(uid, 'usr');
+
+  // Prioritize explicit user-stated / approved / rejected nodes first within write budget
+  const prioritizedNodes = [...(graph.nodes || [])]
+    .sort((a, b) => {
+      const score = (n: TasteNode) =>
+        (n.source === 'user_stated' ? 30 : 0) +
+        (n.approvalState === 'rejected' || n.nodeType === 'rejected_characteristic' ? 25 : 0) +
+        (n.approvalState === 'approved' || n.approvalState === 'applied' ? 15 : 0) +
+        (n.weight || 0);
+      return score(b) - score(a);
+    })
+    .slice(0, 48);
+
+  const syncedNodeIds = new Set<string>();
+  let nodesSynced = 0;
+
+  for (const node of prioritizedNodes) {
+    const payload = sanitizeTasteGraphNodeForCloud(node, cleanUid);
+    syncedNodeIds.add(payload.id);
+    const path = `users/${cleanUid}/taste_graph_nodes/${payload.id}`;
+    try {
+      const docRef = doc(db, 'users', cleanUid, 'taste_graph_nodes', payload.id);
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        await updateDoc(docRef, {
+          label: payload.label,
+          nodeType: payload.nodeType,
+          source: payload.source,
+          approvalState: payload.approvalState,
+          visibility: payload.visibility,
+          semanticRing: payload.semanticRing,
+          subtitle: payload.subtitle,
+          description: payload.description,
+          colorHex: payload.colorHex,
+          provenanceNote: payload.provenanceNote,
+          linkedEntityId: payload.linkedEntityId,
+          sourceChamber: payload.sourceChamber,
+          accessionCode: payload.accessionCode,
+          weight: payload.weight,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(docRef, {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      nodesSynced += 1;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+
+  let edgesSynced = 0;
+  const candidateEdges = (graph.edges || []).slice(0, 72);
+  for (const edge of candidateEdges) {
+    const payload = sanitizeTasteGraphEdgeForCloud(edge, cleanUid);
+    if (!payload) continue;
+    if (!syncedNodeIds.has(payload.sourceNodeId) || !syncedNodeIds.has(payload.targetNodeId)) {
+      continue;
+    }
+    const path = `users/${cleanUid}/taste_graph_edges/${payload.id}`;
+    try {
+      const docRef = doc(db, 'users', cleanUid, 'taste_graph_edges', payload.id);
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        await updateDoc(docRef, {
+          relation: payload.relation,
+          approvalState: payload.approvalState,
+          source: payload.source,
+          rationale: payload.rationale,
+          weight: payload.weight,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(docRef, {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      edgesSynced += 1;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+
+  return { nodesSynced, edgesSynced };
+}
+
+export async function fetchTasteGraphFromCloud(
+  uid: string
+): Promise<{ nodes: TasteNode[]; edges: TasteEdge[] } | null> {
+  if (!isCloudUser(uid)) return null;
+  const cleanUid = sanitizeBlueprintId(uid, 'usr');
+  const nodesPath = `users/${cleanUid}/taste_graph_nodes`;
+  const edgesPath = `users/${cleanUid}/taste_graph_edges`;
+
+  try {
+    const [nodesSnap, edgesSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, 'users', cleanUid, 'taste_graph_nodes'),
+          where('ownerId', '==', cleanUid),
+          limit(100)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'users', cleanUid, 'taste_graph_edges'),
+          where('ownerId', '==', cleanUid),
+          limit(150)
+        )
+      ),
+    ]);
+
+    const nodes: TasteNode[] = [];
+    nodesSnap.forEach((docSnap) => {
+      const d = docSnap.data();
+      nodes.push({
+        id: docSnap.id,
+        ownerId: cleanUid,
+        label: String(d.label || 'Taste Node'),
+        nodeType: String(d.nodeType || 'cultural_reference'),
+        source: String(d.source || 'user_stated'),
+        approvalState: d.approvalState || 'approved',
+        visibility: d.visibility || 'private',
+        semanticRing: d.semanticRing || 'references',
+        subtitle: d.subtitle || undefined,
+        description: d.description || undefined,
+        colorHex: d.colorHex || undefined,
+        provenanceNote: d.provenanceNote || undefined,
+        linkedEntityId: d.linkedEntityId || undefined,
+        sourceChamber: d.sourceChamber || undefined,
+        accessionCode: d.accessionCode || undefined,
+        weight: typeof d.weight === 'number' ? d.weight : 5,
+        schemaVersion: 1,
+        createdAt: firestoreTimestampToMs(d.createdAt),
+        updatedAt: firestoreTimestampToMs(d.updatedAt),
+      });
+    });
+
+    const edges: TasteEdge[] = [];
+    edgesSnap.forEach((docSnap) => {
+      const d = docSnap.data();
+      if (!d.sourceNodeId || !d.targetNodeId || d.sourceNodeId === d.targetNodeId) return;
+      edges.push({
+        id: docSnap.id,
+        ownerId: cleanUid,
+        sourceNodeId: String(d.sourceNodeId),
+        targetNodeId: String(d.targetNodeId),
+        relation: d.relation || 'references',
+        approvalState: d.approvalState || 'approved',
+        source: String(d.source || 'user_stated'),
+        rationale: d.rationale || undefined,
+        weight: typeof d.weight === 'number' ? d.weight : 1,
+        schemaVersion: 1,
+        createdAt: firestoreTimestampToMs(d.createdAt),
+        updatedAt: firestoreTimestampToMs(d.updatedAt),
+      });
+    });
+
+    return { nodes, edges };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `${nodesPath} | ${edgesPath}`);
+  }
+}
+
+export async function saveSemanticEmbeddingsToCloud(
+  uid: string,
+  entries: Array<{
+    text: string;
+    values: number[];
+    source: string;
+    model?: string;
+    artifactType?: SemanticEmbeddingArtifactType;
+    artifactId?: string;
+  }>
+): Promise<number> {
+  if (!isCloudUser(uid)) return 0;
+  const cleanUid = sanitizeBlueprintId(uid, 'usr');
+  let persisted = 0;
+
+  for (const rawEntry of entries.slice(0, 24)) {
+    const payload = sanitizeSemanticEmbeddingForCloud(rawEntry, cleanUid);
+    if (!payload) continue; // Strictly refuses deterministic_local fallbacks
+    const path = `users/${cleanUid}/semantic_embeddings/${payload.id}`;
+    try {
+      const docRef = doc(db, 'users', cleanUid, 'semantic_embeddings', payload.id);
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        await updateDoc(docRef, {
+          normalizedText: payload.normalizedText,
+          artifactType: payload.artifactType,
+          artifactId: payload.artifactId,
+          model: payload.model,
+          source: payload.source,
+          dimensions: payload.dimensions,
+          values: payload.values,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(docRef, {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      persisted += 1;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+
+  return persisted;
+}
+
+export async function fetchSemanticEmbeddingsFromCloud(
+  uid: string,
+  maxItems = 120
+): Promise<PersistedSemanticEmbedding[]> {
+  if (!isCloudUser(uid)) return [];
+  const cleanUid = sanitizeBlueprintId(uid, 'usr');
+  const path = `users/${cleanUid}/semantic_embeddings`;
+  try {
+    const q = query(
+      collection(db, 'users', cleanUid, 'semantic_embeddings'),
+      where('ownerId', '==', cleanUid),
+      limit(Math.max(1, Math.min(200, maxItems)))
+    );
+    const snap = await getDocs(q);
+    const out: PersistedSemanticEmbedding[] = [];
+    snap.forEach((docSnap) => {
+      const hydrated = hydratePersistedEmbeddingFromCloud({
+        ...docSnap.data(),
+        id: docSnap.id,
+      });
+      if (hydrated) out.push(hydrated);
+    });
+    return out;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+// ============================================================================
+// PHASE P2 — VALIDATED INQUIRIES & KNOWLEDGE RECORDS (FIRESTORE)
+// ============================================================================
+
+export async function saveValidatedInquiryToCloud(
+  uid: string,
+  record: ValidatedInquiryRecord
+): Promise<boolean> {
+  if (!isCloudUser(uid)) return false;
+  const cleanUid = sanitizeBlueprintId(uid, 'usr');
+  const payload = sanitizeValidatedInquiryForCloud(record, cleanUid);
+  const docRef = doc(db, 'users', cleanUid, 'validated_inquiries', payload.id);
+  const path = `users/${cleanUid}/validated_inquiries/${payload.id}`;
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data() || {};
+      if (existingData.status === 'archived') {
+        return false;
+      }
+      const existingRev = Number(existingData.revisionCount || 0);
+      await updateDoc(docRef, {
+        title: payload.title,
+        originalThought: payload.originalThought,
+        intent: payload.intent,
+        intentRationale: payload.intentRationale,
+        stage: payload.stage,
+        status: payload.status,
+        coreThesis: payload.coreThesis,
+        conceptualTension: payload.conceptualTension,
+        scopeNote: payload.scopeNote,
+        guidingQuestions: payload.guidingQuestions,
+        aestheticDimensions: payload.aestheticDimensions,
+        supportingContextIds: payload.supportingContextIds,
+        supportingContextSummary: payload.supportingContextSummary,
+        proposalSummary: payload.proposalSummary,
+        editorialAngle: payload.editorialAngle,
+        researchDirections: payload.researchDirections,
+        suggestedNextAction: payload.suggestedNextAction,
+        generationSource: payload.generationSource,
+        userReviewNotes: payload.userReviewNotes,
+        revisionCount: Math.max(existingRev, payload.revisionCount),
+        linkedZineIds: payload.linkedZineIds,
+        linkedScryQueries: payload.linkedScryQueries,
+        tasteEventId: payload.tasteEventId,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchValidatedInquiriesFromCloud(
+  uid: string,
+  maxItems = 60
+): Promise<ValidatedInquiryRecord[]> {
+  if (!isCloudUser(uid)) return [];
+  const cleanUid = sanitizeBlueprintId(uid, 'usr');
+  const path = `users/${cleanUid}/validated_inquiries`;
+  try {
+    const q = query(
+      collection(db, 'users', cleanUid, 'validated_inquiries'),
+      where('ownerId', '==', cleanUid),
+      limit(Math.max(1, Math.min(100, maxItems)))
+    );
+    const snap = await getDocs(q);
+    const cloudRecords: ValidatedInquiryRecord[] = [];
+    snap.forEach((docSnap) => {
+      const hydrated = hydrateValidatedInquiryFromCloud(docSnap.data(), docSnap.id);
+      if (hydrated) cloudRecords.push(hydrated);
+    });
+    const localRecords = getLocalValidatedInquiries(uid);
+    const merged = mergeValidatedInquiries(localRecords, cloudRecords);
+    saveLocalValidatedInquiries(merged, uid);
+    return merged;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function deleteValidatedInquiryFromCloud(
+  uid: string,
+  inquiryId: string
+): Promise<boolean> {
+  if (!isCloudUser(uid)) return false;
+  const cleanUid = sanitizeBlueprintId(uid, 'usr');
+  const cleanId = sanitizeBlueprintId(inquiryId, '');
+  if (!cleanId) return false;
+  const path = `users/${cleanUid}/validated_inquiries/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'users', cleanUid, 'validated_inquiries', cleanId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// Wire non-blocking cloud persistence sinks for localArchive mutations (debounced for graph writes)
+const pendingGraphSyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+const wireCloudTastePersistenceSinks = () => {
+  registerCloudTastePersistenceSinks({
+    onTasteEvent: (uid, event) => {
+      if (!isCloudUser(uid)) return;
+      void saveTasteEventToCloud(uid, event).catch(() => {
+        // Structured Firestore error already emitted by handleFirestoreError; local ledger remains intact
+      });
+    },
+    onTasteGraph: (uid, graph) => {
+      if (!isCloudUser(uid)) return;
+      const prevTimer = pendingGraphSyncTimers.get(uid);
+      if (prevTimer) clearTimeout(prevTimer);
+      const timer = setTimeout(() => {
+        pendingGraphSyncTimers.delete(uid);
+        void syncTasteGraphToCloud(uid, graph).catch(() => {
+          // Structured Firestore error already emitted by handleFirestoreError; local graph remains intact
+        });
+      }, 800);
+      pendingGraphSyncTimers.set(uid, timer);
+    },
+    onValidatedInquiry: (uid, record) => {
+      if (!isCloudUser(uid)) return;
+      void saveValidatedInquiryToCloud(uid, record).catch(() => {
+        // Structured Firestore error already emitted by handleFirestoreError; local record remains intact
+      });
+    },
+    onDeleteValidatedInquiry: (uid, inquiryId) => {
+      if (!isCloudUser(uid)) return;
+      void deleteValidatedInquiryFromCloud(uid, inquiryId).catch(() => {
+        // Structured Firestore error already emitted by handleFirestoreError
+      });
+    },
+  });
+};
+
+if (typeof queueMicrotask === 'function') {
+  queueMicrotask(wireCloudTastePersistenceSinks);
+} else {
+  setTimeout(wireCloudTastePersistenceSinks, 0);
+}
+
 
 
 

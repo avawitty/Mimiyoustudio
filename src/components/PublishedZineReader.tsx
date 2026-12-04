@@ -59,6 +59,11 @@ import {
   ArchivalGrammarId,
   ORDERED_ARCHIVAL_GRAMMARS,
 } from '../utils/editorialInvariant';
+import { ContextColophonCard } from './ContextColophonCard';
+import {
+  compileEditionContextColophon,
+  stripPrivateColophonForPublicAperture,
+} from '../utils/intellectualLineage';
 
 interface PublishedZineReaderProps {
   slugOrToken: string;
@@ -1408,15 +1413,26 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </div>
 
             {showColophon && (
-              <div className="p-5 border border-[#D8D3CA] bg-[#F4F0E8] font-mono text-xs space-y-2 text-[#524E48]">
-                <p>
-                  Published via Mimi Editorial Press · Canonical Route:{' '}
-                  https://www.mimi.you/z/{manifest.slug}
-                </p>
-                <p>
-                  Semiotic Touchpoint Novelty Key:{' '}
-                  {semioticTouchpoints.inquiry.noveltyKey || 'ver_01'}
-                </p>
+              <div className="space-y-3">
+                <ContextColophonCard
+                  colophon={stripPrivateColophonForPublicAperture(
+                    manifest.contextColophon ||
+                      compileEditionContextColophon({
+                        zine,
+                        apertureReport,
+                        visibility: manifest.visibility || 'public',
+                      })
+                  )}
+                  mode="public"
+                />
+                <div className="px-4 py-2.5 rounded-[12px] border border-[#D8D3CA] bg-[#F4F0E8] font-mono text-[11px] flex flex-wrap items-center justify-between gap-2 text-[#524E48]">
+                  <span>
+                    Published via Mimi Editorial Press · Canonical Route: https://www.mimi.you/z/{manifest.slug}
+                  </span>
+                  <span>
+                    Touchpoint Key: {semioticTouchpoints.inquiry.noveltyKey || 'ver_01'}
+                  </span>
+                </div>
               </div>
             )}
           </footer>

@@ -7,6 +7,9 @@ import {
   ScryGroundedSource,
   ScryKeywordCadence,
   ScryResultOrigin,
+  TasteDecision,
+  TasteEventRecord,
+  ValidatedInquiryRecord,
   VisualDirective,
   ZineMetadata,
 } from '../types';
@@ -14,11 +17,17 @@ import { useUser } from '../contexts/UserContext';
 import {
   discoverWithScry,
   generateSemanticEmbeddings,
+  hydrateNeuralEmbeddingsCache,
+  readIsolatedGeminiByokKey,
 } from '../services/geminiService';
+import { hasSignedInFirebaseSession } from '../services/commerceClient';
 import {
   addToPocket,
   fetchPocketItems,
+  fetchSemanticEmbeddingsFromCloud,
+  fetchTasteEventsFromCloud,
   fetchUserZines,
+  fetchValidatedInquiriesFromCloud,
   isCloudUser,
 } from '../services/firebase';
 import {
@@ -27,8 +36,10 @@ import {
   getLocalSavedEdits,
   getLocalScryFindings,
   getLocalTasteDecisions,
+  getLocalTasteEvents,
   getLocalTasteGraph,
   getLocalTasteVersions,
+  getLocalValidatedInquiries,
   getLocalWardrobeItems,
   getLocalWorktableDrafts,
   getLocalZines,
@@ -36,7 +47,20 @@ import {
   saveLocalAnchors,
   saveLocalScryFindings,
   saveLocalTasteGraph,
+  upsertLocalValidatedInquiry,
 } from '../services/localArchive';
+import {
+  mergeTasteEvents,
+  tasteEventToTasteDecision,
+} from '../utils/tasteLedger';
+import {
+  buildStudioSeedFromInquiry,
+  mergeValidatedInquiries,
+} from '../utils/inquiryLifecycle';
+import {
+  promoteScryResultToInquiry,
+  toInquiryObject,
+} from '../utils/intellectualLineage';
 import { getUnratifiedLexicon } from '../utils/unratifiedLexicon';
 import { getLocalConcordanceMotifs } from '../utils/continuumMotifLineage';
 import {
@@ -48,6 +72,7 @@ import {
   computeCompositeTasteVector,
   createScryFindingSvgPlate,
   extractScryKeywordTelemetry,
+  extractZineSemanticSignals,
   formatScryTagHandle,
   loadScryInquiryHistory,
   saveScryInquiryRecord,
@@ -178,6 +203,18 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   const [resultsTab, setResultsTab] = useState<'latest' | 'archive'>('archive');
   const [cloudZines, setCloudZines] = useState<ZineMetadata[]>([]);
   const [cloudPocket, setCloudPocket] = useState<PocketItem[]>([]);
+  const [cloudTasteEvents, setCloudTasteEvents] = useState<TasteEventRecord[]>([]);
+  const [cloudValidatedInquiries, setCloudValidatedInquiries] = useState<
+    ValidatedInquiryRecord[]
+  >([]);
+  const [cloudLedgerSynced, setCloudLedgerSynced] = useState(false);
+  const [promotedInquiryBanner, setPromotedInquiryBanner] = useState<{
+    id: string;
+    title: string;
+    queryCount: number;
+    evidenceCount: number;
+    studioSeedPrompt: string;
+  } | null>(null);
   const [shadowCounterpointRationale, setShadowCounterpointRationale] =
     useState<string | null>(null);
 
@@ -213,21 +250,37 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     }));
   };
 
-  // Hydrate live Firestore Zines & Pocket so Own Items and Shadow Memory reflect real cloud data
+  // Hydrate live Firestore Zines, Pocket, Five-Gesture Taste Ledger, Validated Inquiries, & Durable Neural Embeddings
   useEffect(() => {
     let cancelled = false;
     if (!isCloudUser(uid)) {
       setCloudZines([]);
       setCloudPocket([]);
+      setCloudTasteEvents([]);
+      setCloudValidatedInquiries([]);
+      setCloudLedgerSynced(false);
       return;
     }
     Promise.all([
       fetchUserZines(uid).catch(() => [] as ZineMetadata[]),
       fetchPocketItems(uid).catch(() => [] as PocketItem[]),
-    ]).then(([z, p]) => {
+      fetchTasteEventsFromCloud(uid).catch(() => [] as TasteEventRecord[]),
+      fetchValidatedInquiriesFromCloud(uid).catch(
+        () => [] as ValidatedInquiryRecord[]
+      ),
+      fetchSemanticEmbeddingsFromCloud(uid).catch(() => []),
+    ]).then(([z, p, events, inquiries, cloudEmbeddings]) => {
       if (cancelled) return;
       setCloudZines(Array.isArray(z) ? z : []);
       setCloudPocket(Array.isArray(p) ? p : []);
+      setCloudTasteEvents(Array.isArray(events) ? events : []);
+      setCloudValidatedInquiries(Array.isArray(inquiries) ? inquiries : []);
+      setCloudLedgerSynced(true);
+      if (Array.isArray(cloudEmbeddings) && cloudEmbeddings.length > 0) {
+        const hydrated = hydrateNeuralEmbeddingsCache(cloudEmbeddings);
+        setCustomVectors((prev) => ({ ...prev, ...hydrated }));
+        setHasNeuralEmbeddings(true);
+      }
     });
     return () => {
       cancelled = true;
@@ -258,7 +311,26 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     const zines = Array.from(zineMap.values());
     const pocket = Array.from(pocketMap.values());
     const anchors = getLocalAnchors(uid);
-    const tasteDecisions = getLocalTasteDecisions(uid);
+    const mergedTasteEvents = mergeTasteEvents(
+      getLocalTasteEvents(uid),
+      cloudTasteEvents,
+      150
+    );
+    const decisionMap = new Map<string, TasteDecision>();
+    for (const d of getLocalTasteDecisions(uid)) {
+      if (d?.id) decisionMap.set(d.id, d);
+    }
+    for (const evt of mergedTasteEvents) {
+      if (!evt?.id) continue;
+      if (!decisionMap.has(evt.id)) {
+        decisionMap.set(evt.id, tasteEventToTasteDecision(evt));
+      }
+    }
+    const tasteDecisions = Array.from(decisionMap.values());
+    const mergedValidatedInquiries = mergeValidatedInquiries(
+      getLocalValidatedInquiries(uid),
+      cloudValidatedInquiries
+    ).slice(0, 60);
     const tasteVersions = getLocalTasteVersions(uid);
     const drafts = getLocalWorktableDrafts(uid);
     const wardrobeItems = getLocalWardrobeItems(uid);
@@ -271,6 +343,8 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
       pocket,
       anchors,
       tasteDecisions,
+      tasteEvents: mergedTasteEvents,
+      validatedInquiries: mergedValidatedInquiries,
       tasteVersions,
       drafts,
       wardrobeItems,
@@ -279,7 +353,15 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
       motifs,
       dismissedShadowIds,
     };
-  }, [uid, archiveTick, findings, cloudZines, cloudPocket]);
+  }, [
+    uid,
+    archiveTick,
+    findings,
+    cloudZines,
+    cloudPocket,
+    cloudTasteEvents,
+    cloudValidatedInquiries,
+  ]);
 
   // Compute Composite Taste Vector & Active Query Vector
   const tasteVectorSummary = useMemo(() => {
@@ -384,36 +466,87 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     return scoredFindings;
   }, [resultsTab, latestRunFindings, scoredFindings]);
 
-  // Sync Gemini Embeddings (gemini-embedding-2-preview) for active query & top findings
-  const handleSyncGeminiEmbeddings = async (extraTexts: string[] = []) => {
+  // Sync Gemini Embeddings (gemini-embedding-2) for active query, zine tombstone documents, decisions & top findings
+  const handleSyncGeminiEmbeddings = async (
+    extraTexts: string[] = [],
+    options?: { userInitiated?: boolean }
+  ) => {
+    const canSyncNeural = Boolean(
+      hasSignedInFirebaseSession() || readIsolatedGeminiByokKey()
+    );
+    if (!canSyncNeural) {
+      setHasNeuralEmbeddings(false);
+      if (options?.userInitiated) {
+        setStatusMessage(
+          'Sign in or configure a personal Gemini key to sync neural Taste Vectors. Local deterministic scoring remains active.'
+        );
+      }
+      return;
+    }
+
     setIsSyncingEmbeddings(true);
     try {
+      const zineDocs = archiveCorpus.zines
+        .slice(0, 6)
+        .map((z) => extractZineSemanticSignals(z).semanticDocument)
+        .filter(Boolean);
+      const decisionNotes = archiveCorpus.tasteDecisions
+        .slice(0, 4)
+        .map((d) => [d.note, d.targetType, d.decision].filter(Boolean).join(' ').trim())
+        .filter(Boolean);
+      const validatedInquiryDocs = archiveCorpus.validatedInquiries
+        .filter((inq) => inq.status !== 'archived')
+        .slice(0, 6)
+        .map((inq) =>
+          [
+            inq.title,
+            inq.structuredAssessment?.coreThesis,
+            ...(inq.structuredAssessment?.aestheticDimensions || []),
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .trim()
+        )
+        .filter(Boolean);
       const textsToEmbed = [
         ...inputs.filter(Boolean),
         ...extraTexts,
-        ...archiveCorpus.zines.slice(0, 5).map((z) => z.title),
+        ...zineDocs,
+        ...decisionNotes,
+        ...validatedInquiryDocs,
         ...findings
           .slice(0, 6)
           .map((f) => `${f.title} ${f.creatorOrEra} ${f.category} ${f.retrievedEvidence}`),
       ];
-      const res = await generateSemanticEmbeddings(textsToEmbed);
+      const res = await generateSemanticEmbeddings(textsToEmbed, {
+        ownerId: uid,
+        artifactType: 'query',
+      });
       setCustomVectors((prev) => ({ ...prev, ...res.vectors }));
-      setHasNeuralEmbeddings(res.fromServer);
-      if (res.fromServer) {
+      const isNeural = Boolean(res.fromServer && res.source === 'gemini_neural');
+      setHasNeuralEmbeddings(isNeural);
+      if (isNeural) {
         setStatusMessage(
-          'Synchronized neural Taste Vectors via gemini-embedding-2-preview.'
+          `Synchronized neural Taste Vectors via ${res.model} (${res.neuralCount} indexed).`
         );
       }
     } catch {
-      // Deterministic semantic index remains active
+      setHasNeuralEmbeddings(false);
     } finally {
       setIsSyncingEmbeddings(false);
     }
   };
 
   useEffect(() => {
-    handleSyncGeminiEmbeddings();
-  }, [uid]);
+    const canSyncNeural = Boolean(
+      hasSignedInFirebaseSession() || readIsolatedGeminiByokKey()
+    );
+    if (canSyncNeural) {
+      handleSyncGeminiEmbeddings();
+    } else {
+      setHasNeuralEmbeddings(false);
+    }
+  }, [uid, user]);
 
   const handleRunScry = async (
     customQuery?: string,
@@ -895,7 +1028,9 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             <span>CHAMBER 03 · OBSERVATORY · CULTURAL DISCOVERY & ARCHIVE INTELLIGENCE</span>
             <span aria-hidden="true">·</span>
             <span className="text-nous-subtle tabular-nums">
-              {archiveCorpus.zines.length} Zines Indexed · {tasteVectorSummary.positiveCount} Vector Attractors
+              {archiveCorpus.zines.length} Zines Indexed ·{' '}
+              {archiveCorpus.validatedInquiries.length} Validated Inquiries ·{' '}
+              {tasteVectorSummary.positiveCount} Vector Attractors
             </span>
           </div>
           <h1 className="font-serif italic text-4xl sm:text-6xl text-nous-text tracking-tight">
@@ -909,7 +1044,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
         <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto shrink-0">
           <button
             type="button"
-            onClick={() => handleSyncGeminiEmbeddings()}
+            onClick={() => handleSyncGeminiEmbeddings([], { userInitiated: true })}
             disabled={isSyncingEmbeddings}
             className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-surface font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
@@ -1215,7 +1350,48 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                 </h2>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="scry-promote-to-inquiry-btn"
+                  onClick={() => {
+                    const existingMatch = archiveCorpus.validatedInquiries.find(
+                      (inq) =>
+                        inq.status !== 'archived' &&
+                        (inq.originalThought.toLowerCase() === activeResults.query.toLowerCase() ||
+                          inq.linkedScryQueries.some(
+                            (q) => q.toLowerCase() === activeResults.query.toLowerCase()
+                          ))
+                    );
+                    const promoted = promoteScryResultToInquiry({
+                      ownerId: uid,
+                      queryText: activeResults.query,
+                      mode: activeResults.mode,
+                      directAnswer: activeResults.directAnswer,
+                      findings: latestRunFindings,
+                      existingRecord: existingMatch || null,
+                    });
+                    upsertLocalValidatedInquiry(promoted, uid);
+                    setArchiveTick((t) => t + 1);
+                    const obj = toInquiryObject(promoted);
+                    const seed = buildStudioSeedFromInquiry(promoted);
+                    setPromotedInquiryBanner({
+                      id: obj.id,
+                      title: obj.title,
+                      queryCount: obj.queries.length,
+                      evidenceCount: obj.evidence_ids.length,
+                      studioSeedPrompt: seed.promptText,
+                    });
+                    setStatusMessage(
+                      existingMatch
+                        ? `Extended durable Inquiry (${obj.id}) with ${obj.queries.length} queries and ${obj.evidence_ids.length} evidence items.`
+                        : `Promoted Scry search into durable Inquiry (${obj.id}) with ${obj.evidence_ids.length} attached evidence items.`
+                    );
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-[#109E6C] bg-[#109E6C] hover:bg-[#0D7A53] font-mono text-[10px] uppercase tracking-wider text-white cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  Promote to Inquiry
+                </button>
                 {activeResults.resultOrigin === 'local_fallback' && (
                   <button
                     type="button"
@@ -1250,6 +1426,32 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                 </button>
               </div>
             </div>
+
+            {promotedInquiryBanner && (
+              <div
+                data-testid="scry-promoted-inquiry-banner"
+                className="px-3.5 py-2.5 rounded-[12px] border border-[#109E6C]/40 bg-[#E6F7F0]/70 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                    Durable Inquiry Object · {promotedInquiryBanner.id}
+                  </span>
+                  <span className="font-mono text-[10px] text-nous-subtle ml-2 tabular-nums">
+                    {promotedInquiryBanner.queryCount} quer{promotedInquiryBanner.queryCount === 1 ? 'y' : 'ies'} · {promotedInquiryBanner.evidenceCount} evidence
+                  </span>
+                </div>
+                {onSeedStudioPrompt && (
+                  <button
+                    type="button"
+                    data-testid="scry-promoted-seed-studio-btn"
+                    onClick={() => onSeedStudioPrompt(promotedInquiryBanner.studioSeedPrompt)}
+                    className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 underline cursor-pointer whitespace-nowrap"
+                  >
+                    Open in Studio
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Direct Answer */}
             <p className="font-sans text-sm text-nous-text leading-relaxed max-w-3xl">
@@ -1665,12 +1867,28 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                   <Cpu size={13} />
                   <span>04. Composite Taste Vector Centroid</span>
                 </div>
-                <p className="font-mono text-[9px] text-nous-subtle">
-                  Model: {tasteVectorSummary.modelId}
+                <p className="font-mono text-[9px] text-nous-subtle" data-testid="scry-vector-model-label">
+                  Engine: {tasteVectorSummary.modelId}
                 </p>
+                {tasteVectorSummary.lineageSignalsCount && (
+                  <p className="font-mono text-[9px] text-nous-subtle/85 tabular-nums">
+                    Lineage: {tasteVectorSummary.lineageSignalsCount.tombstones} tombstones ·{' '}
+                    {tasteVectorSummary.lineageSignalsCount.archetypes} archetypes ·{' '}
+                    {tasteVectorSummary.lineageSignalsCount.touchpoints} touchpoints ·{' '}
+                    {tasteVectorSummary.lineageSignalsCount.tasteDecisions} taste decisions
+                  </p>
+                )}
               </div>
-              <span className="font-mono text-[10px] text-nous-subtle tabular-nums">
-                {tasteVectorSummary.dimensions}d L2-Normalized
+              <span
+                className={`font-mono text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-full border shrink-0 ${
+                  tasteVectorSummary.embeddingOrigin === 'gemini_neural'
+                    ? 'border-[#109E6C]/40 bg-[#109E6C]/10 text-[#0D7A53]'
+                    : 'border-nous-border bg-nous-base text-nous-subtle'
+                }`}
+              >
+                {tasteVectorSummary.embeddingOrigin === 'gemini_neural'
+                  ? 'Neural'
+                  : 'Local Fallback'}
               </span>
             </div>
 
@@ -1694,6 +1912,64 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
               </div>
             </div>
 
+            {/* Explainable Aesthetic Dimension Provenance */}
+            {tasteVectorSummary.dimensionProvenance &&
+              tasteVectorSummary.dimensionProvenance.length > 0 && (
+                <div
+                  data-testid="scry-dimension-provenance"
+                  className="space-y-2 pt-1 border-b border-nous-border pb-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                      Interpretable Dimension Provenance
+                    </span>
+                    <span
+                      data-testid="scry-ledger-persistence-badge"
+                      className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle tabular-nums"
+                    >
+                      {cloudLedgerSynced ? 'Cloud Ledger' : 'Device Local'} ·{' '}
+                      {archiveCorpus.tasteEvents.length} events
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {tasteVectorSummary.dimensionProvenance.slice(0, 4).map((dim) => (
+                      <div key={dim.id} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-sans font-medium text-nous-text truncate">
+                            {dim.label}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0 font-mono text-[9px] tabular-nums">
+                            <span className="text-nous-subtle">
+                              {dim.origin === 'explicit_user'
+                                ? 'Confirmed'
+                                : dim.origin === 'mixed'
+                                ? 'Confirmed + Archive'
+                                : 'Inferred'}
+                              {' · '}
+                              {dim.observationCount} obs
+                            </span>
+                            <span className="text-[#0D7A53] font-semibold">
+                              {dim.score.toFixed(2)}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-nous-base overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#109E6C]"
+                            style={{ width: `${Math.round(dim.score * 100)}%` }}
+                          />
+                        </div>
+                        {dim.contributingFragments.length > 0 && (
+                          <p className="font-mono text-[9px] text-nous-subtle/85 truncate">
+                            From: {dim.contributingFragments.join(' · ')}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
             {/* Positive Attractors & Negative Repulsors */}
             <div className="space-y-3 text-xs">
               <div>
@@ -1708,7 +1984,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                     >
                       <span className="truncate">{node.label}</span>
                       <span className="font-mono text-[9px] text-[#0D7A53] tabular-nums shrink-0">
-                        +{node.weight.toFixed(2)} ({node.sourceType.replace('_', ' ')})
+                        +{node.weight.toFixed(2)} ({node.sourceType.replace(/_/g, ' ')})
                       </span>
                     </div>
                   ))}
@@ -1728,7 +2004,11 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                       >
                         <span className="truncate">{node.label}</span>
                         <span className="font-mono text-[9px] text-red-600 dark:text-red-400 tabular-nums shrink-0">
-                          {node.weight.toFixed(2)} (rejected)
+                          {node.weight.toFixed(2)} (
+                          {node.sourceType === 'taste_decision_rejected'
+                            ? 'taste decision'
+                            : 'rejected'}
+                          )
                         </span>
                       </div>
                     ))}

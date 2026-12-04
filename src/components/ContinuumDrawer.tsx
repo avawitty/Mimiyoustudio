@@ -2,16 +2,26 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   ConcordanceMotif,
   MotifKind,
+  ResearchFinding,
+  TasteEventRecord,
   TreatmentDerivativeRecord,
   TreatmentRecipe,
   UniversalReference,
+  ValidatedInquiryRecord,
   ZineMetadata,
 } from '../types';
 import {
+  getLocalScryFindings,
+  getLocalTasteEvents,
   getLocalTreatmentDerivatives,
   getLocalTreatmentRecipes,
+  getLocalValidatedInquiries,
   getLocalZines,
 } from '../services/localArchive';
+import {
+  getAuthorizedOperationRecords,
+  type AuthorizedOperationRecord,
+} from '../utils/editorialCheckpoint';
 import {
   approveOrProposeMotif,
   createConcordanceMotif,
@@ -19,6 +29,7 @@ import {
   getLocalConcordanceMotifs,
   saveLocalConcordanceMotifs,
 } from '../utils/continuumMotifLineage';
+import { TwoLedgersPanel } from './TwoLedgersPanel';
 import { GitBranch, Check, X, BookOpen, Layers, Plus, Sparkles } from 'lucide-react';
 
 interface ContinuumDrawerProps {
@@ -27,6 +38,7 @@ interface ContinuumDrawerProps {
   selectedZineIds: string[];
   onToggleZine: (id: string) => void;
   onSelectMotifCallback?: (reference: UniversalReference, promptSeed: string) => void;
+  onRevisitInquiry?: (inquiry: ValidatedInquiryRecord) => void;
   uid?: string;
 }
 
@@ -36,13 +48,18 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
   selectedZineIds,
   onToggleZine,
   onSelectMotifCallback,
+  onRevisitInquiry,
   uid = 'ghost_user',
 }) => {
-  const [activeTab, setActiveTab] = useState<'issues' | 'negatives' | 'motifs'>('issues');
+  const [activeTab, setActiveTab] = useState<'issues' | 'negatives' | 'motifs' | 'ledgers'>('issues');
   const [zines, setZines] = useState<ZineMetadata[]>([]);
   const [recipes, setRecipes] = useState<TreatmentRecipe[]>([]);
   const [derivatives, setDerivatives] = useState<TreatmentDerivativeRecord[]>([]);
   const [motifs, setMotifs] = useState<ConcordanceMotif[]>([]);
+  const [inquiries, setInquiries] = useState<ValidatedInquiryRecord[]>([]);
+  const [tasteEvents, setTasteEvents] = useState<TasteEventRecord[]>([]);
+  const [scryFindings, setScryFindings] = useState<ResearchFinding[]>([]);
+  const [operationReceipts, setOperationReceipts] = useState<AuthorizedOperationRecord[]>([]);
   const [showNewMotifForm, setShowNewMotifForm] = useState(false);
   const [newMotifTitle, setNewMotifTitle] = useState('');
   const [newMotifKind, setNewMotifKind] = useState<MotifKind>('object');
@@ -55,6 +72,10 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
       setRecipes(getLocalTreatmentRecipes(uid));
       setDerivatives(getLocalTreatmentDerivatives(uid));
       setMotifs(getLocalConcordanceMotifs(uid));
+      setInquiries(getLocalValidatedInquiries(uid));
+      setTasteEvents(getLocalTasteEvents(uid));
+      setScryFindings(getLocalScryFindings(uid));
+      setOperationReceipts(getAuthorizedOperationRecords());
     }
   }, [isOpen, uid]);
 
@@ -190,7 +211,7 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
       aria-labelledby="continuum-drawer-title"
       className="fixed inset-0 z-50 flex items-center justify-end bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
     >
-      <div className="relative w-full max-w-lg h-full bg-[#FAF8F5] text-[#141413] shadow-2xl border-l border-black/10 p-6 sm:p-8 flex flex-col justify-between animate-in slide-in-from-right duration-200 overflow-hidden">
+      <div className="relative w-full max-w-xl h-full bg-[#FAF8F5] text-[#141413] shadow-2xl border-l border-black/10 p-6 sm:p-8 flex flex-col justify-between animate-in slide-in-from-right duration-200 overflow-hidden">
         {/* Header */}
         <div className="space-y-4 border-b border-black/10 pb-4">
           <div className="flex items-center justify-between">
@@ -220,22 +241,26 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
                 ? 'Companion Issue Lineage'
                 : activeTab === 'negatives'
                 ? 'Treatment Negative Lineage'
-                : 'Motif & Object Lineage'}
+                : activeTab === 'motifs'
+                ? 'Motif & Object Lineage'
+                : 'The Two Ledgers'}
             </h2>
             <p className="text-xs font-sans text-zinc-600 pt-0.5">
               {activeTab === 'issues'
                 ? 'Select previous zine issues to carry their themes, tensions, and conclusions forward.'
                 : activeTab === 'negatives'
                 ? 'Compare how one saved Treatment Negative (TN-XXX) transforms distinct target images and editions without mutating its source recipe.'
-                : 'Track recurring objects, visual motifs, and conceptual tensions across issues and stage deliberate callbacks in Studio.'}
+                : activeTab === 'motifs'
+                ? 'Track recurring objects, visual motifs, and conceptual tensions across issues and stage deliberate callbacks in Studio.'
+                : 'Knowledge Ledger (Inquiry · Evidence · Approval) linked by canonical IDs to Edition Ledger (Studio · Plates · Editions · Colophon).'}
             </p>
           </div>
 
-          {/* 3-Tab Segmented Control */}
+          {/* 4-Tab Segmented Control */}
           <div
             role="tablist"
             aria-label="Continuum views"
-            className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#EFECE6] border border-black/10"
+            className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#EFECE6] border border-black/10"
           >
             <button
               type="button"
@@ -278,6 +303,20 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
               }`}
             >
               03. Motifs ({motifs.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'ledgers'}
+              data-testid="continuum-tab-ledgers"
+              onClick={() => setActiveTab('ledgers')}
+              className={`px-2 py-2 rounded-lg font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'ledgers'
+                  ? 'bg-white text-[#141413] font-semibold shadow-xs'
+                  : 'text-zinc-600 hover:text-[#141413]'
+              }`}
+            >
+              04. Ledgers
             </button>
           </div>
         </div>
@@ -572,6 +611,23 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
               )}
             </div>
           )}
+          {activeTab === 'ledgers' && (
+            <TwoLedgersPanel
+              inquiries={inquiries}
+              tasteEvents={tasteEvents}
+              scryFindings={scryFindings}
+              zines={zines}
+              operationReceipts={operationReceipts}
+              onRevisitInquiryInStudio={
+                onRevisitInquiry
+                  ? (inquiry) => {
+                      onRevisitInquiry(inquiry);
+                      onClose();
+                    }
+                  : undefined
+              }
+            />
+          )}
         </div>
 
         {/* Footer */}
@@ -583,7 +639,9 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
                 : 'No lineage links active'
               : activeTab === 'negatives'
               ? `${negativeLineageGroups.length} negative series tracked`
-              : `${motifs.length} motif lineage records`}
+              : activeTab === 'motifs'
+              ? `${motifs.length} motif lineage records`
+              : `${inquiries.length} ${inquiries.length === 1 ? 'inquiry' : 'inquiries'} · ${zines.length} ${zines.length === 1 ? 'edition' : 'editions'}`}
           </span>
 
           <button

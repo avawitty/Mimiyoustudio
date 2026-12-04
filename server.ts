@@ -6112,15 +6112,21 @@ Return JSON with:
   // 15b. Semantic Embeddings & Taste Vectors (gemini-embedding-2)
   app.post("/api/gemini/embeddings", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
-    const { texts = [] } = req.body;
+    const { texts = [] } = req.body || {};
     const cleanTexts = (Array.isArray(texts) ? texts : [])
-      .map((t: any) => String(t || "").trim())
+      .map((t: unknown) => (typeof t === "string" ? t.trim().slice(0, 1200) : ""))
       .filter(Boolean)
       .slice(0, 24);
 
     if (cleanTexts.length === 0) {
       aiCtx?.finalize("completed", { model: "gemini-embedding-2", reasonCode: "EMPTY_INPUT" });
-      return res.json({ embeddings: [], model: "gemini-embedding-2" });
+      return res.json({
+        embeddings: [],
+        model: "gemini-embedding-2",
+        source: "gemini_neural",
+        fallback: false,
+        nativeDimensions: 0,
+      });
     }
 
     try {
@@ -6130,16 +6136,39 @@ Return JSON with:
         contents: cleanTexts,
       });
 
-      const rawEmbeddings = response.embeddings || [];
-      const mapped = cleanTexts.map((text: string, idx: number) => ({
-        text,
-        values: rawEmbeddings[idx]?.values || generateDeterministicEmbedding(text, 64),
-      }));
+      const rawEmbeddings = Array.isArray(response.embeddings) ? response.embeddings : [];
+      let neuralCount = 0;
+      let nativeDimensions = 0;
 
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-embedding-2" });
-      res.json({
+      const mapped = cleanTexts.map((text: string, idx: number) => {
+        const neuralValues = rawEmbeddings[idx]?.values;
+        if (Array.isArray(neuralValues) && neuralValues.length > 0) {
+          neuralCount += 1;
+          if (!nativeDimensions) nativeDimensions = neuralValues.length;
+          return {
+            text,
+            values: neuralValues,
+            source: "gemini_neural" as const,
+          };
+        }
+        return {
+          text,
+          values: generateDeterministicEmbedding(text, 64),
+          source: "deterministic_local" as const,
+        };
+      });
+
+      const usedFallback = neuralCount === 0;
+      aiCtx?.finalize("completed", {
+        usageMetadata: (response as any).usageMetadata,
+        model: usedFallback ? "deterministic-local-64d" : "gemini-embedding-2",
+      });
+      return res.json({
         embeddings: mapped,
-        model: "gemini-embedding-2",
+        model: usedFallback ? "deterministic-local-64d" : "gemini-embedding-2",
+        source: usedFallback ? "deterministic_local" : "gemini_neural",
+        fallback: usedFallback,
+        nativeDimensions: usedFallback ? 64 : nativeDimensions,
       });
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
@@ -6149,11 +6178,14 @@ Return JSON with:
       const fallbackMapped = cleanTexts.map((text: string) => ({
         text,
         values: generateDeterministicEmbedding(text, 64),
+        source: "deterministic_local" as const,
       }));
-      res.json({
+      return res.json({
         embeddings: fallbackMapped,
-        model: "gemini-embedding-2 (deterministic local fallback)",
+        model: "deterministic-local-64d",
+        source: "deterministic_local",
         fallback: true,
+        nativeDimensions: 64,
       });
     }
   });
