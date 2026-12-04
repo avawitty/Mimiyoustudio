@@ -4,6 +4,7 @@ import { useUser } from '../contexts/UserContext';
 import { useRecordCollection } from '../hooks/useRecordCollection';
 import { useRecordDraft } from '../hooks/useRecordDraft';
 import { DestinationControls } from './DestinationControls';
+import { WardrobeBatchImportModal } from './WardrobeBatchImportModal';
 import { runSmartSemanticMatch } from '../services/geminiService';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
@@ -162,6 +163,11 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isBatchImportOpen, setIsBatchImportOpen] = useState(false);
+  const [batchImportNotice, setBatchImportNotice] = useState<{
+    count: number;
+    capsuleTitle?: string;
+  } | null>(null);
   const [isLogWearModalOpen, setIsLogWearModalOpen] = useState(false);
   const [logWearOccasion, setLogWearOccasion] = useState('');
   const [logWearDuration, setLogWearDuration] = useState('4');
@@ -601,6 +607,32 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     setNewInitialObsNote('');
   };
 
+  const handleCommitBatchImport = async (
+    newItems: WardrobeItem[],
+    optionalCapsule?: WardrobeCapsule
+  ) => {
+    if (newItems.length === 0) return;
+    const nextItems = [...newItems, ...items];
+    await itemPersistence.flush(nextItems);
+    setItems((previous) => [...newItems, ...previous]);
+
+    if (optionalCapsule) {
+      const nextCapsules = [optionalCapsule, ...capsules];
+      await capsulePersistence.flush(nextCapsules);
+      setCapsules((previous) => [optionalCapsule, ...previous]);
+    }
+
+    setActiveDossierId(newItems[0].id);
+    setActiveDossierImageIndex(0);
+    setPrimaryFilter('all');
+    setSelectedCategory('All');
+    setSearchQuery('');
+    setBatchImportNotice({
+      count: newItems.length,
+      capsuleTitle: optionalCapsule?.title,
+    });
+  };
+
   // Filter displayable items according to primaryFilter, category, and search query
   const filteredItems = displayableItems.filter((item) => {
     const normalized = normalizeOwnershipStatus(item.status);
@@ -621,15 +653,21 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     const matchesCategory =
       selectedCategory === 'All' || item.category === selectedCategory;
 
+    const q = searchQuery.trim().toLowerCase();
     const matchesSearch = wardrobeMatchScores
       ? item.id in wardrobeMatchScores
-      : !searchQuery ||
-        item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.brandOrMaker.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.materials.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (item.fiber || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (item.silhouette || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (item.starTag || '').toLowerCase().includes(searchQuery.toLowerCase());
+      : !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.brandOrMaker.toLowerCase().includes(q) ||
+        item.materials.toLowerCase().includes(q) ||
+        (item.fiber || '').toLowerCase().includes(q) ||
+        (item.color || '').toLowerCase().includes(q) ||
+        (item.silhouette || '').toLowerCase().includes(q) ||
+        (item.starTag || '').toLowerCase().includes(q) ||
+        (Array.isArray(item.season)
+          ? item.season.join(' ').toLowerCase().includes(q)
+          : (item.season || '').toLowerCase().includes(q)) ||
+        (item.aestheticTags || []).some((tag) => tag.toLowerCase().includes(q));
 
     return matchesPrimary && matchesCategory && matchesSearch;
   }).sort((a, b) =>
@@ -946,14 +984,52 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
 
           <button
             type="button"
+            data-testid="wardrobe-batch-import-btn"
+            onClick={() => setIsBatchImportOpen(true)}
+            className="min-h-[44px] px-4 py-2 rounded-full border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          >
+            <Upload size={14} className="text-[#109E6C]" />
+            <span>Batch Import</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsAddModalOpen(true)}
-            className="min-h-[44px] px-5 py-2 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-opacity"
+            className="min-h-[44px] px-5 py-2 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-opacity whitespace-nowrap shrink-0"
           >
             <Plus size={15} />
             <span>Add Garment</span>
           </button>
         </div>
       </div>
+
+      {batchImportNotice && (
+        <div
+          role="status"
+          data-testid="wardrobe-batch-import-notice"
+          className="px-4 py-3 rounded-2xl border border-[#109E6C]/35 bg-[#109E6C]/10 flex items-center justify-between gap-3 text-xs font-sans text-nous-text"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Check size={14} className="text-[#109E6C] shrink-0" />
+            <span>
+              Archived{' '}
+              <strong className="font-semibold tabular-nums">{batchImportNotice.count}</strong>{' '}
+              garment{batchImportNotice.count === 1 ? '' : 's'} into your personal Wardrobe
+              {batchImportNotice.capsuleTitle
+                ? ` and created capsule “${batchImportNotice.capsuleTitle}”.`
+                : '.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBatchImportNotice(null)}
+            aria-label="Dismiss batch import confirmation"
+            className="text-nous-subtle hover:text-nous-text cursor-pointer shrink-0"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Interactive Look Composer Drawer */}
       {(showLookComposer || primaryFilter === 'looks') && (
@@ -1974,6 +2050,14 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
+                {activeDossierItem.aestheticTags && activeDossierItem.aestheticTags.length > 0 && (
+                  <p
+                    data-testid="wardrobe-dossier-tags"
+                    className="mt-1 font-mono text-[10.5px] text-[#0D7A53] dark:text-emerald-400"
+                  >
+                    {activeDossierItem.aestheticTags.map((tag) => `#${tag}`).join(' · ')}
+                  </p>
+                )}
                 {/* Distinct Ownership vs Origin & Custody Summary (Section 11) */}
                 {(() => {
                   const dims = describeWardrobeObjectDimensions(activeDossierItem);
@@ -3366,6 +3450,14 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
           </div>
         </div>
       )}
+
+      <WardrobeBatchImportModal
+        isOpen={isBatchImportOpen}
+        onClose={() => setIsBatchImportOpen(false)}
+        existingItemCount={items.length}
+        ownerUid={uid}
+        onCommitBatch={handleCommitBatchImport}
+      />
       </fieldset>
     </ChamberInterior>
   );
