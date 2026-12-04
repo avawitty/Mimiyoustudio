@@ -845,6 +845,9 @@ export interface PocketItem {
   pinned?: boolean;
   type:
     | 'image'
+    | 'video'
+    | 'audio'
+    | 'file'
     | 'saved_plate'
     | 'zine_card'
     | 'mirror_reading'
@@ -857,6 +860,13 @@ export interface PocketItem {
   content: {
     imageUrl?: string;
     coverImageUrl?: string;
+    videoUrl?: string;
+    posterImageUrl?: string;
+    fileUrl?: string;
+    fileName?: string;
+    mimeType?: string;
+    fileSize?: number;
+    textExcerpt?: string;
     prompt?: string;
     aspectRatio?: string;
     zineId?: string;

@@ -89,10 +89,18 @@ export function describePocketArtifact(item: PocketItem): PocketArtifactDescript
     item.type === 'mirror_reading' ||
     Boolean(item.content.omenText || item.content.mirrorReading);
   const isScript = item.type === 'script' || Boolean(item.content.scriptBody);
-  const resolvedMediaUrl = item.content.imageUrl || item.content.coverImageUrl || '';
-  const isImage = Boolean(resolvedMediaUrl);
+  const resolvedMediaUrl =
+    item.content.imageUrl ||
+    item.content.coverImageUrl ||
+    item.content.posterImageUrl ||
+    '';
+  const hasVideo = item.type === 'video' || Boolean(item.content.videoUrl);
+  const hasAudio = item.type === 'audio' || Boolean(item.content.audioUrl);
+  const hasFile = item.type === 'file' || Boolean(item.content.fileUrl);
+  const isImage = !hasVideo && !hasAudio && !hasFile && Boolean(resolvedMediaUrl);
   const noteText = (
     item.content.prompt ||
+    item.content.textExcerpt ||
     item.content.metaphor ||
     item.content.scriptBody ||
     item.content.omenText ||
@@ -107,11 +115,20 @@ export function describePocketArtifact(item: PocketItem): PocketArtifactDescript
     item.content.zineTitle?.trim() ||
     item.content.scriptHeadline?.trim() ||
     item.content.plateHeadline?.trim() ||
+    item.content.fileName?.trim() ||
     item.content.mirrorReading?.todaysMotif?.title?.trim() ||
     (noteText ? noteText.slice(0, 72) : '') ||
-    (item.type === 'image' ? 'Untitled Visual Specimen' : 'Untitled Pocket Record');
+    (hasVideo
+      ? 'Untitled Video Clip'
+      : hasAudio
+      ? 'Untitled Audio Clip'
+      : hasFile
+      ? 'Untitled File'
+      : item.type === 'image'
+      ? 'Untitled Visual Specimen'
+      : 'Untitled Pocket Record');
 
-  const excerpt = noteText || item.content.plateHeadline || '';
+  const excerpt = noteText || item.content.fileName || item.content.plateHeadline || '';
 
   let artifactTypeLabel = 'Personal Note';
   let originLabel = 'Saved in Pocket';
@@ -138,24 +155,70 @@ export function describePocketArtifact(item: PocketItem): PocketArtifactDescript
     originLabel = 'The Studio';
     provenanceCategory = 'generated_interpretation';
     provenanceLabel = 'Generated script';
+  } else if (hasVideo) {
+    artifactTypeLabel = 'Video Clip';
+    originLabel = item.source === 'user_upload' ? 'Personal Upload' : 'Saved Video';
+    provenanceCategory = 'personal';
+    provenanceLabel = 'Personal media upload';
+  } else if (hasAudio) {
+    artifactTypeLabel = 'Audio Clip';
+    originLabel = item.source === 'user_upload' ? 'Personal Upload' : 'Saved Audio';
+    provenanceCategory = 'personal';
+    provenanceLabel = 'Personal audio upload';
+  } else if (hasFile) {
+    const ext = item.content.fileName?.includes('.')
+      ? item.content.fileName.split('.').pop()!.toUpperCase()
+      : '';
+    artifactTypeLabel = ext ? `${ext} Document` : 'Document File';
+    originLabel = item.source === 'user_upload' ? 'Personal Upload' : 'Saved File';
+    provenanceCategory = 'personal';
+    provenanceLabel = 'Personal file upload';
   } else if (isSalonPin) {
     artifactTypeLabel = 'Pinned Discovery';
     originLabel = 'Curatorial Salon';
     provenanceCategory = 'personal';
     provenanceLabel = 'Personal pin';
   } else if (item.type === 'image' || isImage) {
-    const isExternalUrl = /^https?:\/\//i.test(item.content.imageUrl || '');
+    const isExternalUrl =
+      /^https?:\/\//i.test(item.content.imageUrl || '') &&
+      item.source !== 'user_upload';
     artifactTypeLabel = isExternalUrl ? 'External Visual Reference' : 'Visual Specimen';
     originLabel = isExternalUrl ? 'External Reference' : 'Personal Upload';
     provenanceCategory = isExternalUrl ? 'external_reference' : 'personal';
     provenanceLabel = isExternalUrl ? 'External reference' : 'Personal artifact';
   }
 
-  let mediaStatusLabel = 'Text record (no attached image)';
-  if (isImage) {
+  let mediaStatusLabel = 'Text record (no attached media)';
+  const primaryMedia =
+    item.content.videoUrl ||
+    item.content.audioUrl ||
+    item.content.fileUrl ||
+    item.content.imageUrl ||
+    item.content.coverImageUrl ||
+    '';
+
+  if (hasVideo) {
+    mediaStatusLabel = item.content.videoUrl
+      ? /^https?:\/\//i.test(item.content.videoUrl)
+        ? 'Cloud-backed video file'
+        : 'Durable video data'
+      : 'Missing video file';
+  } else if (hasAudio) {
+    mediaStatusLabel = item.content.audioUrl
+      ? /^https?:\/\//i.test(item.content.audioUrl)
+        ? 'Cloud-backed audio file'
+        : 'Durable audio data'
+      : 'Missing audio file';
+  } else if (hasFile) {
+    mediaStatusLabel = item.content.fileUrl
+      ? /^https?:\/\//i.test(item.content.fileUrl)
+        ? 'Cloud-backed document file'
+        : 'Durable document file'
+      : 'Missing document file';
+  } else if (isImage) {
     mediaStatusLabel = /^data:image\//i.test(item.content.imageUrl || '')
-      ? 'Device-local image data'
-      : 'External image reference';
+      ? 'Durable local image data'
+      : 'Cloud / external image reference';
   } else if (item.type === 'image') {
     mediaStatusLabel = 'Missing media file (no substitute artwork)';
   }
@@ -167,9 +230,9 @@ export function describePocketArtifact(item: PocketItem): PocketArtifactDescript
     originLabel,
     provenanceCategory,
     provenanceLabel,
-    storageStateLabel: 'Saved on this device · Private Pocket record',
+    storageStateLabel: 'Synced across account · Private Pocket record',
     mediaStatusLabel,
-    hasMedia: isImage,
+    hasMedia: Boolean(primaryMedia),
     permissionNotice:
       'Private reference only. Using this artifact in Studio requires explicit selection in the Reference Picker and does not grant publication rights.',
     canReopenEdition: Boolean(isZine && item.content.zineId),

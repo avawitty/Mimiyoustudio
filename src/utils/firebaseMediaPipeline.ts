@@ -14,15 +14,36 @@ const MIME_TO_EXTENSION: Record<string, string> = {
   'image/gif': 'gif',
   'image/svg+xml': 'svg',
   'image/avif': 'avif',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
   'audio/webm': 'webm',
   'audio/mpeg': 'mp3',
   'audio/mp3': 'mp3',
   'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
   'audio/ogg': 'ogg',
   'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/aac': 'aac',
+  'audio/flac': 'flac',
   'video/mp4': 'mp4',
   'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/ogg': 'ogv',
+  'video/x-matroska': 'mkv',
+  'application/pdf': 'pdf',
   'application/json': 'json',
+  'text/plain': 'txt',
+  'text/markdown': 'md',
+  'text/csv': 'csv',
+  'text/html': 'html',
+  'application/rtf': 'rtf',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/zip': 'zip',
+  'application/octet-stream': 'bin',
 };
 
 const EXTENSION_TO_MIME: Record<string, string> = {
@@ -33,17 +54,38 @@ const EXTENSION_TO_MIME: Record<string, string> = {
   gif: 'image/gif',
   svg: 'image/svg+xml',
   avif: 'image/avif',
+  heic: 'image/heic',
+  heif: 'image/heif',
   webm: 'audio/webm',
   mp3: 'audio/mpeg',
   wav: 'audio/wav',
   ogg: 'audio/ogg',
   m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  flac: 'audio/flac',
   mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  ogv: 'video/ogg',
+  mkv: 'video/x-matroska',
+  pdf: 'application/pdf',
   json: 'application/json',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  markdown: 'text/markdown',
+  csv: 'text/csv',
+  html: 'text/html',
+  htm: 'text/html',
+  rtf: 'application/rtf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  zip: 'application/zip',
 };
 
 /**
- * Inspects binary magic bytes to identify common image, audio, video, and JSON payloads
+ * Inspects binary magic bytes to identify common image, audio, video, PDF, and JSON payloads
  * even when a Blob has an empty or generic `application/octet-stream` MIME type.
  */
 export function detectMimeTypeFromBytes(bytes: Uint8Array): string | null {
@@ -79,19 +121,59 @@ export function detectMimeTypeFromBytes(bytes: Uint8Array): string | null {
     return 'image/gif';
   }
 
-  // WebP: RIFF....WEBP
+  // PDF: %PDF
+  if (
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46
+  ) {
+    return 'application/pdf';
+  }
+
+  // RIFF container: WebP or WAV
   if (
     bytes.length >= 12 &&
     bytes[0] === 0x52 &&
     bytes[1] === 0x49 &&
     bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
+    bytes[3] === 0x46
   ) {
-    return 'image/webp';
+    if (
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    ) {
+      return 'image/webp';
+    }
+    if (
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x41 &&
+      bytes[10] === 0x56 &&
+      bytes[11] === 0x45
+    ) {
+      return 'audio/wav';
+    }
+  }
+
+  // ISO BMFF (MP4 / QuickTime MOV): ....ftyp
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    if (brand === 'qt  ') return 'video/quicktime';
+    if (brand === 'M4A ') return 'audio/mp4';
+    return 'video/mp4';
+  }
+
+  // MP3 with ID3 tag
+  if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+    return 'audio/mpeg';
   }
 
   // SVG / JSON text heuristics
@@ -108,6 +190,17 @@ export function detectMimeTypeFromBytes(bytes: Uint8Array): string | null {
   return null;
 }
 
+const PERMITTED_DOCUMENT_MIMES = new Set<string>([
+  'application/pdf',
+  'application/json',
+  'application/rtf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/zip',
+]);
+
 export function normalizeMimeType(rawMime?: string | null, filename?: string): string {
   const cleaned = String(rawMime || '')
     .split(';')[0]
@@ -122,7 +215,8 @@ export function normalizeMimeType(rawMime?: string | null, filename?: string): s
     (cleaned.startsWith('image/') ||
       cleaned.startsWith('audio/') ||
       cleaned.startsWith('video/') ||
-      cleaned === 'application/json')
+      cleaned.startsWith('text/') ||
+      PERMITTED_DOCUMENT_MIMES.has(cleaned))
   ) {
     return cleaned;
   }
@@ -134,12 +228,12 @@ export function normalizeMimeType(rawMime?: string | null, filename?: string): s
     }
   }
 
-  return 'image/png';
+  return cleaned || 'image/png';
 }
 
 export function extensionForMimeType(mimeType: string): string {
   const normalized = normalizeMimeType(mimeType);
-  return MIME_TO_EXTENSION[normalized] || 'png';
+  return MIME_TO_EXTENSION[normalized] || 'bin';
 }
 
 export function ensureFilenameMatchesMime(filename: string, mimeType: string): string {

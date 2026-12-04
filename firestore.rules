@@ -382,7 +382,8 @@ service cloud.firestore {
       && data.id is string && data.id == itemId && isValidId(data.id)
       && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
       && data.type is string && (
-        data.type == 'image' || data.type == 'saved_plate' || data.type == 'zine_card' ||
+        data.type == 'image' || data.type == 'video' || data.type == 'audio' || data.type == 'file' ||
+        data.type == 'saved_plate' || data.type == 'zine_card' ||
         data.type == 'mirror_reading' || data.type == 'omen' || data.type == 'refraction_report' ||
         data.type == 'script' || data.type == 'echo' || data.type == 'palette'
       )

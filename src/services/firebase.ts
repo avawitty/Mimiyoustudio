@@ -1341,6 +1341,9 @@ export const addToPocket = async (
 ): Promise<string> => {
   const defaultFolderByType: Record<PocketItem['type'], string> = {
     image: 'folder_plates',
+    video: 'folder_plates',
+    audio: 'folder_exhibitions',
+    file: 'folder_exhibitions',
     saved_plate: 'folder_plates',
     zine_card: 'folder_exhibitions',
     mirror_reading: 'folder_omens',
@@ -1369,6 +1372,8 @@ export const addToPocket = async (
 
   if (!isCloudUser(uid)) return itemId;
 
+  const safeDurableUrl = (url?: string) => (isDurableMediaUrl(url) ? url : undefined);
+
   try {
     await setDoc(doc(db, 'pocket', itemId), {
       id: itemId,
@@ -1379,6 +1384,7 @@ export const addToPocket = async (
           content.savedReport?.diagnosisTitle ||
             content.mirrorReading?.todaysMotif?.title ||
             content.plateHeadline ||
+            content.fileName ||
             content.zineTitle ||
             content.prompt ||
             content.omenText ||
@@ -1388,6 +1394,7 @@ export const addToPocket = async (
       body: truncateText(
         content.savedReport?.summaryQuote ||
           content.mirrorReading?.reflectiveInterpretation ||
+          content.textExcerpt ||
           content.omenText ||
           content.prompt ||
           content.scriptBody ||
@@ -1403,7 +1410,17 @@ export const addToPocket = async (
           plateNumber: content.plateNumber,
           plateHeadline: content.plateHeadline,
           plateLayout: content.plateLayout,
+          fileName: content.fileName,
+          mimeType: content.mimeType,
+          fileSize: content.fileSize,
+          duration: content.duration,
+          imageUrl: safeDurableUrl(content.imageUrl),
+          videoUrl: safeDurableUrl(content.videoUrl),
+          posterImageUrl: safeDurableUrl(content.posterImageUrl),
+          audioUrl: safeDurableUrl(content.audioUrl),
+          fileUrl: safeDurableUrl(content.fileUrl),
           colors: content.colors,
+          tags: content.tags,
           folderId: item.folderId,
           anchorIds: item.anchorIds,
           archived: item.archived,

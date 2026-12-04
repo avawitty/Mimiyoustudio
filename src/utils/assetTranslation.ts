@@ -412,10 +412,15 @@ export function getProviderCapabilityMatrix(): ProviderCapabilityEntry[] {
  * Resolves a Pocket item into a CanonicalAssetRef without duplicating the underlying Pocket record.
  */
 export function resolvePocketAsset(item: PocketItem): CanonicalAssetRef {
-  const mediaUrl = item.content.imageUrl || item.content.coverImageUrl || undefined;
+  const mediaUrl =
+    item.content.imageUrl ||
+    item.content.coverImageUrl ||
+    item.content.posterImageUrl ||
+    undefined;
   const hasRealVisualMedia = isRealVisualMediaUrl(mediaUrl);
   const title =
     item.content.plateHeadline ||
+    item.content.fileName ||
     item.content.zineTitle ||
     item.content.scriptHeadline ||
     item.content.prompt?.slice(0, 64) ||
@@ -456,29 +461,40 @@ export function resolvePocketAsset(item: PocketItem): CanonicalAssetRef {
         ? 'EditorialPlate'
         : item.type === 'image'
         ? 'Photograph'
+        : item.type === 'video'
+        ? 'VideoSpecimen'
+        : item.type === 'audio'
+        ? 'AudioSpecimen'
+        : item.type === 'file'
+        ? 'DocumentSpecimen'
         : item.type === 'palette'
         ? 'ChromaticStudy'
         : 'SavedArtifact',
     kind:
       item.type === 'palette'
         ? 'palette'
-        : item.type === 'image' || item.type === 'saved_plate'
+        : item.type === 'image' || item.type === 'saved_plate' || item.type === 'video'
         ? 'artwork'
         : 'concept',
     mediaUrl,
     hasRealVisualMedia,
-    mediaType: mediaUrl?.startsWith('data:image/jpeg')
-      ? 'image/jpeg'
-      : mediaUrl?.startsWith('data:image/webp')
-      ? 'image/webp'
-      : mediaUrl
-      ? 'image/png'
-      : undefined,
-    ownership: item.source === 'curatorial_salon' || item.source === 'obsidian_mirror'
-      ? 'user_owned'
-      : item.source
-      ? 'reference'
-      : 'user_owned',
+    mediaType:
+      item.content.mimeType ||
+      (mediaUrl?.startsWith('data:image/jpeg')
+        ? 'image/jpeg'
+        : mediaUrl?.startsWith('data:image/webp')
+        ? 'image/webp'
+        : mediaUrl
+        ? 'image/png'
+        : undefined),
+    ownership:
+      item.source === 'curatorial_salon' ||
+      item.source === 'obsidian_mirror' ||
+      item.source === 'user_upload'
+        ? 'user_owned'
+        : item.source
+        ? 'reference'
+        : 'user_owned',
     permissions: {
       allowReference: !isArchived && !isRejected,
       allowGeneration: !isArchived && !isRejected,

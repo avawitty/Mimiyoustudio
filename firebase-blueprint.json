@@ -354,6 +354,9 @@
           "description": "Fragment classification.",
           "enum": [
             "image",
+            "video",
+            "audio",
+            "file",
             "saved_plate",
             "zine_card",
             "mirror_reading",
