@@ -478,3 +478,148 @@ test('Account-saved BYOK envelope unlocks deep zine generation on free_reader, m
   }
 });
 
+test('BYOK Lite mode skips redundant Stage 1 LLM call, fails over on per-model 429 Free Tier quota to gemini-4-hydrogen on the SAME key, and formats actionable Free Tier errors + AQ. redaction', async () => {
+  const { redactSecrets } = await import('../src/services/aiAccessControl');
+  const { redactGeminiSecrets } = await import('../src/services/geminiService');
+
+  assert.equal(
+    redactSecrets('Key AQ.Ab8RN6SecretToken1234567890VDAG rejected'),
+    'Key AQ.***REDACTED*** rejected'
+  );
+  assert.equal(
+    redactGeminiSecrets('Key AQ.Ab8RN6SecretToken1234567890VDAG rejected'),
+    'Key AQ.***REDACTED*** rejected'
+  );
+  assert.equal(
+    isByokOrQuotaError(
+      'AI_FAILED',
+      'Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 250000'
+    ),
+    true
+  );
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mimi-byok-failover-'));
+  const verifyToken = async (authHeader?: string | null): Promise<TokenVerificationResult> => {
+    if (authHeader === 'Bearer byok-lite-token') {
+      return {
+        ok: true,
+        caller: {
+          uid: 'uid_byok_lite',
+          email: 'lite@example.com',
+          emailVerified: true,
+          authMode: 'server_id_token_verified',
+          issuer: 'https://securetoken.google.com/mimiyou',
+          audience: 'mimiyou',
+          issuedAtSec: 1700000000,
+          expiresAtSec: 1900000000,
+          authTimeSec: 1700000000,
+          rawToken: 'byok-lite-token',
+          customClaims: { admin: false, role: null },
+        },
+      };
+    }
+    return {
+      ok: false,
+      error: { reason: 'missing_token', message: 'Missing Bearer token.' },
+    };
+  };
+
+  let failAllModels = false;
+  const calledModels: string[] = [];
+  const mockAiClient = {
+    models: {
+      async generateContent(args: any) {
+        const model = String(args?.model || '');
+        calledModels.push(model);
+        if (failAllModels || model === 'gemini-3.1-flash-lite') {
+          const err: any = new Error(
+            'You exceeded your current quota, please check your plan and billing details. * Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 250000, model: gemini-3.1-flash-lite, description: Generate content input tokens per minute limit exceeded on Free Tier. Please retry in 45.309327249s.'
+          );
+          err.status = 429;
+          throw err;
+        }
+        return {
+          text: JSON.stringify({
+            title: 'Chalk & Basalt Dossier',
+            archetype_identity: 'The Quiet Editor',
+            oracular_mirror: 'Restraint clarifies every proportion.',
+            expanded_reflection: 'A disciplined study in surface, margin, and pace.',
+            tombstone: { edition: '01', date: '2026', medium: 'Archival Zine' },
+            pages: [
+              {
+                pageNumber: 1,
+                headline: 'Opening Study',
+                bodyCopy: 'Muted mineral tones across daylight linen.',
+              },
+            ],
+          }),
+        };
+      },
+    },
+  };
+
+  const httpServer = await createMimiServer({
+    serveFrontend: false,
+    publicationStorePath: path.join(dir, 'publications.json'),
+    commerceStorePath: path.join(dir, 'commerce.json'),
+    aiUsageStorePath: path.join(dir, 'ai-usage.json'),
+    commerceEnvOverride: { NODE_ENV: 'production' },
+    commerceTokenVerifier: verifyToken,
+    aiClientOverride: mockAiClient,
+  });
+
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = httpServer.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Lite mode with BYOK: skips redundant Stage 1 LLM call, hits 429 on gemini-3.1-flash-lite,
+    //    and succeeds by failing over to gemini-4-hydrogen on the SAME BYOK key.
+    const okRes = await fetch(`${baseUrl}/api/gemini/zine`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer byok-lite-token',
+        'x-mimi-funding-mode': 'byok',
+        'x-gemini-api-key': 'AQ.Ab8RN6TestUserKey1234567890VDAG',
+      },
+      body: JSON.stringify({
+        text: 'Basalt courtyard study',
+        tone: 'Archival',
+        options: { compositionMode: 'lite', liteMode: true },
+      }),
+    });
+    assert.equal(okRes.status, 200);
+    const okBody = await okRes.json();
+    assert.equal(okBody.title, 'Chalk & Basalt Dossier');
+    assert.deepEqual(calledModels, ['gemini-3.1-flash-lite', 'gemini-4-hydrogen']);
+
+    // 2. When ALL candidate models hit Free Tier 429, returns clean actionable 429 BYOK_PROVIDER_REJECTED
+    failAllModels = true;
+    const rlRes = await fetch(`${baseUrl}/api/gemini/zine`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer byok-lite-token',
+        'x-mimi-funding-mode': 'byok',
+        'x-gemini-api-key': 'AQ.Ab8RN6TestUserKey1234567890VDAG',
+      },
+      body: JSON.stringify({
+        text: 'Basalt courtyard study',
+        tone: 'Archival',
+        options: { compositionMode: 'lite', liteMode: true },
+      }),
+    });
+    assert.equal(rlRes.status, 429);
+    const rlBody = await rlRes.json();
+    assert.equal(rlBody.code, 'BYOK_PROVIDER_REJECTED');
+    assert.equal(rlBody.retryable, true);
+    assert.match(rlBody.error, /Free Tier rate limit/i);
+    assert.match(rlBody.error, /~46s/i);
+    assert.match(rlBody.error, /billing-enabled Google AI Studio project/i);
+  } finally {
+    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+

@@ -114,6 +114,7 @@ export function redactGeminiSecrets(input: string): string {
   if (!input) return '';
   return input
     .replace(/AIza[A-Za-z0-9_-]{8,}/g, 'AIza***REDACTED***')
+    .replace(/\bAQ\.[A-Za-z0-9._-]{8,}/g, 'AQ.***REDACTED***')
     .replace(/mimi_sov_[A-Za-z0-9_-]{6,}/g, 'mimi_sov_***REDACTED***')
     .replace(/Bearer\s+[A-Za-z0-9._-]{12,}/gi, 'Bearer ***REDACTED***');
 }
@@ -2946,7 +2947,12 @@ export function isGeminiConfigured(
  */
 export function configureServerGeminiClient(
   customKey?: string,
-  options?: { userAgent?: string; allowPlatformFallback?: boolean; apiVersion?: string }
+  options?: {
+    userAgent?: string;
+    allowPlatformFallback?: boolean;
+    apiVersion?: string;
+    vertexai?: boolean;
+  }
 ): GoogleGenAI {
   const validation = validateGeminiApiKey(customKey, {
     allowPlatformFallback: options?.allowPlatformFallback,
@@ -2959,6 +2965,7 @@ export function configureServerGeminiClient(
 
   return new GoogleGenAI({
     apiKey: validation.key,
+    ...(options?.vertexai ? { vertexai: true } : {}),
     ...(options?.apiVersion ? { apiVersion: options.apiVersion } : {}),
     httpOptions: {
       headers: {

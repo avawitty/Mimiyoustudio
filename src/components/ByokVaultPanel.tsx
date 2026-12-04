@@ -518,7 +518,7 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
                 spellCheck={false}
                 value={draftKey}
                 onChange={(e) => setDraftKey(e.target.value)}
-                placeholder="Paste Google Gemini API key (AIza...)"
+                placeholder="Paste Google Gemini API key (AIza... or AQ....)"
                 disabled={!isSignedInAccount || isVerifying}
                 className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-[#109E6C] disabled:opacity-60"
               />
@@ -576,8 +576,9 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
 
           <p className="font-sans text-[11.5px] text-nous-subtle leading-relaxed">
             Mimi sends a minimal test ping to Google Gemini through our backend proxy to confirm
-            your key works before routing generations. Your raw key is never stored in plaintext or
-            server logs.
+            your key works before routing generations. For paid-tier quotas, make sure your key
+            belongs to a billing-enabled project in Google AI Studio (or Vertex AI Express Mode).
+            Your raw key is never stored in plaintext or server logs.
           </p>
         </form>
       )}

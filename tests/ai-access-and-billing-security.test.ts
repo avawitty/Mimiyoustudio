@@ -468,8 +468,8 @@ test('3. Simultaneous calls enforce atomic concurrency & prevent introductory bu
     aiUsageStorePath: paths.aiUsageStorePath,
     publicationStorePath: paths.publicationStorePath,
     commerceEnvOverride: getBaseCommerceEnv({
-      // Each Stage1+Stage2 Lite zine consumes 3,325 micros -> 2 concurrent fit (6,650 <= 9,000), 3rd hits limit
-      MIMI_FREE_INTRO_BUDGET_MICROS: '9000',
+      // Each single-pass Lite zine reserves 2,975 and settles to ~1,663 micros -> 2 concurrent fit (5,950 <= 6,000), leaving ~2,674 < 2,975 so 3rd blocks cleanly
+      MIMI_FREE_INTRO_BUDGET_MICROS: '6000',
     }),
     commerceTokenVerifier: createMultiUserTokenVerifier({
       free_tok: {
@@ -556,8 +556,8 @@ test('4. Repeated free-account abuse protections: Gmail dot/+tag canonicalizatio
     aiUsageStorePath: paths.aiUsageStorePath,
     publicationStorePath: paths.publicationStorePath,
     commerceEnvOverride: getBaseCommerceEnv({
-      // Enough for 1 Stage1+Stage2 Lite zine (3,325 micros), leaving 1,675 < 2,975 est so 2nd blocks cleanly
-      MIMI_FREE_INTRO_BUDGET_MICROS: '5000',
+      // Enough for 1 single-pass Lite zine (reserves 2,975, settles ~1,663 micros), leaving ~2,337 < 2,975 est so 2nd blocks cleanly
+      MIMI_FREE_INTRO_BUDGET_MICROS: '4000',
       MIMI_MAX_FREE_INTRO_ACCOUNTS_PER_IP_DAY: '3',
     }),
     commerceTokenVerifier: createMultiUserTokenVerifier({
@@ -959,8 +959,8 @@ test('8. Global daily spend cap (503) blocks platform-funded overshoot while leg
     aiUsageStorePath: paths.aiUsageStorePath,
     publicationStorePath: paths.publicationStorePath,
     commerceEnvOverride: getBaseCommerceEnv({
-      // Only $0.008 total daily platform ceiling across ALL users -> second call hits cap cleanly
-      MIMI_GLOBAL_DAILY_BUDGET_MICROS: '8000',
+      // Only $0.006 total daily platform ceiling across ALL users -> 1st Lite call passes, 2nd Standard call hits cap cleanly
+      MIMI_GLOBAL_DAILY_BUDGET_MICROS: '6000',
     }),
     commerceTokenVerifier: verifier,
   });

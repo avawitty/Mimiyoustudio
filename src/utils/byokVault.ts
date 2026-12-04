@@ -127,7 +127,7 @@ export function validateGeminiByokFormat(rawKey: string): { ok: boolean; error?:
     return {
       ok: false,
       error:
-        'That is a Mimi Identity Key (mimi_sov_...), not a Google Gemini API key. Paste a Gemini key from Google AI Studio (usually starts with AIza...).',
+        'That is a Mimi Identity Key (mimi_sov_...), not a Google Gemini API key. Paste a Gemini key from Google AI Studio (starts with AIza... or AQ....).',
     };
   }
   if (/\s/.test(clean)) {
@@ -785,7 +785,7 @@ export function isByokOrQuotaError(code?: string | null, message?: string | null
   ) {
     return true;
   }
-  return /byok|atelier membership|patron membership|introductory allowance|daily budget|monthly budget|invalid.*api key|provider rejected|re-verified/i.test(
+  return /byok|atelier membership|patron membership|introductory allowance|daily budget|monthly budget|invalid.*api key|provider rejected|re-verified|quota|rate-limit|rate limit|free tier|resource_exhausted/i.test(
     String(message || '')
   );
 }

@@ -140,8 +140,12 @@ import {
 
 dotenv.config();
 
-const getAiClient = (customKey?: string, allowPlatformFallback: boolean = true) => {
-  return configureServerGeminiClient(customKey, { allowPlatformFallback });
+const getAiClient = (
+  customKey?: string,
+  allowPlatformFallback: boolean = true,
+  vertexai: boolean = false
+) => {
+  return configureServerGeminiClient(customKey, { allowPlatformFallback, vertexai });
 };
 
 const getDecisionsAiClient = (customKey?: string, allowPlatformFallback: boolean = true) => {
@@ -925,12 +929,14 @@ export async function createMimiServer({
 
   const resolveAiClient = (
     customKey?: string,
-    fundingMode: AiFundingMode = "managed"
+    fundingMode: AiFundingMode = "managed",
+    vertexai: boolean = false
   ) =>
     aiClientOverride ||
     getAiClient(
       fundingMode === "byok" ? customKey : undefined,
-      fundingMode !== "byok"
+      fundingMode !== "byok",
+      vertexai
     );
 
   const resolveDecisionsAiClient = (
@@ -1071,13 +1077,29 @@ export async function createMimiServer({
     return req.socket?.remoteAddress || null;
   };
 
-  const isProviderRejectionError = (err: any): boolean => {
+  const isHardByokAuthError = (err: any): boolean => {
     const status = Number(err?.status || err?.code || err?.error?.code || 0);
-    if (status === 401 || status === 402 || status === 403) return true;
+    if (status === 401 || status === 403) return true;
     const msg = String(err?.message || "");
-    return /401|402|403|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|RESOURCE_EXHAUSTED|prepayment credits|quota|not valid|invalid api key|not configured/i.test(
+    return /401|403|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|not valid|invalid api key|not configured/i.test(
       msg
     );
+  };
+
+  const isFreeTierQuotaError = (err: any): boolean => {
+    const msg = String(err?.message || "");
+    return (
+      /free_tier|free tier/i.test(msg) &&
+      /429|RESOURCE_EXHAUSTED|quota|rate[- ]?limit/i.test(msg)
+    );
+  };
+
+  const isProviderRejectionError = (err: any): boolean => {
+    if (isHardByokAuthError(err)) return true;
+    const status = Number(err?.status || err?.code || err?.error?.code || 0);
+    if (status === 402) return true;
+    const msg = String(err?.message || "");
+    return /402|RESOURCE_EXHAUSTED|prepayment credits|quota/i.test(msg);
   };
 
   const sendByokFailure = (
@@ -1088,18 +1110,28 @@ export async function createMimiServer({
     const rawMsg = formatReadableAiError(
       String(err?.message || "BYOK Gemini provider call failed.")
     );
-    const safeMsg = redactSecrets(rawMsg) || "BYOK Gemini provider rejected the request.";
+    const redactedMsg = redactSecrets(rawMsg) || "BYOK Gemini provider rejected the request.";
     const rawStatus = Number(err?.status || err?.code || err?.error?.code || 0);
     const httpStatus =
-      rawStatus === 402 || /402|prepayment credits|billing/i.test(safeMsg)
+      rawStatus === 402 || /402|prepayment credits/i.test(redactedMsg)
         ? 402
-        : rawStatus === 429 || /429|RESOURCE_EXHAUSTED|rate limit|quota/i.test(safeMsg)
+        : rawStatus === 429 || /429|RESOURCE_EXHAUSTED|rate[- ]?limit|quota/i.test(redactedMsg)
         ? 429
-        : rawStatus === 403 || /PERMISSION_DENIED/i.test(safeMsg)
+        : rawStatus === 403 || /PERMISSION_DENIED/i.test(redactedMsg)
         ? 403
-        : rawStatus === 401 || /API_KEY_INVALID|UNAUTHENTICATED|not valid|invalid api key/i.test(safeMsg)
+        : rawStatus === 401 || /API_KEY_INVALID|UNAUTHENTICATED|not valid|invalid api key/i.test(redactedMsg)
         ? 401
         : 502;
+    let safeMsg = redactedMsg;
+    if (httpStatus === 429 && isFreeTierQuotaError({ message: redactedMsg })) {
+      const retryMatch = redactedMsg.match(/retry in\s+([0-9]+(?:\.[0-9]+)?)s/i);
+      const retrySec = retryMatch ? Math.ceil(Number(retryMatch[1])) : null;
+      const modelMatch = redactedMsg.match(/model:\s*([a-z0-9._-]+)/i);
+      const modelNote = modelMatch ? ` (${modelMatch[1]})` : "";
+      safeMsg = `Your connected BYOK Gemini key hit Google's Free Tier rate limit${modelNote}${
+        retrySec ? ` — retry in ~${retrySec}s` : ""
+      }. Even if you have a funded Google Cloud billing account, Google is still classifying this key's project as Free Tier on generativelanguage.googleapis.com. Check https://ai.dev/rate-limit or connect an API key created inside your billing-enabled Google AI Studio project.`;
+    }
     aiCtx?.finalize?.("failed_provider", { reasonCode: "BYOK_PROVIDER_REJECTED" });
     return res.status(httpStatus).json({
       error: safeMsg,
@@ -1583,74 +1615,85 @@ export async function createMimiServer({
     const shouldSealForAccount = req.body?.sealForAccount !== false;
     const startedAt = Date.now();
     const candidateModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+    const backendModes: boolean[] =
+      !aiClientOverride && syntaxCheck.key.startsWith("AQ.") ? [false, true] : [false];
     let lastError: any = null;
+    let primaryEndpointError: any = null;
 
     try {
-      const ai = resolveAiClient(syntaxCheck.key, "byok");
-      for (const modelName of candidateModels) {
-        try {
-          await ai.models.generateContent({
-            model: modelName,
-            contents: "Respond with OK.",
-          });
-          const latencyMs = Math.max(1, Date.now() - startedAt);
-          const sealedEnvelope = shouldSealForAccount
-            ? sealByokKeyForUser(syntaxCheck.key, callerContext.caller.uid)
-            : null;
-          return res.json({
-            valid: true,
-            provider: "google-gemini",
-            fundingMode: "byok",
-            maskedKey: maskByokKeyForResponse(syntaxCheck.key),
-            modelChecked: modelName,
-            latencyMs,
-            verifiedAt: new Date().toISOString(),
-            tier: callerContext.entitlement.activeTier,
-            ...(sealedEnvelope
-              ? {
-                  sealedEnvelope: {
-                    version: sealedEnvelope.version,
-                    token: sealedEnvelope.token,
-                  },
-                }
-              : {}),
-            unlockedWorkflows: [
-              "Deep Think (Argon) Monographs",
-              "High-Res 2K/4K Studio Plates",
-              "Lyria Ambient Soundtracks",
-              "Omni Editorial Video",
-              "Darkroom Reads, Manifesto & Clinical Audits",
-            ],
-            platformTierOnlyWorkflows: [
-              "The Edit Commercial Embeds (Patron)",
-              "Proscenium Featured Stage Placements",
-            ],
-          });
-        } catch (modelErr: any) {
-          lastError = modelErr;
-          const status = Number(modelErr?.status || modelErr?.code || modelErr?.error?.code || 0);
-          const msg = String(modelErr?.message || "");
-          const isHardAuthOrBillingError =
-            status === 401 ||
-            status === 402 ||
-            status === 403 ||
-            /401|402|403|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|prepayment credits|not valid|invalid api key/i.test(
-              msg
-            );
-          if (isHardAuthOrBillingError) {
-            break;
-          }
-          const isModelUnavailableOrQuota =
-            status === 404 ||
-            status === 429 ||
-            /NOT_FOUND|not found|not supported|RESOURCE_EXHAUSTED|quota/i.test(msg);
-          if (!isModelUnavailableOrQuota) {
-            break;
+      for (const useVertexExpress of backendModes) {
+        const ai = resolveAiClient(syntaxCheck.key, "byok", useVertexExpress);
+        for (const modelName of candidateModels) {
+          try {
+            await ai.models.generateContent({
+              model: modelName,
+              contents: "Respond with OK.",
+            });
+            const latencyMs = Math.max(1, Date.now() - startedAt);
+            const sealedEnvelope = shouldSealForAccount
+              ? sealByokKeyForUser(syntaxCheck.key, callerContext.caller.uid)
+              : null;
+            return res.json({
+              valid: true,
+              provider: useVertexExpress ? "google-vertex-express" : "google-gemini",
+              fundingMode: "byok",
+              maskedKey: maskByokKeyForResponse(syntaxCheck.key),
+              modelChecked: modelName,
+              latencyMs,
+              verifiedAt: new Date().toISOString(),
+              tier: callerContext.entitlement.activeTier,
+              ...(sealedEnvelope
+                ? {
+                    sealedEnvelope: {
+                      version: sealedEnvelope.version,
+                      token: sealedEnvelope.token,
+                    },
+                  }
+                : {}),
+              unlockedWorkflows: [
+                "Deep Think (Argon) Monographs",
+                "High-Res 2K/4K Studio Plates",
+                "Lyria Ambient Soundtracks",
+                "Omni Editorial Video",
+                "Darkroom Reads, Manifesto & Clinical Audits",
+              ],
+              platformTierOnlyWorkflows: [
+                "The Edit Commercial Embeds (Patron)",
+                "Proscenium Featured Stage Placements",
+              ],
+            });
+          } catch (modelErr: any) {
+            lastError = modelErr;
+            if (!useVertexExpress) {
+              primaryEndpointError = modelErr;
+            }
+            const status = Number(modelErr?.status || modelErr?.code || modelErr?.error?.code || 0);
+            const msg = String(modelErr?.message || "");
+            const isHardAuthOrBillingError =
+              status === 401 ||
+              status === 402 ||
+              status === 403 ||
+              /401|402|403|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|prepayment credits|not valid|invalid api key/i.test(
+                msg
+              );
+            if (isHardAuthOrBillingError) {
+              break;
+            }
+            const isModelUnavailableOrQuota =
+              status === 404 ||
+              status === 429 ||
+              /NOT_FOUND|not found|not supported|RESOURCE_EXHAUSTED|quota/i.test(msg);
+            if (!isModelUnavailableOrQuota) {
+              break;
+            }
           }
         }
       }
 
-      return sendByokFailure(res, lastError || new Error("BYOK Gemini verification failed."));
+      return sendByokFailure(
+        res,
+        primaryEndpointError || lastError || new Error("BYOK Gemini verification failed.")
+      );
     } catch (err: any) {
       return sendByokFailure(res, err);
     }
@@ -2898,7 +2941,7 @@ Write 80-140 words of balanced, articulate body copy per Act spread.`;
             }
           }
         } catch (err: any) {
-          if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(err)) {
+          if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(err)) {
             throw err;
           }
           const is402 = err?.status === 402 || /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(err?.message));
@@ -2944,7 +2987,7 @@ Summarize documented facts, dates, named actors/institutions, and points of scho
             }
           }
         } catch (err: any) {
-          if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(err)) {
+          if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(err)) {
             throw err;
           }
           const is402 = err?.status === 402 || /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(err?.message));
@@ -2988,41 +3031,43 @@ Summarize documented facts, dates, named actors/institutions, and points of scho
       const fullAgenda = deriveInquiryResearchAgenda(stage1Input);
 
       let researchIntelligence = synthesizeDeterministicResearchIntelligence(stage1Input);
-      try {
-        const stage1Model = useLite ? "gemini-3.1-flash-lite" : "gemini-4-hydrogen";
-        const stage1Config: any = {
-          systemInstruction: MIMI_STAGE1_INTELLIGENCE_CONSTITUTION,
-          responseMimeType: "application/json",
-          responseSchema: stage1ResearchIntelligenceSchema,
-        };
-        if (stage1Model === "gemini-4-hydrogen") {
-          stage1Config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-        }
-        const stage1Resp = await ai.models.generateContent({
-          model: stage1Model,
-          contents: compileStage1IntelligencePrompt(
-            fullAgenda,
-            groundedSummaryText,
-            compositionMode
-          ),
-          config: stage1Config,
-        });
-        if ((stage1Resp as any)?.usageMetadata) {
-          aiCtx?.recordUsage((stage1Resp as any).usageMetadata, stage1Model);
-        }
-        if (stage1Resp?.text) {
-          const rawStage1 = JSON.parse(stage1Resp.text);
-          researchIntelligence = normalizeAndValidateStage1Intelligence(rawStage1, stage1Input);
-        }
-      } catch (stage1Err: any) {
-        if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(stage1Err)) {
-          throw stage1Err;
-        }
-        const is402 = stage1Err?.status === 402 || /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(stage1Err?.message));
-        if (!is402) {
-          console.warn("[Mimi Stage 1] Falling back to deterministic query-dependent intelligence:", redactSecrets(String(stage1Err?.message || stage1Err)));
-        } else {
-          console.log("[Mimi Stage 1] Prepayment credits depleted (402). Engaging deterministic local intelligence silently.");
+      // In Lite mode, use deterministic Stage 1 intelligence directly so we do not burn
+      // two consecutive flash-lite calls & double input tokens on a single generation.
+      if (!useLite) {
+        try {
+          const stage1Model = "gemini-4-hydrogen";
+          const stage1Config: any = {
+            systemInstruction: MIMI_STAGE1_INTELLIGENCE_CONSTITUTION,
+            responseMimeType: "application/json",
+            responseSchema: stage1ResearchIntelligenceSchema,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          };
+          const stage1Resp = await ai.models.generateContent({
+            model: stage1Model,
+            contents: compileStage1IntelligencePrompt(
+              fullAgenda,
+              groundedSummaryText,
+              compositionMode
+            ),
+            config: stage1Config,
+          });
+          if ((stage1Resp as any)?.usageMetadata) {
+            aiCtx?.recordUsage((stage1Resp as any).usageMetadata, stage1Model);
+          }
+          if (stage1Resp?.text) {
+            const rawStage1 = JSON.parse(stage1Resp.text);
+            researchIntelligence = normalizeAndValidateStage1Intelligence(rawStage1, stage1Input);
+          }
+        } catch (stage1Err: any) {
+          if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(stage1Err)) {
+            throw stage1Err;
+          }
+          const is402 = stage1Err?.status === 402 || /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(stage1Err?.message));
+          if (!is402) {
+            console.warn("[Mimi Stage 1] Falling back to deterministic query-dependent intelligence:", redactSecrets(String(stage1Err?.message || stage1Err)));
+          } else {
+            console.log("[Mimi Stage 1] Prepayment credits depleted (402). Engaging deterministic local intelligence silently.");
+          }
         }
       }
 
@@ -3076,47 +3121,74 @@ ${obsidianMirrorBlock}
       let resolvedModel: string | null = null;
       let lastModelError: any = null;
       const attemptedModels: string[] = [];
-      for (const candidateModel of candidateModels) {
-        const attemptStart = Date.now();
-        attemptedModels.push(candidateModel);
+      const runStage2Candidates = async (client: any) => {
+        for (const candidateModel of candidateModels) {
+          const attemptStart = Date.now();
+          attemptedModels.push(candidateModel);
+          try {
+            const callConfig: any = {
+              systemInstruction: BASE_MIMI_PERSONA,
+              responseMimeType: "application/json",
+              responseSchema: zineResponseSchema,
+            };
+            if (!candidateModel.startsWith("gemini-4-")) {
+              callConfig.temperature = 0.78;
+            } else if (candidateModel === "gemini-4-argon") {
+              callConfig.thinkingConfig = {
+                thinkingLevel: ThinkingLevel.HIGH,
+              };
+            } else if (candidateModel === "gemini-4-hydrogen") {
+              callConfig.thinkingConfig = {
+                thinkingLevel: useDeepThinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
+              };
+            }
+            response = await client.models.generateContent({
+              model: candidateModel,
+              contents: [{ parts }],
+              config: callConfig,
+            });
+            if (response?.usageMetadata) {
+              aiCtx?.recordUsage(response.usageMetadata, candidateModel);
+            }
+            if (response?.text) {
+              resolvedModel = candidateModel;
+              break;
+            }
+          } catch (err: any) {
+            lastModelError = err;
+            // On BYOK, only abort immediately on hard auth/key errors; allow per-model 429/404
+            // to fail over to the next candidate model on the SAME user BYOK key.
+            if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(err)) {
+              break;
+            }
+            const errMsg = String(err?.message || err);
+            if (!errMsg.includes("402") && !errMsg.includes("RESOURCE_EXHAUSTED") && !errMsg.includes("prepayment credits")) {
+              console.warn(`Zine generation with ${candidateModel} failed (${Date.now() - attemptStart}ms), trying next model:`, redactSecrets(errMsg));
+            }
+          }
+        }
+      };
+
+      await runStage2Candidates(ai);
+
+      // If an AQ. BYOK key hit Free Tier quota or endpoint rejection on generativelanguage.googleapis.com,
+      // try Vertex AI Express Mode (aiplatform.googleapis.com) on the SAME user key (never platform key).
+      if (
+        !response?.text &&
+        aiCtx?.fundingMode === "byok" &&
+        !aiClientOverride &&
+        aiCtx.customKey.startsWith("AQ.") &&
+        (isFreeTierQuotaError(lastModelError) || isHardByokAuthError(lastModelError))
+      ) {
+        const primaryEndpointError = lastModelError;
         try {
-          const callConfig: any = {
-            systemInstruction: BASE_MIMI_PERSONA,
-            responseMimeType: "application/json",
-            responseSchema: zineResponseSchema,
-          };
-          if (!candidateModel.startsWith("gemini-4-")) {
-            callConfig.temperature = 0.78;
-          } else if (candidateModel === "gemini-4-argon") {
-            callConfig.thinkingConfig = {
-              thinkingLevel: ThinkingLevel.HIGH,
-            };
-          } else if (candidateModel === "gemini-4-hydrogen") {
-            callConfig.thinkingConfig = {
-              thinkingLevel: useDeepThinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
-            };
-          }
-          response = await ai.models.generateContent({
-            model: candidateModel,
-            contents: [{ parts }],
-            config: callConfig,
-          });
-          if (response?.usageMetadata) {
-            aiCtx?.recordUsage(response.usageMetadata, candidateModel);
-          }
-          if (response?.text) {
-            resolvedModel = candidateModel;
-            break;
-          }
-        } catch (err: any) {
-          lastModelError = err;
-          if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(err)) {
-            throw err;
-          }
-          const errMsg = String(err?.message || err);
-          if (!errMsg.includes("402") && !errMsg.includes("RESOURCE_EXHAUSTED") && !errMsg.includes("prepayment credits")) {
-            console.warn(`Zine generation with ${candidateModel} failed (${Date.now() - attemptStart}ms), trying next model:`, redactSecrets(errMsg));
-          }
+          const vertexExpressAi = resolveAiClient(aiCtx.customKey, "byok", true);
+          await runStage2Candidates(vertexExpressAi);
+        } catch {
+          // Handled below by restoring primaryEndpointError
+        }
+        if (!response?.text && primaryEndpointError) {
+          lastModelError = primaryEndpointError;
         }
       }
 
@@ -4919,7 +4991,7 @@ ${corpusContext}`;
         }
       } catch (imgErr: any) {
         lastErr = imgErr;
-        if (params.aiCtx?.fundingMode === "byok" && isProviderRejectionError(imgErr)) {
+        if (params.aiCtx?.fundingMode === "byok" && isHardByokAuthError(imgErr)) {
           throw imgErr;
         }
         console.warn(
@@ -5038,15 +5110,12 @@ ${corpusContext}`;
     const defaultPrimary = params.isPaidTier ? "gemini-nano-banana-2.1" : "gemini-3.1-flash-lite-image";
     const defaultFallback = params.isPaidTier ? "gemini-3.1-flash-lite-image" : "gemini-nano-banana-2.1";
 
-    const candidateModels =
-      fundingMode === "byok"
-        ? [params.preferredModel || defaultPrimary]
-        : Array.from(
-            new Set([
-              params.preferredModel || defaultPrimary,
-              defaultFallback,
-            ])
-          );
+    const candidateModels = Array.from(
+      new Set([
+        params.preferredModel || defaultPrimary,
+        defaultFallback,
+      ])
+    );
 
     let lastErr: any = null;
     for (const model of candidateModels) {
@@ -5095,9 +5164,9 @@ ${corpusContext}`;
         lastErr = err;
         const msg = String(err?.message || "");
         const status = err?.status || err?.code;
-        // Stop immediately on auth errors or BYOK rejections; allow managed paid calls to fall back to baseline model
+        // Stop immediately on hard auth errors; allow same-key fallback on per-model 429/404
         if (
-          fundingMode === "byok" ||
+          isHardByokAuthError(err) ||
           status === 401 ||
           /API_KEY_INVALID/i.test(msg)
         ) {
@@ -5689,15 +5758,11 @@ ${corpusContext}`;
 
       const candidateModels =
         mode === "fast"
-          ? ["gemini-3.1-flash-lite"]
+          ? ["gemini-3.1-flash-lite", "gemini-4-hydrogen"]
           : mode === "deep"
-          ? aiCtx?.fundingMode === "byok"
-            ? [isPaidTier ? "gemini-4-argon" : "gemini-4-hydrogen"]
-            : isPaidTier
-            ? ["gemini-4-argon", "gemini-4-hydrogen"]
-            : ["gemini-4-hydrogen"]
-          : aiCtx?.fundingMode === "byok"
-          ? ["gemini-4-hydrogen"]
+          ? isPaidTier || aiCtx?.fundingMode === "byok"
+            ? ["gemini-4-argon", "gemini-4-hydrogen", "gemini-3.1-flash-lite"]
+            : ["gemini-4-hydrogen", "gemini-3.1-flash-lite"]
           : ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
 
       const searchDisabled = Boolean(aiCtx?.authRes?.downgrades?.searchGroundingDisabled);
@@ -5733,7 +5798,7 @@ ${corpusContext}`;
           break;
         } catch (chatErr: any) {
           lastChatErr = chatErr;
-          if (aiCtx?.fundingMode === "byok") {
+          if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(chatErr)) {
             throw chatErr;
           }
           console.warn(
@@ -6364,7 +6429,7 @@ Generate:
               }
               if (manifestationUrl) break;
             } catch (omenModelErr: any) {
-              if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(omenModelErr)) {
+              if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(omenModelErr)) {
                 throw omenModelErr;
               }
             }
@@ -6378,7 +6443,7 @@ Generate:
           }
         }
       } catch (imgErr: any) {
-        if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(imgErr)) {
+        if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(imgErr)) {
           throw imgErr;
         }
         console.warn("Obsidian image generation fallback:", redactSecrets(String(imgErr?.message || "")));
@@ -6591,7 +6656,7 @@ MANDATE:
             }
           }
         } catch (gErr: any) {
-          if (aiCtx?.fundingMode === "byok" && isProviderRejectionError(gErr)) {
+          if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(gErr)) {
             throw gErr;
           }
           // Grounding search quiet fallback — try zero-cost Wikipedia search next
