@@ -118,11 +118,33 @@ import {
   getTranslationLanguage,
   normalizeLanguageCode,
 } from "./src/utils/liveTranslation";
+import {
+  buildDocumentAnalysisInstruction,
+  buildEmbedContentEntry,
+  DOCUMENT_ANALYSIS_RESPONSE_SCHEMA,
+  DOCUMENT_QA_RESPONSE_SCHEMA,
+  estimateBase64ByteLength,
+  extractDeepResearchSnapshot,
+  INLINE_DOCUMENT_MAX_BYTES,
+  rankByCosineSimilarity,
+  resolveSupportedDocumentMimeType,
+  stripDataUrlPrefix,
+  TOTAL_DOCUMENT_MAX_BYTES,
+  validateDecisionRequest,
+} from "./src/services/geminiCapabilitiesServer";
 
 dotenv.config();
 
 const getAiClient = (customKey?: string, allowPlatformFallback: boolean = true) => {
   return configureServerGeminiClient(customKey, { allowPlatformFallback });
+};
+
+const getDecisionsAiClient = (customKey?: string, allowPlatformFallback: boolean = true) => {
+  return configureServerGeminiClient(customKey, {
+    allowPlatformFallback,
+    apiVersion: "v1beta",
+    userAgent: "aistudio-build",
+  });
 };
 
 const isCloudflareWorkersAiConfigured = (): boolean =>
@@ -902,6 +924,27 @@ export async function createMimiServer({
       fundingMode === "byok" ? customKey : undefined,
       fundingMode !== "byok"
     );
+
+  const resolveDecisionsAiClient = (
+    customKey?: string,
+    fundingMode: AiFundingMode = "managed"
+  ) =>
+    aiClientOverride ||
+    getDecisionsAiClient(
+      fundingMode === "byok" ? customKey : undefined,
+      fundingMode !== "byok"
+    );
+
+  // Bounded ownership map so Deep Research polling enforces per-account isolation
+  const deepResearchOwners = new Map<string, { ownerUid: string; createdAt: number }>();
+  const registerDeepResearchOwner = (interactionId: string, ownerUid: string) => {
+    if (!interactionId || !ownerUid) return;
+    deepResearchOwners.set(interactionId, { ownerUid, createdAt: Date.now() });
+    if (deepResearchOwners.size > 500) {
+      const oldest = deepResearchOwners.keys().next().value;
+      if (oldest) deepResearchOwners.delete(oldest);
+    }
+  };
 
   const extractByokKeyFromRequest = (req: express.Request): string => {
     const headerKey =
@@ -6623,6 +6666,538 @@ Return JSON with:
         isDeterministicFallback: true,
         fallback: true,
         nativeDimensions: 64,
+      });
+    }
+  });
+
+  // 15c. Multimodal Smart Search & Similarity Matching (gemini-embedding-2)
+  app.post("/api/gemini/semantic-match", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const { query, candidates = [], topK } = req.body || {};
+      const queryBuilt = buildEmbedContentEntry(
+        typeof query === "string" ? { id: "__query__", text: query } : { id: "__query__", ...(query || {}) }
+      );
+      if (!queryBuilt) {
+        aiCtx?.finalize("failed_before_inference", { model: "gemini-embedding-2", reasonCode: "EMPTY_QUERY" });
+        return res.status(400).json({
+          error: "Provide a text, image, or audio query for Smart Search & Match.",
+          code: "EMPTY_MATCH_QUERY",
+        });
+      }
+
+      const rawCandidates = Array.isArray(candidates) ? candidates.slice(0, 32) : [];
+      const preparedCandidates: Array<{
+        id: string;
+        label?: string;
+        content: any;
+        modalities: Array<"text" | "image" | "audio">;
+      }> = [];
+
+      for (let i = 0; i < rawCandidates.length; i++) {
+        const item = rawCandidates[i];
+        if (!item || typeof item !== "object") continue;
+        const id = String(item.id || `candidate_${i}`).trim();
+        const built = buildEmbedContentEntry(item);
+        if (!built) continue;
+        preparedCandidates.push({
+          id,
+          label: typeof item.label === "string" ? item.label.slice(0, 160) : undefined,
+          content: built.content,
+          modalities: built.modalities,
+        });
+      }
+
+      if (preparedCandidates.length === 0) {
+        aiCtx?.finalize("completed", { model: "gemini-embedding-2", reasonCode: "EMPTY_CANDIDATES" });
+        return res.json({
+          model: "gemini-embedding-2",
+          embeddingSpaceId: NEURAL_EMBEDDING_SPACE_ID,
+          dimensions: 0,
+          queryModalities: queryBuilt.modalities,
+          matches: [],
+        });
+      }
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const allContents = [queryBuilt.content, ...preparedCandidates.map((c) => c.content)];
+      const response = await ai.models.embedContent({
+        model: "gemini-embedding-2",
+        contents: allContents,
+      });
+
+      const vectors = Array.isArray(response.embeddings) ? response.embeddings : [];
+      const queryVector = vectors[0]?.values;
+      if (!Array.isArray(queryVector) || queryVector.length === 0) {
+        aiCtx?.finalize("failed_provider", { model: "gemini-embedding-2", reasonCode: "MISSING_EMBEDDING" });
+        return res.status(502).json({
+          error: "Embedding service did not return a valid query vector.",
+          code: "EMBEDDING_VECTOR_MISSING",
+        });
+      }
+
+      const scoredCandidates = preparedCandidates
+        .map((cand, idx) => {
+          const vec = vectors[idx + 1]?.values;
+          if (!Array.isArray(vec) || vec.length !== queryVector.length) return null;
+          return {
+            id: cand.id,
+            label: cand.label,
+            vector: vec,
+            modalities: cand.modalities,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+      const matches = rankByCosineSimilarity({
+        queryVector,
+        candidates: scoredCandidates,
+        topK: typeof topK === "number" ? topK : undefined,
+      });
+
+      aiCtx?.finalize("completed", {
+        usageMetadata: (response as any).usageMetadata,
+        model: "gemini-embedding-2",
+      });
+
+      return res.json({
+        model: "gemini-embedding-2",
+        embeddingSpaceId: `gemini-embedding-2:${queryVector.length}d`,
+        dimensions: queryVector.length,
+        queryModalities: queryBuilt.modalities,
+        matches,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      aiCtx?.finalize("failed_provider", { model: "gemini-embedding-2", reasonCode: "SEMANTIC_MATCH_FAILED" });
+      return res.status(httpStatus).json({
+        error: redactSecrets(error?.message || "Smart semantic matching failed."),
+        code: "SEMANTIC_MATCH_FAILED",
+      });
+    }
+  });
+
+  // 15d. Calibrated Decisions — Sort, Score & Decide (gemini-decision-1 via Decisions API v1beta)
+  app.post("/api/gemini/decisions", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const validated = validateDecisionRequest(req.body);
+      if (validated.ok === false) {
+        aiCtx?.finalize("failed_before_inference", {
+          model: "gemini-decision-1",
+          reasonCode: validated.code,
+        });
+        return res.status(400).json({
+          error: validated.error,
+          code: validated.code,
+        });
+      }
+
+      aiCtx?.markProviderDispatched();
+      const decisionsAi = resolveDecisionsAiClient(
+        aiCtx?.customKey,
+        aiCtx?.fundingMode || "managed"
+      );
+
+      if (!(decisionsAi as any)?.decisions?.create) {
+        aiCtx?.finalize("failed_provider", {
+          model: "gemini-decision-1",
+          reasonCode: "DECISIONS_API_UNAVAILABLE",
+        });
+        return res.status(500).json({
+          error: "Decisions API client is unavailable. Upgrade @google/genai to >= 3.2.0.",
+          code: "DECISIONS_API_UNAVAILABLE",
+        });
+      }
+
+      const result = await (decisionsAi as any).decisions.create({
+        model: "gemini-decision-1",
+        input: validated.input,
+        questions: validated.questions,
+      });
+
+      if (!result?.answers || Object.keys(result.answers).length === 0) {
+        aiCtx?.finalize("failed_provider", {
+          model: "gemini-decision-1",
+          reasonCode: "DECISION_BLOCKED_OR_EMPTY",
+        });
+        return res.status(400).json({
+          error:
+            result?.prompt_feedback?.block_reason
+              ? `Decision request was blocked (${result.prompt_feedback.block_reason}).`
+              : "No calibrated decision answers were returned by gemini-decision-1.",
+          code: "DECISION_EMPTY_OR_BLOCKED",
+          promptFeedback: result?.prompt_feedback || null,
+        });
+      }
+
+      const usage = result.usage
+        ? {
+            promptTokenCount: Number(result.usage.total_input_tokens || 0),
+            candidatesTokenCount: 0,
+            totalTokenCount: Number(result.usage.total_tokens || result.usage.total_input_tokens || 0),
+          }
+        : undefined;
+
+      aiCtx?.finalize("completed", {
+        usageMetadata: usage,
+        model: "gemini-decision-1",
+      });
+
+      return res.json({
+        model: "gemini-decision-1",
+        ...(validated.preset ? { preset: validated.preset } : {}),
+        answers: result.answers,
+        totalOutputTokens: Number(result.usage?.total_output_tokens ?? 0),
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      aiCtx?.finalize("failed_provider", {
+        model: "gemini-decision-1",
+        reasonCode: `DECISION_HTTP_${httpStatus}`,
+      });
+      return res.status(httpStatus).json({
+        error: redactSecrets(error?.message || "Calibrated decision evaluation failed."),
+        code: httpStatus === 400 ? "DECISION_REJECTED" : "DECISION_API_FAILED",
+      });
+    }
+  });
+
+  // 15e. Document & File Analysis (.pdf, .docx, .xlsx, .pptx via gemini-4-hydrogen)
+  app.post("/api/gemini/analyze-document", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    let uploadedFileNameForCleanup: string | null = null;
+    let aiForCleanup: any = null;
+
+    try {
+      const { fileData, fileName, mimeType, question, focusPrompt } = req.body || {};
+      if (typeof fileData !== "string" || !fileData.trim()) {
+        aiCtx?.finalize("failed_before_inference", {
+          model: "gemini-4-hydrogen",
+          reasonCode: "MISSING_DOCUMENT_DATA",
+        });
+        return res.status(400).json({
+          error: "Upload a PDF, Word (.docx), Excel (.xlsx), or PowerPoint (.pptx) file.",
+          code: "MISSING_DOCUMENT_DATA",
+        });
+      }
+
+      const stripped = stripDataUrlPrefix(fileData);
+      const resolvedMime = resolveSupportedDocumentMimeType(
+        mimeType || stripped.detectedMimeType,
+        fileName
+      );
+      if (!resolvedMime) {
+        aiCtx?.finalize("failed_before_inference", {
+          model: "gemini-4-hydrogen",
+          reasonCode: "UNSUPPORTED_DOCUMENT_TYPE",
+        });
+        return res.status(400).json({
+          error:
+            "Unsupported file type. Upload a PDF (.pdf), Word (.docx), Excel (.xlsx), or PowerPoint (.pptx) document.",
+          code: "UNSUPPORTED_DOCUMENT_TYPE",
+        });
+      }
+
+      const byteLength = estimateBase64ByteLength(stripped.base64);
+      if (byteLength === 0) {
+        return res.status(400).json({ error: "Uploaded file appears empty.", code: "EMPTY_FILE" });
+      }
+      if (byteLength > TOTAL_DOCUMENT_MAX_BYTES) {
+        return res.status(413).json({
+          error: "Uploaded file exceeds the 45 MB limit.",
+          code: "DOCUMENT_TOO_LARGE",
+        });
+      }
+
+      const safeFileName =
+        (typeof fileName === "string" && fileName.trim().slice(0, 160)) || "document";
+      const isQaMode = typeof question === "string" && question.trim().length > 0;
+      const instruction = buildDocumentAnalysisInstruction({
+        fileName: safeFileName,
+        question: isQaMode ? question : undefined,
+        focusPrompt: typeof focusPrompt === "string" ? focusPrompt : undefined,
+      });
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      aiForCleanup = ai;
+
+      let filePart: any;
+      let transport: "inline" | "files_api" = "inline";
+
+      if (byteLength > INLINE_DOCUMENT_MAX_BYTES && (ai as any)?.files?.upload) {
+        transport = "files_api";
+        const fileBuffer = Buffer.from(stripped.base64, "base64");
+        const blob = new Blob([fileBuffer], { type: resolvedMime });
+        const uploaded = await (ai as any).files.upload({
+          file: blob,
+          config: { mimeType: resolvedMime, displayName: safeFileName },
+        });
+        if (!uploaded?.uri) {
+          throw new Error("Files API did not return a document URI.");
+        }
+        uploadedFileNameForCleanup = uploaded.name || null;
+        filePart = {
+          fileData: {
+            fileUri: uploaded.uri,
+            mimeType: resolvedMime,
+          },
+        };
+      } else {
+        filePart = {
+          inlineData: {
+            mimeType: resolvedMime,
+            data: stripped.base64,
+          },
+        };
+      }
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: {
+          parts: [filePart, { text: instruction }],
+        },
+        config: {
+          systemInstruction:
+            "You are Mimi's archival research analyst. Read the attached document faithfully, preserve exact numbers and citations, and never fabricate details not present in the file.",
+          responseMimeType: "application/json",
+          responseSchema: isQaMode
+            ? DOCUMENT_QA_RESPONSE_SCHEMA
+            : DOCUMENT_ANALYSIS_RESPONSE_SCHEMA,
+        },
+      });
+
+      const rawText = (response.text || "").trim();
+      if (!rawText) {
+        throw new Error("Document analysis returned an empty response.");
+      }
+
+      let parsed: any;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+        if (!jsonMatch) {
+          throw new Error("Could not parse structured document analysis response.");
+        }
+        parsed = JSON.parse(jsonMatch[0]);
+      }
+
+      aiCtx?.finalize("completed", {
+        usageMetadata: (response as any).usageMetadata,
+        model: "gemini-4-hydrogen",
+      });
+
+      if (isQaMode) {
+        return res.json({
+          mode: "qa",
+          model: "gemini-4-hydrogen",
+          fileName: safeFileName,
+          mimeType: resolvedMime,
+          transport,
+          qa: {
+            answer: String(parsed.answer || ""),
+            citations: Array.isArray(parsed.citations) ? parsed.citations : [],
+            confidence: String(parsed.confidence || "medium"),
+          },
+        });
+      }
+
+      return res.json({
+        mode: "analysis",
+        model: "gemini-4-hydrogen",
+        fileName: safeFileName,
+        mimeType: resolvedMime,
+        transport,
+        analysis: {
+          title: String(parsed.title || safeFileName),
+          documentType: String(parsed.documentType || "Document"),
+          summary: String(parsed.summary || ""),
+          keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints.map(String) : [],
+          extractedData: Array.isArray(parsed.extractedData) ? parsed.extractedData : [],
+          entities: Array.isArray(parsed.entities) ? parsed.entities.map(String) : [],
+          editorialAngles: Array.isArray(parsed.editorialAngles) ? parsed.editorialAngles.map(String) : [],
+          suggestedQuestions: Array.isArray(parsed.suggestedQuestions) ? parsed.suggestedQuestions.map(String) : [],
+        },
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      aiCtx?.finalize("failed_provider", {
+        model: "gemini-4-hydrogen",
+        reasonCode: "DOCUMENT_ANALYSIS_FAILED",
+      });
+      return res.status(httpStatus).json({
+        error: redactSecrets(error?.message || "Document analysis failed."),
+        code: "DOCUMENT_ANALYSIS_FAILED",
+      });
+    } finally {
+      if (uploadedFileNameForCleanup && aiForCleanup?.files?.delete) {
+        aiForCleanup.files.delete({ name: uploadedFileNameForCleanup }).catch(() => {});
+      }
+    }
+  });
+
+  // 15f. Autonomous Deep Research Agent (deep-research-preview-04-2026 via Interactions API)
+  app.post("/api/gemini/deep-research", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const {
+        prompt,
+        collaborativePlanning = false,
+        visualization = false,
+        previousInteractionId,
+        attachments = [],
+      } = req.body || {};
+
+      const cleanPrompt = typeof prompt === "string" ? prompt.trim().slice(0, 8000) : "";
+      if (!cleanPrompt) {
+        aiCtx?.finalize("failed_before_inference", {
+          model: "deep-research-preview-04-2026",
+          reasonCode: "EMPTY_RESEARCH_PROMPT",
+        });
+        return res.status(400).json({
+          error: "Enter a research inquiry or directive to start Deep Research.",
+          code: "EMPTY_RESEARCH_PROMPT",
+        });
+      }
+
+      const callerUid = aiCtx?.authRes?.reservation?.uid || "anonymous";
+      const prevId =
+        typeof previousInteractionId === "string" && previousInteractionId.trim()
+          ? previousInteractionId.trim()
+          : undefined;
+      if (prevId) {
+        const existingOwner = deepResearchOwners.get(prevId);
+        if (existingOwner && existingOwner.ownerUid !== callerUid) {
+          return res.status(403).json({
+            error: "You do not have permission to continue this research session.",
+            code: "RESEARCH_SESSION_FORBIDDEN",
+          });
+        }
+      }
+
+      let inputPayload: any = cleanPrompt;
+      if (Array.isArray(attachments) && attachments.length > 0) {
+        const blocks: any[] = [{ type: "text", text: cleanPrompt }];
+        for (const att of attachments.slice(0, 3)) {
+          if (!att || typeof att !== "object" || typeof att.data !== "string") continue;
+          const stripped = stripDataUrlPrefix(att.data);
+          if (!stripped.base64) continue;
+          const mime = String(att.mimeType || stripped.detectedMimeType || "").trim();
+          if (att.type === "document" && mime === "application/pdf") {
+            blocks.push({ type: "document", mime_type: "application/pdf", data: stripped.base64 });
+          } else if (att.type === "image" && mime.startsWith("image/")) {
+            blocks.push({ type: "image", mime_type: mime, data: stripped.base64 });
+          }
+        }
+        if (blocks.length > 1) {
+          inputPayload = blocks;
+        }
+      }
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const agentConfig: Record<string, any> = {
+        type: "deep-research",
+        thinking_summaries: "auto",
+      };
+      if (typeof collaborativePlanning === "boolean") {
+        agentConfig.collaborative_planning = collaborativePlanning;
+      }
+      if (visualization) {
+        agentConfig.visualization = "auto";
+      }
+
+      const interaction = await ai.interactions.create({
+        agent: "deep-research-preview-04-2026",
+        input: inputPayload,
+        background: true,
+        agent_config: agentConfig,
+        ...(prevId ? { previous_interaction_id: prevId } : {}),
+      } as any);
+
+      const snapshot = extractDeepResearchSnapshot(interaction);
+      if (snapshot.id) {
+        registerDeepResearchOwner(snapshot.id, callerUid);
+      }
+
+      aiCtx?.finalize("completed", { model: "deep-research-preview-04-2026" });
+      return res.json({
+        ...snapshot,
+        interactionId: snapshot.id,
+        agent: "deep-research-preview-04-2026",
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      aiCtx?.finalize("failed_provider", {
+        model: "deep-research-preview-04-2026",
+        reasonCode: "DEEP_RESEARCH_START_FAILED",
+      });
+      return res.status(httpStatus).json({
+        error: redactSecrets(error?.message || "Deep Research failed to start."),
+        code: "DEEP_RESEARCH_START_FAILED",
+      });
+    }
+  });
+
+  app.get("/api/gemini/deep-research/:id", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const interactionId = String(req.params.id || "").trim();
+      if (!interactionId || interactionId.length > 200) {
+        return res.status(400).json({
+          error: "Valid Deep Research interaction ID is required.",
+          code: "INVALID_INTERACTION_ID",
+        });
+      }
+
+      const callerUid = aiCtx?.authRes?.reservation?.uid || "anonymous";
+      const ownerRecord = deepResearchOwners.get(interactionId);
+      if (ownerRecord && ownerRecord.ownerUid !== callerUid) {
+        return res.status(403).json({
+          error: "You do not have permission to view this research session.",
+          code: "RESEARCH_SESSION_FORBIDDEN",
+        });
+      }
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const interaction = await ai.interactions.get(interactionId);
+      const snapshot = extractDeepResearchSnapshot(interaction);
+
+      aiCtx?.finalize("completed", { model: "deep-research-preview-04-2026" });
+      return res.json({
+        ...snapshot,
+        interactionId: snapshot.id || interactionId,
+        agent: "deep-research-preview-04-2026",
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      aiCtx?.finalize("failed_provider", {
+        model: "deep-research-preview-04-2026",
+        reasonCode: "DEEP_RESEARCH_POLL_FAILED",
+      });
+      return res.status(httpStatus).json({
+        error: redactSecrets(error?.message || "Failed to poll Deep Research progress."),
+        code: "DEEP_RESEARCH_POLL_FAILED",
       });
     }
   });

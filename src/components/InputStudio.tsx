@@ -58,7 +58,13 @@ import {
   analyzeUploadedMedia,
   extractTaskIntelligence,
   scrapeOpenGraphLink,
+  runCalibratedDecisions,
+  type CalibratedDecisionResult,
 } from '../services/geminiService';
+import { addToPocket } from '../services/firebase';
+import { CalibratedDecisionCard } from './CalibratedDecisionCard';
+import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
+import { DeepResearchPanel } from './DeepResearchPanel';
 import {
   getLocalAnchors,
   saveLocalAnchor,
@@ -646,6 +652,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [paletteMaterialityEnabled, setPaletteMaterialityEnabled] = useState(true);
   const [visualGrammarEnabled, setVisualGrammarEnabled] = useState(true);
   const [outputType, setOutputType] = useState<StudioOutputType>('zine');
+  const [studioDecisionResult, setStudioDecisionResult] = useState<CalibratedDecisionResult | null>(null);
+  const [studioDecisionLoading, setStudioDecisionLoading] = useState(false);
+  const [studioDecisionError, setStudioDecisionError] = useState<string | null>(null);
+  const [activeStudioWorkbench, setActiveStudioWorkbench] = useState<'none' | 'document' | 'deep_research'>('none');
   const [protocolPresetId, setProtocolPresetId] = useState<string | null>(null);
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [protocolPresets, setProtocolPresets] = useState<StudioProtocolPreset[]>(() =>
@@ -4600,6 +4610,185 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 </div>
               );
             })()}
+
+            {/* Studio Intelligence Workbench: Score & Route (gemini-decision-1), Analyze Docs (gemini-4-hydrogen), Deep Research */}
+            <div
+              data-testid="studio-intelligence-bar"
+              className="pt-2.5 border-t border-nous-border/45 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
+                    Intelligence
+                  </span>
+
+                  <button
+                    type="button"
+                    data-testid="studio-decision-score-btn"
+                    disabled={studioDecisionLoading || !input.trim()}
+                    onClick={async () => {
+                      if (!input.trim()) return;
+                      setStudioDecisionLoading(true);
+                      setStudioDecisionError(null);
+                      try {
+                        const res = await runCalibratedDecisions({
+                          input: input.trim(),
+                          preset: 'studio_inquiry_routing',
+                        });
+                        setStudioDecisionResult(res);
+                      } catch (err: any) {
+                        setStudioDecisionError(err?.message || 'Calibrated scoring failed.');
+                      } finally {
+                        setStudioDecisionLoading(false);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900/70 hover:border-[#0D7A53] text-nous-text font-mono text-[11px] transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
+                    title="Score draft readiness and calibrate optimal format & tone with gemini-decision-1"
+                  >
+                    {studioDecisionLoading ? 'Scoring Draft...' : 'Score & Route'}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="studio-doc-analysis-btn"
+                    aria-pressed={activeStudioWorkbench === 'document'}
+                    onClick={() =>
+                      setActiveStudioWorkbench((prev) => (prev === 'document' ? 'none' : 'document'))
+                    }
+                    className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                      activeStudioWorkbench === 'document'
+                        ? 'bg-[#0D7A53] text-white border-[#0D7A53]'
+                        : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border/80 text-nous-text hover:border-[#0D7A53]'
+                    }`}
+                  >
+                    Analyze Doc (PDF/Office)
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="studio-deep-research-btn"
+                    aria-pressed={activeStudioWorkbench === 'deep_research'}
+                    onClick={() =>
+                      setActiveStudioWorkbench((prev) =>
+                        prev === 'deep_research' ? 'none' : 'deep_research'
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                      activeStudioWorkbench === 'deep_research'
+                        ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black dark:border-white'
+                        : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border/80 text-nous-text hover:border-nous-text/50'
+                    }`}
+                  >
+                    Deep Research
+                  </button>
+                </div>
+              </div>
+
+              {studioDecisionError && (
+                <div
+                  role="alert"
+                  className="px-3 py-2 rounded-xl border border-red-300/70 bg-red-50/80 dark:bg-red-950/30 text-xs font-sans text-red-700 dark:text-red-300"
+                >
+                  {studioDecisionError}
+                </div>
+              )}
+
+              {studioDecisionResult && (
+                <CalibratedDecisionCard
+                  title="Studio Draft Routing & Readiness"
+                  result={studioDecisionResult}
+                  onClose={() => setStudioDecisionResult(null)}
+                  applyLabel="Apply Format & Tone"
+                  onApplyRecommendation={() => {
+                    const fmt = studioDecisionResult.answers?.recommended_format;
+                    if (fmt?.type === 'choice') {
+                      const mapFormat: Record<string, StudioOutputType> = {
+                        zine: 'zine',
+                        essay: 'dossier',
+                        editorial: 'editorial',
+                        archive_note: 'analysis',
+                        manifesto: 'editorial',
+                        dossier: 'dossier',
+                        analysis: 'analysis',
+                      };
+                      const nextFmt = mapFormat[fmt.choice];
+                      if (nextFmt) setOutputType(nextFmt);
+                    }
+                    const toneAns = studioDecisionResult.answers?.recommended_tone;
+                    if (toneAns?.type === 'choice' && availableToneTags.includes(toneAns.choice as ToneTag)) {
+                      setSelectedTone(toneAns.choice as ToneTag);
+                    }
+                  }}
+                  onLaunchDeepResearch={() => setActiveStudioWorkbench('deep_research')}
+                />
+              )}
+
+              {activeStudioWorkbench === 'document' && (
+                <DocumentAnalysisPanel
+                  compact
+                  title="Studio Document Desk"
+                  onClose={() => setActiveStudioWorkbench('none')}
+                  onUseInStudio={({ title, promptText }) => {
+                    setCustomCoverTitle((prev) => prev || title);
+                    setInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${promptText}` : promptText));
+                    setActiveStudioWorkbench('none');
+                  }}
+                  onSaveToPocket={async ({ fileName, title, summary, keyPoints, entities }) => {
+                    const body = `${summary}\n\nKey Points:\n- ${keyPoints.join('\n- ')}`;
+                    await addToPocket(
+                      uid,
+                      'script',
+                      {
+                        scriptHeadline: `${title} (${fileName})`,
+                        scriptBody: body,
+                        prompt: summary,
+                        sourceChamber: 'studio',
+                        tags: ['Document Analysis', ...entities.slice(0, 4)],
+                      },
+                      { folderId: 'folder_notes', source: 'user_stated', approvalState: 'approved' }
+                    );
+                  }}
+                />
+              )}
+
+              {activeStudioWorkbench === 'deep_research' && (
+                <DeepResearchPanel
+                  initialPrompt={input}
+                  onClose={() => setActiveStudioWorkbench('none')}
+                  onPromoteToStudio={({ prompt: rPrompt, reportText, citations }) => {
+                    const citationBlock =
+                      citations.length > 0
+                        ? `\n\nCited Sources:\n${citations
+                            .slice(0, 8)
+                            .map((c) => `- ${c.title}: ${c.uri}`)
+                            .join('\n')}`
+                        : '';
+                    setInput(`${rPrompt}\n\nDeep Research Findings:\n${reportText.slice(0, 3500)}${citationBlock}`);
+                    setUseSearch(true);
+                    setActiveStudioWorkbench('none');
+                  }}
+                  onSaveToPocket={async ({ title, reportText, citations }) => {
+                    const citationLines = citations
+                      .slice(0, 8)
+                      .map((c) => `- ${c.title}: ${c.uri}`)
+                      .join('\n');
+                    const body = `${reportText.slice(0, 5500)}${citationLines ? `\n\nSources:\n${citationLines}` : ''}`;
+                    await addToPocket(
+                      uid,
+                      'script',
+                      {
+                        scriptHeadline: title,
+                        scriptBody: body,
+                        prompt: reportText.slice(0, 500),
+                        sourceChamber: 'studio',
+                        tags: ['Deep Research', 'Cited Findings'],
+                      },
+                      { folderId: 'folder_notes', source: 'user_stated', approvalState: 'approved' }
+                    );
+                  }}
+                />
+              )}
+            </div>
           </div>
 
           {/* CROSS-CHAMBER CONTINUITY & PERMISSION LEDGER */}

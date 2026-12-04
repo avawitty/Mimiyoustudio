@@ -88,6 +88,8 @@ import {
 } from '../utils/scryLineageBridge';
 import { describeScryFindingEvidence } from '../utils/interiorContinuity';
 import { DestinationControls } from './DestinationControls';
+import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
+import { DeepResearchPanel } from './DeepResearchPanel';
 import {
   ArrowUpRight,
   BarChart3,
@@ -222,6 +224,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   } | null>(null);
   const [shadowCounterpointRationale, setShadowCounterpointRationale] =
     useState<string | null>(null);
+  const [scryWorkbench, setScryWorkbench] = useState<'none' | 'deep_research' | 'document'>('none');
 
   // Telemetry & Vector State
   const [cadenceFilter, setCadenceFilter] = useState<
@@ -1259,22 +1262,126 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => handleRunScry()}
-            disabled={isSearching}
-            className="w-full md:w-auto min-h-[44px] sm:min-h-[42px] px-6 sm:px-7 py-2.5 sm:py-3 rounded-2xl sm:rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
-          >
-            {isSearching ? (
-              <Loader2 size={14} className="animate-spin text-[#109E6C]" />
-            ) : (
-              <Compass size={14} className="text-[#109E6C]" />
-            )}
-            <span>
-              {isSearching ? 'Scrying Archives...' : 'Run Scry Signal'}
-            </span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="scry-deep-research-toggle"
+              aria-pressed={scryWorkbench === 'deep_research'}
+              onClick={() =>
+                setScryWorkbench((prev) => (prev === 'deep_research' ? 'none' : 'deep_research'))
+              }
+              className={`min-h-[42px] px-4 py-2 rounded-2xl sm:rounded-full border font-mono text-[10px] uppercase tracking-wider font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                scryWorkbench === 'deep_research'
+                  ? 'bg-[#0D7A53] text-white border-[#0D7A53]'
+                  : 'border-[#0D7A53]/50 bg-white dark:bg-zinc-800 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#E6F7F0]/60'
+              }`}
+            >
+              Deep Research
+            </button>
+
+            <button
+              type="button"
+              data-testid="scry-doc-analysis-toggle"
+              aria-pressed={scryWorkbench === 'document'}
+              onClick={() =>
+                setScryWorkbench((prev) => (prev === 'document' ? 'none' : 'document'))
+              }
+              className={`min-h-[42px] px-4 py-2 rounded-2xl sm:rounded-full border font-mono text-[10px] uppercase tracking-wider font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                scryWorkbench === 'document'
+                  ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black'
+                  : 'border-nous-border bg-white dark:bg-zinc-800 text-nous-text hover:border-[#0D7A53]'
+              }`}
+            >
+              Analyze Doc
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleRunScry()}
+              disabled={isSearching}
+              className="w-full md:w-auto min-h-[44px] sm:min-h-[42px] px-6 sm:px-7 py-2.5 sm:py-3 rounded-2xl sm:rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+            >
+              {isSearching ? (
+                <Loader2 size={14} className="animate-spin text-[#109E6C]" />
+              ) : (
+                <Compass size={14} className="text-[#109E6C]" />
+              )}
+              <span>
+                {isSearching ? 'Scrying Archives...' : 'Run Scry Signal'}
+              </span>
+            </button>
+          </div>
         </div>
+
+        {scryWorkbench === 'deep_research' && (
+          <div className="pt-2">
+            <DeepResearchPanel
+              initialPrompt={combinedQuery}
+              onClose={() => setScryWorkbench('none')}
+              onPromoteToStudio={({ prompt: rPrompt, reportText, citations }) => {
+                const citLines = citations
+                  .slice(0, 6)
+                  .map((c) => `- ${c.title}: ${c.uri}`)
+                  .join('\n');
+                handleSeedStudioFromScry(
+                  `${rPrompt}\n\nCited Deep Research Summary:\n${reportText.slice(0, 3200)}${citLines ? `\n\nSources:\n${citLines}` : ''}`,
+                  rPrompt.slice(0, 80)
+                );
+              }}
+              onSaveToPocket={async ({ title, reportText, citations }) => {
+                const citationLines = citations
+                  .slice(0, 8)
+                  .map((c) => `- ${c.title}: ${c.uri}`)
+                  .join('\n');
+                const body = `${reportText.slice(0, 5500)}${citationLines ? `\n\nSources:\n${citationLines}` : ''}`;
+                await addToPocket(
+                  uid,
+                  'script',
+                  {
+                    scriptHeadline: title,
+                    scriptBody: body,
+                    prompt: reportText.slice(0, 500),
+                    sourceChamber: 'scry',
+                    tags: ['Scry Deep Research', 'Cited Dossier'],
+                  },
+                  { folderId: 'folder_notes', source: 'user_stated', approvalState: 'approved' }
+                );
+                setArchiveTick((t) => t + 1);
+                setStatusMessage(`Saved Deep Research dossier “${title}” to Pocket.`);
+              }}
+            />
+          </div>
+        )}
+
+        {scryWorkbench === 'document' && (
+          <div className="pt-2">
+            <DocumentAnalysisPanel
+              compact
+              title="Scry Source Document Reader"
+              onClose={() => setScryWorkbench('none')}
+              onUseInStudio={({ title, promptText }) => {
+                handleSeedStudioFromScry(promptText, title);
+              }}
+              onSaveToPocket={async ({ fileName, title, summary, keyPoints, entities }) => {
+                const body = `${summary}\n\nKey Points:\n- ${keyPoints.join('\n- ')}`;
+                await addToPocket(
+                  uid,
+                  'script',
+                  {
+                    scriptHeadline: `${title} (${fileName})`,
+                    scriptBody: body,
+                    prompt: summary,
+                    sourceChamber: 'scry',
+                    tags: ['Scry Document', ...entities.slice(0, 4)],
+                  },
+                  { folderId: 'folder_notes', source: 'user_stated', approvalState: 'approved' }
+                );
+                setArchiveTick((t) => t + 1);
+                setStatusMessage(`Saved document analysis “${title}” to Pocket.`);
+              }}
+            />
+          </div>
+        )}
 
         {shadowCounterpointRationale && (
           <div className="px-4 py-3 rounded-2xl bg-white dark:bg-zinc-800/90 border border-[#109E6C]/40 flex items-center justify-between gap-3 text-xs font-serif italic text-nous-text">

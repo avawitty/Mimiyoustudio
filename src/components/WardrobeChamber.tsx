@@ -4,6 +4,7 @@ import { useUser } from '../contexts/UserContext';
 import { useRecordCollection } from '../hooks/useRecordCollection';
 import { useRecordDraft } from '../hooks/useRecordDraft';
 import { DestinationControls } from './DestinationControls';
+import { runSmartSemanticMatch } from '../services/geminiService';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Plus,
@@ -135,6 +136,11 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
   const [primaryFilter, setPrimaryFilter] = useState<PrimaryFilter>('all');
   const [selectedCategory, setSelectedCategory] = useState<'All' | WardrobeCategory>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [wardrobeMatchScores, setWardrobeMatchScores] = useState<Record<string, number> | null>(null);
+  const [wardrobeMatchLabel, setWardrobeMatchLabel] = useState<string | null>(null);
+  const [wardrobeMatchLoading, setWardrobeMatchLoading] = useState(false);
+  const [wardrobeMatchError, setWardrobeMatchError] = useState<string | null>(null);
+  const wardrobeMatchFileRef = useRef<HTMLInputElement | null>(null);
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const bookmarkedIds = useMemo(() => new Set(items.filter(item => item.bookmarked).map(item => item.id)), [items]);
   const [brokenImageIds, setBrokenImageIds] = useState<Set<string>>(new Set());
@@ -615,17 +621,22 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     const matchesCategory =
       selectedCategory === 'All' || item.category === selectedCategory;
 
-    const matchesSearch =
-      !searchQuery ||
-      item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.brandOrMaker.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.materials.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (item.fiber || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (item.silhouette || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (item.starTag || '').toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesSearch = wardrobeMatchScores
+      ? item.id in wardrobeMatchScores
+      : !searchQuery ||
+        item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.brandOrMaker.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.materials.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (item.fiber || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (item.silhouette || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (item.starTag || '').toLowerCase().includes(searchQuery.toLowerCase());
 
     return matchesPrimary && matchesCategory && matchesSearch;
-  });
+  }).sort((a, b) =>
+    wardrobeMatchScores
+      ? (wardrobeMatchScores[b.id] ?? 0) - (wardrobeMatchScores[a.id] ?? 0)
+      : 0
+  );
 
   const selectedItems = displayableItems.filter((item) => selectedItemIds.includes(item.id));
 
@@ -1179,8 +1190,139 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
               className="min-h-[36px] pl-8 pr-3 py-1.5 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text placeholder-nous-subtle w-36 sm:w-48 focus:outline-none focus:ring-1 focus:ring-nous-text"
             />
           </div>
+
+          <input
+            ref={wardrobeMatchFileRef}
+            data-testid="wardrobe-match-image-input"
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = async () => {
+                const dataUrl = String(reader.result || '');
+                setWardrobeMatchLoading(true);
+                setWardrobeMatchError(null);
+                try {
+                  const candidates = displayableItems.slice(0, 32).map((item) => ({
+                    id: item.id,
+                    label: item.title,
+                    text: [item.title, item.brandOrMaker, item.category, item.materials, item.fiber, item.silhouette, item.starTag].filter(Boolean).join(' · '),
+                    ...(typeof item.imageUrl === 'string' && item.imageUrl.startsWith('data:image/')
+                      ? { imageBase64: item.imageUrl }
+                      : {}),
+                  }));
+                  const res = await runSmartSemanticMatch({
+                    query: { id: 'q', imageBase64: dataUrl, imageMimeType: file.type, text: searchQuery.trim() || undefined },
+                    candidates,
+                  });
+                  const map: Record<string, number> = {};
+                  res.matches.forEach((m) => {
+                    map[m.id] = m.matchPercent;
+                  });
+                  setWardrobeMatchScores(map);
+                  setWardrobeMatchLabel(file.name);
+                } catch (err: any) {
+                  setWardrobeMatchError(err?.message || 'Visual wardrobe matching failed.');
+                } finally {
+                  setWardrobeMatchLoading(false);
+                }
+              };
+              reader.readAsDataURL(file);
+            }}
+          />
+
+          <button
+            type="button"
+            data-testid="wardrobe-smart-match-btn"
+            disabled={wardrobeMatchLoading || displayableItems.length === 0}
+            onClick={async () => {
+              if (!searchQuery.trim()) {
+                wardrobeMatchFileRef.current?.click();
+                return;
+              }
+              setWardrobeMatchLoading(true);
+              setWardrobeMatchError(null);
+              try {
+                const candidates = displayableItems.slice(0, 32).map((item) => ({
+                  id: item.id,
+                  label: item.title,
+                  text: [item.title, item.brandOrMaker, item.category, item.materials, item.fiber, item.silhouette, item.starTag].filter(Boolean).join(' · '),
+                  ...(typeof item.imageUrl === 'string' && item.imageUrl.startsWith('data:image/')
+                    ? { imageBase64: item.imageUrl }
+                    : {}),
+                }));
+                const res = await runSmartSemanticMatch({
+                  query: { id: 'q', text: searchQuery.trim() },
+                  candidates,
+                });
+                const map: Record<string, number> = {};
+                res.matches.forEach((m) => {
+                  map[m.id] = m.matchPercent;
+                });
+                setWardrobeMatchScores(map);
+                setWardrobeMatchLabel(`“${searchQuery.trim()}”`);
+              } catch (err: any) {
+                setWardrobeMatchError(err?.message || 'Wardrobe Smart Match failed.');
+              } finally {
+                setWardrobeMatchLoading(false);
+              }
+            }}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#0D7A53]/50 bg-[#E6F7F0]/70 dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] uppercase tracking-wider font-semibold hover:bg-[#0D7A53] hover:text-white transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
+          >
+            {wardrobeMatchLoading ? 'Matching...' : 'Smart Match'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => wardrobeMatchFileRef.current?.click()}
+            disabled={wardrobeMatchLoading || displayableItems.length === 0}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-mono text-[10px] uppercase tracking-wider hover:border-[#0D7A53] transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
+            title="Upload a photo to match garments by visual & material similarity"
+          >
+            Match Photo
+          </button>
+
+          {wardrobeMatchScores && (
+            <button
+              type="button"
+              onClick={() => {
+                setWardrobeMatchScores(null);
+                setWardrobeMatchLabel(null);
+              }}
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
         </div>
       </div>
+
+      {wardrobeMatchError && (
+        <div
+          role="alert"
+          className="px-3.5 py-2 rounded-xl border border-red-300/70 bg-red-50/80 dark:bg-red-950/30 text-xs font-sans text-red-700 dark:text-red-300"
+        >
+          {wardrobeMatchError}
+        </div>
+      )}
+
+      {wardrobeMatchScores && (
+        <div
+          data-testid="wardrobe-smart-match-banner"
+          className="px-3.5 py-2 rounded-xl border border-[#0D7A53]/35 bg-[#E6F7F0]/50 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs"
+        >
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-semibold">
+            Smart Match active · Ranked by cosine similarity ({wardrobeMatchLabel})
+          </span>
+          <span className="font-mono text-[10px] text-nous-subtle">
+            Top match: {Math.max(0, ...Object.values(wardrobeMatchScores))}%
+          </span>
+        </div>
+      )}
 
       {/* Collection Status & Batch Selection Action Bar */}
       {filteredItems.length > 0 && (

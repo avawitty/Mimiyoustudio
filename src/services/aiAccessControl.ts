@@ -315,6 +315,15 @@ export const MODEL_PRICING_MICROS: Record<
     inputPer1M: 200_000,
     outputPer1M: 0,
   },
+  'gemini-decision-1': {
+    inputPer1M: 250_000,
+    outputPer1M: 0,
+  },
+  'deep-research-preview-04-2026': {
+    inputPer1M: 2_000_000,
+    outputPer1M: 12_000_000,
+    perSearchQueryMicros: 35_000,
+  },
   'gemini-3.8-live': {
     inputPer1M: 500_000,
     outputPer1M: 2_000_000,
@@ -524,6 +533,47 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
     allowByokForPersonalStudio: true,
     maxBatchSize: 24,
   },
+  '/api/gemini/semantic-match': {
+    endpointKey: '/api/gemini/semantic-match',
+    requiredScope: 'embeddings:vector',
+    defaultModel: 'gemini-embedding-2',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+    maxBatchSize: 32,
+  },
+  '/api/gemini/decisions': {
+    endpointKey: '/api/gemini/decisions',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-decision-1',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
+  '/api/gemini/analyze-document': {
+    endpointKey: '/api/gemini/analyze-document',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-4-hydrogen',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
+  '/api/gemini/deep-research': {
+    endpointKey: '/api/gemini/deep-research',
+    requiredScope: 'scry:discover',
+    defaultModel: 'deep-research-preview-04-2026',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
+  '/api/gemini/deep-research/:id': {
+    endpointKey: '/api/gemini/deep-research/:id',
+    requiredScope: 'scry:discover',
+    defaultModel: 'deep-research-preview-04-2026',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
   '/api/gemini/darkroom-read': {
     endpointKey: '/api/gemini/darkroom-read',
     requiredScope: 'darkroom:read',
@@ -678,6 +728,9 @@ export function normalizeEndpointPolicyKey(rawPath: string): string {
   }
   if (/^\/api\/zines\/[^/]+\/plates\/[^/]+\/regenerate-image$/.test(clean)) {
     return '/api/zines/regenerate-image';
+  }
+  if (/^\/api\/gemini\/deep-research\/[^/]+$/.test(clean)) {
+    return '/api/gemini/deep-research/:id';
   }
   return clean;
 }

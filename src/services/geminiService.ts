@@ -2898,7 +2898,7 @@ export function isGeminiConfigured(
  */
 export function configureServerGeminiClient(
   customKey?: string,
-  options?: { userAgent?: string; allowPlatformFallback?: boolean }
+  options?: { userAgent?: string; allowPlatformFallback?: boolean; apiVersion?: string }
 ): GoogleGenAI {
   const validation = validateGeminiApiKey(customKey, {
     allowPlatformFallback: options?.allowPlatformFallback,
@@ -2911,6 +2911,7 @@ export function configureServerGeminiClient(
 
   return new GoogleGenAI({
     apiKey: validation.key,
+    ...(options?.apiVersion ? { apiVersion: options.apiVersion } : {}),
     httpOptions: {
       headers: {
         'User-Agent': options?.userAgent || 'aistudio-build',
@@ -2923,5 +2924,239 @@ export function configureServerGeminiClient(
  * Alias helper for retrieving a validated Gemini SDK client instance.
  */
 export const getValidatedGeminiClient = configureServerGeminiClient;
+
+// ============================================================================
+// APP-WIDE GEMINI CAPABILITY CLIENTS (Decisions, Docs, Multimodal Match, Deep Research)
+// ============================================================================
+
+export type DecisionPresetId =
+  | 'studio_inquiry_routing'
+  | 'pocket_specimen_triage'
+  | 'zine_editorial_rubric';
+
+export interface DecisionNoulAnswer {
+  type: 'noul';
+  noul: number;
+  confidence: number;
+}
+
+export interface DecisionChoiceAnswer {
+  type: 'choice';
+  choice: string;
+  probabilities: Record<string, number>;
+  confidence: number;
+}
+
+export interface DecisionScoreAnswer {
+  type: 'score';
+  score: number;
+  legend: Record<string, string>;
+  probabilities: Record<string, number>;
+  confidence: number;
+}
+
+export type DecisionAnswer = DecisionNoulAnswer | DecisionChoiceAnswer | DecisionScoreAnswer;
+
+export interface CalibratedDecisionResult {
+  model: string;
+  preset?: DecisionPresetId;
+  answers: Record<string, DecisionAnswer>;
+  totalOutputTokens: number;
+}
+
+export async function runCalibratedDecisions(params: {
+  input: string | Array<Record<string, any>>;
+  preset?: DecisionPresetId;
+  questions?: Record<string, any>;
+  customApiKey?: string;
+}): Promise<CalibratedDecisionResult> {
+  const headers = await buildAiRequestHeaders(params.customApiKey);
+  const response = await fetch('/api/gemini/decisions', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      input: params.input,
+      ...(params.preset ? { preset: params.preset } : {}),
+      ...(params.questions ? { questions: params.questions } : {}),
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `Decision evaluation failed (${response.status}).`);
+  }
+  return data as CalibratedDecisionResult;
+}
+
+export interface DocumentAnalysisSummaryResult {
+  mode: 'analysis';
+  model: string;
+  fileName: string;
+  mimeType: string;
+  transport: 'inline' | 'files_api';
+  analysis: {
+    title: string;
+    documentType: string;
+    summary: string;
+    keyPoints: string[];
+    extractedData: Array<{ label: string; value: string; location?: string }>;
+    entities: string[];
+    editorialAngles: string[];
+    suggestedQuestions: string[];
+  };
+}
+
+export interface DocumentAnalysisQaResult {
+  mode: 'qa';
+  model: string;
+  fileName: string;
+  mimeType: string;
+  transport: 'inline' | 'files_api';
+  qa: {
+    answer: string;
+    citations: Array<{ location: string; excerpt: string }>;
+    confidence: string;
+  };
+}
+
+export async function analyzeDocumentFile(params: {
+  fileData: string;
+  fileName: string;
+  mimeType?: string;
+  question?: string;
+  focusPrompt?: string;
+  customApiKey?: string;
+}): Promise<DocumentAnalysisSummaryResult | DocumentAnalysisQaResult> {
+  const headers = await buildAiRequestHeaders(params.customApiKey);
+  const response = await fetch('/api/gemini/analyze-document', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      fileData: params.fileData,
+      fileName: params.fileName,
+      mimeType: params.mimeType,
+      ...(params.question ? { question: params.question } : {}),
+      ...(params.focusPrompt ? { focusPrompt: params.focusPrompt } : {}),
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `Document analysis failed (${response.status}).`);
+  }
+  return data as DocumentAnalysisSummaryResult | DocumentAnalysisQaResult;
+}
+
+export interface SmartMatchCandidateInput {
+  id: string;
+  label?: string;
+  text?: string;
+  imageBase64?: string;
+  imageMimeType?: string;
+  audioBase64?: string;
+  audioMimeType?: string;
+}
+
+export interface SmartSemanticMatchResponse {
+  model: string;
+  embeddingSpaceId: string;
+  dimensions: number;
+  queryModalities: Array<'text' | 'image' | 'audio'>;
+  matches: Array<{
+    id: string;
+    label?: string;
+    similarity: number;
+    matchPercent: number;
+    modalities: Array<'text' | 'image' | 'audio'>;
+  }>;
+}
+
+export async function runSmartSemanticMatch(params: {
+  query: SmartMatchCandidateInput;
+  candidates: SmartMatchCandidateInput[];
+  topK?: number;
+  customApiKey?: string;
+}): Promise<SmartSemanticMatchResponse> {
+  const headers = await buildAiRequestHeaders(params.customApiKey);
+  const response = await fetch('/api/gemini/semantic-match', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      query: params.query,
+      candidates: params.candidates,
+      ...(typeof params.topK === 'number' ? { topK: params.topK } : {}),
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `Smart semantic match failed (${response.status}).`);
+  }
+  return data as SmartSemanticMatchResponse;
+}
+
+export interface DeepResearchStep {
+  index: number;
+  type: string;
+  label: string;
+  detail?: string;
+}
+
+export interface DeepResearchResponse {
+  id: string;
+  interactionId: string;
+  agent: string;
+  status: string;
+  fullReportText: string;
+  steps: DeepResearchStep[];
+  citations: Array<{ title: string; uri: string }>;
+  images: Array<{ dataUrl: string; mimeType: string }>;
+  error?: string;
+}
+
+export async function startDeepResearch(params: {
+  prompt: string;
+  collaborativePlanning?: boolean;
+  visualization?: boolean;
+  previousInteractionId?: string;
+  attachments?: Array<{ type: 'image' | 'document'; data: string; mimeType: string }>;
+  customApiKey?: string;
+}): Promise<DeepResearchResponse> {
+  const headers = await buildAiRequestHeaders(params.customApiKey);
+  const response = await fetch('/api/gemini/deep-research', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      prompt: params.prompt,
+      collaborativePlanning: Boolean(params.collaborativePlanning),
+      visualization: Boolean(params.visualization),
+      ...(params.previousInteractionId
+        ? { previousInteractionId: params.previousInteractionId }
+        : {}),
+      ...(Array.isArray(params.attachments) && params.attachments.length > 0
+        ? { attachments: params.attachments }
+        : {}),
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `Deep Research failed to start (${response.status}).`);
+  }
+  return data as DeepResearchResponse;
+}
+
+export async function pollDeepResearchStatus(
+  interactionId: string,
+  customApiKey?: string
+): Promise<DeepResearchResponse> {
+  const headers = await buildAiRequestHeaders(customApiKey);
+  const response = await fetch(`/api/gemini/deep-research/${encodeURIComponent(interactionId)}`, {
+    method: 'GET',
+    headers,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `Failed to fetch Deep Research status (${response.status}).`);
+  }
+  return data as DeepResearchResponse;
+}
+
 
 

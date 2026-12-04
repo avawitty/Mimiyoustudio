@@ -101,6 +101,11 @@ import { ZineLayoutEditor } from './ZineLayoutEditor';
 import { ZineSignalModal } from './ZineSignalModal';
 import { ExportChamber } from './ExportChamber';
 import { EmbedDistributionModal } from './EmbedDistributionModal';
+import { CalibratedDecisionCard } from './CalibratedDecisionCard';
+import {
+  runCalibratedDecisions,
+  type CalibratedDecisionResult,
+} from '../services/geminiService';
 import { isFoundationalPublicEdition } from '../utils/embedDistribution';
 import { ShareSheet } from './ShareSheet';
 import { SemioticTouchpointsPlate } from './SemioticTouchpointsPlate';
@@ -599,6 +604,9 @@ export const AnalysisDisplay: React.FC<{
   const [editingPageIndex, setEditingPageIndex] = useState<number | null>(null);
   const [structuredEditingIndex, setStructuredEditingIndex] = useState<number | null>(null);
   const [isEditingScreenwrite, setIsEditingScreenwrite] = useState(false);
+  const [rubricDecision, setRubricDecision] = useState<CalibratedDecisionResult | null>(null);
+  const [rubricLoading, setRubricLoading] = useState(false);
+  const [rubricError, setRubricError] = useState<string | null>(null);
   const [readerTab, setReaderTab] = useState<
     'continuum' | 'carousel' | 'cover' | 'poster' | 'atlas' | 'screenwrite' | number | 'semiotic' | 'biosemiotics' | 'mirror' | 'celestial' | 'conclusion'
   >('continuum');
@@ -2327,6 +2335,51 @@ export const AnalysisDisplay: React.FC<{
 
             <button
               type="button"
+              data-testid="zine-editorial-rubric-btn"
+              disabled={rubricLoading}
+              onClick={async () => {
+                setRubricLoading(true);
+                setRubricError(null);
+                try {
+                  const pagesText = (metadata.content.pages || [])
+                    .map(
+                      (p, idx) =>
+                        `Plate ${p.pageNumber ?? idx + 1} (${p.headline || p.subhead || ''}): ${p.bodyCopy || ''}`
+                    )
+                    .join('\n\n');
+                  const zineText = [
+                    `Title: ${metadata.title}`,
+                    `Tone: ${metadata.tone}`,
+                    metadata.content.provocation ? `Premise: ${metadata.content.provocation}` : '',
+                    metadata.content.oracular_mirror ? `Mirror: ${metadata.content.oracular_mirror}` : '',
+                    pagesText,
+                    metadata.content.expanded_reflection ? `Reflection: ${metadata.content.expanded_reflection}` : '',
+                    metadata.content.structuralConclusion
+                      ? `Conclusion: ${metadata.content.structuralConclusion}`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n\n');
+                  const res = await runCalibratedDecisions({
+                    input: zineText,
+                    preset: 'zine_editorial_rubric',
+                  });
+                  setRubricDecision(res);
+                } catch (err: any) {
+                  setRubricError(err?.message || 'Editorial rubric check failed.');
+                } finally {
+                  setRubricLoading(false);
+                }
+              }}
+              title="Run calibrated editorial coherence, grounding, and publication readiness rubric with gemini-decision-1"
+              className="px-2.5 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#0D7A53] font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              {rubricLoading ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} className="text-[#0D7A53]" />}
+              <span>{rubricLoading ? 'Scoring...' : 'Rubric Check'}</span>
+            </button>
+
+            <button
+              type="button"
               data-testid="revealed-action-publish"
               onClick={() => setShowCirculateModal(true)}
               title={
@@ -2341,6 +2394,27 @@ export const AnalysisDisplay: React.FC<{
             </button>
           </div>
         </section>
+
+        {rubricError && (
+          <div
+            role="alert"
+            className="mx-auto max-w-4xl px-4 py-2.5 rounded-xl border border-red-300/70 bg-red-50/80 dark:bg-red-950/30 text-xs font-sans text-red-700 dark:text-red-300"
+          >
+            {rubricError}
+          </div>
+        )}
+
+        {rubricDecision && (
+          <div className="mx-auto max-w-4xl">
+            <CalibratedDecisionCard
+              title="Zine Editorial Rubric & Readiness"
+              result={rubricDecision}
+              onClose={() => setRubricDecision(null)}
+              applyLabel="Open Publish Sheet"
+              onApplyRecommendation={() => setShowCirculateModal(true)}
+            />
+          </div>
+        )}
 
         {revisionNotice && (
           <div className="px-4 py-2 border border-[#109E6C]/40 bg-[#E6F7F0]/60 font-mono text-[11px] text-[#0D7A53] flex items-center justify-between">

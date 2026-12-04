@@ -11,6 +11,9 @@
 export type AiCapabilityId =
   | 'editorial_synthesis'
   | 'grounded_research'
+  | 'deep_research'
+  | 'document_analysis'
+  | 'calibrated_decisions'
   | 'image_generation'
   | 'image_interpretation'
   | 'speech_synthesis'
@@ -26,7 +29,7 @@ export interface AiCapabilitySpec {
   provider: AiProviderKind;
   defaultModel: string;
   allowedModels: readonly string[];
-  modality: 'text' | 'image' | 'speech_audio' | 'music_audio' | 'realtime_audio' | 'embedding';
+  modality: 'text' | 'image' | 'speech_audio' | 'music_audio' | 'realtime_audio' | 'embedding' | 'decision' | 'agent';
   supportsGroundingSearch: boolean;
   description: string;
 }
@@ -49,6 +52,33 @@ export const AI_CAPABILITY_REGISTRY: Readonly<Record<AiCapabilityId, AiCapabilit
     modality: 'text',
     supportsGroundingSearch: true,
     description: 'Scry cultural research and web-grounded evidence retrieval with source receipts.',
+  },
+  deep_research: {
+    capability: 'deep_research',
+    provider: 'google_gemini',
+    defaultModel: 'deep-research-preview-04-2026',
+    allowedModels: ['deep-research-preview-04-2026', 'deep-research-max-preview-04-2026'],
+    modality: 'agent',
+    supportsGroundingSearch: true,
+    description: 'Autonomous multi-step web research agent via Interactions API with cited findings.',
+  },
+  document_analysis: {
+    capability: 'document_analysis',
+    provider: 'google_gemini',
+    defaultModel: 'gemini-4-hydrogen',
+    allowedModels: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-argon'],
+    modality: 'text',
+    supportsGroundingSearch: false,
+    description: 'Structured analysis, data extraction, and grounded Q&A for PDF, DOCX, XLSX, and PPTX documents.',
+  },
+  calibrated_decisions: {
+    capability: 'calibrated_decisions',
+    provider: 'google_gemini',
+    defaultModel: 'gemini-decision-1',
+    allowedModels: ['gemini-decision-1'],
+    modality: 'decision',
+    supportsGroundingSearch: false,
+    description: 'Zero-output-token calibrated yes/no, single-select categorization, and rubric scoring via Decisions API.',
   },
   image_generation: {
     capability: 'image_generation',
@@ -111,7 +141,7 @@ export const AI_CAPABILITY_REGISTRY: Readonly<Record<AiCapabilityId, AiCapabilit
     allowedModels: ['gemini-embedding-2', 'gemini-embedding-001'],
     modality: 'embedding',
     supportsGroundingSearch: false,
-    description: 'Neural semantic vector extraction for Taste Graph & archive recall.',
+    description: 'Neural multimodal semantic vector extraction (text, image, audio) for Taste Graph, Pocket, Wardrobe & Scry.',
   },
 };
 

@@ -15,13 +15,20 @@ import {
   Anchor,
   RefractionScope,
 } from '../types';
-import { fetchPocketItems, deleteFromPocket, fetchUserZines } from '../services/firebase';
+import { fetchPocketItems, deleteFromPocket, fetchUserZines, addToPocket } from '../services/firebase';
 import {
   getLocalAnchors,
   getSavedRefractionAudit,
   saveRefractionAuditLocally,
 } from '../services/localArchive';
-import { generateClinicalAudit } from '../services/geminiService';
+import {
+  generateClinicalAudit,
+  runCalibratedDecisions,
+  runSmartSemanticMatch,
+  type CalibratedDecisionResult,
+} from '../services/geminiService';
+import { CalibratedDecisionCard } from './CalibratedDecisionCard';
+import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
 import { useUser } from '../contexts/UserContext';
 import { CirculateModal } from './CirculateModal';
 import { ChamberInstruments, ChamberContinuityTray } from './ChamberInterior';
@@ -112,6 +119,18 @@ export const Pocket: React.FC<{
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
   const [pendingDeleteItemId, setPendingDeleteItemId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  // App-wide Gemini intelligence states in Pocket (Smart Match, Auto-Triage, Doc Analysis)
+  const [smartMatchScores, setSmartMatchScores] = useState<Record<string, number> | null>(null);
+  const [smartMatchLoading, setSmartMatchLoading] = useState(false);
+  const [smartMatchError, setSmartMatchError] = useState<string | null>(null);
+  const [smartMatchLabel, setSmartMatchLabel] = useState<string | null>(null);
+  const smartMatchFileRef = useRef<HTMLInputElement | null>(null);
+
+  const [triageResult, setTriageResult] = useState<{ itemTitle: string; result: CalibratedDecisionResult } | null>(null);
+  const [triageLoading, setTriageLoading] = useState(false);
+  const [triageError, setTriageError] = useState<string | null>(null);
+  const [showPocketDocAnalysis, setShowPocketDocAnalysis] = useState(false);
 
   // Item Multiselect & Sort State
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
@@ -242,16 +261,22 @@ export const Pocket: React.FC<{
         item.type === filter ||
         (filter === 'omen' && (item.type === 'omen' || item.type === 'mirror_reading'));
       const matchesFolder = activeFolderId === 'all' || item.folderId === activeFolderId;
+      if (smartMatchScores) {
+        return matchesType && matchesFolder && item.id in smartMatchScores;
+      }
       return matchesType && matchesFolder && matchesPocketSearch(item, searchQuery);
     });
     return [...matched].sort((a, b) => {
+      if (smartMatchScores) {
+        return (smartMatchScores[b.id] ?? 0) - (smartMatchScores[a.id] ?? 0);
+      }
       if (sortOrder === 'oldest') return (a.savedAt || 0) - (b.savedAt || 0);
       if (sortOrder === 'title') {
         return describePocketArtifact(a).title.localeCompare(describePocketArtifact(b).title);
       }
       return (b.savedAt || 0) - (a.savedAt || 0);
     });
-  }, [items, filter, activeFolderId, searchQuery, sortOrder]);
+  }, [items, filter, activeFolderId, searchQuery, sortOrder, smartMatchScores]);
 
   useEffect(() => setVisibleCount(12), [searchQuery, filter, activeFolderId, sortOrder]);
   const allInScopeSelected = isPocketScopeSelected(
@@ -1217,9 +1242,180 @@ export const Pocket: React.FC<{
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-nous-subtle">
                 <span role="status">
                   {filteredItems.length} matching artifact{filteredItems.length === 1 ? '' : 's'}
-                  {activeFolderId !== 'all' ? ` in ${activeFolderName}` : ''}. Search runs locally, without AI.
+                  {activeFolderId !== 'all' ? ` in ${activeFolderName}` : ''}.{' '}
+                  {smartMatchLabel ? `Ranked by Smart Match (${smartMatchLabel}).` : 'Search runs locally, or use Smart Match.'}
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={smartMatchFileRef}
+                    data-testid="pocket-match-media-input"
+                    type="file"
+                    accept="image/*,audio/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = async () => {
+                        const dataUrl = String(reader.result || '');
+                        const isAudio = file.type.startsWith('audio/');
+                        setSmartMatchLoading(true);
+                        setSmartMatchError(null);
+                        try {
+                          const candidates = items.slice(0, 32).map((item) => {
+                            const desc = describePocketArtifact(item);
+                            const imgUrl = typeof item.content?.imageUrl === 'string' && item.content.imageUrl.startsWith('data:image/')
+                              ? item.content.imageUrl
+                              : undefined;
+                            return {
+                              id: item.id,
+                              label: desc.title,
+                              text: [desc.title, desc.excerpt, item.content?.scriptBody, item.content?.prompt, (item.content?.tags || []).join(' ')].filter(Boolean).join(' — ').slice(0, 800),
+                              ...(imgUrl ? { imageBase64: imgUrl } : {}),
+                            };
+                          });
+                          const res = await runSmartSemanticMatch({
+                            query: isAudio
+                              ? { id: 'q', audioBase64: dataUrl, audioMimeType: file.type, text: searchQuery.trim() || undefined }
+                              : { id: 'q', imageBase64: dataUrl, imageMimeType: file.type, text: searchQuery.trim() || undefined },
+                            candidates,
+                          });
+                          const scoreMap: Record<string, number> = {};
+                          res.matches.forEach((m) => {
+                            scoreMap[m.id] = m.matchPercent;
+                          });
+                          setSmartMatchScores(scoreMap);
+                          setSmartMatchLabel(file.name);
+                        } catch (err: any) {
+                          setSmartMatchError(err?.message || 'Multimodal Smart Match failed.');
+                        } finally {
+                          setSmartMatchLoading(false);
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    data-testid="pocket-smart-match-btn"
+                    disabled={smartMatchLoading || (!searchQuery.trim() && items.length === 0)}
+                    onClick={async () => {
+                      if (!searchQuery.trim()) {
+                        smartMatchFileRef.current?.click();
+                        return;
+                      }
+                      setSmartMatchLoading(true);
+                      setSmartMatchError(null);
+                      try {
+                        const candidates = items.slice(0, 32).map((item) => {
+                          const desc = describePocketArtifact(item);
+                          const imgUrl = typeof item.content?.imageUrl === 'string' && item.content.imageUrl.startsWith('data:image/')
+                            ? item.content.imageUrl
+                            : undefined;
+                          return {
+                            id: item.id,
+                            label: desc.title,
+                            text: [desc.title, desc.excerpt, item.content?.scriptBody, item.content?.prompt, (item.content?.tags || []).join(' ')].filter(Boolean).join(' — ').slice(0, 800),
+                            ...(imgUrl ? { imageBase64: imgUrl } : {}),
+                          };
+                        });
+                        const res = await runSmartSemanticMatch({
+                          query: { id: 'q', text: searchQuery.trim() },
+                          candidates,
+                        });
+                        const scoreMap: Record<string, number> = {};
+                        res.matches.forEach((m) => {
+                          scoreMap[m.id] = m.matchPercent;
+                        });
+                        setSmartMatchScores(scoreMap);
+                        setSmartMatchLabel(`“${searchQuery.trim()}”`);
+                      } catch (err: any) {
+                        setSmartMatchError(err?.message || 'Smart Match failed.');
+                      } finally {
+                        setSmartMatchLoading(false);
+                      }
+                    }}
+                    className="min-h-[34px] px-3 py-1 rounded-full border border-[#0D7A53]/50 bg-[#E6F7F0]/70 dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] uppercase tracking-wider font-semibold hover:bg-[#0D7A53] hover:text-white transition-colors cursor-pointer disabled:opacity-45"
+                  >
+                    {smartMatchLoading ? 'Matching...' : 'Smart Match'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => smartMatchFileRef.current?.click()}
+                    disabled={smartMatchLoading || items.length === 0}
+                    className="min-h-[34px] px-3 py-1 rounded-full border border-nous-border bg-nous-panel text-nous-text font-mono text-[10px] uppercase tracking-wider hover:border-[#0D7A53] transition-colors cursor-pointer disabled:opacity-45"
+                    title="Upload an image or audio clip to find semantically similar Pocket items"
+                  >
+                    Match Image/Audio
+                  </button>
+
+                  {smartMatchScores && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSmartMatchScores(null);
+                        setSmartMatchLabel(null);
+                      }}
+                      className="min-h-[34px] px-2.5 py-1 rounded-full border border-nous-border text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                    >
+                      Clear Match
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    data-testid="pocket-triage-btn"
+                    disabled={triageLoading || filteredItems.length === 0}
+                    onClick={async () => {
+                      const target =
+                        items.find((i) => selectedItemIds.has(i.id)) || filteredItems[0];
+                      if (!target) return;
+                      const desc = describePocketArtifact(target);
+                      setTriageLoading(true);
+                      setTriageError(null);
+                      try {
+                        const textPayload = [
+                          `Title: ${desc.title}`,
+                          desc.excerpt ? `Summary: ${desc.excerpt}` : '',
+                          target.content?.scriptBody ? `Note: ${target.content.scriptBody}` : '',
+                          target.content?.prompt ? `Prompt: ${target.content.prompt}` : '',
+                          target.content?.tags?.length ? `Tags: ${target.content.tags.join(', ')}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join('\n');
+                        const res = await runCalibratedDecisions({
+                          input: textPayload,
+                          preset: 'pocket_specimen_triage',
+                        });
+                        setTriageResult({ itemTitle: desc.title, result: res });
+                      } catch (err: any) {
+                        setTriageError(err?.message || 'Specimen triage failed.');
+                      } finally {
+                        setTriageLoading(false);
+                      }
+                    }}
+                    className="min-h-[34px] px-3 py-1 rounded-full border border-nous-border bg-nous-panel text-nous-text font-mono text-[10px] uppercase tracking-wider hover:border-[#0D7A53] transition-colors cursor-pointer disabled:opacity-45"
+                  >
+                    {triageLoading ? 'Scoring...' : 'Auto-Triage'}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="pocket-doc-analysis-btn"
+                    aria-pressed={showPocketDocAnalysis}
+                    onClick={() => setShowPocketDocAnalysis((prev) => !prev)}
+                    className={`min-h-[34px] px-3 py-1 rounded-full border font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer ${
+                      showPocketDocAnalysis
+                        ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                        : 'border-nous-border bg-nous-panel text-nous-text hover:border-[#0D7A53]'
+                    }`}
+                  >
+                    Analyze Doc
+                  </button>
+
                   {filteredItems.length > 0 && (
                     <button
                       type="button"
@@ -1239,6 +1435,66 @@ export const Pocket: React.FC<{
                   </span>
                 </div>
               </div>
+
+              {(smartMatchError || triageError) && (
+                <div
+                  role="alert"
+                  className="px-3 py-2 rounded-xl border border-red-300/70 bg-red-50/80 dark:bg-red-950/30 text-xs font-sans text-red-700 dark:text-red-300"
+                >
+                  {smartMatchError || triageError}
+                </div>
+              )}
+
+              {smartMatchScores && (
+                <div
+                  data-testid="pocket-smart-match-banner"
+                  className="px-3.5 py-2.5 rounded-xl border border-[#0D7A53]/35 bg-[#E6F7F0]/50 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                    Smart Match active · Top similarity:{' '}
+                    {Math.max(0, ...Object.values(smartMatchScores))}%
+                  </span>
+                  <span className="font-sans text-[11px] text-nous-subtle">
+                    Ordered by neural cosine similarity ({smartMatchLabel})
+                  </span>
+                </div>
+              )}
+
+              {triageResult && (
+                <CalibratedDecisionCard
+                  title={`Specimen Triage · ${triageResult.itemTitle}`}
+                  result={triageResult.result}
+                  onClose={() => setTriageResult(null)}
+                  applyLabel={onComposeInStudio ? 'Promote to Studio' : undefined}
+                  onApplyRecommendation={onComposeInStudio ? () => onComposeInStudio() : undefined}
+                />
+              )}
+
+              {showPocketDocAnalysis && (
+                <DocumentAnalysisPanel
+                  compact
+                  title="Pocket Document Ingest & Q&A"
+                  onClose={() => setShowPocketDocAnalysis(false)}
+                  onSaveToPocket={async ({ fileName, title, summary, keyPoints, entities }) => {
+                    const body = `${summary}\n\nKey Points:\n- ${keyPoints.join('\n- ')}`;
+                    await addToPocket(
+                      uid,
+                      'script',
+                      {
+                        scriptHeadline: `${title} (${fileName})`,
+                        scriptBody: body,
+                        prompt: summary,
+                        sourceChamber: 'pocket',
+                        tags: ['Document Analysis', ...entities.slice(0, 4)],
+                      },
+                      { folderId: activeFolderId === 'all' ? 'folder_notes' : activeFolderId, source: 'user_stated', approvalState: 'approved' }
+                    );
+                    const refreshed = await fetchPocketItems(uid);
+                    setItems(refreshed);
+                    setStatusNotice(`Saved document analysis “${title}” into Pocket.`);
+                  }}
+                />
+              )}
             </div>
 
             {/* Collection Folders Disclosure (accessible across mobile & folder management) */}
