@@ -78,7 +78,7 @@ import {
 import { NavigationMenu, ViewMode } from './components/NavigationMenu';
 import { FolioHeader } from './components/FolioHeader';
 import { RibbonIndex } from './components/RibbonIndex';
-import { LoomChamber } from './components/LoomChamber';
+import { LoomWorkspace } from './components/LoomWorkspace';
 import { TailorChamber } from './components/TailorChamber';
 import { TasteGraphChamber } from './components/TasteGraphChamber';
 import { ScryChamber } from './components/ScryChamber';
@@ -159,7 +159,7 @@ const MainApp: React.FC = () => {
       ) {
         return 'profile';
       }
-      if (p === '/loom' || h === '#chamber=loom') return 'loom';
+      if ((p === '/loom' || p.startsWith('/loom/composition')) || h === '#chamber=loom') return 'loom';
       if (p.startsWith('/colophon') || h === '#colophon' || h === '#chamber=colophon') {
         return 'colophon';
       }
@@ -250,7 +250,7 @@ const MainApp: React.FC = () => {
     const syncRoute = () => {
       const p = window.location.pathname;
       const h = window.location.hash;
-      if (p === '/loom' || h === '#chamber=loom') {
+      if ((p === '/loom' || p.startsWith('/loom/composition')) || h === '#chamber=loom') {
         setViewMode('loom');
         setAppState(AppState.IDLE);
       } else if (p.startsWith('/colophon') || h === '#colophon' || h === '#chamber=colophon') {
@@ -1007,7 +1007,7 @@ const MainApp: React.FC = () => {
                 onConsumeInitialTreatment={() => setPendingStudioTreatment(null)}
               />
             )}
-            {viewMode === 'loom' && <LoomChamber key={uid} onNavigate={view => { setViewMode(view); setAppState(AppState.IDLE); }} />}
+            {viewMode === 'loom' && <LoomWorkspace key={uid} onNavigate={view => { setViewMode(view); setAppState(AppState.IDLE); }} />}
             {viewMode === 'tailor' && (
               userLoading ? (
                 <p role="status">Loading your Tailor profile…</p>

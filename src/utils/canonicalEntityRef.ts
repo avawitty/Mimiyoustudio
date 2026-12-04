@@ -32,6 +32,9 @@ export type MimiChamberName =
   | 'proscenium';
 
 export type CanonicalEntityType =
+  | 'loom_intelligence'
+  | 'loom_composition'
+  | 'loom_edition'
   | 'campaign'
   | 'brand_doctrine'
   | 'audience_segment'
@@ -75,6 +78,9 @@ const ENTITY_TO_LEDGER_AND_CHAMBER: Record<
   CanonicalEntityType,
   { ledger: MimiLedgerKind; chamber: MimiChamberName }
 > = {
+  loom_intelligence: { ledger: 'knowledge', chamber: 'loom' },
+  loom_composition: { ledger: 'edition', chamber: 'loom' },
+  loom_edition: { ledger: 'edition', chamber: 'loom' },
   campaign: { ledger: 'edition', chamber: 'loom' },
   brand_doctrine: { ledger: 'knowledge', chamber: 'loom' },
   audience_segment: { ledger: 'knowledge', chamber: 'loom' },
@@ -103,6 +109,9 @@ const ENTITY_TO_LEDGER_AND_CHAMBER: Record<
 };
 
 const LEGACY_TYPE_ALIASES: Record<string, CanonicalEntityType> = {
+  loom_intelligence: 'loom_intelligence',
+  loom_composition: 'loom_composition',
+  loom_edition: 'loom_edition',
   campaign: 'campaign',
   brand_doctrine: 'brand_doctrine',
   audience_segment: 'audience_segment',
