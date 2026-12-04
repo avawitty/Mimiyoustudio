@@ -1,4 +1,6 @@
 import { RecordSaveStatus } from './components/RecordSaveStatus';
+import { LiveTranslationProvider } from './contexts/LiveTranslationContext';
+import { LiveTranslationModal } from './components/LiveTranslationModal';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   AppState,
@@ -1514,9 +1516,12 @@ export default function App() {
   return (
     <ThemeProvider>
       <UserProvider>
-        <AppRoutes />
-        <PngExportSheet />
-        <PdfExportSheet />
+        <LiveTranslationProvider>
+          <AppRoutes />
+          <LiveTranslationModal />
+          <PngExportSheet />
+          <PdfExportSheet />
+        </LiveTranslationProvider>
       </UserProvider>
     </ThemeProvider>
   );

@@ -28,7 +28,11 @@ import {
   Compass,
   Loader2,
   Code2,
+  BookAudio,
+  Globe,
 } from 'lucide-react';
+import { ZineReadAloudPlayer } from './ZineReadAloudPlayer';
+import { useLiveTranslation } from '../contexts/LiveTranslationContext';
 import { SonicDecouplingPlayer } from './SonicDecouplingPlayer';
 import { SonicColophonBar } from './SonicColophonBar';
 import { MaterialIndexPanel } from './MaterialIndexPanel';
@@ -91,6 +95,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [isCheckingCloud, setIsCheckingCloud] = useState(false);
   const [isUnavailable, setIsUnavailable] = useState(false);
   const [showEmbedModal, setShowEmbedModal] = useState(false);
+  const [isReadAloudOpen, setIsReadAloudOpen] = useState(false);
+  const { targetLanguage, isTranslating, openTranslationModal } = useLiveTranslation();
 
 
   const urlParams =
@@ -763,6 +769,37 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
 
           <button
             type="button"
+            data-testid="published-read-aloud-btn"
+            onClick={() => setIsReadAloudOpen((prev) => !prev)}
+            className={`px-3.5 py-1.5 border font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors ${
+              isReadAloudOpen
+                ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                : 'border-[#109E6C]/60 bg-[#E6F7F0] text-[#0D7A53] hover:border-[#0D7A53]'
+            }`}
+            title="Read the entire zine aloud from cover to colophon"
+          >
+            <BookAudio size={12} />
+            <span>{isReadAloudOpen ? 'READING ALOUD' : 'READ ALOUD'}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="published-live-translate-btn"
+            data-no-translate="true"
+            onClick={() => openTranslationModal('app')}
+            className={`px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors ${
+              targetLanguage !== 'en'
+                ? 'border-[#0D7A53] bg-[#E6F7F0] text-[#0D7A53] font-semibold'
+                : 'border-[#D8D3CA] bg-white hover:border-[#141413]'
+            }`}
+            title="Live Translation & Voice Interpreter"
+          >
+            {isTranslating ? <Loader2 size={12} className="animate-spin" /> : <Globe size={12} />}
+            <span>{targetLanguage.toUpperCase()}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowEmbedModal(true)}
             className="px-3.5 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
             title="Generate iframe embed code"
@@ -946,6 +983,14 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   className="px-5 py-2.5 bg-[#141413] text-white font-mono text-[10px] uppercase tracking-widest hover:opacity-90 cursor-pointer"
                 >
                   Read Full Monograph ({manifest.plates.length} Plates)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsReadAloudOpen(true)}
+                  className="px-4 py-2.5 border border-[#0D7A53] bg-[#E6F7F0] text-[#0D7A53] hover:bg-[#0D7A53] hover:text-white font-mono text-[10px] font-semibold uppercase tracking-widest flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <BookAudio size={13} />
+                  <span>Read Entire Zine Aloud</span>
                 </button>
                 <button
                   type="button"
@@ -1494,6 +1539,21 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           </div>
         </div>
       )}
+
+      {/* Full-Zine Read Aloud Player */}
+      <ZineReadAloudPlayer
+        zine={zine}
+        isOpen={isReadAloudOpen}
+        onClose={() => setIsReadAloudOpen(false)}
+        onActiveChapterChange={(chapter) => {
+          if (chapter.kind === 'plate' && typeof chapter.plateIndex === 'number') {
+            setActivePlateIdx(chapter.plateIndex);
+            if (viewStyle === 'composite') {
+              setViewStyle('monograph');
+            }
+          }
+        }}
+      />
     </div>
   );
 };

@@ -34,9 +34,11 @@ import {
   PinOff,
   Feather,
   Key,
+  Globe,
 } from 'lucide-react';
 import { PALETTES, useTheme } from '../contexts/ThemeContext';
 import { useUser } from '../contexts/UserContext';
+import { useLiveTranslation } from '../contexts/LiveTranslationContext';
 import { PalettePicker } from '../design-system/components/PalettePicker';
 import { ViewMode } from './NavigationMenu';
 import { CHAMBER_WORKBENCH_DATA } from './WorkbenchFold';
@@ -93,6 +95,12 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
 }) => {
   const { theme, toggleTheme, currentPalette, applyPalette } = useTheme();
   const { user, profile, sonicDecouplingEnabled, setSonicDecouplingEnabled } = useUser();
+  const {
+    targetLanguage,
+    languageMeta,
+    isTranslating,
+    openTranslationModal,
+  } = useLiveTranslation();
   const isFounderPatron = Boolean(
     user && !user.isAnonymous && isFounderCuratorEmail(user.email, user.emailVerified)
   );
@@ -477,6 +485,31 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               )}
             </button>
 
+            {/* Live Translation Trigger (App-Wide & Real-Time Voice Interpreter) */}
+            <button
+              type="button"
+              data-testid="header-live-translate-btn"
+              data-no-translate="true"
+              onClick={() => {
+                triggerHaptic('light');
+                openTranslationModal('app');
+              }}
+              aria-label={`Live Translation (${languageMeta.name})`}
+              title={`Live Translation & Voice Interpreter (${languageMeta.nativeName})`}
+              className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                targetLanguage !== 'en'
+                  ? 'border-[#109E6C] bg-[#E6F7F0] text-[#0D7A53] font-semibold'
+                  : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
+              }`}
+            >
+              {isTranslating ? (
+                <Loader2 size={12} className="animate-spin text-[#0D7A53]" />
+              ) : (
+                <Globe size={12} className={targetLanguage !== 'en' ? 'text-[#0D7A53]' : 'text-nous-text'} />
+              )}
+              <span>{targetLanguage.toUpperCase()}</span>
+            </button>
+
             {/* Desktop Only: ⌘K Quick Jump Trigger */}
             <button
               type="button"
@@ -611,6 +644,22 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                     <span className="flex items-center gap-2">
                       <Search size={14} />
                       <span>Search (⌘K)</span>
+                    </span>
+                  </button>
+
+                  {/* Live Translation & Voice Interpreter */}
+                  <button
+                    type="button"
+                    data-no-translate="true"
+                    onClick={() => {
+                      setIsMobileOverflowOpen(false);
+                      openTranslationModal('app');
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Globe size={14} className="text-[#0D7A53]" />
+                      <span>Translate ({targetLanguage.toUpperCase()})</span>
                     </span>
                   </button>
 

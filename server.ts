@@ -102,6 +102,10 @@ import {
   createStripeCommerceService,
   StripeCommerceServiceOptions,
 } from "./src/services/stripeCommerceService";
+import {
+  getTranslationLanguage,
+  normalizeLanguageCode,
+} from "./src/utils/liveTranslation";
 
 dotenv.config();
 
@@ -1888,6 +1892,322 @@ Requirements:
       return res.status(500).json({
         error: redactSecrets(err?.message || "Guest text preview failed."),
         code: "GUEST_PREVIEW_FAILED",
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // App-Wide Live Translation & Full-Zine Read Aloud Server Endpoints
+  // ---------------------------------------------------------------------------
+  const resolveTtsAiClient = (customKey?: string) => {
+    const apiKey =
+      (customKey && customKey.trim()) ||
+      process.env.GEMINI_API_KEY?.trim() ||
+      process.env.API_KEY?.trim() ||
+      "";
+    if (!apiKey) {
+      throw new Error("GEMINI_API_KEY is not configured.");
+    }
+    return new GoogleGenAI({
+      apiKey,
+      apiVersion: "v1beta",
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    });
+  };
+
+  const resolveLiveTranslateAiClient = (customKey?: string) => {
+    const apiKey =
+      (customKey && customKey.trim()) ||
+      process.env.GEMINI_API_KEY?.trim() ||
+      process.env.API_KEY?.trim() ||
+      "";
+    if (!apiKey) {
+      throw new Error("GEMINI_API_KEY is not configured.");
+    }
+    return new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    });
+  };
+
+  // Simple sliding-window IP rate limiter for translation & read-aloud utility endpoints
+  const createSlidingWindowLimiter = (maxHits: number, windowMs: number) => {
+    const buckets = new Map<string, number[]>();
+    return (ipKey: string): boolean => {
+      const now = Date.now();
+      const key = ipKey || "unknown";
+      const existing = (buckets.get(key) || []).filter((ts) => now - ts < windowMs);
+      if (existing.length >= maxHits) {
+        buckets.set(key, existing);
+        return false;
+      }
+      existing.push(now);
+      buckets.set(key, existing);
+      if (buckets.size > 1000) {
+        const oldestKey = buckets.keys().next().value;
+        if (oldestKey) buckets.delete(oldestKey);
+      }
+      return true;
+    };
+  };
+
+  const checkTranslateBatchRateLimit = createSlidingWindowLimiter(120, 60_000);
+  const checkReadAloudTtsRateLimit = createSlidingWindowLimiter(90, 60_000);
+  const checkLiveTranslateWsRateLimit = createSlidingWindowLimiter(25, 10 * 60_000);
+
+  // Bounded in-memory LRU cache for translated UI / zine snippets (keyed by lang::source)
+  const TRANSLATION_CACHE_MAX = 4000;
+  const translationCache = new Map<string, string>();
+  const getCachedTranslation = (lang: string, source: string): string | undefined => {
+    const key = `${lang}::${source}`;
+    const hit = translationCache.get(key);
+    if (hit !== undefined) {
+      translationCache.delete(key);
+      translationCache.set(key, hit);
+    }
+    return hit;
+  };
+  const setCachedTranslation = (lang: string, source: string, translated: string) => {
+    const key = `${lang}::${source}`;
+    if (translationCache.has(key)) {
+      translationCache.delete(key);
+    } else if (translationCache.size >= TRANSLATION_CACHE_MAX) {
+      const oldestKey = translationCache.keys().next().value;
+      if (oldestKey) translationCache.delete(oldestKey);
+    }
+    translationCache.set(key, translated);
+  };
+
+  app.post("/api/translate/batch", async (req, res) => {
+    try {
+      const clientIp = extractClientIp(req) || "anonymous";
+      if (!checkTranslateBatchRateLimit(clientIp)) {
+        return res.status(429).json({
+          error: "Too many translation requests. Please pause briefly and try again.",
+          code: "TRANSLATE_RATE_LIMITED",
+        });
+      }
+
+      const rawLang = typeof req.body?.targetLanguage === "string" ? req.body.targetLanguage : "";
+      const targetLang = normalizeLanguageCode(rawLang);
+      if (!targetLang) {
+        return res.status(400).json({
+          error: "Unsupported or missing targetLanguage code.",
+          code: "INVALID_TARGET_LANGUAGE",
+        });
+      }
+
+      const rawTexts = Array.isArray(req.body?.texts) ? req.body.texts : null;
+      if (!rawTexts || rawTexts.length === 0) {
+        return res.status(400).json({
+          error: "texts must be a non-empty array of strings.",
+          code: "INVALID_TEXTS_PAYLOAD",
+        });
+      }
+
+      const sanitizedTexts: string[] = rawTexts
+        .slice(0, 40)
+        .map((item: unknown) => (typeof item === "string" ? item.slice(0, 2400) : ""));
+
+      const totalChars = sanitizedTexts.reduce((acc, s) => acc + s.length, 0);
+      if (totalChars > 16000) {
+        return res.status(400).json({
+          error: "Batch translation payload exceeds 16,000 characters.",
+          code: "TRANSLATE_PAYLOAD_TOO_LARGE",
+        });
+      }
+
+      if (targetLang === "en") {
+        return res.json({
+          targetLanguage: "en",
+          translations: sanitizedTexts,
+          cachedCount: sanitizedTexts.length,
+        });
+      }
+
+      const results: Array<string | null> = new Array(sanitizedTexts.length).fill(null);
+      const pendingIndices: number[] = [];
+      const pendingStrings: string[] = [];
+      let cachedCount = 0;
+
+      sanitizedTexts.forEach((text, index) => {
+        const trimmed = text.trim();
+        if (!trimmed) {
+          results[index] = text;
+          cachedCount++;
+          return;
+        }
+        const hit = getCachedTranslation(targetLang, text);
+        if (hit !== undefined) {
+          results[index] = hit;
+          cachedCount++;
+        } else {
+          pendingIndices.push(index);
+          pendingStrings.push(text);
+        }
+      });
+
+      if (pendingStrings.length > 0) {
+        const langMeta = getTranslationLanguage(targetLang);
+        const customKey = extractByokKeyFromRequest(req);
+        const ai = resolveAiClient(
+          customKey || undefined,
+          customKey ? "byok" : "managed"
+        );
+
+        const promptPayload = JSON.stringify(pendingStrings);
+        const response = await ai.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: [
+                    `Translate every string in the following JSON array into ${langMeta.name} (${langMeta.nativeName}, BCP-47: ${langMeta.code}).`,
+                    `Rules:`,
+                    `- Preserve exact array length (${pendingStrings.length}) and exact index order.`,
+                    `- Preserve brand names ("Mimi", "Mimi::you"), URLs, handles (@name), plate numerals, and punctuation style.`,
+                    `- Use natural, refined museum-editorial phrasing suitable for an art & culture publication interface.`,
+                    `- Return ONLY JSON matching the schema { "translations": string[] }.`,
+                    `Input JSON array:`,
+                    promptPayload,
+                  ].join("\n"),
+                },
+              ],
+            },
+          ],
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                translations: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+              },
+              required: ["translations"],
+            },
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        });
+
+        const parsedText = response?.text || "{}";
+        let translatedArr: string[] = [];
+        try {
+          const parsed = JSON.parse(parsedText);
+          if (Array.isArray(parsed?.translations)) {
+            translatedArr = parsed.translations.map((s: unknown) =>
+              typeof s === "string" ? s : ""
+            );
+          }
+        } catch {
+          translatedArr = [];
+        }
+
+        pendingIndices.forEach((origIdx, i) => {
+          const source = pendingStrings[i];
+          const translated =
+            translatedArr[i] && translatedArr[i].trim() ? translatedArr[i] : source;
+          results[origIdx] = translated;
+          if (translatedArr[i] && translatedArr[i].trim()) {
+            setCachedTranslation(targetLang, source, translated);
+          }
+        });
+      }
+
+      return res.json({
+        targetLanguage: targetLang,
+        translations: results.map((r, i) => r ?? sanitizedTexts[i]),
+        cachedCount,
+      });
+    } catch (err: any) {
+      console.error("Batch translation error:", redactSecrets(String(err?.message || err)));
+      return res.status(500).json({
+        error: redactSecrets(err?.message || "Translation batch failed."),
+        code: "TRANSLATE_BATCH_FAILED",
+      });
+    }
+  });
+
+  app.post("/api/read-aloud/tts", async (req, res) => {
+    try {
+      const clientIp = extractClientIp(req) || "anonymous";
+      if (!checkReadAloudTtsRateLimit(clientIp)) {
+        return res.status(429).json({
+          error: "Too many narration requests. Please pause briefly.",
+          code: "READ_ALOUD_RATE_LIMITED",
+        });
+      }
+
+      const { text, voiceName, languageCode } = req.body || {};
+      const VALID_VOICES = ["Aoede", "Kore", "Puck", "Charon", "Fenrir", "Zephyr"];
+      const targetVoice =
+        typeof voiceName === "string" && voiceName !== "Mimi" && VALID_VOICES.includes(voiceName)
+          ? voiceName
+          : "Aoede";
+      const safeText =
+        typeof text === "string" && text.trim() ? text.trim().slice(0, 1800) : "";
+
+      if (!safeText) {
+        return res.status(400).json({
+          error: "Narration text is required.",
+          code: "MISSING_NARRATION_TEXT",
+        });
+      }
+
+      const normalizedLang = normalizeLanguageCode(languageCode) || "en";
+      const customKey = extractByokKeyFromRequest(req);
+      const ttsAi = resolveTtsAiClient(customKey || undefined);
+
+      const candidateModels = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];
+      let response: any = null;
+      let usedModel = candidateModels[0];
+      let lastErr: any = null;
+
+      for (const model of candidateModels) {
+        try {
+          usedModel = model;
+          response = await ttsAi.models.generateContent({
+            model,
+            contents: [{ role: "user", parts: [{ text: safeText }] }],
+            config: {
+              responseModalities: [Modality.AUDIO],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: targetVoice },
+                },
+              },
+            },
+          });
+          if (response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data) {
+            break;
+          }
+        } catch (modelErr: any) {
+          lastErr = modelErr;
+        }
+      }
+
+      const base64Audio = response?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        if (lastErr) throw lastErr;
+        return res.status(500).json({ error: "No audio returned from TTS model." });
+      }
+
+      const wavBase64 = pcmToWavBase64(base64Audio, 24000);
+      return res.json({
+        audioDataUrl: `data:audio/wav;base64,${wavBase64}`,
+        voiceName: targetVoice,
+        languageCode: normalizedLang,
+        model: usedModel,
+      });
+    } catch (error: any) {
+      console.error("Read aloud TTS error:", redactSecrets(String(error?.message || error)));
+      const status = Number(error?.status || error?.error?.code || 500);
+      return res.status(status === 402 ? 402 : 500).json({
+        error: redactSecrets(error?.message || "Read aloud narration failed."),
+        code: status === 402 ? "credits_depleted" : "READ_ALOUD_TTS_FAILED",
       });
     }
   });
@@ -4810,7 +5130,10 @@ ${corpusContext}`;
           ? text.trim().slice(0, 4000)
           : "Do you hear that? The applause? It isn't for you.";
 
-      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const ai =
+        aiCtx?.fundingMode === "byok"
+          ? resolveTtsAiClient(extractByokKeyFromRequest(req) || undefined)
+          : resolveTtsAiClient(undefined);
       const ttsModels = isPaidTierContext(aiCtx)
         ? ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
         : ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];
@@ -4831,7 +5154,7 @@ ${corpusContext}`;
               },
             ],
             config: {
-              responseModalities: ["AUDIO"],
+              responseModalities: [Modality.AUDIO],
               speechConfig: {
                 voiceConfig: {
                   prebuiltVoiceConfig: { voiceName: targetVoice },
@@ -7476,10 +7799,54 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
 
   // WebSocket Server for Real-time Voice Conversations (gemini-3.8-live)
   const wss = new WebSocketServer({ noServer: true });
+  // WebSocket Server for Real-time Speech-to-Speech Translation (gemini-3.5-live-translate-preview)
+  const wssTranslate = new WebSocketServer({ noServer: true });
 
   httpServer.on("upgrade", async (request, socket, head) => {
     try {
       const reqUrl = new URL(request.url || "/", "http://localhost");
+
+      if (reqUrl.pathname === "/live-translate") {
+        const forwarded = request.headers["x-forwarded-for"];
+        const clientIp =
+          (typeof forwarded === "string" && forwarded.trim()
+            ? forwarded.split(",")[0].trim()
+            : request.socket?.remoteAddress) || "anonymous";
+
+        if (!checkLiveTranslateWsRateLimit(clientIp)) {
+          socket.write("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+
+        const rawLang = reqUrl.searchParams.get("lang") || "es";
+        const targetLang = normalizeLanguageCode(rawLang);
+        if (!targetLang) {
+          socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+
+        const customKey =
+          (typeof request.headers["x-gemini-api-key"] === "string"
+            ? request.headers["x-gemini-api-key"].trim()
+            : "") ||
+          (reqUrl.searchParams.get("apiKey")?.trim() || "");
+        const validByok =
+          customKey && validateGeminiApiKey(customKey, { allowPlatformFallback: false }).isValid
+            ? customKey
+            : undefined;
+
+        wssTranslate.handleUpgrade(request, socket, head, (ws) => {
+          (ws as any)._translateContext = {
+            targetLang,
+            customKey: validByok,
+          };
+          wssTranslate.emit("connection", ws, request);
+        });
+        return;
+      }
+
       if (reqUrl.pathname !== "/live") {
         return;
       }
@@ -7701,6 +8068,120 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         );
         clientWs.close();
       }
+    }
+  });
+
+  // Real-Time Speech-to-Speech Translation Bridge (gemini-3.5-live-translate-preview)
+  // Strictly follows live_api.md: NO systemInstruction, NO tools, 16kHz PCM audio input only, 24kHz PCM output.
+  wssTranslate.on("connection", async (clientWs) => {
+    const ctx = (clientWs as any)._translateContext as
+      | { targetLang: string; customKey?: string }
+      | undefined;
+    const targetLang = ctx?.targetLang || "es";
+    let session: any = null;
+    let closed = false;
+
+    const safeSend = (payload: Record<string, unknown>) => {
+      if (clientWs.readyState === 1) {
+        try {
+          clientWs.send(JSON.stringify(payload));
+        } catch {}
+      }
+    };
+
+    try {
+      const liveAi = resolveLiveTranslateAiClient(ctx?.customKey);
+      session = await liveAi.live.connect({
+        model: "gemini-3.5-live-translate-preview",
+        config: {
+          responseModalities: [Modality.AUDIO],
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          translationConfig: {
+            targetLanguageCode: targetLang,
+            echoTargetLanguage: false,
+          },
+        },
+        callbacks: {
+          onopen: () => {
+            safeSend({ status: "connected", targetLanguageCode: targetLang });
+          },
+          onmessage: (message: LiveServerMessage) => {
+            const serverContent = message.serverContent;
+            if (!serverContent) return;
+
+            if (serverContent.inputTranscription?.text) {
+              safeSend({ inputTranscript: serverContent.inputTranscription.text });
+            }
+            if (serverContent.outputTranscription?.text) {
+              safeSend({ outputTranscript: serverContent.outputTranscription.text });
+            }
+            if (serverContent.modelTurn?.parts) {
+              for (const part of serverContent.modelTurn.parts) {
+                if (part.inlineData?.data) {
+                  safeSend({ audio: part.inlineData.data });
+                }
+              }
+            }
+            if (serverContent.interrupted) {
+              safeSend({ interrupted: true });
+            }
+            if (serverContent.turnComplete) {
+              safeSend({ turnComplete: true });
+            }
+          },
+          onerror: (err: any) => {
+            safeSend({
+              error: redactSecrets(err?.message || "Live translation stream error."),
+            });
+          },
+          onclose: () => {
+            if (!closed) {
+              closed = true;
+              safeSend({ status: "closed" });
+              try {
+                clientWs.close();
+              } catch {}
+            }
+          },
+        },
+      });
+
+      clientWs.on("message", (raw) => {
+        if (closed || !session) return;
+        try {
+          const textData = typeof raw === "string" ? raw : raw.toString("utf8");
+          if (textData.length > 350_000) return; // Guard oversized frames
+          const msg = JSON.parse(textData);
+          if (typeof msg?.audio === "string" && msg.audio.length > 0) {
+            session.sendRealtimeInput({
+              audio: {
+                data: msg.audio,
+                mimeType: "audio/pcm;rate=16000",
+              },
+            });
+          }
+        } catch {
+          // Ignore malformed client audio frames
+        }
+      });
+
+      clientWs.on("close", () => {
+        closed = true;
+        try {
+          session?.close();
+        } catch {}
+      });
+    } catch (err: any) {
+      closed = true;
+      safeSend({
+        error: redactSecrets(
+          err?.message || "Failed to connect to Gemini Live Speech Translation."
+        ),
+      });
+      try {
+        clientWs.close();
+      } catch {}
     }
   });
 

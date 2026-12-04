@@ -85,7 +85,9 @@ import {
   FileText,
   Type,
   ArrowDown,
+  BookAudio,
 } from 'lucide-react';
+import { ZineReadAloudPlayer } from './ZineReadAloudPlayer';
 import { exportZineAsPrintReadyPdf } from '../utils/exportUtils';
 import {
   buildSocialShareTargets,
@@ -781,6 +783,7 @@ export const AnalysisDisplay: React.FC<{
   const [isPlayingVoiceover, setIsPlayingVoiceover] = useState(false);
   const [isLoadingVoiceover, setIsLoadingVoiceover] = useState(false);
   const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [isReadAloudOpen, setIsReadAloudOpen] = useState(false);
 
   const [isGeneratingMusic, setIsGeneratingMusic] = useState(false);
   const [musicDurationType, setMusicDurationType] = useState<'clip' | 'full'>('clip');
@@ -2882,6 +2885,25 @@ export const AnalysisDisplay: React.FC<{
                 <div className="no-print flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
                   <button
                     type="button"
+                    data-testid="zine-read-aloud-btn"
+                    onClick={() => {
+                      if (isPlayingVoiceover) {
+                        void toggleVoiceover();
+                      }
+                      setIsReadAloudOpen((prev) => !prev);
+                    }}
+                    className={`flex px-5 py-2.5 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.2em] items-center justify-center gap-2 transition-all cursor-pointer ${
+                      isReadAloudOpen
+                        ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                        : 'border-[#0D7A53]/50 hover:border-[#0D7A53] bg-[#E6F7F0]/80 dark:bg-[#0D7A53]/20 text-[#0D7A53] dark:text-emerald-300'
+                    }`}
+                  >
+                    <BookAudio size={14} />
+                    <span>{isReadAloudOpen ? 'Reading Aloud' : 'Read Aloud'}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={toggleVoiceover}
                     disabled={isLoadingVoiceover}
                     className="hidden sm:flex px-5 py-2.5 rounded-full border border-nous-text/35 hover:border-nous-text bg-white/60 dark:bg-white/5 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text items-center justify-center gap-2 transition-all cursor-pointer"
@@ -4085,6 +4107,27 @@ export const AnalysisDisplay: React.FC<{
 
           <button
             type="button"
+            data-testid="dock-read-aloud-btn"
+            onClick={() => {
+              if (isPlayingVoiceover) {
+                void toggleVoiceover();
+              }
+              setIsReadAloudOpen((prev) => !prev);
+            }}
+            className={`px-2 sm:px-3 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              isReadAloudOpen
+                ? 'bg-[#0D7A53] text-white'
+                : 'hover:bg-white/12'
+            }`}
+          >
+            <BookAudio size={11} />
+            <span>{isReadAloudOpen ? 'Reading' : 'Read Aloud'}</span>
+          </button>
+
+          <span className="h-3.5 w-px bg-white/15" />
+
+          <button
+            type="button"
             onClick={toggleVoiceover}
             disabled={isLoadingVoiceover}
             className="px-2 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
@@ -4166,6 +4209,37 @@ export const AnalysisDisplay: React.FC<{
         initialMediaAnchor={composerMediaAnchor}
         onCreated={() => {
           setAnnotations(getAnnotationsForZine(metadata.id));
+        }}
+      />
+      {/* Full-Zine Read Aloud Player */}
+      <ZineReadAloudPlayer
+        zine={{
+          ...metadata,
+          content: {
+            ...metadata.content,
+            semioticTouchpoints: semioticTouchpoints || metadata.content.semioticTouchpoints,
+            celestialCalibration: hasAuthorizedCelestial
+              ? celestialCalibration
+              : metadata.content.celestialCalibration,
+            screenwritePlate: screenwritePlate || metadata.content.screenwritePlate,
+            conclusionPlate: conclusionPlate || metadata.content.conclusionPlate,
+          },
+        }}
+        isOpen={isReadAloudOpen}
+        onClose={() => setIsReadAloudOpen(false)}
+        onActiveChapterChange={(chapter) => {
+          if (readerTab === 'continuum') return;
+          if (chapter.kind === 'plate' && typeof chapter.plateIndex === 'number') {
+            setReaderTab(chapter.plateIndex);
+          } else if (chapter.kind === 'conclusion') {
+            setReaderTab('conclusion');
+          } else if (chapter.kind === 'semiotic') {
+            setReaderTab('semiotic');
+          } else if (chapter.kind === 'screenplay') {
+            setReaderTab('screenwrite');
+          } else if (chapter.kind === 'celestial') {
+            setReaderTab('celestial');
+          }
         }}
       />
       </fieldset>
