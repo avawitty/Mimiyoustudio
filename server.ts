@@ -1401,6 +1401,126 @@ export async function createMimiServer({
     }
   });
 
+  // Per-caller sliding-window rate limiter for BYOK live verification pings
+  const byokVerifyAttempts = new Map<string, number[]>();
+  const BYOK_VERIFY_WINDOW_MS = 60_000;
+  const BYOK_VERIFY_MAX_ATTEMPTS = 10;
+
+  const maskByokKeyForResponse = (rawKey: string): string => {
+    const clean = (rawKey || "").trim();
+    if (clean.length <= 8) return clean ? `${clean.slice(0, 2)}…` : "";
+    return `${clean.slice(0, 4)}…${clean.slice(-4)}`;
+  };
+
+  app.post("/api/ai/byok/verify", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+
+    let callerContext;
+    try {
+      callerContext = await commerceService.resolveAiCallerContext({
+        authorizationHeader: req.headers.authorization,
+      });
+    } catch (err: any) {
+      if (err instanceof CommerceHttpError) {
+        return res.status(err.httpStatus).json({
+          valid: false,
+          error: redactSecrets(err.message),
+          code: err.code,
+        });
+      }
+      return res.status(401).json({
+        valid: false,
+        error: "Sign in with a verified account to verify and connect a BYOK Gemini key.",
+        code: "UNAUTHENTICATED",
+      });
+    }
+
+    const nowMs = Date.now();
+    const rateKey = callerContext.caller.uid;
+    const recent = (byokVerifyAttempts.get(rateKey) || []).filter(
+      (ts) => nowMs - ts < BYOK_VERIFY_WINDOW_MS
+    );
+    if (recent.length >= BYOK_VERIFY_MAX_ATTEMPTS) {
+      return res.status(429).json({
+        valid: false,
+        error: "Too many key verification attempts. Please wait a minute before trying again.",
+        code: "RATE_LIMIT_EXCEEDED",
+      });
+    }
+    recent.push(nowMs);
+    byokVerifyAttempts.set(rateKey, recent);
+    if (byokVerifyAttempts.size > 2000) {
+      const oldestKey = byokVerifyAttempts.keys().next().value;
+      if (oldestKey) byokVerifyAttempts.delete(oldestKey);
+    }
+
+    const customKey = extractByokKeyFromRequest(req);
+    const syntaxCheck = validateGeminiApiKey(customKey, { allowPlatformFallback: false });
+    if (!syntaxCheck.isValid || !syntaxCheck.key) {
+      return res.status(400).json({
+        valid: false,
+        error:
+          syntaxCheck.error ||
+          "Provide a valid Google Gemini API key (AIza...). Mimi Identity Keys (mimi_sov_...) cannot be used for BYOK.",
+        code: "INVALID_BYOK_KEY",
+      });
+    }
+
+    const startedAt = Date.now();
+    const candidateModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+    let lastError: any = null;
+
+    try {
+      const ai = resolveAiClient(syntaxCheck.key, "byok");
+      for (const modelName of candidateModels) {
+        try {
+          await ai.models.generateContent({
+            model: modelName,
+            contents: "Respond with OK.",
+          });
+          const latencyMs = Math.max(1, Date.now() - startedAt);
+          return res.json({
+            valid: true,
+            provider: "google-gemini",
+            fundingMode: "byok",
+            maskedKey: maskByokKeyForResponse(syntaxCheck.key),
+            modelChecked: modelName,
+            latencyMs,
+            verifiedAt: new Date().toISOString(),
+            tier: callerContext.entitlement.activeTier,
+            unlockedWorkflows: [
+              "Deep Think (Argon) Monographs",
+              "High-Res 2K/4K Studio Plates",
+              "Lyria Ambient Soundtracks",
+              "Omni Editorial Video",
+              "Darkroom Reads, Manifesto & Clinical Audits",
+            ],
+            platformTierOnlyWorkflows: [
+              "The Edit Commercial Embeds (Patron)",
+              "Proscenium Featured Stage Placements",
+            ],
+          });
+        } catch (modelErr: any) {
+          lastError = modelErr;
+          if (isProviderRejectionError(modelErr)) {
+            break;
+          }
+          const msg = String(modelErr?.message || "");
+          const isModelNotFound =
+            Number(modelErr?.status || modelErr?.code || 0) === 404 ||
+            /NOT_FOUND|not found|not supported/i.test(msg);
+          if (!isModelNotFound) {
+            break;
+          }
+        }
+      }
+
+      return sendByokFailure(res, lastError || new Error("BYOK Gemini verification failed."));
+    } catch (err: any) {
+      return sendByokFailure(res, err);
+    }
+  });
+
   app.get("/api/admin/ai-controls", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     try {

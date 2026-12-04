@@ -40,6 +40,7 @@ import {
   isPrivilegedCuratorSnapshot,
   resolveEffectivePlanTier,
 } from '../utils/founderAndTierDiscernment';
+import { clearByokSessionKey } from '../utils/byokVault';
 
 export interface CheckoutStatusBanner {
   tone: 'success' | 'info' | 'warning' | 'error';
@@ -385,6 +386,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
+    clearByokSessionKey();
     await signOutAccount();
   };
 

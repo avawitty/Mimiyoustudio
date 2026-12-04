@@ -164,6 +164,7 @@ import { EDITORIAL_TITLE_STYLE_OPTIONS } from './EditorialZineMasthead';
 import { resolveBrandLikenessOverlay } from '../utils/brandLikeness';
 import { runBiosemioticLens, BIOSEMIOTIC_MODES } from '../services/biosemiotics';
 import { useUser } from '../contexts/UserContext';
+import { isByokOrQuotaError, useByokStatus } from '../utils/byokVault';
 import {
   BrainCircuit,
   ChevronRight,
@@ -345,6 +346,7 @@ interface InputStudioProps {
   onOpenAnchors?: () => void;
   onOpenScry?: (seedQuery?: string) => void;
   onOpenDossier?: () => void;
+  onOpenByokPanel?: () => void;
   isFocusMode?: boolean;
   generationError?: GenerationFailureState | null;
   onRetryGeneration?: () => void;
@@ -361,6 +363,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   onOpenAnchors,
   onOpenScry,
   onOpenDossier,
+  onOpenByokPanel,
   isFocusMode = false,
   generationError = null,
   onRetryGeneration,
@@ -372,6 +375,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   onConsumePocketPickerRequest,
 }) => {
   const { user, profile, login, setIsOnboardingOpen } = useUser();
+  const byokStatus = useByokStatus();
   const uid = user?.uid || profile?.uid || 'ghost_user';
   const [isSigningInForGeneration, setIsSigningInForGeneration] = useState(false);
   const [authRecoveryMessage, setAuthRecoveryMessage] = useState<string | null>(null);
@@ -2592,10 +2596,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setValidationError(null);
 
     const isGhostSession = !user || user.isAnonymous || uid.startsWith('ghost_');
-    const fundingModeLabel = isGhostSession
+    const fundingModeLabel = byokStatus.active
+      ? `BYOK · Self-Funded Gemini Key (${byokStatus.maskedKey})`
+      : isGhostSession
       ? 'Ghost Mode (Local / Zero Platform Spend)'
       : 'Account Managed / Studio Allowance';
-    const estimatedAllowanceLabel = isGhostSession
+    const estimatedAllowanceLabel = byokStatus.active
+      ? 'Billed directly to your Google AI key (zero platform allowance used)'
+      : isGhostSession
       ? 'No metered cloud charge'
       : effortMode === 'deep'
       ? 'Deep Monograph tier (reconciled on actual usage)'
@@ -3119,6 +3127,18 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       <span>Retry Generation</span>
                     </button>
                   )}
+                  {!isAuthRequiredError &&
+                    onOpenByokPanel &&
+                    isByokOrQuotaError(generationError.code, generationError.message) && (
+                      <button
+                        type="button"
+                        data-testid="studio-error-open-byok-btn"
+                        onClick={onOpenByokPanel}
+                        className="px-3.5 py-1.5 rounded-full border border-[#109E6C]/60 bg-white/80 dark:bg-white/5 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] uppercase tracking-[0.18em] hover:border-[#109E6C] cursor-pointer whitespace-nowrap"
+                      >
+                        {byokStatus.hasKey ? 'Manage BYOK Key' : 'Connect BYOK Key'}
+                      </button>
+                    )}
                   {onCreateFallbackDraft && (
                     <button
                       type="button"
@@ -3167,6 +3187,34 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               >
                 Scribe{savedDrafts.length > 0 ? ` (${savedDrafts.length})` : ''}
               </button>
+              {onOpenByokPanel && (
+                <>
+                  <span className="h-3.5 w-px bg-nous-border" />
+                  <button
+                    type="button"
+                    data-testid="studio-byok-funding-btn"
+                    onClick={onOpenByokPanel}
+                    title={
+                      byokStatus.active
+                        ? `AI routed through your verified BYOK Gemini key (${byokStatus.maskedKey})`
+                        : byokStatus.hasKey
+                        ? 'BYOK key paused — click to resume or manage'
+                        : 'Configure Bring Your Own Key (Gemini API) funding mode'
+                    }
+                    className={`font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                      byokStatus.active
+                        ? 'text-[#0D7A53] dark:text-emerald-400 font-semibold hover:opacity-80'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    {byokStatus.active
+                      ? `BYOK · ${byokStatus.maskedKey}`
+                      : byokStatus.hasKey
+                      ? 'BYOK · Paused'
+                      : 'Funding: Managed'}
+                  </button>
+                </>
+              )}
             </div>
 
             <div className="flex items-center gap-3">

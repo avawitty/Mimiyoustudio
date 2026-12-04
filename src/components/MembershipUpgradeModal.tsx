@@ -38,13 +38,14 @@ import {
   reconcileOperationResult,
 } from '../utils/editorialCheckpoint';
 import { EditorialCheckpointModal } from './EditorialCheckpointModal';
+import { ByokVaultPanel } from './ByokVaultPanel';
 
 export interface MembershipUpgradeModalProps {
   isOpen: boolean;
   onClose: () => void;
   onUpgradeSuccess?: () => void;
   onOpenKeyVault?: () => void;
-  initialTab?: 'plans' | 'mimi-key';
+  initialTab?: 'plans' | 'mimi-key' | 'byok';
 }
 
 export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
@@ -66,7 +67,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
   const uid = user?.uid || 'ghost_user';
   const isSignedInAccount = Boolean(user && !user.isAnonymous && !uid.startsWith('ghost_'));
 
-  const [activeTab, setActiveTab] = useState<'plans' | 'mimi-key'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'plans' | 'mimi-key' | 'byok'>(initialTab);
   const [billingInterval, setBillingInterval] = useState<BillingInterval>('month');
   const [checkoutPlanId, setCheckoutPlanId] = useState<PatronagePlanId | null>(null);
   const [isOpeningPortal, setIsOpeningPortal] = useState(false);
@@ -369,6 +370,20 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
               >
                 02. Mimi Key &amp; Identity
               </button>
+              <button
+                role="tab"
+                type="button"
+                data-testid="membership-modal-byok-tab"
+                aria-selected={activeTab === 'byok'}
+                onClick={() => setActiveTab('byok')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  activeTab === 'byok'
+                    ? 'bg-nous-text text-nous-base shadow-2xs'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                03. BYOK (Self-Funded)
+              </button>
             </div>
 
             {activeTab === 'plans' && (
@@ -526,9 +541,21 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                   </span>
                   <span>{FREE_READER_BASELINE.summary}</span>
                 </p>
-                <span className="font-mono text-[11px] text-nous-subtle whitespace-nowrap shrink-0">
-                  Open Baseline · Always free
-                </span>
+                <div className="flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('byok')}
+                    className="font-mono text-[11px] text-nous-text underline underline-offset-4 hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Or bring your own Gemini key
+                  </button>
+                  <span aria-hidden="true" className="text-nous-subtle">
+                    ·
+                  </span>
+                  <span className="font-mono text-[11px] text-nous-subtle whitespace-nowrap shrink-0">
+                    Open Baseline · Always free
+                  </span>
+                </div>
               </div>
 
               {/* Recurring Patronage Columns (3-Tier Grid) */}
@@ -813,6 +840,11 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                 </div>
               </section>
             </>
+          ) : activeTab === 'byok' ? (
+            /* TAB 03: BYOK (SELF-FUNDED GEMINI API KEY) */
+            <div data-testid="membership-byok-panel">
+              <ByokVaultPanel variant="modal" />
+            </div>
           ) : (
             /* TAB 02: MIMI KEY & IDENTITY */
             <div data-testid="mimi-key-explainer-panel" className="space-y-8">

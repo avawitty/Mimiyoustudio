@@ -188,7 +188,7 @@ const MainApp: React.FC = () => {
   const [hasCheckedFirstVisit, setHasCheckedFirstVisit] = useState(false);
   const [patronageModalState, setPatronageModalState] = useState<{
     open: boolean;
-    tab: 'plans' | 'mimi-key';
+    tab: 'plans' | 'mimi-key' | 'byok';
   }>({ open: false, tab: 'plans' });
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
@@ -976,6 +976,7 @@ const MainApp: React.FC = () => {
                 onOpenAnchors={() => setViewMode('archive')}
                 onOpenScry={(seedQuery) => handleLaunchScryWithSeed(seedQuery || '')}
                 onOpenDossier={() => setViewMode('dossier')}
+                onOpenByokPanel={() => setPatronageModalState({ open: true, tab: 'byok' })}
                 isFocusMode={isFocusMode}
                 generationError={generationError}
                 onRetryGeneration={handleRetryGeneration}

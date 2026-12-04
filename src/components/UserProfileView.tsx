@@ -107,6 +107,7 @@ import {
 } from '../services/commerceClient';
 import { readIsolatedGeminiByokKey } from '../services/geminiService';
 import type { StripeAdminDiagnostics } from '../types/commerce';
+import { ByokVaultPanel } from './ByokVaultPanel';
 
 type VaultTabId = 'account' | 'taste' | 'connections' | 'patronage';
 
@@ -2661,6 +2662,12 @@ export const UserProfileView: React.FC = () => {
             </div>
 
             <UsageInsightsDashboard userId={uid} />
+
+            {/* Bring Your Own Key (Gemini Self-Funded Inference) */}
+            <ByokVaultPanel
+              variant="vault"
+              onStatusNotice={(msg) => setFeedbackMessage(msg)}
+            />
 
             {/* Mimi Key Issuance */}
             <div className="flex flex-col gap-4 p-5 sm:p-6 rounded-2xl bg-nous-base/55 border border-nous-border/80">

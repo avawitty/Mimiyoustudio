@@ -137,6 +137,9 @@ export function readIsolatedGeminiByokKey(): string {
     if (!sess && !local) {
       return '';
     }
+    if (sess?.getItem?.('mimi_byok_funding_enabled') === 'false') {
+      return '';
+    }
     if (local) {
       migrateLegacySovereignTokenCollision();
     }
@@ -176,12 +179,18 @@ export function writeIsolatedGeminiByokKey(rawKey: string): void {
     if (typeof sessionStorage !== 'undefined') {
       if (clean) {
         sessionStorage.setItem(LEGACY_GEMINI_BYOK_KEY, clean);
+        sessionStorage.setItem('mimi_byok_funding_enabled', 'true');
       } else {
         sessionStorage.removeItem(LEGACY_GEMINI_BYOK_KEY);
+        sessionStorage.removeItem('mimi_byok_funding_enabled');
+        sessionStorage.removeItem('mimi_byok_session_meta');
       }
     }
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(LEGACY_GEMINI_BYOK_KEY);
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('mimi:byok-state-updated'));
     }
   } catch {
     // Ignore storage unavailable in non-browser tests
