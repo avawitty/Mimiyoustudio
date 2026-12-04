@@ -915,6 +915,58 @@ export function resolveVisualTreatmentPresentation(
   };
 }
 
+const INLINE_DATA_URI_RE = /^data:[^;,]+(?:;[^;,]*)*,/i;
+
+function isOversizedBase64String(val: string, threshold = 24_000): boolean {
+  if (val.length <= threshold) return false;
+  if (INLINE_DATA_URI_RE.test(val)) return true;
+  // Detect raw base64 blobs mistakenly stored in non-media fields
+  const sample = val.slice(0, 256).replace(/\s+/g, '');
+  return sample.length >= 128 && /^[A-Za-z0-9+/=]+$/.test(sample);
+}
+
+/**
+ * Recursively strips inline `data:` URIs and oversized base64 blobs from
+ * metadata/options objects sent to `/api/gemini/*` endpoints so reverse proxies
+ * (Cloud Run / AI Studio / Vercel) never reject generation requests with HTTP 413.
+ */
+export function stripInlineDataUrisDeep<T>(value: T, depth = 0): T {
+  if (value === null || value === undefined || depth > 8) return value;
+  if (typeof value === 'string') {
+    if (INLINE_DATA_URI_RE.test(value)) {
+      // Allow tiny SVG/icon placeholders (< 2 KB), strip anything larger
+      if (value.length <= 2048) return value;
+      return undefined as unknown as T;
+    }
+    if (isOversizedBase64String(value)) {
+      return undefined as unknown as T;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripInlineDataUrisDeep(item, depth + 1)) as unknown as T;
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, any>)) {
+      if (entry === undefined) continue;
+      if (
+        (key === 'mediaData' || key === 'referenceThumbnailUrl' || key === 'rawBase64') &&
+        typeof entry === 'string' &&
+        (entry.length > 2048 || INLINE_DATA_URI_RE.test(entry))
+      ) {
+        continue;
+      }
+      const cleaned = stripInlineDataUrisDeep(entry, depth + 1);
+      if (cleaned !== undefined) {
+        out[key] = cleaned;
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export function stripHeavyMediaFromRequestOptions<T extends Record<string, any>>(
   options: T
 ): T {
@@ -941,7 +993,282 @@ export function stripHeavyMediaFromRequestOptions<T extends Record<string, any>>
   if (typeof clone.facadeUrl === 'string' && clone.facadeUrl.startsWith('data:')) {
     clone.facadeUrl = '[explicit-facade-supplied]';
   }
-  return clone as T;
+  return stripInlineDataUrisDeep(clone) as T;
+}
+
+/**
+ * Extracts only the lightweight UserProfile fields read by `/api/gemini/*` endpoints,
+ * preventing heavy profile portraits, Identity Vault images, or Tailor contact-sheet
+ * base64 blobs from inflating generation request bodies into HTTP 413 errors.
+ */
+export function compactUserProfileForRequest(profile: any): Record<string, any> | null {
+  if (!profile || typeof profile !== 'object') return null;
+  const compact: Record<string, any> = {
+    uid: profile.uid,
+    handle: profile.handle,
+    displayName: profile.displayName,
+    currentSeason: profile.currentSeason,
+    processingMode: profile.processingMode,
+    coreNeed: profile.coreNeed,
+    preferredLanguage: profile.preferredLanguage,
+  };
+  if (profile.tasteProfile && typeof profile.tasteProfile === 'object') {
+    compact.tasteProfile = stripInlineDataUrisDeep({
+      inspirations: profile.tasteProfile.inspirations,
+      archetypes: profile.tasteProfile.archetypes,
+      aestheticNotes: profile.tasteProfile.aestheticNotes,
+      favoriteColors: profile.tasteProfile.favoriteColors,
+    });
+  }
+  return compact;
+}
+
+export async function downscaleBase64ImageForTransport(
+  rawBase64OrDataUrl: string,
+  mimeType: string,
+  maxDimension = 1280,
+  jpegQuality = 0.78
+): Promise<{ data: string; mimeType: string; didCompress: boolean }> {
+  const extracted = extractPureBase64AndMime(rawBase64OrDataUrl, mimeType);
+  const pure = extracted.pureBase64;
+  const normMime = extracted.normalizedMimeType || normalizeBaseMimeType(mimeType) || 'image/jpeg';
+  if (!pure) {
+    return { data: rawBase64OrDataUrl, mimeType: normMime, didCompress: false };
+  }
+  if (
+    typeof window === 'undefined' ||
+    typeof document === 'undefined' ||
+    typeof Image === 'undefined' ||
+    !normMime.startsWith('image/') ||
+    normMime === 'image/svg+xml'
+  ) {
+    return { data: pure, mimeType: normMime, didCompress: false };
+  }
+
+  return new Promise((resolve) => {
+    try {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const srcW = img.naturalWidth || img.width || 0;
+          const srcH = img.naturalHeight || img.height || 0;
+          if (!srcW || !srcH) {
+            resolve({ data: pure, mimeType: normMime, didCompress: false });
+            return;
+          }
+          const scale = Math.min(1, maxDimension / Math.max(srcW, srcH));
+          const targetW = Math.max(1, Math.round(srcW * scale));
+          const targetH = Math.max(1, Math.round(srcH * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve({ data: pure, mimeType: normMime, didCompress: false });
+            return;
+          }
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const dataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
+          const commaIdx = dataUrl.indexOf(',');
+          const nextBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '';
+          if (nextBase64 && nextBase64.length < pure.length) {
+            resolve({ data: nextBase64, mimeType: 'image/jpeg', didCompress: true });
+            return;
+          }
+        } catch {
+          // Fall back to original
+        }
+        resolve({ data: pure, mimeType: normMime, didCompress: false });
+      };
+      img.onerror = () => resolve({ data: pure, mimeType: normMime, didCompress: false });
+      img.src = `data:${normMime};base64,${pure}`;
+    } catch {
+      resolve({ data: pure, mimeType: normMime, didCompress: false });
+    }
+  });
+}
+
+export interface CompactTransportMediaFile {
+  contextSourceVersionId?: string;
+  permissions?: MediaFile['permissions'];
+  type: MediaFile['type'];
+  data?: string;
+  mimeType: string;
+  url?: string;
+  name?: string;
+  analysis?: string;
+}
+
+export interface CompactMediaTransportResult {
+  files: CompactTransportMediaFile[];
+  droppedBatonVersionIds: string[];
+  totalBase64Chars: number;
+}
+
+/**
+ * Prepares attached media files for HTTP JSON transport to `/api/gemini/*`:
+ * 1. Never duplicates `url` when `url` is a `data:` URI (eliminates 2x bloat).
+ * 2. Downscales large images via canvas so high-res phone photos shrink from
+ *    5-12 MB down to ~120-250 KB without hurting Gemini vision accuracy.
+ * 3. Enforces a safe total JSON budget (`maxTotalBase64Chars`, default ~2.4 MB)
+ *    so requests never trip reverse-proxy 413 Payload Too Large limits.
+ */
+export async function compactMediaFilesForTransport(
+  files: MediaFile[],
+  config: {
+    maxDimension?: number;
+    jpegQuality?: number;
+    perImageCompressThreshold?: number;
+    maxTotalBase64Chars?: number;
+    forceCompressAllImages?: boolean;
+  } = {}
+): Promise<CompactMediaTransportResult> {
+  const maxDimension = config.maxDimension ?? 1280;
+  const jpegQuality = config.jpegQuality ?? 0.78;
+  const perImageCompressThreshold = config.perImageCompressThreshold ?? 220_000;
+  const maxTotalBase64Chars = config.maxTotalBase64Chars ?? 2_400_000;
+  const droppedBatonVersionIds: string[] = [];
+
+  const prepared: CompactTransportMediaFile[] = [];
+
+  for (const f of files || []) {
+    const extracted = extractPureBase64AndMime(f.data || f.url, f.mimeType, f.url);
+    const normMime = extracted.normalizedMimeType || normalizeBaseMimeType(f.mimeType) || 'image/jpeg';
+    const safeExternalUrl =
+      f.url && !f.url.startsWith('blob:') && !f.url.startsWith('data:')
+        ? f.url
+        : undefined;
+
+    let dataStr = extracted.pureBase64 || '';
+    let mimeStr = normMime;
+    let batonId = f.contextSourceVersionId;
+
+    const isRasterImage =
+      mimeStr.startsWith('image/') && mimeStr !== 'image/svg+xml';
+
+    // Compress non-baton raster images proactively (and baton images if forced on retry)
+    if (
+      isRasterImage &&
+      dataStr &&
+      (config.forceCompressAllImages ||
+        (!batonId && dataStr.length > perImageCompressThreshold))
+    ) {
+      const compressed = await downscaleBase64ImageForTransport(
+        dataStr,
+        mimeStr,
+        maxDimension,
+        jpegQuality
+      );
+      if (compressed.didCompress) {
+        if (batonId) {
+          droppedBatonVersionIds.push(batonId);
+          batonId = undefined;
+        }
+        dataStr = compressed.data;
+        mimeStr = compressed.mimeType;
+      }
+    }
+
+    prepared.push({
+      ...(batonId ? { contextSourceVersionId: batonId } : {}),
+      permissions: f.permissions,
+      type: f.type,
+      data: dataStr || undefined,
+      mimeType: mimeStr,
+      url: safeExternalUrl,
+      name: f.name,
+      analysis: f.analysis,
+    });
+  }
+
+  const measureTotal = () =>
+    prepared.reduce((sum, item) => sum + (item.data ? item.data.length : 0), 0);
+
+  // Pass 2: If total base64 still exceeds the safe transport ceiling, downscale ALL raster images (including baton items)
+  if (measureTotal() > maxTotalBase64Chars) {
+    const tightMaxDim = Math.min(maxDimension, 960);
+    const tightQuality = Math.min(jpegQuality, 0.68);
+    for (const item of prepared) {
+      if (!item.data) continue;
+      if (item.mimeType.startsWith('image/') && item.mimeType !== 'image/svg+xml') {
+        const compressed = await downscaleBase64ImageForTransport(
+          item.data,
+          item.mimeType,
+          tightMaxDim,
+          tightQuality
+        );
+        if (compressed.didCompress) {
+          if (item.contextSourceVersionId) {
+            droppedBatonVersionIds.push(item.contextSourceVersionId);
+            delete item.contextSourceVersionId;
+          }
+          item.data = compressed.data;
+          item.mimeType = compressed.mimeType;
+        }
+      }
+    }
+  }
+
+  // Pass 3: If STILL over ceiling (e.g. many images or huge video/audio blobs), omit raw inline data from the largest items while keeping metadata/URL/analysis so generation succeeds
+  if (measureTotal() > maxTotalBase64Chars) {
+    const bySizeDesc = prepared
+      .map((item, idx) => ({ idx, len: item.data?.length || 0 }))
+      .sort((a, b) => b.len - a.len);
+
+    for (const entry of bySizeDesc) {
+      if (measureTotal() <= maxTotalBase64Chars) break;
+      if (entry.len === 0) continue;
+      const item = prepared[entry.idx];
+      if (item.contextSourceVersionId) {
+        droppedBatonVersionIds.push(item.contextSourceVersionId);
+        delete item.contextSourceVersionId;
+      }
+      const sizeKb = Math.round((entry.len * 0.75) / 1024);
+      item.data = undefined;
+      item.analysis = [
+        item.analysis,
+        `Large ${item.type} attachment (${item.mimeType}, ~${sizeKb} KB) referenced by metadata to stay within upload size limits.`,
+      ]
+        .filter(Boolean)
+        .join(' ');
+    }
+  }
+
+  return {
+    files: prepared,
+    droppedBatonVersionIds,
+    totalBase64Chars: measureTotal(),
+  };
+}
+
+/**
+ * Keeps `editorialBaton` consistent with `mediaFiles` when an oversized Pocket Baton image
+ * had to be downscaled or omitted for HTTP transport compaction.
+ */
+export function pruneEditorialBatonForTransport(
+  editorialBaton: any,
+  droppedVersionIds: string[]
+): any {
+  if (!editorialBaton || !Array.isArray(droppedVersionIds) || droppedVersionIds.length === 0) {
+    return editorialBaton;
+  }
+  const dropped = new Set(droppedVersionIds);
+  const nextGrants = Array.isArray(editorialBaton.grants)
+    ? editorialBaton.grants.filter((g: any) => !dropped.has(g?.sourceVersionId))
+    : [];
+  const nextSelected = Array.isArray(editorialBaton.selectedSourceVersionIds)
+    ? editorialBaton.selectedSourceVersionIds.filter((id: string) => !dropped.has(id))
+    : [];
+  if (nextGrants.length === 0 || nextSelected.length === 0) {
+    return undefined;
+  }
+  return {
+    ...editorialBaton,
+    grants: nextGrants,
+    selectedSourceVersionIds: nextSelected,
+  };
 }
 
 export function formatActiveLensesSummary(lenses?: StudioLensSelection[]): string[] {
@@ -952,3 +1279,4 @@ export function formatActiveLensesSummary(lenses?: StudioLensSelection[]): strin
     return l.mode ? `${label} (${l.mode}, ${pct}%)` : `${label} (${pct}%)`;
   });
 }
+

@@ -926,6 +926,24 @@ export async function createMimiServer({
   app.use("/api/mailing-list", createMailingListRouter(mailingListOptions));
 
   app.use(express.json({ limit: "50mb" }));
+  app.use(
+    (
+      err: any,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (err && (err.status === 413 || err.statusCode === 413 || err.type === "entity.too.large")) {
+        return res.status(413).json({
+          error:
+            "Request payload exceeded the server upload size limit. Try fewer or smaller media attachments.",
+          code: "PAYLOAD_TOO_LARGE",
+          retryable: true,
+        });
+      }
+      return next(err);
+    }
+  );
 
   const resolveAiClient = (
     customKey?: string,

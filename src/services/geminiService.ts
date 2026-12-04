@@ -55,7 +55,13 @@ import {
   assessTreatmentBatchCoherence,
   BatchCoherenceReport,
 } from '../utils/treatmentCompiler';
-import { stripHeavyMediaFromRequestOptions } from '../utils/studioSubmissionCompiler';
+import {
+  compactMediaFilesForTransport,
+  compactUserProfileForRequest,
+  pruneEditorialBatonForTransport,
+  stripHeavyMediaFromRequestOptions,
+  stripInlineDataUrisDeep,
+} from '../utils/studioSubmissionCompiler';
 import {
   buildDefaultMirrorReading,
   generateDynamicRefractionAudit,
@@ -404,38 +410,71 @@ export const createZine = async (
   const customApiKey = readIsolatedGeminiByokKey();
   const requestHeaders = await buildAiRequestHeaders(customApiKey);
   const hasActiveByok = requestHeaders['x-mimi-funding-mode'] === 'byok';
-  const requestBodyString = JSON.stringify({
-    text,
-    mediaFiles: analyzableFiles.map((f) => ({
-      contextSourceVersionId: f.contextSourceVersionId,
-      permissions: f.permissions,
-      type: f.type,
-      data: f.data,
-      mimeType: f.mimeType,
-      url: f.url && !f.url.startsWith('blob:') ? f.url : undefined,
-      name: f.name,
-      analysis: f.analysis,
-    })),
-    tone,
-    userProfile,
-    preferredLanguage: userProfile?.preferredLanguage || 'en',
-    options: stripHeavyMediaFromRequestOptions({ ...options, entropySeed }),
-    brandLikeness: Boolean(
-      !options.rawModeActive &&
-        (options.brandLikeness ??
-          options.brandLikenessOverlay?.enabled ??
-          options.tailorGuide?.applyBrandLikeness ??
-          options.studioConfig?.studio?.intelligence?.brandLikeness)
-    ),
-    brandLikenessOverlay: !options.rawModeActive ? options.brandLikenessOverlay ?? null : null,
-    activeAnchors: options.activeAnchors ?? [],
-    linkedContinuumTitles: options.linkedContinuumTitles ?? [],
-    activeReferenceBindings: options.activeReferenceBindings ?? [],
-    entropySeed,
-    allowFallbackDraft: Boolean(options.allowFallbackDraft),
-    customApiKey,
-    fundingMode: hasActiveByok ? 'byok' : 'managed',
-  });
+  const compactProfile = compactUserProfileForRequest(userProfile);
+  const cleanAnchors = stripInlineDataUrisDeep(options.activeAnchors ?? []);
+  const cleanBindings = stripInlineDataUrisDeep(options.activeReferenceBindings ?? []);
+  const cleanBrandOverlay = !options.rawModeActive
+    ? stripInlineDataUrisDeep(options.brandLikenessOverlay ?? null)
+    : null;
+  const brandLikenessEnabled = Boolean(
+    !options.rawModeActive &&
+      (options.brandLikeness ??
+        options.brandLikenessOverlay?.enabled ??
+        options.tailorGuide?.applyBrandLikeness ??
+        options.studioConfig?.studio?.intelligence?.brandLikeness)
+  );
+
+  const buildZineRequestBody = async (ultraCompact: boolean): Promise<string> => {
+    const compactedMedia = await compactMediaFilesForTransport(
+      analyzableFiles,
+      ultraCompact
+        ? {
+            maxDimension: 720,
+            jpegQuality: 0.58,
+            perImageCompressThreshold: 60_000,
+            maxTotalBase64Chars: 850_000,
+            forceCompressAllImages: true,
+          }
+        : {
+            maxDimension: 1280,
+            jpegQuality: 0.78,
+            perImageCompressThreshold: 220_000,
+            maxTotalBase64Chars: 2_400_000,
+          }
+    );
+    const strippedOptions = stripHeavyMediaFromRequestOptions({
+      ...options,
+      entropySeed,
+      editorialBaton: pruneEditorialBatonForTransport(
+        options.editorialBaton,
+        compactedMedia.droppedBatonVersionIds
+      ),
+    });
+    // Avoid duplicating large top-level arrays inside options
+    delete (strippedOptions as any).activeAnchors;
+    delete (strippedOptions as any).activeReferenceBindings;
+    delete (strippedOptions as any).brandLikenessOverlay;
+
+    return JSON.stringify({
+      text,
+      mediaFiles: compactedMedia.files,
+      tone,
+      userProfile: compactProfile,
+      preferredLanguage: userProfile?.preferredLanguage || 'en',
+      options: strippedOptions,
+      brandLikeness: brandLikenessEnabled,
+      brandLikenessOverlay: cleanBrandOverlay,
+      activeAnchors: cleanAnchors,
+      linkedContinuumTitles: options.linkedContinuumTitles ?? [],
+      activeReferenceBindings: cleanBindings,
+      entropySeed,
+      allowFallbackDraft: Boolean(options.allowFallbackDraft),
+      customApiKey,
+      fundingMode: hasActiveByok ? 'byok' : 'managed',
+    });
+  };
+
+  let requestBodyString = await buildZineRequestBody(false);
   const isUnsignedManagedVisitor = !hasActiveByok && !requestHeaders.Authorization;
   const startedAt = Date.now();
   const controller = new AbortController();
@@ -459,22 +498,41 @@ export const createZine = async (
         }),
       });
     } else {
+      let activeHeaders = requestHeaders;
       response = await fetch('/api/gemini/zine', {
         method: 'POST',
-        headers: requestHeaders,
+        headers: activeHeaders,
         signal: controller.signal,
         body: requestBodyString,
       });
+      if (response.status === 413) {
+        requestBodyString = await buildZineRequestBody(true);
+        response = await fetch('/api/gemini/zine', {
+          method: 'POST',
+          headers: activeHeaders,
+          signal: controller.signal,
+          body: requestBodyString,
+        });
+      }
       if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
-        const refreshedHeaders = await buildAiRequestHeaders(customApiKey, {
+        activeHeaders = await buildAiRequestHeaders(customApiKey, {
           forceRefreshAuth: true,
         });
         response = await fetch('/api/gemini/zine', {
           method: 'POST',
-          headers: refreshedHeaders,
+          headers: activeHeaders,
           signal: controller.signal,
           body: requestBodyString,
         });
+        if (response.status === 413) {
+          requestBodyString = await buildZineRequestBody(true);
+          response = await fetch('/api/gemini/zine', {
+            method: 'POST',
+            headers: activeHeaders,
+            signal: controller.signal,
+            body: requestBodyString,
+          });
+        }
       } else if (response.status === 401 && !hasActiveByok) {
         usedGuestPreviewRoute = true;
         response = await fetch('/api/guest/text-preview', {
@@ -533,7 +591,12 @@ export const createZine = async (
       errPayload = null;
     }
     const serverMsg = redactGeminiSecrets(
-      String(errPayload?.error || `Generation request failed with status ${response.status}.`)
+      String(
+        errPayload?.error ||
+          (response.status === 413
+            ? 'Your attached media or studio context exceeded the server upload size limit (HTTP 413). Try removing one large attachment or retrying.'
+            : `Generation request failed with status ${response.status}.`)
+      )
     );
     const errCode = String(errPayload?.code || '');
     const isExplicitAccessOrByokError =
@@ -1086,21 +1149,30 @@ export const enrichSpecializedPlates = async (
   try {
     const customApiKey = readIsolatedGeminiByokKey();
     const analyzableFiles = mediaFiles.filter((f) => f.permissions?.analyze !== false);
+    const compactedMedia = await compactMediaFilesForTransport(analyzableFiles, {
+      maxDimension: 1024,
+      jpegQuality: 0.72,
+      maxTotalBase64Chars: 1_800_000,
+    });
+    const strippedOpts = options ? stripHeavyMediaFromRequestOptions(options) : {};
     const response = await fetch('/api/gemini/enrich-specialized-plates', {
       method: 'POST',
       headers: await buildAiRequestHeaders(customApiKey),
       body: JSON.stringify({
         text,
-        mediaFiles: analyzableFiles.map((f) => ({
+        mediaFiles: compactedMedia.files.map((f) => ({
           type: f.type,
           data: f.data,
           mimeType: f.mimeType,
+          url: f.url,
+          name: f.name,
+          analysis: f.analysis,
         })),
         tone,
         zineTitle,
-        userProfile,
-        options,
-        activeAnchors: options?.activeAnchors || [],
+        userProfile: compactUserProfileForRequest(userProfile),
+        options: strippedOpts,
+        activeAnchors: stripInlineDataUrisDeep(options?.activeAnchors || []),
         customApiKey,
       }),
     });
@@ -1304,20 +1376,33 @@ export const analyzeUploadedMedia = async (
   customPrompt?: string
 ): Promise<string> => {
   const customApiKey = readIsolatedGeminiByokKey();
+  const compacted = await compactMediaFilesForTransport([file], {
+    maxDimension: 1280,
+    jpegQuality: 0.78,
+    maxTotalBase64Chars: 2_400_000,
+  });
+  const payloadFile = compacted.files[0] || file;
   const response = await fetch('/api/gemini/analyze-media', {
     method: 'POST',
     headers: await buildAiRequestHeaders(customApiKey),
     body: JSON.stringify({
-      data: file.data,
-      mimeType: file.mimeType,
-      mediaType: file.type,
+      data: payloadFile.data,
+      mimeType: payloadFile.mimeType,
+      mediaType: payloadFile.type,
       prompt: customPrompt,
       customApiKey,
     }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
-    throw new Error(redactGeminiSecrets(err.error || 'Media analysis failed'));
+    throw new Error(
+      redactGeminiSecrets(
+        err.error ||
+          (response.status === 413
+            ? 'Uploaded media exceeded the analysis size limit (HTTP 413).'
+            : 'Media analysis failed')
+      )
+    );
   }
   const data = await response.json();
   return data.analysis;
