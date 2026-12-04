@@ -78,6 +78,7 @@ import {
 import { NavigationMenu, ViewMode } from './components/NavigationMenu';
 import { FolioHeader } from './components/FolioHeader';
 import { RibbonIndex } from './components/RibbonIndex';
+import { LoomChamber } from './components/LoomChamber';
 import { TailorChamber } from './components/TailorChamber';
 import { TasteGraphChamber } from './components/TasteGraphChamber';
 import { ScryChamber } from './components/ScryChamber';
@@ -158,6 +159,7 @@ const MainApp: React.FC = () => {
       ) {
         return 'profile';
       }
+      if (p === '/loom' || h === '#chamber=loom') return 'loom';
       if (p.startsWith('/colophon') || h === '#colophon' || h === '#chamber=colophon') {
         return 'colophon';
       }
@@ -248,7 +250,10 @@ const MainApp: React.FC = () => {
     const syncRoute = () => {
       const p = window.location.pathname;
       const h = window.location.hash;
-      if (p.startsWith('/colophon') || h === '#colophon' || h === '#chamber=colophon') {
+      if (p === '/loom' || h === '#chamber=loom') {
+        setViewMode('loom');
+        setAppState(AppState.IDLE);
+      } else if (p.startsWith('/colophon') || h === '#colophon' || h === '#chamber=colophon') {
         setViewMode('colophon');
         setAppState(AppState.IDLE);
       } else if (p.startsWith('/field-guide')) {
@@ -716,6 +721,7 @@ const MainApp: React.FC = () => {
     { id: 'dossier', label: 'DOSSIER', description: 'Living Taste Identity, Cultural Lineages, Dialectics & Provenance', icon: <BookOpen size={10} className="opacity-70" /> },
     { id: 'studio', label: 'STUDIO', description: 'Structural Reading, Royal Edict & Issue Binding' },
     { id: 'wardrobe', label: 'WARDROBE', description: 'Personal Garment Archive, Wear Ledger, CPW & Claim Provenance' },
+    { id: 'loom', label: 'THE LOOM', description: 'Campaign Intelligence & Platform Orchestration' },
     { id: 'the_edit', label: 'THE EDIT', description: 'Editorial Intelligence & Commerce Desk' },
     { id: 'tailor', label: 'TAILOR', description: 'Interactive Taste Calibration & Style DNA', icon: <Wand2 size={10} className="opacity-70" /> },
     { id: 'scry', label: 'SCRY', description: '6 Discovery Modes, Visual Directives & Provenance', icon: <Compass size={10} className="opacity-70" /> },
@@ -1001,6 +1007,7 @@ const MainApp: React.FC = () => {
                 onConsumeInitialTreatment={() => setPendingStudioTreatment(null)}
               />
             )}
+            {viewMode === 'loom' && <LoomChamber key={uid} onNavigate={view => { setViewMode(view); setAppState(AppState.IDLE); }} />}
             {viewMode === 'tailor' && (
               userLoading ? (
                 <p role="status">Loading your Tailor profile…</p>

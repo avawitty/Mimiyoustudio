@@ -28,9 +28,16 @@ export type MimiChamberName =
   | 'studio'
   | 'continuum'
   | 'concordance'
+  | 'loom'
   | 'proscenium';
 
 export type CanonicalEntityType =
+  | 'campaign'
+  | 'brand_doctrine'
+  | 'audience_segment'
+  | 'creative_approach'
+  | 'platform_dossier'
+  | 'campaign_asset'
   // Knowledge Ledger entities
   | 'dossier'
   | 'tailor_directive'
@@ -68,6 +75,12 @@ const ENTITY_TO_LEDGER_AND_CHAMBER: Record<
   CanonicalEntityType,
   { ledger: MimiLedgerKind; chamber: MimiChamberName }
 > = {
+  campaign: { ledger: 'edition', chamber: 'loom' },
+  brand_doctrine: { ledger: 'knowledge', chamber: 'loom' },
+  audience_segment: { ledger: 'knowledge', chamber: 'loom' },
+  creative_approach: { ledger: 'edition', chamber: 'loom' },
+  platform_dossier: { ledger: 'edition', chamber: 'loom' },
+  campaign_asset: { ledger: 'edition', chamber: 'loom' },
   dossier: { ledger: 'knowledge', chamber: 'dossier' },
   tailor_directive: { ledger: 'knowledge', chamber: 'tailor' },
   idiolect_term: { ledger: 'knowledge', chamber: 'idiolect' },
@@ -90,6 +103,12 @@ const ENTITY_TO_LEDGER_AND_CHAMBER: Record<
 };
 
 const LEGACY_TYPE_ALIASES: Record<string, CanonicalEntityType> = {
+  campaign: 'campaign',
+  brand_doctrine: 'brand_doctrine',
+  audience_segment: 'audience_segment',
+  creative_approach: 'creative_approach',
+  platform_dossier: 'platform_dossier',
+  campaign_asset: 'campaign_asset',
   dossier: 'dossier',
   dossiers: 'dossier',
   tailor: 'tailor_directive',

@@ -39,6 +39,11 @@ export const CHAMBER_WORKBENCH_DATA: Record<
     nextView?: ViewMode;
   }
 > = {
+  loom: { title: 'The Loom', stageLabel: 'Campaign intelligence', tasks: [
+    { id: 'lo_1', label: 'Compose a source campaign thesis', required: true },
+    { id: 'lo_2', label: 'Review audience and creative approaches', required: true },
+    { id: 'lo_3', label: 'Approve platform dossiers and compile production manifest', required: true },
+  ], nextAction: 'Open campaign workspace', nextView: 'loom' },
   studio: {
     title: 'Studio Worktable',
     stageLabel: 'Composition Phase',

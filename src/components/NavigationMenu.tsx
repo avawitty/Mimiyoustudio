@@ -50,7 +50,8 @@ export type ViewMode =
   | 'the_edit'
   | 'wardrobe'
   | 'shadow_memory'
-  | 'colophon';
+  | 'colophon'
+  | 'loom';
 
 interface NavigationMenuProps {
   isOpen: boolean;
@@ -126,6 +127,7 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
     subtitle: string;
     icon: React.ReactNode;
   }[] = [
+    { id: 'loom', code: '14', title: 'The Loom', subtitle: 'Campaign Intelligence & Platform Orchestration', icon: <Sparkles size={16} /> },
     {
       id: 'dossier',
       code: '00',

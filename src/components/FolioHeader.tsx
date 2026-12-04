@@ -191,6 +191,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
     subtitle: string;
     icon: React.ReactNode;
   }[] = [
+    { id: 'loom', code: '14', label: 'The Loom', subtitle: 'Campaign Intelligence & Platform Orchestration', icon: <Sparkles size={14} /> },
     {
       id: 'dossier',
       code: '00',

@@ -147,6 +147,7 @@ export const CHAPTERS_REGISTRY: ChapterItem[] = [
     icon: <Feather size={13} />,
     phase: 'Origin',
   },
+  { id: 'loom', code: '14', title: 'The Loom', subtitle: 'Campaign Intelligence & Platform Orchestration', icon: <Sparkles size={13} />, phase: 'Distribute' },
 ];
 
 interface RibbonIndexProps {
