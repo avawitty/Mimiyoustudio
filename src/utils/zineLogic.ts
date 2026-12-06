@@ -1928,6 +1928,8 @@ export function buildFallbackZine(
     outputType?: StudioOutputType;
     compositionMode?: string;
     creativeMode?: CreativeDirectionMode;
+    compositionalIntent?: import('../types').CompositionalIntentInput;
+    gatewayPacket?: import('../types').CompositionalGatewayPacket;
     useSearch?: boolean;
     precomputedIntelligence?: ZineResearchIntelligence;
   }
@@ -2167,6 +2169,8 @@ export function buildFallbackZine(
     seedPrompt: clean,
     provocation,
     creativeDirectionMode: resolvedCreativeMode,
+    ...(options?.compositionalIntent ? { compositionalIntent: options.compositionalIntent } : {}),
+    ...(options?.gatewayPacket ? { gatewayPacket: options.gatewayPacket } : {}),
     structuralConclusion,
     screenwritePlate,
     conclusionPlate,

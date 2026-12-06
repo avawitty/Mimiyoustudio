@@ -12,6 +12,8 @@ import { mimiIcons } from '../constants/mimiIcons';
 import {
   Anchor,
   AnchorType,
+  CompositionalGatewayPacket,
+  CompositionalIntentInput,
   CompositionMode,
   CreativeDirectionBrief,
   GenerationFailureState,
@@ -109,6 +111,18 @@ import {
   reconcileOperationResult,
 } from '../utils/editorialCheckpoint';
 import { EditorialCheckpointModal } from './EditorialCheckpointModal';
+import {
+  CompositionalIntentPanel,
+  CompositionalIntentTrigger,
+} from './CompositionalIntentInstrument';
+import {
+  createDefaultCompositionalIntent,
+  deriveLegacyCreativeModeFromIntent,
+  formatCompositionalIntentShortSummary,
+  getDescriptorLabel,
+  migrateLegacyCreativeModeToIntent,
+  normalizeCompositionalIntent,
+} from '../utils/compositionalIntentCompiler';
 import { InquiryWorkbenchModal } from './InquiryWorkbenchModal';
 import {
   buildStudioSeedFromInquiry,
@@ -303,6 +317,8 @@ interface InputStudioProps {
       driftLevel?: number;
       compositionMode?: CompositionMode;
       creativeMode?: import('../types').CreativeDirectionMode;
+      compositionalIntent?: CompositionalIntentInput;
+      gatewayPacket?: CompositionalGatewayPacket;
       activeAnchors?: any[];
       linkedContinuumTitles?: string[];
       activeReferenceBindings?: ReferenceBinding[];
@@ -630,7 +646,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   };
   const deepThinking = effortMode === 'deep';
   const liteMode = effortMode === 'lite';
-  const [creativeMode, setCreativeMode] = useState<import('../types').CreativeDirectionMode>('editorial');
+  const [compositionalIntent, setCompositionalIntent] = useState<CompositionalIntentInput>(() =>
+    createDefaultCompositionalIntent()
+  );
+  const [isIntentPanelOpen, setIsIntentPanelOpen] = useState(false);
+  const creativeMode = useMemo(
+    () => deriveLegacyCreativeModeFromIntent(compositionalIntent),
+    [compositionalIntent]
+  );
   const [useSearch, setUseSearch] = useState(false);
   const [groundingSources, setGroundingSources] = useState<StudioGroundingSource[]>(['library']);
   const [researchDepth, setResearchDepth] = useState<StudioResearchDepth>('quick');
@@ -1549,6 +1572,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setActiveTreatment(null);
     setCustomTopicTags([]);
     setTasks([]);
+    setCompositionalIntent(createDefaultCompositionalIntent());
     setValidationError(null);
     clearError();
   };
@@ -1664,6 +1688,17 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setFacadeFile(draft.facadeFile || null);
     setMediaFiles(draft.mediaFiles || []);
     setStudioMediaItems(draft.studioMediaItems || []);
+    const restoredIntent =
+      draft.compositionalIntent || draft.studioConfig?.studio?.generation?.compositionalIntent;
+    const restoredLegacyMode =
+      draft.creativeMode || draft.studioConfig?.studio?.generation?.creativeMode;
+    if (restoredIntent) {
+      setCompositionalIntent(normalizeCompositionalIntent(restoredIntent));
+    } else if (restoredLegacyMode) {
+      setCompositionalIntent(migrateLegacyCreativeModeToIntent(restoredLegacyMode));
+    } else {
+      setCompositionalIntent(createDefaultCompositionalIntent());
+    }
     if (draft.studioConfig?.studio) {
       const st = draft.studioConfig.studio;
       setEffortMode(st.mode || 'normal');
@@ -2006,6 +2041,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         inferredSemanticTags: inferredSemanticSuggestions,
         sonicDirectionSummary,
         editorialLayoutSummary,
+        compositionalIntent,
       }),
     [
       input,
@@ -2045,13 +2081,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       inferredSemanticSuggestions,
       sonicDirectionSummary,
       editorialLayoutSummary,
+      compositionalIntent,
     ]
   );
 
   const sessionCreatedAt = useRef(Date.now());
   const activeDraft: WorktableDraft = {
     id: 'worktable_active', ownerId: uid, title: 'Current Studio session', input, tone: selectedTone,
-    driftLevel, compositionMode, activeTreatmentId: activeTreatment?.id, treatmentIntensity,
+    driftLevel, compositionMode, compositionalIntent, creativeMode, activeTreatmentId: activeTreatment?.id, treatmentIntensity,
     selectedContinuumIds, activeAnchorIds, activeReferenceBindings, facadeFile, mediaFiles, studioMediaItems,
     referenceMediaItems, customTopicTags, tasks, tailorGuideConfig: tailorGuideState,
     templateId, protocolPresetId, studioConfig: compiledSession.config,
@@ -2555,6 +2592,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     else if (panelKey === 'pocket') setIsPocketPickerOpen(true);
     else if (panelKey === 'receipt') setIsReceiptOpen(true);
     else if (panelKey === 'approval') setIsMioGatewayOpen(true);
+    else if (panelKey === 'intent') setIsIntentPanelOpen(true);
     else setActiveContextPanel(panelKey);
   };
 
@@ -2640,6 +2678,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       setSelectedTone(cfg.generation.tone);
     }
     setDriftLevel(cfg.generation.driftLevel);
+    if (cfg.generation.compositionalIntent) {
+      setCompositionalIntent(normalizeCompositionalIntent(cfg.generation.compositionalIntent));
+    } else if (cfg.generation.creativeMode) {
+      setCompositionalIntent(migrateLegacyCreativeModeToIntent(cfg.generation.creativeMode));
+    }
     setPrivacyLevel(cfg.governance.privacy);
     setMemoryWriteback(cfg.governance.memoryWriteback);
     setRawModeActive(cfg.governance.rawMode);
@@ -2647,7 +2690,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   };
 
   const handleRemoveChip = (chipId: string) => {
-    if (chipId === 'chip_grounding') setUseSearch(false);
+    if (chipId === 'chip_intent') setCompositionalIntent(createDefaultCompositionalIntent());
+    else if (chipId === 'chip_grounding') setUseSearch(false);
     else if (chipId === 'chip_anchors') {
       setActiveAnchorIds([]);
       setCustomTopicTags([]);
@@ -2752,6 +2796,30 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         ? `${(compiledSession.provenance.inferredSemanticTags || []).join(' ')} (secondary context)`
         : undefined;
 
+    const activePacket = compiledSession.gatewayPacket;
+    const activeApproachText = (
+      activePacket.explicitDescriptors.length > 0
+        ? activePacket.explicitDescriptors
+        : activePacket.inferredDescriptors
+    )
+      .map(getDescriptorLabel)
+      .join(' + ');
+    const compositionalIntentSummary = activePacket.isAdaptive
+      ? `Adaptive · ${activeApproachText} (Inferred from inquiry)`
+      : `${formatCompositionalIntentShortSummary(compositionalIntent)}${
+          activePacket.verbatimDirective.trim()
+            ? ` · "${activePacket.verbatimDirective.trim().slice(0, 72)}${
+                activePacket.verbatimDirective.trim().length > 72 ? '…' : ''
+              }"`
+            : ''
+        }`;
+
+    const gatewayPostureSummary = `${activePacket.epistemicPosture.value.label} (${
+      activePacket.epistemicPosture.source === 'explicit_user' ? 'Explicit' : 'Inferred'
+    }) · ${activePacket.structure.value.label} (${
+      activePacket.structure.source === 'explicit_user' ? 'Explicit' : 'Inferred'
+    })`;
+
     const spec = buildEditorialCheckpoint({
       actionType: 'generate',
       premise: input.trim(),
@@ -2760,6 +2828,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       activeProofCode: activeApprovedProofCode,
       activeProofLabel: activeTasteVersion?.label || null,
       aestheticCalibrationSummary: aestheticCalibrationSummary.label,
+      compositionalIntentSummary,
+      gatewayPostureSummary,
+      directiveConflicts: activePacket.conflicts.map((c) => ({
+        title: c.title,
+        summary: c.summary,
+      })),
       sonicDirectionSummary,
       editorialLayoutSummary,
       attachedAssetsSummary,
@@ -3024,6 +3098,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         driftLevel,
         compositionMode,
         creativeMode,
+        compositionalIntent,
+        gatewayPacket: compiledSession.gatewayPacket,
         activeAnchors,
         linkedContinuumTitles,
         activeReferenceBindings: referenceAuthResult.authorizedBindings,
@@ -4339,37 +4415,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   ))}
                 </div>
 
-                {/* Creative Direction Mode: Editorial | Fiction & Concept */}
-                <div
-                  role="group"
-                  aria-label="Creative Direction Mode"
-                  data-testid="studio-creative-mode-selector"
-                  title="Editorial follows grounded essay/curation; Fiction & Concept unlocks imaginative storytelling, invented worlds, and conceptual/surreal art direction for text and images."
-                  className="grid grid-cols-2 sm:inline-flex items-center rounded-xl sm:rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 p-0.5 shrink-0"
-                >
-                  {(
-                    [
-                      { key: 'editorial', label: 'Editorial' },
-                      { key: 'fictional_conceptual', label: 'Fiction & Concept' },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      aria-pressed={creativeMode === item.key}
-                      onClick={() => setCreativeMode(item.key)}
-                      className={`min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-lg sm:rounded-md font-mono text-[10px] font-medium uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap text-center ${
-                        creativeMode === item.key
-                          ? item.key === 'fictional_conceptual'
-                            ? 'bg-[#6D3FA6] text-white font-semibold'
-                            : 'bg-[#141413] text-white dark:bg-white dark:text-black font-semibold'
-                          : 'text-nous-subtle hover:text-nous-text'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
+                {/* Compositional Intent Instrument Trigger: Intent & Form */}
+                <CompositionalIntentTrigger
+                  value={compositionalIntent}
+                  gatewayPacket={compiledSession.gatewayPacket}
+                  isOpen={isIntentPanelOpen}
+                  onToggle={() => setIsIntentPanelOpen((prev) => !prev)}
+                />
 
                 {/* Narrative Tone Vibe */}
                 <div className="relative shrink-0" title="Tone tag sets the writing mood and visual vibe without overriding your query">
@@ -4449,6 +4501,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               </div>
             </div>
           </div>
+
+          {isIntentPanelOpen && (
+            <CompositionalIntentPanel
+              value={compositionalIntent}
+              gatewayPacket={compiledSession.gatewayPacket}
+              onChange={setCompositionalIntent}
+              onClose={() => setIsIntentPanelOpen(false)}
+            />
+          )}
 
           {activeValidatedInquiry && (
             <div

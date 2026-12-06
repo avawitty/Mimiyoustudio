@@ -1,4 +1,5 @@
 import type { AspectRatio, ZineMetadata } from '../types';
+import { hasConceptualOrFictionalStaging } from './compositionalIntentCompiler';
 
 export interface BatchImageTarget {
   key: 'cover' | 'screenwrite' | `page_${number}`;
@@ -30,10 +31,9 @@ export function collectZineBatchImageTargets(
   options?: { includeAlreadyDeveloped?: boolean; defaultActAspectRatios?: AspectRatio[] }
 ): BatchImageTarget[] {
   const targets: BatchImageTarget[] = [];
-  const creativeSuffix =
-    metadata.content.creativeDirectionMode === 'fictional_conceptual'
-      ? ' Conceptual art-editorial photography, imaginative cinema staging, tactile material surrealism, rich atmosphere.'
-      : '';
+  const creativeSuffix = hasConceptualOrFictionalStaging(metadata.content)
+    ? ' Conceptual art-editorial photography, imaginative cinema staging, tactile material surrealism, rich atmosphere.'
+    : '';
 
   const coverUrl = metadata.coverImageUrl || metadata.content.coverMediaUrl;
   const coverPrompt = (

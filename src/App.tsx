@@ -83,7 +83,9 @@ import { TasteGraphChamber } from './components/TasteGraphChamber';
 import { ScryChamber } from './components/ScryChamber';
 import {
   getLocalAnchors,
+  getLocalPocket,
   getLocalTasteVersions,
+  getLocalZines,
   buildCanonicalZinePath,
   savePocketItemLocally,
 } from './services/localArchive';
@@ -96,6 +98,7 @@ import { PublishedZineReader } from './components/PublishedZineReader';
 import { SonicDecouplingPlayer } from './components/SonicDecouplingPlayer';
 import { ShadowMemoryView } from './components/ShadowMemoryView';
 import { ColophonChamber } from './components/ColophonChamber';
+import { TheLoomChamber } from './components/TheLoomChamber';
 import { MembershipUpgradeModal } from './components/MembershipUpgradeModal';
 import { MimiWordmark } from './components/MimiWordmark';
 import { AudioSessionController } from './components/AudioSessionController';
@@ -123,6 +126,7 @@ import {
   MoreVertical,
   Archive,
   Feather,
+  Layers,
 } from 'lucide-react';
 
 const MainApp: React.FC = () => {
@@ -160,6 +164,16 @@ const MainApp: React.FC = () => {
       }
       if (p.startsWith('/colophon') || h === '#colophon' || h === '#chamber=colophon') {
         return 'colophon';
+      }
+      if (
+        p.startsWith('/loom') ||
+        p.startsWith('/the-loom') ||
+        h === '#loom' ||
+        h === '#the-loom' ||
+        h === '#chamber=the_loom' ||
+        s.includes('chamber=the_loom')
+      ) {
+        return 'the_loom';
       }
       if (p.startsWith('/field-guide') || p.startsWith('/proscenium')) {
         return 'clique';
@@ -250,6 +264,15 @@ const MainApp: React.FC = () => {
       const h = window.location.hash;
       if (p.startsWith('/colophon') || h === '#colophon' || h === '#chamber=colophon') {
         setViewMode('colophon');
+        setAppState(AppState.IDLE);
+      } else if (
+        p.startsWith('/loom') ||
+        p.startsWith('/the-loom') ||
+        h === '#loom' ||
+        h === '#the-loom' ||
+        h === '#chamber=the_loom'
+      ) {
+        setViewMode('the_loom');
         setAppState(AppState.IDLE);
       } else if (p.startsWith('/field-guide')) {
         setViewMode('clique');
@@ -384,6 +407,8 @@ const MainApp: React.FC = () => {
         driftLevel?: number;
         compositionMode?: string;
         creativeMode?: import('./types').CreativeDirectionMode;
+        compositionalIntent?: import('./types').CompositionalIntentInput;
+        gatewayPacket?: import('./types').CompositionalGatewayPacket;
         activeAnchors?: any[];
         linkedContinuumTitles?: string[];
         activeReferenceBindings?: any[];
@@ -461,6 +486,12 @@ const MainApp: React.FC = () => {
                   },
                 },
               }
+            : {}),
+          ...(options.compositionalIntent || rawContent.compositionalIntent
+            ? { compositionalIntent: options.compositionalIntent || rawContent.compositionalIntent }
+            : {}),
+          ...(options.gatewayPacket || rawContent.gatewayPacket
+            ? { gatewayPacket: options.gatewayPacket || rawContent.gatewayPacket }
             : {}),
           editorialPresentation: resolvedPresentation,
         };
@@ -724,6 +755,7 @@ const MainApp: React.FC = () => {
     { id: 'mirror', label: 'MIRROR', description: '5-Part Contemplative Daily Synthesis', icon: <Eye size={10} className="opacity-70" /> },
     { id: 'darkroom', label: 'DARKROOM', description: 'Image Reading, Treatment Recipes & Sonic Decoupling' },
     { id: 'clique', label: 'PROSCENIUM', description: 'Public Exhibitions, Curated Works & Private Circles', icon: <Radio size={10} className="opacity-70" /> },
+    { id: 'the_loom', label: 'THE LOOM', description: 'Campaign Intelligence, Platform Dossiers & Deduplicated Asset Manifest', icon: <Layers size={10} className="opacity-70" /> },
     { id: 'colophon', label: 'COLOPHON', description: 'Mimi, in Several Senses · Origin, Methodology & Chamber Guide', icon: <Feather size={10} className="opacity-70" /> },
   ];
 
@@ -1265,6 +1297,46 @@ const MainApp: React.FC = () => {
                 onOpenPatronageModal={(tab = 'plans') =>
                   setPatronageModalState({ open: true, tab })
                 }
+              />
+            )}
+            {viewMode === 'the_loom' && !userLoading && (
+              <TheLoomChamber
+                key={uid}
+                uid={uid}
+                zines={getLocalZines(uid)}
+                pocketItems={getLocalPocket(uid)}
+                tailorCalibration={(profile as any)?.tailorCalibration || null}
+                onDispatchToChamber={(dispatch) => {
+                  setAppState(AppState.IDLE);
+                  if (dispatch.targetChamber === 'studio' || dispatch.targetChamber === 'lyria') {
+                    try {
+                      localStorage.setItem('mimi_pending_studio_prompt', dispatch.directivePrompt);
+                    } catch {}
+                    setViewMode('studio');
+                    window.dispatchEvent(
+                      new CustomEvent('mimi:bridge-to-studio', {
+                        detail: { promptText: dispatch.directivePrompt },
+                      })
+                    );
+                  } else if (dispatch.targetChamber === 'pocket') {
+                    setViewMode('archive');
+                  } else if (dispatch.targetChamber === 'darkroom') {
+                    setViewMode('darkroom');
+                  } else if (dispatch.targetChamber === 'scry') {
+                    handleLaunchScryWithSeed(dispatch.directivePrompt);
+                  } else if (dispatch.targetChamber === 'tailor') {
+                    setViewMode('tailor');
+                  } else if (
+                    dispatch.targetChamber === 'scribe' ||
+                    dispatch.targetChamber === 'the_edit'
+                  ) {
+                    setViewMode('the_edit');
+                  } else if (dispatch.targetChamber === 'proscenium') {
+                    setViewMode('clique');
+                  } else {
+                    setViewMode('dossier');
+                  }
+                }}
               />
             )}
           </div>

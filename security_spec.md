@@ -157,3 +157,27 @@
 11. **Self-Follow or Self-Block**: User A writes `/users/{userA}/follows/{userA}` or `/users/{userA}/blocks/{userA}`.
 12. **Client Timestamp Forgery & Array Exhaustion**: Creating a `social_digests_v2` document with `tags.size() == 20`, `items.size() == 25`, or client-supplied `createdAt != request.time`.
 
+---
+
+## 9. Phase P0-P5 — The Loom Campaign Intelligence & Orchestration (`loomCampaigns`, `loomDoctrines`, `loomAudiences`)
+
+### 9.1 Collection Definition & Invariants
+| Firestore Path | Entity | Access Policy | Hardened Structural Invariants |
+| :--- | :--- | :--- | :--- |
+| `/users/{userId}/records/{family}/items/{itemId}` (`family in ['loomCampaigns', 'loomDoctrines', 'loomAudiences']`) | `WorkspaceRecordDocument` | Strictly Owner-Only (`request.auth.uid == userId`); verified email required for `create` and `update`; `delete: false` (tombstone via `deleted: true`) | Exact 7-key `hasAll`+`hasOnly` (`ownerId`, `schemaVersion`, `revision`, `changeId`, `deleted`, `payload`, `updatedAt`), `ownerId == userId`, `schemaVersion == 1`, monotonic `revision == existing().revision + 1` with atomic `existsAfter(.../history/$(string(existing().revision)))`, `payload <= 700,000` bytes, server timestamp `updatedAt == request.time` |
+
+### 9.2 The Loom Dirty Dozen Verification Summary
+1. Cross-owner `get`, `list`, `create`, or `update` on `loomCampaigns`, `loomDoctrines`, or `loomAudiences` -> `PERMISSION_DENIED`.
+2. Unknown `family` injection (e.g. `loomShadowAdmin`) -> `PERMISSION_DENIED` via `validFamily()`.
+3. Unverified email write (`email_verified == false`) -> `PERMISSION_DENIED` via `isVerified()`.
+4. `ownerId != userId` spoofing -> `PERMISSION_DENIED`.
+5. Shadow field injection (`isAdmin: true`) -> `PERMISSION_DENIED` via `keys().hasOnly(...)`.
+6. Initial `create` with `revision != 1` -> `PERMISSION_DENIED`.
+7. Non-monotonic `update` (`revision != existing().revision + 1`) -> `PERMISSION_DENIED`.
+8. `update` without atomic `/history/{existingRevision}` snapshot -> `PERMISSION_DENIED` via `existsAfter(...)`.
+9. Oversized payload (`payload.size() > 700000`) -> `PERMISSION_DENIED`.
+10. Client-forged `updatedAt != request.time` -> `PERMISSION_DENIED`.
+11. Direct document `delete` bypassing tombstone audit history -> `PERMISSION_DENIED`.
+12. History tampering (`update` or `delete` on `/history/{revisionId}`) -> `PERMISSION_DENIED`.
+
+

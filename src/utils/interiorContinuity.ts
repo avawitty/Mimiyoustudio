@@ -1451,6 +1451,12 @@ export function describeColophonCapability(
         tags: ['Available locally', 'Unavailable pending implementation'],
         auditedNote: 'Accession, thesis direction, and private local exports work locally; direct hosted Edit publication and embeds remain unavailable pending implementation.',
       };
+    case 'the_loom':
+      return {
+        chamberId,
+        tags: ['Available locally', 'Provider-dependent'],
+        auditedNote: 'Brand doctrines, deterministic campaign compilation, asset deduplication, Lift approval, and JSON-LD/Markdown exports work locally; optional Gemini synthesis requires a configured AI provider.',
+      };
     case 'clique':
       return {
         chamberId,

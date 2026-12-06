@@ -26,6 +26,7 @@ import {
   Pin,
   PinOff,
   Feather,
+  Layers,
 } from 'lucide-react';
 import { PALETTES, useTheme } from '../contexts/ThemeContext';
 import { useUser } from '../contexts/UserContext';
@@ -50,7 +51,8 @@ export type ViewMode =
   | 'the_edit'
   | 'wardrobe'
   | 'shadow_memory'
-  | 'colophon';
+  | 'colophon'
+  | 'the_loom';
 
 interface NavigationMenuProps {
   isOpen: boolean;
@@ -216,6 +218,13 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
       title: 'The Colophon',
       subtitle: 'Mimi, in Several Senses · Origin, Methodology & Chamber Guide',
       icon: <Feather size={16} />,
+    },
+    {
+      id: 'the_loom',
+      code: '14',
+      title: 'The Loom',
+      subtitle: 'Campaign Intelligence, Platform Dossiers & Deduplicated Asset Manifest',
+      icon: <Layers size={16} />,
     },
     {
       id: 'shadow_memory',

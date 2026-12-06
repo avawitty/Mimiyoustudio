@@ -1251,7 +1251,7 @@ service cloud.firestore {
 
     match /users/{userId}/records/{family}/items/{itemId} {
       function ownsRecord() { return isSignedIn() && request.auth.uid == userId; }
-      function validFamily() { return family in ['issues', 'revisions', 'worktable', 'pocket', 'folders', 'wardrobe', 'capsules', 'wardrobeDrafts', 'editObjects', 'editCompilations', 'editReports', 'editObservations', 'treatmentRecipes', 'semioticSlips', 'idiolect']; }
+      function validFamily() { return family in ['issues', 'revisions', 'worktable', 'pocket', 'folders', 'wardrobe', 'capsules', 'wardrobeDrafts', 'editObjects', 'editCompilations', 'editReports', 'editObservations', 'treatmentRecipes', 'semioticSlips', 'idiolect', 'loomCampaigns', 'loomDoctrines', 'loomAudiences']; }
       function validRecord() {
         let data = incoming();
         return data.keys().hasAll(['ownerId', 'schemaVersion', 'revision', 'changeId', 'deleted', 'payload', 'updatedAt'])

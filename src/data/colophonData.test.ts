@@ -44,7 +44,7 @@ test('COLOPHON_ESSAY preserves every paragraph verbatim and uses updated feline 
 });
 
 test('COLOPHON_CHAMBERS documents purpose, intention, and utilization steps for all core chambers', () => {
-  assert.equal(COLOPHON_CHAMBERS.length, 14);
+  assert.equal(COLOPHON_CHAMBERS.length, 15);
   const ids = new Set(COLOPHON_CHAMBERS.map((c) => c.id));
   for (const expectedId of [
     'studio',
@@ -61,6 +61,7 @@ test('COLOPHON_CHAMBERS documents purpose, intention, and utilization steps for 
     'wardrobe',
     'profile',
     'shadow_memory',
+    'the_loom',
   ] as const) {
     assert.ok(ids.has(expectedId), `Missing chamber guide for ${expectedId}`);
   }

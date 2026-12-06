@@ -25,6 +25,10 @@ import {
 } from '../types';
 import { BiosemioticsPlateComponent } from './BiosemioticsPlateComponent';
 import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
+import {
+  formatCompositionalIntentShortSummary,
+  isCompositionalIntentAdaptiveEmpty,
+} from '../utils/compositionalIntentCompiler';
 import { useUser } from '../contexts/UserContext';
 import {
   generateSpeechAudioUrl,
@@ -3289,14 +3293,32 @@ export const AnalysisDisplay: React.FC<{
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
                     · {metadata.tone}
                   </span>
-                  {metadata.content.creativeDirectionMode === 'fictional_conceptual' && (
-                    <span
-                      data-testid="reader-creative-mode-label"
-                      className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8B1E24] dark:text-red-400 font-semibold"
-                    >
-                      · Fiction &amp; Concept
-                    </span>
-                  )}
+                  {(() => {
+                    const hasCustomIntent =
+                      metadata.content.compositionalIntent &&
+                      !isCompositionalIntentAdaptiveEmpty(metadata.content.compositionalIntent);
+                    if (hasCustomIntent) {
+                      return (
+                        <span
+                          data-testid="reader-creative-mode-label"
+                          className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle font-medium"
+                        >
+                          · {formatCompositionalIntentShortSummary(metadata.content.compositionalIntent)}
+                        </span>
+                      );
+                    }
+                    if (metadata.content.creativeDirectionMode === 'fictional_conceptual') {
+                      return (
+                        <span
+                          data-testid="reader-creative-mode-label"
+                          className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8B1E24] dark:text-red-400 font-semibold"
+                        >
+                          · Fiction &amp; Concept
+                        </span>
+                      );
+                    }
+                    return null;
+                  })()}
                   {activeTreatmentPresentation && (
                     <span
                       data-testid="reader-active-treatment-badge"

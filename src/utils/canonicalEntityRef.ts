@@ -28,12 +28,14 @@ export type MimiChamberName =
   | 'studio'
   | 'continuum'
   | 'concordance'
-  | 'proscenium';
+  | 'proscenium'
+  | 'the_loom';
 
 export type CanonicalEntityType =
   // Knowledge Ledger entities
   | 'dossier'
   | 'tailor_directive'
+  | 'brand_doctrine'
   | 'idiolect_term'
   | 'inquiry'
   | 'scry_receipt'
@@ -51,7 +53,8 @@ export type CanonicalEntityType =
   | 'plate'
   | 'continuum_thread'
   | 'publication'
-  | 'context_receipt';
+  | 'context_receipt'
+  | 'campaign';
 
 export interface ParsedCanonicalRef {
   raw: string;
@@ -70,6 +73,7 @@ const ENTITY_TO_LEDGER_AND_CHAMBER: Record<
 > = {
   dossier: { ledger: 'knowledge', chamber: 'dossier' },
   tailor_directive: { ledger: 'knowledge', chamber: 'tailor' },
+  brand_doctrine: { ledger: 'knowledge', chamber: 'the_loom' },
   idiolect_term: { ledger: 'knowledge', chamber: 'idiolect' },
   inquiry: { ledger: 'knowledge', chamber: 'scry' },
   scry_receipt: { ledger: 'knowledge', chamber: 'scry' },
@@ -87,6 +91,7 @@ const ENTITY_TO_LEDGER_AND_CHAMBER: Record<
   continuum_thread: { ledger: 'edition', chamber: 'continuum' },
   publication: { ledger: 'edition', chamber: 'proscenium' },
   context_receipt: { ledger: 'edition', chamber: 'studio' },
+  campaign: { ledger: 'edition', chamber: 'the_loom' },
 };
 
 const LEGACY_TYPE_ALIASES: Record<string, CanonicalEntityType> = {
@@ -95,6 +100,9 @@ const LEGACY_TYPE_ALIASES: Record<string, CanonicalEntityType> = {
   tailor: 'tailor_directive',
   tailor_directive: 'tailor_directive',
   directive: 'tailor_directive',
+  brand: 'brand_doctrine',
+  brand_doctrine: 'brand_doctrine',
+  doctrine: 'brand_doctrine',
   idiolect: 'idiolect_term',
   idiolect_term: 'idiolect_term',
   lexicon: 'idiolect_term',
@@ -127,6 +135,9 @@ const LEGACY_TYPE_ALIASES: Record<string, CanonicalEntityType> = {
   continuum_thread: 'continuum_thread',
   receipt: 'context_receipt',
   context_receipt: 'context_receipt',
+  campaign: 'campaign',
+  campaigns: 'campaign',
+  loom: 'campaign',
 };
 
 const VALID_ID_RE = /^[a-zA-Z0-9._\-]{1,128}$/;

@@ -471,6 +471,27 @@ export const COLOPHON_CHAMBERS: ColophonChamberGuide[] = [
       { view: 'archive', label: 'Stands & Pocket' },
     ],
   },
+  {
+    id: 'the_loom',
+    code: '14',
+    title: 'The Loom',
+    phase: 'circulation',
+    phaseLabel: 'Circulation & Exhibition',
+    purpose:
+      'A campaign compiler and orchestration atelier that translates a central creative or commercial intention into independently reasoned platform strategies, cross-functional business associate dossiers, and a deduplicated production manifest.',
+    intention:
+      'To do for campaign distribution and stakeholder alignment what Tailor does for aesthetic identity—preserving coherent conviction across distinct mediums without generic resized repetition.',
+    howToUtilize: [
+      'Establish or synchronize a reusable Brand Doctrine from Axis 10 (Brand Likeness) with optional Personal Tailor conditioning.',
+      'Originate a Source Campaign via Ideate, Comprehend, or Translate, bind @Concordance references, and select social platforms or cross-functional business associate contexts.',
+      'Approve Creative Approach variations, inspect independently reasoned dossiers, dispatch deduplicated master assets to Studio, Pocket, or Darkroom, and seal revisions via Lift.',
+    ],
+    connectedTo: [
+      { view: 'tailor', label: 'The Tailor' },
+      { view: 'studio', label: 'The Studio' },
+      { view: 'clique', label: 'The Proscenium' },
+    ],
+  },
 ];
 
 export interface ColophonPatronageNote {

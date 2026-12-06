@@ -3244,7 +3244,7 @@
     },
     "WorkspaceRecordDocument": {
       "title": "WorkspaceRecordDocument",
-      "description": "Owner-scoped versioned workspace record supporting issues, revisions, worktable, pocket, folders, wardrobe, capsules, edit collections, Darkroom treatmentRecipes, Saved Semiotic Slips (semioticSlips), and Idiolect readings (idiolect).",
+      "description": "Owner-scoped versioned workspace record supporting issues, revisions, worktable, pocket, folders, wardrobe, capsules, edit collections, Darkroom treatmentRecipes, Saved Semiotic Slips (semioticSlips), Idiolect readings (idiolect), and The Loom campaign intelligence records (loomCampaigns, loomDoctrines, loomAudiences).",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -3318,7 +3318,7 @@
     },
     "/users/{userId}/records/{family}/items/{itemId}": {
       "schema": { "$ref": "#/entities/WorkspaceRecordDocument" },
-      "description": "Owner-scoped durable record families including issues, pocket, folders, wardrobe, edit collections, treatmentRecipes, semioticSlips, and idiolect."
+      "description": "Owner-scoped durable record families including issues, pocket, folders, wardrobe, edit collections, treatmentRecipes, semioticSlips, idiolect, loomCampaigns, loomDoctrines, and loomAudiences."
     },
     "/users/{userId}/taste_events/{eventId}": {
       "schema": { "$ref": "#/entities/TasteEventRecord" },

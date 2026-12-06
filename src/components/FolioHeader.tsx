@@ -35,6 +35,7 @@ import {
   Feather,
   Key,
   Globe,
+  Layers,
 } from 'lucide-react';
 import { PALETTES, useTheme } from '../contexts/ThemeContext';
 import { useUser } from '../contexts/UserContext';
@@ -282,6 +283,13 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
       subtitle: 'Origin, Methodology & Chamber Guide',
       icon: <Feather size={14} className="text-[#109E6C]" />,
     },
+    {
+      id: 'the_loom',
+      code: '14',
+      label: 'The Loom',
+      subtitle: 'Campaign Intelligence & Context Orchestration',
+      icon: <Layers size={14} className="text-[#109E6C]" />,
+    },
   ];
 
   const activeChamberObj = chambers.find((c) => c.id === activeView);
@@ -405,6 +413,14 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                 className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'tailor' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
               >
                 TAILOR
+              </button>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={() => onSelectView('the_loom')}
+                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'the_loom' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
+              >
+                LOOM
               </button>
               <span>·</span>
               <button

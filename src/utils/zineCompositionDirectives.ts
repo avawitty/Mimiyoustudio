@@ -1,4 +1,16 @@
-import type { CreativeDirectionMode, ToneTag, ZineContent } from '../types';
+import type {
+  CompositionalGatewayPacket,
+  CompositionalIntentInput,
+  CreativeDirectionMode,
+  ToneTag,
+  ZineContent,
+} from '../types';
+import {
+  compileCompositionalGatewayPacket,
+  formatGatewayPacketPromptBlock,
+  getDescriptorLabel,
+  hasConceptualOrFictionalStaging,
+} from './compositionalIntentCompiler';
 
 export interface ToneVibeProfile {
   label: string;
@@ -112,6 +124,8 @@ export function buildZineCompositionDirective(params: {
   userQuery: string;
   tone?: ToneTag | string | null;
   creativeMode?: CreativeDirectionMode | string | null;
+  compositionalIntent?: Partial<CompositionalIntentInput> | null;
+  gatewayPacket?: CompositionalGatewayPacket | null;
 }): string {
   const cleanQuery = (params.userQuery || '').trim() || 'A contemporary visual and cultural study.';
   const vibe = resolveToneVibeProfile(params.tone);
@@ -125,17 +139,46 @@ export function buildZineCompositionDirective(params: {
   • Prose Vibe: ${vibe.voiceGuidance}
   • Visual Mood: ${vibe.imageryMood}`;
 
-  const modeBlock =
-    mode === 'fictional_conceptual'
-      ? `CREATIVE MODE: FICTIONAL & CONCEPTUAL COMPOSITION (ACTIVE)
+  let modeBlock: string;
+  if (params.gatewayPacket || params.compositionalIntent) {
+    const resolvedPacket =
+      params.gatewayPacket ||
+      compileCompositionalGatewayPacket({
+        inquiryText: cleanQuery,
+        intent: params.compositionalIntent,
+        legacyCreativeMode: params.creativeMode,
+        tone: (vibe.label || 'Editorial') as ToneTag,
+      });
+
+    const activeDescriptors =
+      resolvedPacket.explicitDescriptors.length > 0
+        ? resolvedPacket.explicitDescriptors
+        : resolvedPacket.inferredDescriptors;
+    const descriptorHeading = activeDescriptors.map(getDescriptorLabel).join(' + ') || 'Adaptive';
+    const postureMode = resolvedPacket.epistemicPosture.value.mode;
+    const visualGuidance =
+      postureMode === 'fictional_invention' || postureMode === 'hybrid_explicit'
+        ? 'VISUAL & IMAGE PROMPTS (coverImagePrompt, every page\'s imagePrompt, and screenwritePlate.visualPrompt): Synthesize concrete camera-ready staging that honors both the subject inquiry and the active composable approaches—combining tactile photographic specificity with conceptual tableaux, narrative blocking, or speculative artifacts where invited.'
+        : 'VISUAL & IMAGE PROMPTS (coverImagePrompt, every page\'s imagePrompt, and screenwritePlate.visualPrompt): Write vivid, concrete, camera-ready photographic or curatorial art-direction prompts depicting the actual subject of each plate (never vague abstract buzzwords).';
+
+    modeBlock = `COMPOSITIONAL INTENT & GATEWAY SPECIFICATION (${
+      resolvedPacket.isAdaptive ? 'ADAPTIVE' : descriptorHeading.toUpperCase()
+    }):
+${formatGatewayPacketPromptBlock(resolvedPacket)}
+- ${visualGuidance}`;
+  } else {
+    modeBlock =
+      mode === 'fictional_conceptual'
+        ? `CREATIVE MODE: FICTIONAL & CONCEPTUAL COMPOSITION (ACTIVE)
 - You are composing an imaginative, fictional, speculative, or conceptual art zine—NOT a dry documentary report.
 - PROSE FREEDOM: Invent vivid fictional worlds, characters, speculative artifacts, imagined archives, mythic histories, poetic narratives, surrealist encounters, or conceptual manifestos directly inspired by the user's query. Write evocative, literary, original prose where scenes breathe and unfold cinematically.
 - VISUAL & IMAGE PROMPTS (coverImagePrompt, every page's imagePrompt, and screenwritePlate.visualPrompt): Design bold, highly specific conceptual photography, surrealist tableaux, imagined architectural sets, speculative fashion/object still-lifes, or cinematic fictional film stills. Include concrete subject staging, lighting, lens/film texture, color palette, and atmospheric detail tailored directly to each plate's fictional scene.
 - SCREENWRITE PLATE: Stage a vivid original fictional scene with memorable dialogue and sensory blocking drawn directly from this world.
 - SEMIOTIC TOUCHPOINTS: Keep the three touchpoints tightly woven into the conceptual universe (an evocative tactile object/artifact real or resonant with the premise, a rare/precise word that unlocks the piece's mood, and a rich conceptual inquiry to explore further).`
-      : `CREATIVE MODE: EDITORIAL & CURATORIAL COMPOSITION
+        : `CREATIVE MODE: EDITORIAL & CURATORIAL COMPOSITION
 - Compose a sharp, grounded, culturally literate editorial zine that directly answers and explores the user's query with concrete material detail, clear argument progression across Acts, and publication-grade visual art direction.
 - VISUAL & IMAGE PROMPTS (coverImagePrompt, every page's imagePrompt, and screenwritePlate.visualPrompt): Write vivid, concrete, camera-ready photographic or editorial art-direction prompts depicting the actual subject of each plate (never vague abstract buzzwords).`;
+  }
 
   const provocationBlock = `CLOSING PROVOCATION (MANDATORY — UNIQUE & CONTINUUM-READY):
 - Populate the top-level "provocation" field with ONE singular, sharp, thought-provoking question or creative prompt (1–2 sentences) written exclusively for THIS zine.
@@ -221,6 +264,9 @@ export function resolveEditionProvocation(content: Partial<ZineContent> & { titl
     return existing;
   }
   const pages = Array.isArray(content.pages) ? content.pages : [];
+  const inferredMode: CreativeDirectionMode = hasConceptualOrFictionalStaging(content)
+    ? 'fictional_conceptual'
+    : normalizeCreativeDirectionMode(content.creativeDirectionMode);
   return buildUniqueContinuumProvocation({
     title: content.title,
     seedPrompt: content.seedPrompt,
@@ -230,6 +276,6 @@ export function resolveEditionProvocation(content: Partial<ZineContent> & { titl
     lastActHeadline: pages[pages.length - 1]?.headline,
     semioticObject: content.semioticTouchpoints?.object?.title,
     semioticTerm: content.semioticTouchpoints?.lexicon?.term,
-    creativeMode: content.creativeDirectionMode,
+    creativeMode: inferredMode,
   });
 }

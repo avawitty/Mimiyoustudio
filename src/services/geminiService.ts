@@ -326,6 +326,8 @@ export const createZine = async (
     driftLevel?: number;
     compositionMode?: string;
     creativeMode?: import('../types').CreativeDirectionMode;
+    compositionalIntent?: import('../types').CompositionalIntentInput;
+    gatewayPacket?: import('../types').CompositionalGatewayPacket;
     activeAnchors?: any[];
     linkedContinuumTitles?: string[];
     activeReferenceBindings?: any[];
@@ -502,6 +504,8 @@ export const createZine = async (
           text: (cleanInputThought || text || '').trim().slice(0, 1200),
           tone,
           creativeMode: normalizeCreativeDirectionMode(options.creativeMode),
+          compositionalIntent: options.compositionalIntent,
+          gatewayPacket: options.gatewayPacket,
           preferredLanguage: userProfile?.preferredLanguage || 'en',
           biosemiotics: options.biosemiotics,
           obsidianMirror: options.obsidianMirror,
@@ -554,6 +558,8 @@ export const createZine = async (
             text: (cleanInputThought || text || '').trim().slice(0, 1200),
             tone,
             creativeMode: normalizeCreativeDirectionMode(options.creativeMode),
+            compositionalIntent: options.compositionalIntent,
+            gatewayPacket: options.gatewayPacket,
             preferredLanguage: userProfile?.preferredLanguage || 'en',
             biosemiotics: options.biosemiotics,
             obsidianMirror: options.obsidianMirror,
@@ -926,6 +932,12 @@ export const createZine = async (
   finalZine.creativeDirectionMode = normalizeCreativeDirectionMode(
     options.creativeMode || finalZine.creativeDirectionMode
   );
+  if (options.compositionalIntent) {
+    finalZine.compositionalIntent = options.compositionalIntent;
+  }
+  if (options.gatewayPacket) {
+    finalZine.gatewayPacket = options.gatewayPacket;
+  }
   finalZine.provocation = resolveEditionProvocation(finalZine);
   if (
     hasConfiguredCelestialProfile(userProfile?.celestialProfile) &&

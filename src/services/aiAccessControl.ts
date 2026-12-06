@@ -420,6 +420,14 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
   },
+  '/api/gemini/loom-compile': {
+    endpointKey: '/api/gemini/loom-compile',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-4-hydrogen',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
   '/api/gemini/generate-image': {
     endpointKey: '/api/gemini/generate-image',
     requiredScope: 'studio:compose',

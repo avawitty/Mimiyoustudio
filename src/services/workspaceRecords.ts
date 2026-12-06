@@ -51,6 +51,9 @@ export const workspaceFamilies: RecordFamily[] = [
   'treatmentRecipes',
   'semioticSlips',
   'idiolect',
+  'loomCampaigns',
+  'loomDoctrines',
+  'loomAudiences',
 ];
 export async function retryWorkspaceSync(uid: string) {
   await Promise.all(workspaceFamilies.map(family => workspaceRecords.retry(uid, family)));

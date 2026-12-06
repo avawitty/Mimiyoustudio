@@ -51,6 +51,13 @@ import {
   normalizeCreativeDirectionMode,
   resolveEditionProvocation,
 } from "./src/utils/zineCompositionDirectives";
+import {
+  compileCompositionalGatewayPacket,
+  deriveLegacyCreativeModeFromIntent,
+  isCompositionalIntentAdaptiveEmpty,
+  migrateLegacyCreativeModeToIntent,
+  normalizeCompositionalIntent,
+} from "./src/utils/compositionalIntentCompiler";
 import { enrichSemioticTouchpointsWithGroundingLinks } from "./src/utils/semioticGrounding";
 import {
   createEditorialSvgDataUri,
@@ -2239,11 +2246,31 @@ Return JSON with:
           : "morphological";
       const guestObsidianEnabled = Boolean(body.obsidianMirror?.enabled);
 
-      const guestCreativeMode = normalizeCreativeDirectionMode(body.creativeMode);
+      const rawGuestIntent =
+        body.compositionalIntent && typeof body.compositionalIntent === "object"
+          ? normalizeCompositionalIntent(body.compositionalIntent)
+          : null;
+      const guestCreativeMode = rawGuestIntent
+        ? deriveLegacyCreativeModeFromIntent(rawGuestIntent, body.creativeMode)
+        : normalizeCreativeDirectionMode(body.creativeMode);
+      const guestGatewayPacket =
+        body.gatewayPacket && typeof body.gatewayPacket === "object" && body.gatewayPacket.schemaVersion === "1.0"
+          ? body.gatewayPacket
+          : rawGuestIntent
+          ? compileCompositionalGatewayPacket({
+              inquiryText: cleanPrompt,
+              intent: rawGuestIntent,
+              legacyCreativeMode: guestCreativeMode,
+              tone: safeTone as any,
+              effortMode: "lite",
+            })
+          : null;
       const guestCompositionDirective = buildZineCompositionDirective({
         userQuery: cleanPrompt,
         tone: safeTone,
         creativeMode: guestCreativeMode,
+        compositionalIntent: rawGuestIntent,
+        gatewayPacket: guestGatewayPacket,
       });
 
       const { response, modelUsed } = await callGuestTextModel(
@@ -2280,6 +2307,12 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
       }
 
       parsedZine.creativeDirectionMode = guestCreativeMode;
+      if (rawGuestIntent) {
+        parsedZine.compositionalIntent = rawGuestIntent;
+      }
+      if (guestGatewayPacket) {
+        parsedZine.gatewayPacket = guestGatewayPacket;
+      }
       parsedZine.seedPrompt = cleanPrompt;
       parsedZine.provocation = resolveEditionProvocation(parsedZine);
 
@@ -3123,14 +3156,72 @@ Summarize documented facts, dates, named actors/institutions, and points of scho
       // =========================================================================
       // STAGE 2: ZINE INSTRUMENT COMPOSITION FROM SHARED INTELLIGENCE PACKET
       // =========================================================================
-      const creativeMode = normalizeCreativeDirectionMode(
-        options.creativeMode || req.body?.creativeMode || studioConfig?.studio?.generation?.creativeMode
-      );
-      const isFictionalConceptual = creativeMode === "fictional_conceptual";
+      const incomingIntentRaw =
+        options.compositionalIntent ||
+        req.body?.compositionalIntent ||
+        studioConfig?.studio?.generation?.compositionalIntent ||
+        null;
+      const incomingLegacyMode =
+        options.creativeMode ||
+        req.body?.creativeMode ||
+        studioConfig?.studio?.generation?.creativeMode ||
+        null;
+      const resolvedCompositionalIntent =
+        incomingIntentRaw && typeof incomingIntentRaw === "object" && !isCompositionalIntentAdaptiveEmpty(incomingIntentRaw)
+          ? normalizeCompositionalIntent(incomingIntentRaw)
+          : incomingLegacyMode
+          ? migrateLegacyCreativeModeToIntent(incomingLegacyMode, incomingIntentRaw)
+          : incomingIntentRaw && typeof incomingIntentRaw === "object"
+          ? normalizeCompositionalIntent(incomingIntentRaw)
+          : null;
+
+      const incomingGatewayPacket =
+        options.gatewayPacket ||
+        req.body?.gatewayPacket ||
+        studioConfig?.studio?.generation?.gatewayPacket ||
+        null;
+      const resolvedGatewayPacket =
+        incomingGatewayPacket &&
+        typeof incomingGatewayPacket === "object" &&
+        incomingGatewayPacket.schemaVersion === "1.0"
+          ? incomingGatewayPacket
+          : resolvedCompositionalIntent
+          ? compileCompositionalGatewayPacket({
+              inquiryText: fullAgenda.cleanInquiry,
+              intent: resolvedCompositionalIntent,
+              legacyCreativeMode: incomingLegacyMode,
+              tone: (tone || "Editorial") as any,
+              effortMode:
+                compositionMode === "lite"
+                  ? "lite"
+                  : compositionMode === "deep"
+                  ? "deep"
+                  : "normal",
+              groundingEnabled: Boolean(options.useSearch || studioConfig?.studio?.grounding?.enabled),
+              requireCitations: Boolean(studioConfig?.studio?.grounding?.requireCitations),
+              rawMode: Boolean(options.rawModeActive || studioConfig?.studio?.governance?.rawMode),
+              brandLikenessApplied: Boolean(resolvedBrandLikeness.enabled),
+              brandHouseName: resolvedBrandLikeness.overlay?.brandName || null,
+              darkroomTreatmentId: options.activeTreatment?.id || null,
+              darkroomTreatmentName: options.activeTreatment?.name || null,
+            })
+          : null;
+
+      const creativeMode = resolvedCompositionalIntent
+        ? deriveLegacyCreativeModeFromIntent(resolvedCompositionalIntent, incomingLegacyMode)
+        : normalizeCreativeDirectionMode(incomingLegacyMode);
+      const activeEpistemicMode = resolvedGatewayPacket?.epistemicPosture?.value?.mode;
+      const isFictionalConceptual =
+        activeEpistemicMode === "fictional_invention" ||
+        (!activeEpistemicMode && creativeMode === "fictional_conceptual");
+      const isHybridEpistemic = activeEpistemicMode === "hybrid_explicit";
+
       const compositionDirectiveBlock = buildZineCompositionDirective({
         userQuery: fullAgenda.cleanInquiry,
         tone,
         creativeMode,
+        compositionalIntent: resolvedCompositionalIntent,
+        gatewayPacket: resolvedGatewayPacket,
       });
       const targetActCount = researchIntelligence.blueprint.actCount;
       const intelligenceCompositionBlock = compileIntelligenceToCompositionPrompt(researchIntelligence);
@@ -3140,7 +3231,15 @@ Summarize documented facts, dates, named actors/institutions, and points of scho
           text: `${compositionDirectiveBlock}
 
 Tone Vibe Tag: ${tone}
-Analytical Latitude: ${driftLevel}% (${isFictionalConceptual ? "Fictional, Speculative & Conceptual" : driftLevel > 65 ? "Interpretive & Essayistic" : "Empirical & Documentary"})
+Analytical Latitude: ${driftLevel}% (${
+            isHybridEpistemic
+              ? "Hybrid · Grounded Evidence + Explicit Invention"
+              : isFictionalConceptual
+              ? "Fictional, Speculative & Conceptual"
+              : driftLevel > 65
+              ? "Interpretive & Essayistic"
+              : "Empirical & Documentary"
+          })
 Edition Entropy Seed: ${entropySeed}
 ${calibrationDirective}
 ${anchorContext}
@@ -3155,12 +3254,22 @@ ${outputTypeDirective}
 ${languageDirective}
 
 ${proseDirective}
-${isFictionalConceptual ? `SECONDARY THEMATIC NOTES (Use only as loose inspiration; prioritize the user's literal creative query and imaginative world-building above documentary taxonomy):\n${intelligenceCompositionBlock}` : intelligenceCompositionBlock}
+${
+  isFictionalConceptual
+    ? `SECONDARY THEMATIC NOTES (Use only as loose inspiration; prioritize the user's literal creative query and imaginative world-building above documentary taxonomy):\n${intelligenceCompositionBlock}`
+    : intelligenceCompositionBlock
+}
 ${groundedSummaryText ? `\nVERIFIED EXTERNAL GROUNDING SUMMARY:\n${groundedSummaryText}\n` : ""}${groundingSources.length > 0 ? `\nVERIFIED GROUNDING SOURCES (assign exact URLs to semioticTouchpoints.object.sourceUri, lexicon.sourceUri, or inquiry.sourceUri/searchGroundingSources ONLY when directly relevant—never invent URLs):\n${groundingSources.slice(0, 8).map((s, idx) => `[${idx + 1}] ${s.title} — ${s.uri}`).join("\n")}\n` : ""}
 
 COMPOSITIONAL MANDATES:
 - QUERY FIDELITY FIRST: Every plate, headline, imagePrompt, coverImagePrompt, screenwrite scene, and closing provocation must clearly and directly follow the user's query ("${fullAgenda.cleanInquiry}"). Use the "${tone}" tone tag to guide the mood, voice, and texture—not to change the subject.
-- ${isFictionalConceptual ? "FICTIONAL & CONCEPTUAL DEPTH: Embrace imaginative storytelling, invented settings, speculative objects, surreal visual art direction, and poetic prose across both text and image prompts." : "EVIDENCE vs. INTERPRETATION: Treat supplied materials, media files, bound specimens, and Stage 1 Information Stacks as your shared evidentiary foundation. Clearly distinguish documented facts from analytical inference."}
+- ${
+  isHybridEpistemic
+    ? "THREE-TIER EPISTEMIC BOUNDARY (FACT · INTERPRETATION · INVENTION): Keep all real-world facts, bound specimens, and verified grounding sources strictly accurate (never attach fabricated citations to invented elements); frame analytical claims clearly as interpretation; and stage fictional or speculative passages openly as deliberate invention."
+    : isFictionalConceptual
+    ? "FICTIONAL & CONCEPTUAL DEPTH: Embrace imaginative storytelling, invented settings, speculative objects, surreal visual art direction, and poetic prose across both text and image prompts while never fabricating fake academic URLs."
+    : "EVIDENCE vs. INTERPRETATION: Treat supplied materials, media files, bound specimens, and Stage 1 Information Stacks as your shared evidentiary foundation. Clearly distinguish documented facts from analytical inference and never fabricate citations."
+}
 - INSTRUMENT SEPARATION: Compose ${targetActCount} substantive Acts in pages (NEVER padded artificially), Semiotic Touchpoints with 3 concrete touchpoints tied directly to this zine: (1) object = 1 item to buy or observe, (2) lexicon = 1 precise word to learn with etymology and contextual usage, (3) inquiry = 1 concept to learn with guiding question and scry query. Screenwriter dramatizes the core tension with a concrete visualPrompt, and Conclusion revisits the central inquiry alongside open questions.
 - UNIQUE CONTINUUM PROVOCATION: Write a bespoke "provocation" tailored exclusively to this zine's exact thesis, world, or unresolved tension—explicitly crafted to inspire writing a brand-new Continuum sequel piece.
 ${biosemioticsBlock}
@@ -3335,6 +3444,12 @@ ${obsidianMirrorBlock}
       }
       parsed.seedPrompt = fullAgenda.cleanInquiry;
       parsed.creativeDirectionMode = creativeMode;
+      if (resolvedCompositionalIntent) {
+        parsed.compositionalIntent = resolvedCompositionalIntent;
+      }
+      if (resolvedGatewayPacket) {
+        parsed.gatewayPacket = resolvedGatewayPacket;
+      }
       parsed.provocation = resolveEditionProvocation(parsed);
       parsed.researchIntelligence = researchIntelligence;
       parsed.editorialBlueprint = researchIntelligence.blueprint;
@@ -4926,6 +5041,167 @@ ${corpusContext}`;
       }
       console.error("[Idiolect Synthesize Error]:", redactSecrets(String(error?.message || error)));
       res.status(500).json({ error: redactSecrets(error.message || "Idiolect synthesis failed.") });
+    }
+  });
+
+  // 5. The Loom — Campaign Intelligence & Platform/Stakeholder Orchestration (gemini-4-hydrogen)
+  app.post("/api/gemini/loom-compile", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const mode = body.mode === "single_channel" ? "single_channel" : "full_campaign";
+      const doctrine = body.doctrine && typeof body.doctrine === "object" ? body.doctrine : null;
+      const sourceCampaign =
+        body.sourceCampaign && typeof body.sourceCampaign === "object" ? body.sourceCampaign : null;
+      const channels = Array.isArray(body.channels) ? body.channels.slice(0, 12) : [];
+      const audiences = Array.isArray(body.audiences) ? body.audiences.slice(0, 12) : [];
+      const approvedApproaches = Array.isArray(body.approvedApproaches)
+        ? body.approvedApproaches.slice(0, 8)
+        : [];
+
+      if (!doctrine || !sourceCampaign || channels.length === 0) {
+        return res.status(400).json({
+          error: "Brand doctrine, source campaign inputs, and at least one target channel are required.",
+        });
+      }
+
+      const safeStr = (val: unknown, maxLen = 1200): string =>
+        typeof val === "string" ? val.trim().slice(0, maxLen) : "";
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      const channelDescriptions = channels
+        .map(
+          (ch: any, idx: number) =>
+            `[${idx + 1}] id="${safeStr(ch.id, 80)}" | name="${safeStr(ch.name, 120)}" | category="${safeStr(ch.category, 60)}" | subtitle="${safeStr(ch.subtitle, 160)}" | formats="${Array.isArray(ch.nativeFormats) ? ch.nativeFormats.slice(0, 5).map((f: any) => safeStr(f, 100)).join("; ") : ""}" | mechanics="${safeStr(ch.narrativeMechanics, 400)}"`
+        )
+        .join("\n");
+
+      const audienceDescriptions = audiences
+        .map(
+          (aud: any) =>
+            `- ${safeStr(aud.name, 100)} (${safeStr(aud.awarenessStage, 40)}): attraction="${safeStr(aud.attractionVector, 120)}", friction="${safeStr(aud.existingFriction, 140)}", entry="${safeStr(aud.productEntryPoint, 80)}", proofNeeded="${safeStr(aud.proofRequirement, 160)}"`
+        )
+        .join("\n");
+
+      const concordanceSummary = Array.isArray(sourceCampaign.concordanceBindings)
+        ? sourceCampaign.concordanceBindings
+            .slice(0, 12)
+            .map((b: any) => `${safeStr(b.token, 60)} -> ${safeStr(b.canonicalRef, 140)} (${safeStr(b.label, 100)})`)
+            .join("; ")
+        : "";
+
+      const prompt = `You are The Loom — Mimi's Campaign Intelligence & Platform/Stakeholder Orchestration Compiler.
+Translate the central creative or commercial intention below into independently reasoned, context-native campaign intelligence.
+
+STRICT DOCTRINAL & EPISTEMIC RULES:
+1. Respect Brand Boundaries strictly: ${safeStr(doctrine.brandBoundaries, 400)}
+2. NEVER invent unverified claims about social media algorithms, viral hacks, or guaranteed reach. Frame audience-channel fit strictly as a testable hypothesis.
+3. Each target channel (whether a social platform like Instagram/X/TikTok/Pinterest OR a Cross-Functional Business Associate group like Executive Strategy, Product/Design/Engineering, or Commercial/GTM) MUST receive an independently reasoned interpretation native to its medium and decision lens — NEVER a resized copy-paste of the same post.
+4. Keep language intellectual without being inaccessible, concrete, and demonstrative rather than promotional hype.
+
+BRAND DOCTRINE (${safeStr(doctrine.brandName, 100)}):
+- Brand Thesis: ${safeStr(doctrine.brandThesis, 300)}
+- Accessible Proposition: ${safeStr(doctrine.accessibleProposition, 300)}
+- Visual Promise: ${safeStr(doctrine.visualPromise, 300)}
+- Content Philosophy: ${safeStr(doctrine.contentPhilosophy, 300)}
+- Editorial Philosophy: ${safeStr(doctrine.editorialPhilosophy, 300)}
+- Community Philosophy: ${safeStr(doctrine.communityPhilosophy, 300)}
+- Differentiation: ${safeStr(doctrine.brandDifferentiation, 300)}
+${doctrine.tailorConditioningSummary ? `- Personal Tailor Conditioning: ${safeStr(doctrine.tailorConditioningSummary, 300)}` : ""}
+
+SOURCE CAMPAIGN (${safeStr(sourceCampaign.originMode, 40).toUpperCase()}):
+- Headline / Seed: ${safeStr(sourceCampaign.headlineSeed, 240)}
+- Intention: ${safeStr(sourceCampaign.intention, 600)}
+- Objective: ${safeStr(sourceCampaign.objective, 400)}
+- Entry Point: ${safeStr(sourceCampaign.productEntryPoint, 120)}
+- Distribution Mode: ${safeStr(sourceCampaign.distributionMode, 60)}
+- Unstructured Notes: ${safeStr(sourceCampaign.unstructuredBrief, 1200)}
+${sourceCampaign.sourceEditionTitle ? `- Adapted Source Edition: ${safeStr(sourceCampaign.sourceEditionTitle, 200)}` : ""}
+${concordanceSummary ? `- Concordance Lineage: ${concordanceSummary}` : ""}
+${mode === "single_channel" ? `- Canonical Thesis (preserve): ${safeStr(sourceCampaign.canonicalThesis, 800)}\n- Approved Creative Approaches: ${approvedApproaches.map((a: any) => `${safeStr(a.code, 10)} (${safeStr(a.title, 80)}: "${safeStr(a.hook, 160)}")`).join("; ")}` : ""}
+
+SELECTED AUDIENCES & STAKEHOLDERS:
+${audienceDescriptions || "- General creative & cross-functional practitioners"}
+
+TARGET CHANNELS / STAKEHOLDER CONTEXTS TO COMPILE (${mode}):
+${channelDescriptions}`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              canonicalThesis: {
+                type: Type.STRING,
+                description: "Concise 2-3 sentence canonical campaign thesis bridging intention, audience friction, and proof.",
+              },
+              creativeApproaches: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    code: { type: Type.STRING, description: "A, B, C, or D" },
+                    title: { type: Type.STRING },
+                    leadStrategy: { type: Type.STRING },
+                    hook: { type: Type.STRING },
+                    suitability: { type: Type.STRING },
+                    editorialRationale: { type: Type.STRING },
+                  },
+                  required: ["code", "title", "leadStrategy", "hook", "suitability", "editorialRationale"],
+                },
+              },
+              dossiers: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    channelId: { type: Type.STRING, description: "Must match input channel id exactly." },
+                    creativeApproachSummary: { type: Type.STRING },
+                    proposedOpeningHook: { type: Type.STRING },
+                    audienceHypothesis: { type: Type.STRING, description: "Explicitly framed as a testable hypothesis." },
+                    bodyCopyDraft: { type: Type.STRING, description: "Complete context-native copy, thread, script beats, or stakeholder memo." },
+                    visualCompositionDirective: { type: Type.STRING },
+                    evaluationCriteria: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                  },
+                  required: [
+                    "channelId",
+                    "creativeApproachSummary",
+                    "proposedOpeningHook",
+                    "audienceHypothesis",
+                    "bodyCopyDraft",
+                    "visualCompositionDirective",
+                    "evaluationCriteria",
+                  ],
+                },
+              },
+            },
+            required: ["canonicalThesis", "creativeApproaches", "dossiers"],
+          },
+        },
+      });
+
+      aiCtx?.finalize("completed", {
+        usageMetadata: (response as any).usageMetadata,
+        model: "gemini-4-hydrogen",
+      });
+      const parsed = JSON.parse((response.text ?? "{}").trim() || "{}");
+      return res.json(parsed);
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("[Loom Compile Error]:", redactSecrets(String(error?.message || error)));
+      return res.status(500).json({
+        error: redactSecrets(error?.message || "Campaign intelligence synthesis failed."),
+      });
     }
   });
 

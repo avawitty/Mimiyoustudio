@@ -221,6 +221,18 @@ export const CHAMBER_WORKBENCH_DATA: Record<
     nextAction: 'Open Studio Worktable',
     nextView: 'studio',
   },
+  the_loom: {
+    title: 'The Loom Orchestration Atelier',
+    stageLabel: 'Campaign Intelligence & Production',
+    tasks: [
+      { id: 'lm_1', label: 'Calibrate Brand Doctrine from Axis 10 & Tailor', required: true, done: true },
+      { id: 'lm_2', label: 'Compose Source Campaign Thesis & @Concordance bindings', required: true },
+      { id: 'lm_3', label: 'Approve Creative Approaches & target platform/associate dossiers', required: true },
+      { id: 'lm_4', label: 'Execute deduplicated Asset Manifest & seal via Lift', required: true },
+    ],
+    nextAction: 'Dispatch Assets to Studio',
+    nextView: 'studio',
+  },
 };
 
 export const WorkbenchFold: React.FC<WorkbenchFoldProps> = ({ activeView, onNavigateTo }) => {

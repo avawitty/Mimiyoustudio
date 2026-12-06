@@ -1,6 +1,9 @@
 import {
   Anchor,
+  CompositionalGatewayPacket,
+  CompositionalIntentInput,
   CompositionMode,
+  CreativeDirectionMode,
   ReferenceBinding,
   SpecimenRecord,
   StudioContextPanelKey,
@@ -21,6 +24,16 @@ import {
   ZineMetadata,
 } from '../types';
 import { STUDIO_LENS_CATALOG, STUDIO_OUTPUT_TYPE_CATALOG } from './studioInstrumentRegistry';
+import {
+  compileCompositionalGatewayPacket,
+  createDefaultCompositionalIntent,
+  deriveLegacyCreativeModeFromIntent,
+  formatCompositionalIntentShortSummary,
+  formatGatewayPacketPromptBlock,
+  isCompositionalIntentAdaptiveEmpty,
+  migrateLegacyCreativeModeToIntent,
+  normalizeCompositionalIntent,
+} from './compositionalIntentCompiler';
 
 export interface StudioActiveChip {
   id: string;
@@ -78,6 +91,7 @@ export function createDefaultStudioConfig(): StudioSessionConfig {
         template: null,
         tone: 'Cryptic',
         driftLevel: 72,
+        compositionalIntent: createDefaultCompositionalIntent(),
       },
       governance: {
         privacy: 'private',
@@ -258,6 +272,8 @@ export interface CompileStudioSessionInput {
   explicitAddressTags?: string[];
   sonicDirectionSummary?: string;
   editorialLayoutSummary?: string;
+  compositionalIntent?: CompositionalIntentInput;
+  legacyCreativeMode?: CreativeDirectionMode;
 }
 
 export interface CompiledStudioSession {
@@ -266,6 +282,7 @@ export interface CompiledStudioSession {
   provenance: StudioSessionProvenance;
   activeChips: StudioActiveChip[];
   compositionMode: CompositionMode;
+  gatewayPacket: CompositionalGatewayPacket;
   promptAppendix: string;
 }
 
@@ -381,6 +398,37 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
   const normalizedSources: StudioGroundingSource[] =
     input.groundingSources.length > 0 ? input.groundingSources : ['library'];
 
+  const resolvedCompositionalIntent =
+    input.compositionalIntent && !isCompositionalIntentAdaptiveEmpty(input.compositionalIntent)
+      ? normalizeCompositionalIntent(input.compositionalIntent)
+      : input.legacyCreativeMode
+      ? migrateLegacyCreativeModeToIntent(input.legacyCreativeMode, input.compositionalIntent)
+      : normalizeCompositionalIntent(input.compositionalIntent);
+
+  const gatewayPacket = compileCompositionalGatewayPacket({
+    inquiryText: input.promptText,
+    intent: resolvedCompositionalIntent,
+    legacyCreativeMode: input.legacyCreativeMode,
+    tone: input.tone,
+    effortMode: input.effortMode,
+    groundingEnabled: input.groundingEnabled,
+    requireCitations: input.requireCitations,
+    rawMode: input.rawMode,
+    aestheticCalibrationMode: calibrationSummary.mode,
+    personalTailorApplied: effectiveTailorDna,
+    brandLikenessApplied: effectiveBrandLikeness,
+    brandHouseName: effectiveBrandHouseName || null,
+    darkroomTreatmentId: input.activeTreatment?.id || null,
+    darkroomTreatmentName: input.activeTreatment?.name || null,
+    editorialLayoutSummary: input.editorialLayoutSummary || null,
+    sonicDirectionSummary: input.sonicDirectionSummary || null,
+  });
+
+  const derivedLegacyMode = deriveLegacyCreativeModeFromIntent(
+    resolvedCompositionalIntent,
+    input.legacyCreativeMode
+  );
+
   const config: StudioSessionConfig = {
     studio: {
       mode: input.effortMode,
@@ -426,6 +474,9 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
         template: input.templateId,
         tone: input.tone,
         driftLevel: input.driftLevel,
+        creativeMode: derivedLegacyMode,
+        compositionalIntent: resolvedCompositionalIntent,
+        gatewayPacket,
       },
       governance: {
         privacy: input.privacy,
@@ -524,8 +575,44 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
     });
   }
 
+  if (gatewayPacket.conflicts.length > 0) {
+    for (const conflict of gatewayPacket.conflicts) {
+      warnings.push(`${conflict.title}: ${conflict.summary}`);
+    }
+    checks.push({
+      id: 'chk_compositional_intent',
+      label: 'Compositional Intent & Epistemic Alignment',
+      status: 'warning',
+      detail: `${gatewayPacket.conflicts.length} directive conflict${
+        gatewayPacket.conflicts.length === 1 ? '' : 's'
+      } surfaced for review (${gatewayPacket.conflicts.map((c) => c.title).join('; ')})`,
+    });
+  } else {
+    checks.push({
+      id: 'chk_compositional_intent',
+      label: 'Compositional Intent & Gateway Packet',
+      status: 'ok',
+      detail: gatewayPacket.isAdaptive
+        ? `Adaptive (${gatewayPacket.epistemicPosture.value.label})`
+        : `${formatCompositionalIntentShortSummary(resolvedCompositionalIntent)} · ${
+            gatewayPacket.epistemicPosture.value.label
+          }`,
+    });
+  }
+
   // Build Active Instrument Chips
   const activeChips: StudioActiveChip[] = [];
+
+  if (!isCompositionalIntentAdaptiveEmpty(resolvedCompositionalIntent)) {
+    activeChips.push({
+      id: 'chip_intent',
+      label: 'Intent & Form',
+      valueLabel: formatCompositionalIntentShortSummary(resolvedCompositionalIntent),
+      panelKey: 'intent',
+      kind: 'behavior',
+      removable: true,
+    });
+  }
 
   if (input.groundingEnabled) {
     activeChips.push({
@@ -709,6 +796,9 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
     );
   }
 
+  promptAppendixLines.push('');
+  promptAppendixLines.push(formatGatewayPacketPromptBlock(gatewayPacket));
+
   const provenance: StudioSessionProvenance = {
     compiledAt: Date.now(),
     effortMode: input.effortMode,
@@ -733,6 +823,8 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
     inferredSemanticTags,
     ...(input.sonicDirectionSummary ? { sonicDirectionSummary: input.sonicDirectionSummary } : {}),
     ...(input.editorialLayoutSummary ? { editorialLayoutSummary: input.editorialLayoutSummary } : {}),
+    compositionalIntent: resolvedCompositionalIntent,
+    gatewayPacket,
     protocolPresetName: input.protocolPresetName || null,
     warnings,
   };
@@ -753,6 +845,7 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
     provenance,
     activeChips,
     compositionMode: mapEffortToCompositionMode(input.effortMode),
+    gatewayPacket,
     promptAppendix: promptAppendixLines.join('\n'),
   };
 }

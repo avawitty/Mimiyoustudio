@@ -20,6 +20,7 @@ import {
   PinOff,
   PanelLeftOpen,
   Feather,
+  Layers,
 } from 'lucide-react';
 import { ViewMode } from './NavigationMenu';
 import { MimiWordmark } from './MimiWordmark';
@@ -146,6 +147,14 @@ export const CHAPTERS_REGISTRY: ChapterItem[] = [
     subtitle: 'Origin, Methodology & Chamber Guide',
     icon: <Feather size={13} />,
     phase: 'Origin',
+  },
+  {
+    id: 'the_loom',
+    code: '14',
+    title: 'The Loom',
+    subtitle: 'Campaign Intelligence & Orchestration',
+    icon: <Layers size={13} />,
+    phase: 'Create',
   },
 ];
 

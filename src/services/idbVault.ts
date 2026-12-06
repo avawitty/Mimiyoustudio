@@ -52,6 +52,7 @@ export type LocalStorageFamily =
   | 'aesthetic_dossier'
   | 'wardrobe'
   | 'the_edit'
+  | 'the_loom'
   | 'idiolect_signature'
   | 'studio_presets_and_bridges'
   | 'tailor_brand_and_fonts'
@@ -495,6 +496,9 @@ export function classifyLocalStorageKey(key: string): {
     key.startsWith('mimi_edit_to_zine_')
   ) {
     return { family: 'the_edit', isMimiKey: true, containsSensitiveCredentials: false };
+  }
+  if (key.startsWith('mimi_loom_') || key.includes('_loomCampaigns_') || key.includes('_loomDoctrines_') || key.includes('_loomAudiences_')) {
+    return { family: 'the_loom', isMimiKey: true, containsSensitiveCredentials: false };
   }
   if (key.startsWith('mimi_idiolect_signature_')) {
     return { family: 'idiolect_signature', isMimiKey: true, containsSensitiveCredentials: false };

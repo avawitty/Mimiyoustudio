@@ -424,6 +424,8 @@ export interface ZineContent {
   artifactBox?: ZineArtifactBoxItem[];
   provocation?: string;
   creativeDirectionMode?: CreativeDirectionMode;
+  compositionalIntent?: CompositionalIntentInput;
+  gatewayPacket?: CompositionalGatewayPacket;
   celestialCalibration?: CelestialCalibrationPlate;
   structuralConclusion?: string;
   screenwritePlate?: ScreenwritePlate;
@@ -1560,6 +1562,119 @@ export type ExportDistributionFormat = 'pdf' | 'png-zip' | 'html-bundle' | 'prin
 export type CompositionMode = 'lite' | 'standard' | 'deep';
 export type CreativeDirectionMode = 'editorial' | 'fictional_conceptual';
 
+export type CompositionalDescriptorId =
+  | 'editorial'
+  | 'fiction'
+  | 'concept'
+  | 'critical_essay'
+  | 'speculative'
+  | 'archival'
+  | 'manifesto'
+  | 'dramatic_scene'
+  | 'field_study'
+  | 'poetic'
+  | string;
+
+export type CompositionalEpistemicPosture =
+  | 'adaptive'
+  | 'evidentiary'
+  | 'interpretive'
+  | 'hybrid_explicit'
+  | 'fictional_invention';
+
+export type CompositionalStructuralLogic =
+  | 'adaptive'
+  | 'thesis_evidence_synthesis'
+  | 'episodic_narrative'
+  | 'dialectical_counterpoint'
+  | 'constellation_fragments'
+  | 'dramatic_scene_led';
+
+export type GatewaySpecificationSource = 'explicit_user' | 'inferred_adaptive';
+
+export interface GatewaySpecificationField<T> {
+  value: T;
+  source: GatewaySpecificationSource;
+  rationale?: string;
+}
+
+export interface CompositionalIntentInput {
+  /** Verbatim optional write-in directive from the "Intent & Form" field. */
+  verbatimDirective: string;
+  /** Non-exclusive composable intent descriptors (e.g. ['editorial', 'fiction', 'concept']). */
+  descriptors: CompositionalDescriptorId[];
+  /** Optional progressive-disclosure epistemic posture override ('adaptive' by default). */
+  epistemicPosture?: CompositionalEpistemicPosture;
+  /** Optional progressive-disclosure structural logic override ('adaptive' by default). */
+  structuralLogic?: CompositionalStructuralLogic;
+  /** Optional explicit user compositional constraints taking precedence over inferred preferences. */
+  explicitConstraints?: string;
+  /** Tracks lossless migration when hydrated from legacy binary CreativeDirectionMode. */
+  migratedFromLegacyMode?: CreativeDirectionMode | null;
+}
+
+export interface GatewayDirectiveConflict {
+  id: string;
+  severity: 'tension' | 'warning';
+  title: string;
+  summary: string;
+  involvedControls: string[];
+}
+
+export interface CompositionalGatewayPacket {
+  schemaVersion: '1.0';
+  providerIndependent: true;
+  /** True when the user left Intent & Form empty and no explicit overrides were chosen. */
+  isAdaptive: boolean;
+  /** Original Studio inquiry preserved verbatim as the authoritative creative premise. */
+  authoritativeInquiry: string;
+  /** Original write-in Intent & Form directive preserved verbatim without mutation. */
+  verbatimDirective: string;
+  /** Descriptors explicitly chosen or migrated from prior user selection. */
+  explicitDescriptors: string[];
+  /** Descriptors adaptively inferred from the inquiry when not explicitly specified. */
+  inferredDescriptors: string[];
+  purpose: GatewaySpecificationField<string>;
+  narrativeApproach: GatewaySpecificationField<{
+    summary: string;
+    composableApproaches: string[];
+  }>;
+  epistemicPosture: GatewaySpecificationField<{
+    mode: Exclude<CompositionalEpistemicPosture, 'adaptive'>;
+    label: string;
+    factualEvidenceRule: string;
+    interpretationRule: string;
+    fictionalInventionRule: string;
+  }>;
+  structure: GatewaySpecificationField<{
+    mode: Exclude<CompositionalStructuralLogic, 'adaptive'>;
+    label: string;
+    progressionGuidance: string;
+  }>;
+  tone: {
+    selectedTone: ToneTag;
+    conditioningRole: 'mood_cadence_and_atmosphere_only';
+  };
+  treatment: {
+    aestheticCalibrationMode: string;
+    personalTailorApplied: boolean;
+    brandLikenessApplied: boolean;
+    brandHouseName: string | null;
+    darkroomTreatmentId: string | null;
+    darkroomTreatmentName: string | null;
+    editorialLayoutSummary: string | null;
+    sonicDirectionSummary: string | null;
+  };
+  constraints: {
+    /** Explicit user instructions & constraints (always take precedence over inferred preferences). */
+    explicit: string[];
+    /** Adaptive/inferred preferences (yield whenever an explicit user constraint disagrees). */
+    inferred: string[];
+    precedenceRule: 'explicit_overrides_inferred';
+  };
+  conflicts: GatewayDirectiveConflict[];
+}
+
 export type MediaRole =
   | 'plate'
   | 'facade'
@@ -1694,6 +1809,8 @@ export interface WorktableDraft {
   activeTreatmentId?: string | null;
   activeReferenceBindings?: ReferenceBinding[];
   rawModeActive?: boolean;
+  compositionalIntent?: CompositionalIntentInput;
+  creativeMode?: CreativeDirectionMode;
   tailorGuideConfig?: TailorStudioGuideConfig;
   studioConfig?: StudioSessionConfig;
   createdAt?: number;
@@ -4113,6 +4230,9 @@ export interface StudioSessionConfig {
       template: string | null;
       tone: ToneTag;
       driftLevel: number;
+      creativeMode?: CreativeDirectionMode;
+      compositionalIntent?: CompositionalIntentInput;
+      gatewayPacket?: CompositionalGatewayPacket;
     };
     governance: {
       privacy: StudioPrivacyLevel;
@@ -4162,6 +4282,7 @@ export type StudioContextPanelKey =
   | 'treatments'
   | 'grounding'
   | 'generation'
+  | 'intent'
   | 'governance'
   | 'camera'
   | 'receipt'
@@ -4228,6 +4349,8 @@ export interface StudioSessionProvenance {
   inferredSemanticTags?: string[];
   sonicDirectionSummary?: string;
   editorialLayoutSummary?: string;
+  compositionalIntent?: CompositionalIntentInput;
+  gatewayPacket?: CompositionalGatewayPacket;
   protocolPresetName: string | null;
   warnings: string[];
 }
@@ -5485,3 +5608,419 @@ export interface ColophonCuratedReference {
   originLabel: string;
   includedInPublicColophon: boolean;
 }
+
+// ============================================================================
+// THE LOOM — CAMPAIGN INTELLIGENCE & PLATFORM ORCHESTRATION (P0–P5)
+// ============================================================================
+
+export type LoomOriginMode = 'ideate' | 'comprehend' | 'translate';
+
+export type LoomDistributionMode =
+  | 'organic'
+  | 'cross_functional_internal'
+  | 'editorial_partnership'
+  | 'community_launch';
+
+export type LoomAwarenessStage =
+  | 'unfamiliar'
+  | 'problem_aware'
+  | 'product_aware'
+  | 'returning';
+
+export type LoomApproachApprovalStatus =
+  | 'proposed'
+  | 'approved'
+  | 'rejected'
+  | 'revised';
+
+export type LoomChannelCategory =
+  | 'social_platform'
+  | 'cross_functional_stakeholder'
+  | 'editorial_publication'
+  | 'partner_commercial'
+  | 'custom_channel';
+
+export type LoomAssetAction =
+  | 'acquire'
+  | 'create'
+  | 'adapt'
+  | 'capture'
+  | 'write'
+  | 'configure';
+
+export type LoomAssetProductionStatus =
+  | 'queued'
+  | 'in_progress'
+  | 'ready'
+  | 'approved';
+
+export type LoomChamberDispatchTarget =
+  | 'tailor'
+  | 'pocket'
+  | 'scry'
+  | 'studio'
+  | 'darkroom'
+  | 'lyria'
+  | 'scribe'
+  | 'proscenium'
+  | 'continuum'
+  | 'the_edit';
+
+export interface LoomBrandDoctrine {
+  id: string;
+  ownerId?: string;
+  canonicalRef: string;
+  brandSlug: string;
+  brandName: string;
+  version: number;
+  versionLabel: string;
+  inheritedFromAxis10: boolean;
+  personalTailorConditioned: boolean;
+  primarySwatch?: string;
+  accentSwatch?: string;
+  typographySystem?: string;
+  dimensions: {
+    brandThesis: string;
+    accessibleProposition: string;
+    visualPromise: string;
+    contentPhilosophy: string;
+    editorialPhilosophy: string;
+    communityPhilosophy: string;
+    brandDifferentiation: string;
+    brandBoundaries: string;
+  };
+  tailorConditioningSummary?: string;
+  revisionHistory: Array<{
+    version: number;
+    versionLabel: string;
+    savedAt: number;
+    note: string;
+  }>;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LoomAudienceSegment {
+  id: string;
+  ownerId?: string;
+  name: string;
+  attractionVector: string;
+  existingFriction: string;
+  productEntryPoint: string;
+  motivationalLanguage: string;
+  awarenessStage: LoomAwarenessStage;
+  objection: string;
+  proofRequirement: string;
+  activationEvent: string;
+  /** Testable hypothesis of channels/contexts where this audience engages */
+  platformAffinityHypothesis: string[];
+  isCustom?: boolean;
+  updatedAt: number;
+}
+
+export interface LoomChannelProfile {
+  id: string;
+  name: string;
+  subtitle: string;
+  category: LoomChannelCategory;
+  roleLabel: string;
+  nativeFormats: string[];
+  narrativeMechanics: string;
+  verifiedRequirements: string[];
+  experimentalRecommendations: string[];
+  defaultEvaluationCriteria: string[];
+  defaultAssetBlueprint: Array<{
+    label: string;
+    action: LoomAssetAction;
+    specification: string;
+    masterSharedKey?: string;
+    dispatchChamber: LoomChamberDispatchTarget;
+  }>;
+  specVersion: string;
+  verifiedAt: string;
+  sourceProvenance: string;
+  isCustom?: boolean;
+}
+
+export interface LoomConcordanceBinding {
+  token: string;
+  canonicalRef: string;
+  chamber: string;
+  label: string;
+  sourceId: string;
+  roleNote: string;
+}
+
+export type LoomCompilerStage = 'originate' | 'direction' | 'dossiers' | 'package';
+
+export type LoomCalibrationMode =
+  | 'unconditioned'
+  | 'personal_tailor'
+  | 'brand_likeness'
+  | 'dual_calibration';
+
+export type LoomProvenanceSource =
+  | 'user'
+  | 'brand_doctrine'
+  | 'audience_matrix'
+  | 'personal_tailor'
+  | 'brand_likeness'
+  | 'dual_calibration';
+
+export interface LoomFieldProvenance {
+  source: LoomProvenanceSource;
+  label: string;
+}
+
+export interface LoomFoundationSnapshot {
+  doctrineId: string;
+  doctrineVersion: number;
+  doctrineVersionLabel: string;
+  doctrineRef: string;
+  brandName: string;
+  audienceCount: number;
+  calibrationMode: LoomCalibrationMode;
+  capturedAt: number;
+}
+
+export interface LoomStageState {
+  currentStage: LoomCompilerStage;
+  directionCompiledAt?: number | null;
+  dossiersCompiledAt?: number | null;
+  packageBuiltAt?: number | null;
+  directionStale?: boolean;
+  dossiersStale?: boolean;
+  packageStale?: boolean;
+  staleReason?: string | null;
+  foundationSnapshot?: LoomFoundationSnapshot | null;
+  contextualSeedingEnabled?: boolean;
+  calibrationMode?: LoomCalibrationMode;
+  fieldProvenance?: Partial<
+    Record<
+      | 'name'
+      | 'intention'
+      | 'objective'
+      | 'productEntryPoint'
+      | 'visualDirection'
+      | 'audiences'
+      | 'channels',
+      LoomFieldProvenance
+    >
+  >;
+  packageMode?: 'none' | 'draft' | 'approved';
+}
+
+export interface LoomSourceCampaign {
+  originMode: LoomOriginMode;
+  headlineSeed: string;
+  intention: string;
+  objective: string;
+  productEntryPoint: string;
+  distributionMode: LoomDistributionMode;
+  visualDirection?: string;
+  unstructuredBrief: string;
+  referenceLinks: string[];
+  sourceEditionId?: string | null;
+  sourceEditionTitle?: string | null;
+  concordanceTokens: string[];
+  resolvedConcordanceBindings: LoomConcordanceBinding[];
+  selectedChannelIds: string[];
+  selectedAudienceIds: string[];
+  canonicalThesis: string;
+  thesisEditedByUser?: boolean;
+}
+
+export interface LoomCreativeApproach {
+  id: string;
+  code: string;
+  title: string;
+  leadStrategy: string;
+  hook: string;
+  suitability: string;
+  rationale: string;
+  status: LoomApproachApprovalStatus;
+  combinedWithIds?: string[];
+  userRevisionNote?: string;
+}
+
+export interface LoomPlatformAssetRow {
+  id: string;
+  label: string;
+  action: LoomAssetAction;
+  specification: string;
+  masterSharedKey: string;
+  dispatchChamber: LoomChamberDispatchTarget;
+}
+
+export interface LoomPlatformDossier {
+  id: string;
+  channelId: string;
+  channelName: string;
+  channelSubtitle: string;
+  channelCategory: LoomChannelCategory;
+  status: 'draft' | 'approved' | 'needs_revision';
+  appliedApproachIds: string[];
+  creativeApproachSummary: string;
+  targetAudienceNames: string[];
+  audienceHypothesis: string;
+  deliverableFormats: string[];
+  narrativeMechanics: string;
+  proposedOpeningHook: string;
+  bodyCopyDraft: string;
+  compositionDirective: string;
+  distributionStrategy: string;
+  evaluationCriteria: string[];
+  verifiedPlatformRequirements: string[];
+  experimentalRecommendations: string[];
+  specVersion: string;
+  specVerifiedAt: string;
+  assetSpecifications: LoomPlatformAssetRow[];
+  lastGeneratedAt: number;
+  regeneratedCount: number;
+}
+
+export interface LoomAssetManifestItem {
+  id: string;
+  masterKey: string;
+  title: string;
+  subtitle: string;
+  action: LoomAssetAction;
+  status: LoomAssetProductionStatus;
+  isSharedMaster: boolean;
+  parentMasterId?: string | null;
+  derivativeChannelIds: string[];
+  destinationChannelNames: string[];
+  sourceChamberLabel: string;
+  dispatchChamber: LoomChamberDispatchTarget;
+  originatingApproachIds: string[];
+  targetAudienceNames: string[];
+  sourceProvenanceRef: string;
+  dependencies: string[];
+  specification: {
+    composition: string;
+    subject: string;
+    visualHierarchy: string;
+    dimensionsOrFormat: string;
+    duration?: string;
+    typography: string;
+    palette: string;
+    motion: string;
+    sonicDirection: string;
+    accessibilityRequirements: string;
+  };
+}
+
+export interface LoomPerformanceObservation {
+  id: string;
+  recordedAt: number;
+  channelId: string;
+  channelName: string;
+  approachId?: string;
+  audienceName?: string;
+  recordKind: 'measured_observation' | 'generated_recommendation';
+  metricSummary: string;
+  qualitativeFinding: string;
+  approvedForFuturePlanning: boolean;
+}
+
+export interface LoomCampaignRevision {
+  revisionNumber: number;
+  savedAt: number;
+  label: string;
+  approvedViaLift: boolean;
+  liftScopeToken?: string;
+  thesisSnapshot: string;
+  approvedApproachCount: number;
+  channelCount: number;
+  manifestProgressPct: number;
+}
+
+export interface LoomCampaignRecord {
+  id: string;
+  ownerId: string;
+  canonicalRef: string;
+  name: string;
+  brandDoctrineId: string;
+  brandDoctrineRef: string;
+  applyPersonalTailor: boolean;
+  sourceCampaign: LoomSourceCampaign;
+  customChannels: LoomChannelProfile[];
+  creativeApproaches: LoomCreativeApproach[];
+  platformDossiers: LoomPlatformDossier[];
+  assetManifest: LoomAssetManifestItem[];
+  evaluationFramework: {
+    primarySuccessSignals: string[];
+    organicNonGoalsEnforced: boolean;
+    crossChamberLineageNote: string;
+  };
+  observations: LoomPerformanceObservation[];
+  revision: number;
+  revisionHistory: LoomCampaignRevision[];
+  status: 'draft' | 'approved' | 'in_production' | 'active';
+  lastLiftApprovedAt?: number | null;
+  isReferenceCampaign?: boolean;
+  stageState?: LoomStageState;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LoomCampaignJsonLd {
+  '@context': {
+    mimi: string;
+    schema: string;
+  };
+  '@type': 'mimi:Campaign';
+  '@id': string;
+  name: string;
+  brandDoctrineRef: string;
+  sourceCampaign: {
+    originMode: LoomOriginMode;
+    intention: string;
+    thesis: string;
+    objective: string;
+    productEntryPoint: string;
+    distributionMode: LoomDistributionMode;
+    concordanceRefs: string[];
+  };
+  audienceSegments: Array<{
+    name: string;
+    attractionVector: string;
+    existingFriction: string;
+    entryPoint: string;
+    awarenessStage: LoomAwarenessStage;
+    activationEvent: string;
+    platformAffinityHypothesis: string[];
+  }>;
+  creativeApproaches: Array<{
+    code: string;
+    title: string;
+    hook: string;
+    status: LoomApproachApprovalStatus;
+  }>;
+  platformDossiers: Array<{
+    channelId: string;
+    channelName: string;
+    category: LoomChannelCategory;
+    status: string;
+    deliverableFormats: string[];
+    openingHook: string;
+    evaluationCriteria: string[];
+  }>;
+  assetManifest: Array<{
+    id: string;
+    title: string;
+    action: LoomAssetAction;
+    status: LoomAssetProductionStatus;
+    isSharedMaster: boolean;
+    destinationChannels: string[];
+    dispatchChamber: LoomChamberDispatchTarget;
+  }>;
+  evaluationFramework: {
+    primarySuccessSignals: string[];
+    measuredObservationsCount: number;
+    generatedRecommendationsCount: number;
+  };
+  revision: number;
+  status: string;
+}
+

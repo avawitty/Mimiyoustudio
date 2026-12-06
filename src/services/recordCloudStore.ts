@@ -1,44 +1,66 @@
 import { collection, doc, documentId, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, startAfter } from 'firebase/firestore';
-import { db, isCloudUser, uploadMediaToStorage } from './firebase';
+import { db, handleFirestoreError, isCloudUser, OperationType, uploadMediaToStorage } from './firebase';
 import { RecordConflictError, recordKey, type DurableRecord, type RecordCloudStore } from './durableRecords';
 import { encodeRecordPayload, decodeRecordPayload } from './recordPayload';
 
 const collectionFor = (uid: string, family: string) => collection(db, 'users', uid, 'records', family, 'items');
+const isPermissionDenied = (err: unknown): boolean => {
+  const msg = err instanceof Error ? err.message : String(err);
+  const code = (err as { code?: string })?.code || '';
+  return code === 'permission-denied' || /Missing or insufficient permissions/i.test(msg);
+};
 export const recordCloudStore: RecordCloudStore = {
   available(uid) { return isCloudUser(uid); },
   async list(uid, family) {
     const records: DurableRecord[] = [];
+    const path = `users/${uid}/records/${family}/items`;
     let cursor: any = null;
-    do {
-      const page = await getDocs(query(collectionFor(uid, family), orderBy(documentId()), ...(cursor ? [startAfter(cursor)] : []), limit(100)));
-      for (const snapshot of page.docs) {
-        const data = snapshot.data();
-        const payload = await decodeRecordPayload(data.payload, async url => {
-          const response = await fetch(url);
-          if (!response.ok) throw new Error('Could not load saved media. Your local copy has been retained.');
-          return new Uint8Array(await response.arrayBuffer());
-        });
-        records.push({ mutationId: recordKey(uid, family, snapshot.id), uid, recordFamily: family, id: snapshot.id,
-          data: payload, revision: data.revision, changeId: data.changeId, writerId: 'cloud', pending: false,
-          deleted: data.deleted, createdAt: data.updatedAt?.toMillis?.() || 0 });
+    try {
+      do {
+        const page = await getDocs(query(collectionFor(uid, family), orderBy(documentId()), ...(cursor ? [startAfter(cursor)] : []), limit(100)));
+        for (const snapshot of page.docs) {
+          const data = snapshot.data();
+          const payload = await decodeRecordPayload(data.payload, async url => {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error('Could not load saved media. Your local copy has been retained.');
+            return new Uint8Array(await response.arrayBuffer());
+          });
+          records.push({ mutationId: recordKey(uid, family, snapshot.id), uid, recordFamily: family, id: snapshot.id,
+            data: payload, revision: data.revision, changeId: data.changeId, writerId: 'cloud', pending: false,
+            deleted: data.deleted, createdAt: data.updatedAt?.toMillis?.() || 0 });
+        }
+        cursor = page.size === 100 ? page.docs.at(-1) : null;
+      } while (cursor);
+      return records;
+    } catch (error) {
+      if (isPermissionDenied(error)) {
+        handleFirestoreError(error, OperationType.LIST, path);
       }
-      cursor = page.size === 100 ? page.docs.at(-1) : null;
-    } while (cursor);
-    return records;
+      throw error;
+    }
   },
   async save(record) {
     if (!isCloudUser(record.uid)) throw new Error('Account sync is unavailable. This record is saved on your device.');
     const payload = await encodeRecordPayload(record.data, blob => uploadMediaToStorage(record.uid, 'exports', blob, `record_${crypto.randomUUID()}.json`));
+    const path = `users/${record.uid}/records/${record.recordFamily}/items/${record.id}`;
     const ref = doc(collectionFor(record.uid, record.recordFamily), record.id);
-    return runTransaction(db, async tx => {
-      const current = await tx.get(ref);
-      const revision = current.exists() ? current.data().revision : 0;
-      if (current.exists() && current.data().changeId === record.changeId) return revision;
-      if (revision !== record.revision) throw new RecordConflictError();
-      if (current.exists()) tx.set(doc(ref, 'history', String(revision)), current.data());
-      tx.set(ref, { ownerId: record.uid, schemaVersion: 1, revision: revision + 1, changeId: record.changeId,
-        deleted: record.deleted, payload, updatedAt: serverTimestamp() });
-      return revision + 1;
-    });
+    try {
+      return await runTransaction(db, async tx => {
+        const current = await tx.get(ref);
+        const revision = current.exists() ? current.data().revision : 0;
+        if (current.exists() && current.data().changeId === record.changeId) return revision;
+        if (revision !== record.revision) throw new RecordConflictError();
+        if (current.exists()) tx.set(doc(ref, 'history', String(revision)), current.data());
+        tx.set(ref, { ownerId: record.uid, schemaVersion: 1, revision: revision + 1, changeId: record.changeId,
+          deleted: record.deleted, payload, updatedAt: serverTimestamp() });
+        return revision + 1;
+      });
+    } catch (error) {
+      if (error instanceof RecordConflictError) throw error;
+      if (isPermissionDenied(error)) {
+        handleFirestoreError(error, OperationType.WRITE, path);
+      }
+      throw error;
+    }
   },
 };

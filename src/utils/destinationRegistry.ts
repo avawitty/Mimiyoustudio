@@ -37,7 +37,8 @@ export type DestinationChamber =
   | 'scry'
   | 'signature'
   | 'proscenium'
-  | 'pocket';
+  | 'pocket'
+  | 'the_loom';
 
 export interface CanonicalDestinationInput {
   canonicalObjectId: string;
@@ -463,6 +464,7 @@ export const CHAMBER_DISPLAY_LABELS: Record<DestinationChamber, string> = {
   signature: 'Signature',
   proscenium: 'Proscenium',
   pocket: 'Pocket',
+  the_loom: 'The Loom',
 };
 
 /**

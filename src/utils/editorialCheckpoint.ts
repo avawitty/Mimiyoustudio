@@ -35,6 +35,9 @@ export type EditorialCheckpointInput =
       aestheticCalibrationSummary?: string;
       sonicDirectionSummary?: string;
       editorialLayoutSummary?: string;
+      compositionalIntentSummary?: string;
+      gatewayPostureSummary?: string;
+      directiveConflicts?: Array<{ title: string; summary: string }>;
       attachedAssetsSummary?: string;
       canonicalReferencesSummary?: string;
       userTagsSummary?: string;
@@ -138,6 +141,42 @@ export function buildEditorialCheckpoint(
             : 'neutral',
       },
     ];
+
+    if (input.compositionalIntentSummary) {
+      facts.push({
+        label: 'Intent & Form',
+        value: input.compositionalIntentSummary,
+        emphasis:
+          input.directiveConflicts && input.directiveConflicts.length > 0
+            ? 'caution'
+            : input.compositionalIntentSummary.startsWith('Adaptive')
+            ? 'neutral'
+            : 'positive',
+      });
+    }
+
+    if (input.gatewayPostureSummary) {
+      facts.push({
+        label: 'Epistemic & Structural Spec',
+        value: input.gatewayPostureSummary,
+      });
+    }
+
+    if (input.directiveConflicts && input.directiveConflicts.length > 0) {
+      facts.push({
+        label: 'Directive Tension',
+        value: `${input.directiveConflicts.length} conflict${
+          input.directiveConflicts.length === 1 ? '' : 's'
+        } surfaced (${input.directiveConflicts.map((c) => c.title).join(' · ')})`,
+        emphasis: 'caution',
+      });
+      for (const conflict of input.directiveConflicts) {
+        const formatted = `${conflict.title}: ${conflict.summary}`;
+        if (!warnings.includes(formatted)) {
+          warnings.push(formatted);
+        }
+      }
+    }
 
     if (input.sonicDirectionSummary) {
       facts.push({
