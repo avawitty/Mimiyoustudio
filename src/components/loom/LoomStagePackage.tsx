@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
+  ChevronDown,
   Copy,
   Download,
   Lock,
@@ -29,7 +30,7 @@ import {
 } from '../../utils/loomIntelligenceEngine';
 import type { LoomChamberDispatchPayload } from '../TheLoomChamber';
 
-type PackageSubTab = 'brief' | 'manifest' | 'continuum';
+export type PackageSubTab = 'brief' | 'manifest' | 'continuum';
 
 const ACTION_FILTERS: Array<{ id: 'all' | LoomAssetAction; label: string }> = [
   { id: 'all', label: 'All' },
@@ -52,6 +53,8 @@ interface LoomStagePackageProps {
   campaign: LoomCampaignRecord;
   activeDoctrine: LoomBrandDoctrine;
   audiences: LoomAudienceSegment[];
+  activeSubTab?: PackageSubTab;
+  onChangeSubTab?: (tab: PackageSubTab) => void;
   onUpdateCampaign: (next: LoomCampaignRecord) => void;
   onRebuildDraftPackage: () => void;
   onOpenLiftVerification: () => void;
@@ -63,6 +66,8 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
   campaign,
   activeDoctrine,
   audiences,
+  activeSubTab,
+  onChangeSubTab,
   onUpdateCampaign,
   onRebuildDraftPackage,
   onOpenLiftVerification,
@@ -70,11 +75,36 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
   onDispatchToChamber,
 }) => {
   const stageState = hydrateLoomCampaignStageState(campaign, activeDoctrine);
-  const [subTab, setSubTab] = useState<PackageSubTab>('brief');
+  const [internalSubTab, setInternalSubTab] = useState<PackageSubTab>('brief');
+  const subTab = activeSubTab ?? internalSubTab;
+  const setSubTab = (tab: PackageSubTab) => {
+    setInternalSubTab(tab);
+    onChangeSubTab?.(tab);
+  };
   const [actionFilter, setActionFilter] = useState<'all' | LoomAssetAction>('all');
   const [expandedAssetId, setExpandedAssetId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [dispatchNotice, setDispatchNotice] = useState<string | null>(null);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isExportMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setIsExportMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isExportMenuOpen]);
 
   // Continuum observation form state
   const [obsChannelId, setObsChannelId] = useState<string>(
@@ -321,92 +351,143 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
         </div>
       </div>
 
-      {/* Stage 4 Internal Sub-Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 dark:border-zinc-800 pb-3">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-stone-100 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800">
+      {/* Stage 4 Internal Sub-Navigation & Grouped Export Control */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-200 dark:border-zinc-800 pb-3">
+        <div
+          role="tablist"
+          aria-label="Build package views"
+          className="grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center gap-1 p-1 rounded-xl bg-stone-100 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800"
+        >
           {(
             [
-              { id: 'brief', label: 'Integrated Brief' },
+              {
+                id: 'brief',
+                desktopLabel: 'Integrated Brief',
+                mobileLabel: 'Brief',
+              },
               {
                 id: 'manifest',
-                label: `Asset Manifest (${completedAssets}/${campaign.assetManifest.length})`,
+                desktopLabel: `Asset Manifest (${completedAssets}/${campaign.assetManifest.length})`,
+                mobileLabel: `Manifest (${completedAssets}/${campaign.assetManifest.length})`,
               },
               {
                 id: 'continuum',
-                label: `Continuum (v${campaign.revision})`,
+                desktopLabel: `Continuum (v${campaign.revision})`,
+                mobileLabel: 'Continuum',
               },
-            ] as Array<{ id: PackageSubTab; label: string }>
+            ] as Array<{ id: PackageSubTab; desktopLabel: string; mobileLabel: string }>
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={subTab === tab.id}
               onClick={() => setSubTab(tab.id)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-2 sm:px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap text-center truncate ${
                 subTab === tab.id
                   ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-50 shadow-xs'
                   : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100'
               }`}
             >
-              {tab.label}
+              <span className="hidden sm:inline">{tab.desktopLabel}</span>
+              <span className="sm:hidden">{tab.mobileLabel}</span>
             </button>
           ))}
         </div>
 
-        {/* Export Actions */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Grouped Export Dropdown */}
+        <div ref={exportMenuRef} className="relative self-end sm:self-auto shrink-0">
           <button
             type="button"
-            onClick={() => void handleCopyText('brief', briefMarkdown)}
-            className="h-8 px-3 rounded-lg border border-stone-300 dark:border-zinc-700 text-xs text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-            {copiedKey === 'brief' ? 'Copied brief' : 'Copy brief'}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              handleDownloadFile(`${safeSlug}-build-brief.md`, briefMarkdown, 'text/markdown')
-            }
-            className="h-8 px-3 rounded-lg border border-stone-300 dark:border-zinc-700 text-xs text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 whitespace-nowrap"
+            aria-haspopup="menu"
+            aria-expanded={isExportMenuOpen}
+            onClick={() => setIsExportMenuOpen((open) => !open)}
+            className="h-9 px-3.5 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-700 dark:text-zinc-200 hover:bg-stone-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            Brief .md
+            <span>{copiedKey === 'brief' ? 'Copied brief' : 'Export'}</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform ${
+                isExportMenuOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
           </button>
-          <button
-            type="button"
-            onClick={() =>
-              handleDownloadFile(`${safeSlug}-manifest.md`, manifestMarkdown, 'text/markdown')
-            }
-            className="h-8 px-3 rounded-lg border border-stone-300 dark:border-zinc-700 text-xs text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            Manifest .md
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              handleDownloadFile(`${safeSlug}-campaign.jsonld`, jsonLdString, 'application/ld+json')
-            }
-            className="h-8 px-3 rounded-lg border border-stone-300 dark:border-zinc-700 text-xs text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            JSON-LD
-          </button>
+
+          {isExportMenuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-10 z-30 min-w-[210px] p-1.5 rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-lg space-y-0.5"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  void handleCopyText('brief', briefMarkdown);
+                  setIsExportMenuOpen(false);
+                }}
+                className="w-full px-3 py-2 rounded-lg text-left text-xs text-stone-700 dark:text-zinc-200 hover:bg-stone-100 dark:hover:bg-zinc-800 flex items-center gap-2 whitespace-nowrap"
+              >
+                <Copy className="w-3.5 h-3.5 text-stone-500" aria-hidden="true" />
+                <span>Copy Integrated Brief</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  handleDownloadFile(`${safeSlug}-build-brief.md`, briefMarkdown, 'text/markdown');
+                  setIsExportMenuOpen(false);
+                }}
+                className="w-full px-3 py-2 rounded-lg text-left text-xs text-stone-700 dark:text-zinc-200 hover:bg-stone-100 dark:hover:bg-zinc-800 flex items-center gap-2 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 text-stone-500" aria-hidden="true" />
+                <span>Download Brief (.md)</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  handleDownloadFile(`${safeSlug}-manifest.md`, manifestMarkdown, 'text/markdown');
+                  setIsExportMenuOpen(false);
+                }}
+                className="w-full px-3 py-2 rounded-lg text-left text-xs text-stone-700 dark:text-zinc-200 hover:bg-stone-100 dark:hover:bg-zinc-800 flex items-center gap-2 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 text-stone-500" aria-hidden="true" />
+                <span>Download Manifest (.md)</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  handleDownloadFile(
+                    `${safeSlug}-campaign.jsonld`,
+                    jsonLdString,
+                    'application/ld+json'
+                  );
+                  setIsExportMenuOpen(false);
+                }}
+                className="w-full px-3 py-2 rounded-lg text-left text-xs text-stone-700 dark:text-zinc-200 hover:bg-stone-100 dark:hover:bg-zinc-800 flex items-center gap-2 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 text-stone-500" aria-hidden="true" />
+                <span>Download JSON-LD (.jsonld)</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* SUB-TAB 1: INTEGRATED CAMPAIGN BUILD BRIEF */}
       {subTab === 'brief' && (
         <div className="space-y-6">
-          <div className="space-y-2">
+          <div className="space-y-2 min-w-0">
             <div className="text-xs uppercase tracking-[0.1em] text-stone-500 dark:text-zinc-400">
               Canonical Source Campaign Thesis
             </div>
             <p className="font-serif text-lg sm:text-xl text-stone-900 dark:text-zinc-100 leading-relaxed">
               {campaign.sourceCampaign.canonicalThesis}
             </p>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-stone-500 dark:text-zinc-400 pt-1">
-              <span className="font-mono">{campaign.canonicalRef}</span>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-stone-500 dark:text-zinc-400 pt-1 min-w-0">
+              <span className="font-mono break-all">{campaign.canonicalRef}</span>
               <span aria-hidden="true">·</span>
               <span>
                 {activeDoctrine.brandName} {activeDoctrine.versionLabel}
@@ -427,49 +508,45 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
             </div>
           </div>
 
-          {/* Semantically Separated Summaries: Distribution Platforms vs Contributing Associates */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 p-4 space-y-3">
-              <div className="text-xs uppercase tracking-[0.1em] font-medium text-stone-500 dark:text-zinc-400">
-                Distribution Platforms ({platformDossiers.length})
-              </div>
-              {platformDossiers.length === 0 ? (
-                <p className="text-xs text-stone-500 dark:text-zinc-400">
-                  No distribution platforms selected.
-                </p>
-              ) : (
-                <div className="divide-y divide-stone-200 dark:divide-zinc-800">
-                  {platformDossiers.map((d) => (
-                    <div key={d.channelId} className="py-2.5 first:pt-0 last:pb-0 space-y-1">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-sm font-medium text-stone-900 dark:text-zinc-100">
-                          {d.channelName}
-                        </span>
-                        <span className="text-xs text-stone-500 dark:text-zinc-400 capitalize">
-                          {d.status.replace(/_/g, ' ')}
-                        </span>
-                      </div>
-                      <p className="text-xs text-stone-600 dark:text-zinc-400">
-                        {d.proposedOpeningHook}
-                      </p>
-                      <p className="text-[11px] text-stone-500 dark:text-zinc-500">
-                        {d.deliverableFormats.join(' · ')}
-                      </p>
-                    </div>
-                  ))}
+          {/* Semantically Separated Summaries: Adaptive layout when Contributing Associates is empty */}
+          {associateDossiers.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-stone-200 dark:border-zinc-800 p-4 space-y-3">
+                <div className="text-xs uppercase tracking-[0.1em] font-medium text-stone-500 dark:text-zinc-400">
+                  Distribution Platforms ({platformDossiers.length})
                 </div>
-              )}
-            </div>
-
-            <div className="rounded-xl border border-stone-200 dark:border-zinc-800 p-4 space-y-3">
-              <div className="text-xs uppercase tracking-[0.1em] font-medium text-stone-500 dark:text-zinc-400">
-                Contributing Associates ({associateDossiers.length})
+                {platformDossiers.length === 0 ? (
+                  <p className="text-xs text-stone-500 dark:text-zinc-400">
+                    No distribution platforms selected.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-stone-200 dark:divide-zinc-800">
+                    {platformDossiers.map((d) => (
+                      <div key={d.channelId} className="py-2.5 first:pt-0 last:pb-0 space-y-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-sm font-medium text-stone-900 dark:text-zinc-100">
+                            {d.channelName}
+                          </span>
+                          <span className="text-xs text-stone-500 dark:text-zinc-400 capitalize">
+                            {d.status.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                        <p className="text-xs text-stone-600 dark:text-zinc-400">
+                          {d.proposedOpeningHook}
+                        </p>
+                        <p className="text-[11px] text-stone-500 dark:text-zinc-500">
+                          {d.deliverableFormats.join(' · ')}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              {associateDossiers.length === 0 ? (
-                <p className="text-xs text-stone-500 dark:text-zinc-400">
-                  No cross-functional associates attached to this campaign.
-                </p>
-              ) : (
+
+              <div className="rounded-xl border border-stone-200 dark:border-zinc-800 p-4 space-y-3">
+                <div className="text-xs uppercase tracking-[0.1em] font-medium text-stone-500 dark:text-zinc-400">
+                  Contributing Associates ({associateDossiers.length})
+                </div>
                 <div className="divide-y divide-stone-200 dark:divide-zinc-800">
                   {associateDossiers.map((d) => (
                     <div key={d.channelId} className="py-2.5 first:pt-0 last:pb-0 space-y-1">
@@ -490,9 +567,54 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
                     </div>
                   ))}
                 </div>
-              )}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-stone-200 dark:border-zinc-800 p-4 sm:p-5 space-y-3.5">
+                <div className="text-xs uppercase tracking-[0.1em] font-medium text-stone-500 dark:text-zinc-400">
+                  Distribution Platforms ({platformDossiers.length})
+                </div>
+                {platformDossiers.length === 0 ? (
+                  <p className="text-xs text-stone-500 dark:text-zinc-400">
+                    No distribution platforms selected.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {platformDossiers.map((d) => (
+                      <div
+                        key={d.channelId}
+                        className="pt-3 first:pt-0 sm:pt-0 sm:border-t-0 border-t border-stone-200 dark:border-zinc-800 sm:p-3.5 sm:rounded-lg sm:bg-stone-50/70 sm:dark:bg-zinc-950/60 sm:border sm:border-stone-200/80 sm:dark:border-zinc-800 space-y-1"
+                      >
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-sm font-medium text-stone-900 dark:text-zinc-100">
+                            {d.channelName}
+                          </span>
+                          <span className="text-xs text-stone-500 dark:text-zinc-400 capitalize">
+                            {d.status.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                        <p className="text-xs text-stone-600 dark:text-zinc-400">
+                          {d.proposedOpeningHook}
+                        </p>
+                        <p className="text-[11px] text-stone-500 dark:text-zinc-500">
+                          {d.deliverableFormats.join(' · ')}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Collapsed single-line empty state for Contributing Associates */}
+              <div className="rounded-xl border border-stone-200/80 dark:border-zinc-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-zinc-400">
+                <span className="uppercase tracking-[0.1em] font-medium">
+                  Contributing Associates (0)
+                </span>
+                <span>No cross-functional associates attached to this campaign.</span>
+              </div>
+            </div>
+          )}
 
           {/* Evaluation Framework */}
           <div className="rounded-xl border border-stone-200 dark:border-zinc-800 p-4 space-y-2">
@@ -531,12 +653,12 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
           )}
 
           {/* Progress & Action Filter */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="text-xs text-stone-600 dark:text-zinc-400 tabular-nums">
               {completedAssets} of {campaign.assetManifest.length} assets ready · {sharedMasterCount}{' '}
               shared master assets deduplicated across targets
             </div>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap items-center gap-1 shrink-0">
               {ACTION_FILTERS.map((f) => (
                 <button
                   key={f.id}
@@ -554,13 +676,13 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
             </div>
           </div>
 
-          {/* Manifest Items */}
+          {/* Manifest Items — Lead with Title, Targets, and Status; Derivative Dimensions inside Spec */}
           <div className="divide-y divide-stone-200 dark:divide-zinc-800 border border-stone-200 dark:border-zinc-800 rounded-xl overflow-hidden bg-white dark:bg-zinc-900">
             {filteredAssets.map((asset) => {
               const isExpanded = expandedAssetId === asset.id;
               return (
-                <div key={asset.id} className="p-4 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div key={asset.id} className="p-4 sm:px-5 space-y-3">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                         <span className="text-sm font-medium text-stone-900 dark:text-zinc-100">
@@ -576,7 +698,7 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
                         )}
                       </div>
                       <div className="text-xs text-stone-500 dark:text-zinc-400">
-                        {asset.destinationChannelNames.join(' · ')} — {asset.specification.dimensionsOrFormat}
+                        {asset.destinationChannelNames.join(' · ')}
                       </div>
                     </div>
 
@@ -620,8 +742,9 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
 
                       <button
                         type="button"
+                        aria-expanded={isExpanded}
                         onClick={() => setExpandedAssetId(isExpanded ? null : asset.id)}
-                        className="text-xs text-stone-500 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100 underline underline-offset-4 px-1"
+                        className="text-xs text-stone-500 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100 underline underline-offset-4 px-1 whitespace-nowrap"
                       >
                         {isExpanded ? 'Hide spec' : 'Spec'}
                       </button>
@@ -629,7 +752,13 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
                   </div>
 
                   {isExpanded && (
-                    <div className="pt-2 border-t border-stone-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-stone-600 dark:text-zinc-400">
+                    <div className="pt-3 border-t border-stone-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-stone-600 dark:text-zinc-400">
+                      <div className="sm:col-span-2">
+                        <span className="font-medium text-stone-800 dark:text-zinc-200">
+                          Dimensions &amp; Derivative Formats:{' '}
+                        </span>
+                        {asset.specification.dimensionsOrFormat}
+                      </div>
                       <div>
                         <span className="font-medium text-stone-800 dark:text-zinc-200">
                           Composition:{' '}

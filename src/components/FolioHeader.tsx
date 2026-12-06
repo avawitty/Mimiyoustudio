@@ -292,6 +292,21 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
     },
   ];
 
+  const primaryShowcaseChambers: { id: ViewMode; label: string }[] = [
+    { id: 'studio', label: 'Studio' },
+    { id: 'archive', label: 'Pocket' },
+    { id: 'tailor', label: 'Tailor' },
+    { id: 'the_loom', label: 'Loom' },
+  ];
+
+  const handleSelectShowcaseChamber = (view: ViewMode) => {
+    triggerHaptic('selection');
+    setIsDrawerOpen(false);
+    setIsMobileOverflowOpen(false);
+    onResetAppState();
+    onSelectView(view);
+  };
+
   const activeChamberObj = chambers.find((c) => c.id === activeView);
   const workbenchData = CHAMBER_WORKBENCH_DATA[activeView] || CHAMBER_WORKBENCH_DATA.studio;
 
@@ -342,10 +357,10 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
         }}
         className="sticky top-0 z-40 bg-nous-surface text-nous-text border-b border-nous-border transition-colors duration-200 pt-[env(safe-area-inset-top,0px)] shadow-2xs"
       >
-        {/* Single-Tier Masthead Bar with Flex-Grow Layout & Mobile '···' Overflow Menu */}
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-20 sm:h-24 flex items-center justify-between gap-2 sm:gap-4 relative">
-          {/* Left Column: Flex-1 Chamber indicator / Quick Badge */}
-          <div className="flex-1 flex items-center justify-start min-w-0">
+        {/* Primary Masthead Row — Calm Mobile Top Bar & Desktop Editorial Bar */}
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-[52px] sm:h-24 flex items-center justify-between gap-2 sm:gap-4 relative">
+          {/* Left Column: Mobile clearance for fixed RibbonIndex bookmark + Desktop active chamber */}
+          <div className="flex-1 flex items-center justify-start min-w-0 pl-9 sm:pl-0">
             <button
               type="button"
               onClick={() => onSelectView(activeView)}
@@ -354,21 +369,20 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               <span>
                 {activeView === 'clique'
                   ? 'PROSCENIUM'
-                  : activeView.replace(/_/g, ' ').toUpperCase()}
+                  : activeView === 'archive'
+                    ? 'POCKET'
+                    : activeView.replace(/_/g, ' ').toUpperCase()}
               </span>
             </button>
           </div>
 
-          {/* Center Column: Un-collidable Protected Mimi Name & Sub-Navigation */}
-          <div className="flex-none sm:flex-1 flex flex-col items-center justify-center text-center gap-1 z-20 px-2 min-w-fit">
+          {/* Center Column: Protected Mimi Wordmark & Desktop 4-Chamber Showcase */}
+          <div className="flex-none sm:flex-1 flex flex-col items-center justify-center text-center sm:gap-1.5 z-20 px-2 min-w-fit">
             <a
               href="#studio"
               onClick={(e) => {
                 e.preventDefault();
-                onResetAppState();
-                onSelectView('studio');
-                setIsDrawerOpen(false);
-                setIsMobileOverflowOpen(false);
+                handleSelectShowcaseChamber('studio');
               }}
               aria-label="Mimi Home"
               style={{ color: 'var(--color-foreground)' }}
@@ -376,61 +390,42 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
             >
               <span
                 style={{ color: 'var(--color-foreground)' }}
-                className="font-serif italic font-normal text-3xl sm:text-4xl tracking-tight text-nous-text leading-none select-none whitespace-nowrap"
+                className="font-serif italic font-normal text-[28px] sm:text-4xl tracking-tight text-nous-text leading-none select-none whitespace-nowrap"
               >
                 Mimi
               </span>
             </a>
 
-            <div className="flex items-center gap-2 sm:gap-3 font-mono text-[8.5px] sm:text-[9.5px] uppercase tracking-[0.2em] sm:tracking-[0.24em] text-nous-subtle whitespace-nowrap">
-              <button
-                type="button"
-                onClick={() => onSelectView('studio')}
-                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'studio' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
-              >
-                STUDIO
-              </button>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={() => onSelectView('scry')}
-                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'scry' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
-              >
-                SCRY
-              </button>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={() => onSelectView('archive')}
-                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'archive' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
-              >
-                ATELIER
-              </button>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={() => onSelectView('tailor')}
-                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'tailor' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
-              >
-                TAILOR
-              </button>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={() => onSelectView('the_loom')}
-                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'the_loom' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
-              >
-                LOOM
-              </button>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={() => onSelectView('colophon')}
-                className={`hover:text-nous-text transition-colors cursor-pointer ${activeView === 'colophon' ? 'text-nous-text font-bold border-b border-current pb-0.5' : ''}`}
-              >
-                COLOPHON
-              </button>
-            </div>
+            {/* Desktop & Tablet Showcase Sub-Navigation: Studio · Pocket · Tailor · Loom */}
+            <nav
+              aria-label="Primary Chambers"
+              className="hidden sm:flex items-center gap-3.5 font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle whitespace-nowrap"
+            >
+              {primaryShowcaseChambers.map((chamber, idx) => {
+                const isActive = activeView === chamber.id;
+                return (
+                  <React.Fragment key={chamber.id}>
+                    {idx > 0 && (
+                      <span aria-hidden="true" className="opacity-35 select-none">
+                        ·
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => handleSelectShowcaseChamber(chamber.id)}
+                      className={`hover:text-nous-text transition-colors cursor-pointer pb-0.5 ${
+                        isActive
+                          ? 'text-nous-text font-semibold border-b border-current'
+                          : 'border-b border-transparent'
+                      }`}
+                    >
+                      {chamber.label}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+            </nav>
           </div>
 
           {/* Right Column: Flex-1 Clean Action Icons Group with Desktop Inline Icons & Mobile Overflow */}
@@ -487,7 +482,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               }}
               aria-label="Open Identity Vault"
               title={`Identity Vault (@${userHandle})`}
-              className={`sm:hidden w-8 h-8 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer overflow-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+              className={`sm:hidden w-9 h-9 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer overflow-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
                 activeView === 'profile'
                   ? 'border-[#109E6C] bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300'
                   : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
@@ -501,11 +496,11 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <User size={14} className="text-nous-text" />
+                <User size={15} className="text-nous-text" />
               )}
             </button>
 
-            {/* Live Translation Trigger (App-Wide & Real-Time Voice Interpreter) */}
+            {/* Desktop & Tablet Inline Live Translation Trigger (repositioned into ··· & Workbench Drawer on mobile) */}
             <button
               type="button"
               data-testid="header-live-translate-btn"
@@ -516,7 +511,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               }}
               aria-label={`Live Translation (${languageMeta.name})`}
               title={`Live Translation & Voice Interpreter (${languageMeta.nativeName})`}
-              className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+              className={`hidden sm:flex h-9 px-3 rounded-full border font-mono text-[10px] uppercase tracking-[0.14em] items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer whitespace-nowrap shrink-0 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
                 targetLanguage !== 'en'
                   ? 'border-[#109E6C] bg-[#E6F7F0] text-[#0D7A53] font-semibold'
                   : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
@@ -581,11 +576,19 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                 setIsDrawerOpen(false);
                 setIsMobileOverflowOpen((prev) => !prev);
               }}
-              aria-label="Open Mobile Menu Options"
-              title="More Actions (···)"
-              className="sm:hidden w-8 h-8 rounded-full border border-nous-border bg-nous-panel text-nous-text flex items-center justify-center hover:border-nous-text transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
+              aria-label={
+                targetLanguage !== 'en'
+                  ? `Open Mobile Menu Options (Translated to ${languageMeta.name})`
+                  : 'Open Mobile Menu Options'
+              }
+              title="More Actions & Translation (···)"
+              className={`sm:hidden w-9 h-9 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                isMobileOverflowOpen || targetLanguage !== 'en'
+                  ? 'border-[#109E6C] bg-[#109E6C]/12 text-[#0D7A53] dark:text-emerald-300'
+                  : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
+              }`}
             >
-              <MoreHorizontal size={15} className="text-nous-text" />
+              <MoreHorizontal size={16} />
             </button>
 
             {/* Top-Right Down-Caret (🔻) Workbench Spring Drawer Trigger */}
@@ -613,7 +616,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                     }
                   : undefined
               }
-              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+              className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
                 isDrawerOpen
                   ? 'bg-nous-accent text-[var(--color-on-accent)] border-nous-accent'
                   : 'bg-nous-panel border-nous-border text-nous-text hover:border-nous-text'
@@ -650,8 +653,37 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                     color: 'var(--color-foreground)',
                     borderColor: 'var(--color-border)',
                   }}
-                  className="sm:hidden absolute right-0 top-11 z-[70] min-w-[210px] p-2 rounded-2xl border border-nous-border bg-white dark:bg-[#161514] text-nous-text shadow-2xl space-y-1"
+                  className="sm:hidden absolute right-0 top-12 z-[70] min-w-[236px] p-2 rounded-2xl border border-nous-border bg-white dark:bg-[#161514] text-nous-text shadow-2xl space-y-0.5"
                 >
+                  {/* Live Translation & Voice Interpreter (Prominent top position on mobile) */}
+                  <button
+                    type="button"
+                    data-testid="mobile-overflow-translate-btn"
+                    data-no-translate="true"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setIsMobileOverflowOpen(false);
+                      openTranslationModal('app');
+                    }}
+                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-xs font-mono uppercase tracking-wider text-left cursor-pointer transition-colors ${
+                      targetLanguage !== 'en'
+                        ? 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                        : 'hover:bg-nous-panel text-nous-text'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      {isTranslating ? (
+                        <Loader2 size={14} className="animate-spin text-[#0D7A53] shrink-0" />
+                      ) : (
+                        <Globe size={14} className="text-[#0D7A53] shrink-0" />
+                      )}
+                      <span className="truncate">Translate</span>
+                    </span>
+                    <span className="text-[10px] tracking-[0.12em] opacity-80 shrink-0 whitespace-nowrap">
+                      {languageMeta.nativeName} · {targetLanguage.toUpperCase()}
+                    </span>
+                  </button>
+
                   {/* Quick Search */}
                   <button
                     type="button"
@@ -659,27 +691,11 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                       setIsMobileOverflowOpen(false);
                       onOpenCommand();
                     }}
-                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer"
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-2.5">
                       <Search size={14} />
                       <span>Search (⌘K)</span>
-                    </span>
-                  </button>
-
-                  {/* Live Translation & Voice Interpreter */}
-                  <button
-                    type="button"
-                    data-no-translate="true"
-                    onClick={() => {
-                      setIsMobileOverflowOpen(false);
-                      openTranslationModal('app');
-                    }}
-                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Globe size={14} className="text-[#0D7A53]" />
-                      <span>Translate ({targetLanguage.toUpperCase()})</span>
                     </span>
                   </button>
 
@@ -690,9 +706,9 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                       toggleTheme();
                       setIsMobileOverflowOpen(false);
                     }}
-                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer"
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-2.5">
                       {theme === 'dark' ? <Moon size={14} /> : <Sun size={14} />}
                       <span>Mode: {theme.toUpperCase()}</span>
                     </span>
@@ -706,9 +722,9 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                         onToggleZenMode();
                         setIsMobileOverflowOpen(false);
                       }}
-                      className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer"
                     >
-                      <span className="flex items-center gap-2">
+                      <span className="flex items-center gap-2.5">
                         <Maximize2 size={14} />
                         <span>{isZenMode ? 'Exit Zen Mode' : 'Zen Mode'}</span>
                       </span>
@@ -723,9 +739,9 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                       onResetAppState();
                       onSelectView('profile');
                     }}
-                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer border-t border-nous-border/50 pt-2.5 mt-1"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-text cursor-pointer border-t border-nous-border/50 pt-2.5 mt-1"
                   >
-                    <span className="flex items-center gap-2 truncate">
+                    <span className="flex items-center gap-2.5 truncate">
                       <User size={14} className="text-[#109E6C] shrink-0" />
                       <span className="truncate">
                         {isGhostEntry ? 'Identity Vault · Sign In' : 'Identity Vault'}
@@ -741,9 +757,9 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                       setIsMobileOverflowOpen(false);
                       onOpenIdentityShare();
                     }}
-                    className="w-full px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-subtle hover:text-nous-text cursor-pointer"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-nous-subtle hover:text-nous-text cursor-pointer"
                   >
-                    <span className="flex items-center gap-2 truncate">
+                    <span className="flex items-center gap-2.5 truncate">
                       <Share2 size={13} className="shrink-0" />
                       <span className="truncate">Share @{userHandle}</span>
                     </span>
@@ -753,6 +769,40 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
             </AnimatePresence>
           </div>
         </div>
+
+        {/* Mobile Showcase Strip (Row 2) — Clears the 48px RibbonIndex bookmark cleanly */}
+        <nav
+          aria-label="Primary Chambers"
+          data-testid="mobile-primary-chambers-nav"
+          className="sm:hidden border-t border-nous-border/60 bg-nous-surface"
+        >
+          <div className="max-w-7xl mx-auto grid grid-cols-4 h-11 px-2">
+            {primaryShowcaseChambers.map((chamber) => {
+              const isActive = activeView === chamber.id;
+              return (
+                <button
+                  key={chamber.id}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => handleSelectShowcaseChamber(chamber.id)}
+                  className={`relative flex items-center justify-center h-full px-1 font-mono text-[10.5px] uppercase tracking-[0.16em] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-focus)] ${
+                    isActive
+                      ? 'text-nous-text font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <span>{chamber.label}</span>
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full bg-nous-text"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
 
         {/* Sling-Out Spring Drawer (Workbench + Archival Folio Grid) */}
         <AnimatePresence>
@@ -1213,6 +1263,29 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                   </span>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <button
+                      type="button"
+                      data-testid="drawer-live-translate-btn"
+                      data-no-translate="true"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setIsDrawerOpen(false);
+                        openTranslationModal('app');
+                      }}
+                      className={`p-2.5 rounded-xl border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        targetLanguage !== 'en'
+                          ? 'border-[#109E6C]/50 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                          : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
+                      }`}
+                    >
+                      {isTranslating ? (
+                        <Loader2 size={12} className="animate-spin text-[#0D7A53] shrink-0" />
+                      ) : (
+                        <Globe size={12} className="text-[#0D7A53] shrink-0" />
+                      )}
+                      <span className="truncate">TRANSLATE ({targetLanguage.toUpperCase()})</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => {

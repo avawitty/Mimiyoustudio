@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  ChevronDown,
   Plus,
   RefreshCw,
   Search,
@@ -111,11 +112,22 @@ export const LoomFoundationsView: React.FC<LoomFoundationsViewProps> = ({
   // Audience editor local state
   const [selectedAudienceId, setSelectedAudienceId] = useState<string>(audiences[0]?.id || '');
   const [audienceSearch, setAudienceSearch] = useState('');
+  const [isMobileSegmentPickerOpen, setIsMobileSegmentPickerOpen] = useState(false);
   const [showNewAudienceForm, setShowNewAudienceForm] = useState(false);
   const [newAudName, setNewAudName] = useState('');
   const [newAudAttraction, setNewAudAttraction] = useState('');
   const [newAudFriction, setNewAudFriction] = useState('');
   const [newAudEntry, setNewAudEntry] = useState('');
+
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      requestAnimationFrame(() => {
+        headingRef.current?.focus({ preventScroll: true });
+      });
+    }
+  }, [mode]);
 
   const filteredAudiences = useMemo(() => {
     const q = audienceSearch.trim().toLowerCase();
@@ -336,33 +348,42 @@ export const LoomFoundationsView: React.FC<LoomFoundationsViewProps> = ({
 
       {/* BRAND DOCTRINE VIEW */}
       {mode === 'doctrine' && (
-        <div className="bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 rounded-2xl p-6 sm:p-8 space-y-6">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-stone-200 dark:border-zinc-800 pb-5">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-zinc-400">
-                <span className="font-mono">{activeDoctrine.canonicalRef}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">{activeDoctrine.versionLabel}</span>
-                {activeDoctrine.inheritedFromAxis10 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>Axis 10 Brand Likeness</span>
-                  </>
-                )}
-                {activeDoctrine.personalTailorConditioned && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>Personal Tailor conditioned</span>
-                  </>
-                )}
+        <div className="bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 rounded-2xl p-5 sm:p-8 space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 border-b border-stone-200 dark:border-zinc-800 pb-5">
+            <div className="space-y-2 min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h1
+                  ref={headingRef}
+                  tabIndex={-1}
+                  className="font-serif text-2xl sm:text-3xl font-normal text-stone-900 dark:text-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 dark:focus-visible:ring-zinc-300 rounded"
+                >
+                  Brand Doctrine — {activeDoctrine.brandName}
+                </h1>
+                <span className="font-mono text-xs tabular-nums text-stone-500 dark:text-zinc-400">
+                  {activeDoctrine.versionLabel}
+                </span>
               </div>
-              <h1 className="font-serif text-2xl sm:text-3xl font-normal text-stone-900 dark:text-zinc-50">
-                Brand Doctrine — {activeDoctrine.brandName}
-              </h1>
               <p className="text-sm text-stone-600 dark:text-zinc-400 max-w-2xl">
                 Reusable, versioned foundation referenced by campaigns. Updating a version marks
                 campaigns compiled on earlier snapshots as stale without overwriting approved work.
               </p>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-stone-500 dark:text-zinc-400">
+                {activeDoctrine.inheritedFromAxis10 && <span>Axis 10 Brand Likeness</span>}
+                {activeDoctrine.inheritedFromAxis10 && activeDoctrine.personalTailorConditioned && (
+                  <span aria-hidden="true">·</span>
+                )}
+                {activeDoctrine.personalTailorConditioned && (
+                  <span>Personal Tailor conditioned</span>
+                )}
+              </div>
+              <details className="text-xs text-stone-500 dark:text-zinc-400 pt-0.5">
+                <summary className="cursor-pointer select-none hover:text-stone-800 dark:hover:text-zinc-200 inline-flex items-center gap-1">
+                  Provenance &amp; canonical identifier
+                </summary>
+                <div className="mt-2 px-3 py-2 rounded-lg bg-stone-50 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800 font-mono text-[11px] text-stone-600 dark:text-zinc-300 break-all">
+                  {activeDoctrine.canonicalRef}
+                </div>
+              </details>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -514,10 +535,14 @@ export const LoomFoundationsView: React.FC<LoomFoundationsViewProps> = ({
 
       {/* AUDIENCE INTELLIGENCE MATRIX VIEW */}
       {mode === 'audience' && (
-        <div className="bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 rounded-2xl p-6 sm:p-8 space-y-6">
+        <div className="bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 rounded-2xl p-5 sm:p-8 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-stone-200 dark:border-zinc-800 pb-5">
             <div className="space-y-1">
-              <h1 className="font-serif text-2xl sm:text-3xl font-normal text-stone-900 dark:text-zinc-50">
+              <h1
+                ref={headingRef}
+                tabIndex={-1}
+                className="font-serif text-2xl sm:text-3xl font-normal text-stone-900 dark:text-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 dark:focus-visible:ring-zinc-300 rounded"
+              >
                 Audience Intelligence Matrix
               </h1>
               <p className="text-sm text-stone-600 dark:text-zinc-400 max-w-2xl">
@@ -528,7 +553,7 @@ export const LoomFoundationsView: React.FC<LoomFoundationsViewProps> = ({
             <button
               type="button"
               onClick={() => setShowNewAudienceForm((v) => !v)}
-              className="h-9 px-3.5 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+              className="h-9 px-3.5 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 self-start sm:self-auto"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               Add segment
@@ -592,9 +617,99 @@ export const LoomFoundationsView: React.FC<LoomFoundationsViewProps> = ({
             </form>
           )}
 
+          {/* Mobile & Tablet Collapsible Searchable Segment Picker */}
+          <div className="lg:hidden space-y-2">
+            <button
+              type="button"
+              aria-expanded={isMobileSegmentPickerOpen}
+              onClick={() => setIsMobileSegmentPickerOpen((open) => !open)}
+              className="w-full px-4 py-3 rounded-xl border border-stone-300 dark:border-zinc-700 bg-stone-50/80 dark:bg-zinc-950/70 text-left flex items-center justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <div className="text-[11px] uppercase tracking-[0.1em] text-stone-500 dark:text-zinc-400">
+                  Selected segment ({audiences.length} total)
+                </div>
+                <div className="text-sm font-medium text-stone-900 dark:text-zinc-100 truncate">
+                  {inspectedAudience ? inspectedAudience.name : 'Choose a segment'}
+                </div>
+                {inspectedAudience && (
+                  <div className="text-xs text-stone-500 dark:text-zinc-400 truncate">
+                    {inspectedAudience.attractionVector} · {inspectedAudience.productEntryPoint}
+                  </div>
+                )}
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-stone-600 dark:text-zinc-300 shrink-0 whitespace-nowrap">
+                <span>{isMobileSegmentPickerOpen ? 'Close' : 'Switch'}</span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform ${
+                    isMobileSegmentPickerOpen ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </span>
+            </button>
+
+            {isMobileSegmentPickerOpen && (
+              <div className="p-3 rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2.5 shadow-sm">
+                <div className="relative">
+                  <Search
+                    className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={audienceSearch}
+                    onChange={(e) => setAudienceSearch(e.target.value)}
+                    placeholder="Search segments..."
+                    className="w-full h-10 pl-9 pr-3 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-stone-900 dark:text-zinc-100"
+                  />
+                </div>
+
+                <div className="max-h-72 overflow-y-auto divide-y divide-stone-200 dark:divide-zinc-800 border border-stone-200 dark:border-zinc-800 rounded-lg">
+                  {filteredAudiences.length === 0 ? (
+                    <div className="px-4 py-3 text-xs text-stone-500 dark:text-zinc-400">
+                      No matching segments.
+                    </div>
+                  ) : (
+                    filteredAudiences.map((aud) => {
+                      const isActive = inspectedAudience?.id === aud.id;
+                      return (
+                        <button
+                          key={aud.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedAudienceId(aud.id);
+                            setIsMobileSegmentPickerOpen(false);
+                          }}
+                          className={`w-full text-left px-3.5 py-3 transition-colors flex items-center justify-between gap-3 ${
+                            isActive
+                              ? 'bg-stone-100 dark:bg-zinc-800/90'
+                              : 'bg-white dark:bg-zinc-900 hover:bg-stone-50 dark:hover:bg-zinc-800/40'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-stone-900 dark:text-zinc-100 truncate">
+                              {aud.name}
+                            </div>
+                            <div className="text-xs text-stone-500 dark:text-zinc-400 mt-0.5 truncate">
+                              {aud.attractionVector} · {aud.productEntryPoint}
+                            </div>
+                          </div>
+                          {isActive && (
+                            <Check className="w-4 h-4 text-[#6B3F5E] dark:text-[#B483A4] shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left List */}
-            <div className="lg:col-span-5 space-y-3">
+            {/* Desktop Left List */}
+            <div className="hidden lg:block lg:col-span-5 space-y-3">
               <div className="relative">
                 <Search
                   className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2"
@@ -635,7 +750,7 @@ export const LoomFoundationsView: React.FC<LoomFoundationsViewProps> = ({
               </div>
             </div>
 
-            {/* Right Inspector */}
+            {/* Active Segment Inspector (directly below picker on mobile, right column on desktop) */}
             {inspectedAudience && (
               <div className="lg:col-span-7 border border-stone-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3 border-b border-stone-200 dark:border-zinc-800 pb-3">

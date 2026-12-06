@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, AlertTriangle } from 'lucide-react';
 import {
   LoomAudienceSegment,
@@ -18,7 +18,7 @@ import type { LoomChamberDispatchPayload } from '../TheLoomChamber';
 import { LoomStageOriginate } from './LoomStageOriginate';
 import { LoomStageDirection } from './LoomStageDirection';
 import { LoomStageDossiers } from './LoomStageDossiers';
-import { LoomStagePackage } from './LoomStagePackage';
+import { LoomStagePackage, PackageSubTab } from './LoomStagePackage';
 
 const COMPILER_STAGES: Array<{
   id: LoomCompilerStage;
@@ -83,6 +83,24 @@ export const LoomCampaignCompiler: React.FC<LoomCampaignCompilerProps> = ({
   const stageState = hydrateLoomCampaignStageState(campaign, activeDoctrine);
   const progress = getLoomCampaignProgressSummary(campaign, activeDoctrine);
   const activeStage = stageState.currentStage;
+  const [packageSubTab, setPackageSubTab] = useState<PackageSubTab>('brief');
+  const campaignHeadingRef = useRef<HTMLHeadingElement | null>(null);
+
+  // Open each campaign cleanly at the top and move keyboard focus to the campaign heading
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      requestAnimationFrame(() => {
+        campaignHeadingRef.current?.focus({ preventScroll: true });
+      });
+    }
+  }, [campaign.id]);
+
+  // Use the wider Doctrine-aligned frame (~960px) for Dossiers and Asset Manifest;
+  // preserve the narrower reading frame (~832px) for Originate, Direction, and Integrated Brief.
+  const useWideDesktopFrame =
+    activeStage === 'dossiers' ||
+    (activeStage === 'package' && packageSubTab === 'manifest');
 
   const isStageStale = (stageId: LoomCompilerStage): boolean => {
     if (stageId === 'direction') return Boolean(stageState.directionStale);
@@ -111,7 +129,11 @@ export const LoomCampaignCompiler: React.FC<LoomCampaignCompilerProps> = ({
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 space-y-5">
+    <div
+      className={`${
+        useWideDesktopFrame ? 'max-w-5xl' : 'max-w-4xl'
+      } mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 space-y-5 transition-[max-width] duration-200`}
+    >
       {/* Top Breadcrumb Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
@@ -124,32 +146,37 @@ export const LoomCampaignCompiler: React.FC<LoomCampaignCompilerProps> = ({
         </button>
 
         <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-zinc-400">
-          <span className="font-medium text-stone-800 dark:text-zinc-200 truncate max-w-[220px] sm:max-w-xs">
-            {campaign.name || 'Untitled Campaign'}
-          </span>
-          <span aria-hidden="true">·</span>
           <span className="font-mono tabular-nums">v{campaign.revision}</span>
           <span aria-hidden="true">·</span>
           <span>{progress.statusLabel}</span>
+          {progress.isReference && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="hidden sm:inline">Reference campaign · Editable</span>
+              <span className="sm:hidden">Reference</span>
+            </>
+          )}
         </div>
       </div>
 
       {/* Main 4-Stage Compiler Surface */}
       <div className="bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 rounded-2xl p-5 sm:p-8 space-y-7">
-        {/* Compiler Header + 4-Segment Horizontal Progress Stepper */}
+        {/* Compiler Header + Campaign Heading + 4-Segment Horizontal Progress Stepper */}
         <header className="space-y-4 border-b border-stone-200 dark:border-zinc-800 pb-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs tracking-[0.14em] uppercase text-stone-500 dark:text-zinc-400 font-medium">
+          <div className="space-y-1">
+            <span className="block text-[11px] tracking-[0.14em] uppercase text-stone-500 dark:text-zinc-400 font-medium">
               The Loom / Campaign Compiler
             </span>
-            {progress.isReference && (
-              <span className="text-xs text-stone-500 dark:text-zinc-400">
-                Reference campaign · Fully editable
-              </span>
-            )}
+            <h1
+              ref={campaignHeadingRef}
+              tabIndex={-1}
+              className="font-serif text-2xl sm:text-3xl font-normal tracking-tight text-stone-900 dark:text-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 dark:focus-visible:ring-zinc-300 rounded"
+            >
+              {campaign.name || 'Untitled Campaign'}
+            </h1>
           </div>
 
-          <nav aria-label="Campaign compiler stages" className="grid grid-cols-4 gap-2 sm:gap-3">
+          <nav aria-label="Campaign compiler stages" className="grid grid-cols-4 gap-1.5 sm:gap-3">
             {COMPILER_STAGES.map((step) => {
               const isActive = activeStage === step.id;
               const isCompleted = isStageCompleted(step.id);
@@ -161,24 +188,32 @@ export const LoomCampaignCompiler: React.FC<LoomCampaignCompilerProps> = ({
                   type="button"
                   onClick={() => onSelectStage(step.id)}
                   aria-current={isActive ? 'step' : undefined}
-                  className="text-left group space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 dark:focus-visible:ring-zinc-300 rounded-md py-1"
+                  className={`text-left group space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 dark:focus-visible:ring-zinc-300 rounded-lg px-1.5 sm:px-2.5 py-2 transition-colors ${
+                    isActive
+                      ? 'bg-stone-100/90 dark:bg-zinc-800/80'
+                      : 'hover:bg-stone-50 dark:hover:bg-zinc-800/40'
+                  }`}
                 >
                   <div
-                    className={`h-1 w-full rounded-full transition-colors ${
+                    className={`w-full rounded-full transition-all ${
+                      isActive ? 'h-[3px]' : 'h-[1.5px]'
+                    } ${
                       stale
-                        ? 'bg-amber-600/80 dark:bg-amber-400/80'
-                        : isActive || isCompleted
-                        ? 'bg-[#6B3F5E] dark:bg-[#B483A4]'
+                        ? 'bg-amber-600/85 dark:bg-amber-400/85'
+                        : isActive
+                        ? 'bg-[#6B3F5E] dark:bg-[#C695B6]'
+                        : isCompleted
+                        ? 'bg-[#6B3F5E]/35 dark:bg-[#B483A4]/40 group-hover:bg-[#6B3F5E]/60'
                         : 'bg-stone-200 dark:bg-zinc-800 group-hover:bg-stone-300 dark:group-hover:bg-zinc-700'
                     }`}
                   />
                   <div className="flex items-center justify-between gap-1">
                     <span
-                      className={`text-xs sm:text-sm truncate transition-colors ${
+                      className={`text-[11px] sm:text-sm truncate transition-colors ${
                         isActive
-                          ? 'font-medium text-stone-950 dark:text-zinc-50'
+                          ? 'font-semibold text-stone-950 dark:text-zinc-50'
                           : isCompleted
-                          ? 'text-stone-700 dark:text-zinc-300 group-hover:text-stone-950 dark:group-hover:text-zinc-100'
+                          ? 'text-stone-600 dark:text-zinc-400 group-hover:text-stone-950 dark:group-hover:text-zinc-100'
                           : 'text-stone-400 dark:text-zinc-500 group-hover:text-stone-600 dark:group-hover:text-zinc-300'
                       }`}
                     >
@@ -268,6 +303,8 @@ export const LoomCampaignCompiler: React.FC<LoomCampaignCompilerProps> = ({
             campaign={campaign}
             activeDoctrine={activeDoctrine}
             audiences={audiences}
+            activeSubTab={packageSubTab}
+            onChangeSubTab={setPackageSubTab}
             onUpdateCampaign={(next) => onUpdateCampaign(next)}
             onRebuildDraftPackage={onOpenDraftPackage}
             onOpenLiftVerification={onOpenLiftVerification}

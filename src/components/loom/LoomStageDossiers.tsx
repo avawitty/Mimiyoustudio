@@ -250,19 +250,21 @@ export const LoomStageDossiers: React.FC<LoomStageDossiersProps> = ({
       {/* Active Dossier Workspace */}
       {activeDossier && (
         <article className="rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/40 dark:bg-zinc-950/50 p-5 sm:p-6 space-y-6">
-          {/* Dossier Header */}
-          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 border-b border-stone-200 dark:border-zinc-800 pb-4">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-zinc-400">
+          {/* Dossier Header: Full-width editorial title row + dedicated action toolbar below */}
+          <div className="space-y-3.5 border-b border-stone-200 dark:border-zinc-800 pb-4">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 dark:text-zinc-400">
                 <span>
                   {isActiveAssociate ? 'Contributing Entity' : 'Distribution Environment'}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span className="capitalize">{activeDossier.status.replace(/_/g, ' ')}</span>
+                <span className="capitalize font-medium text-stone-700 dark:text-zinc-300">
+                  {activeDossier.status.replace(/_/g, ' ')}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono tabular-nums">{activeDossier.specVersion}</span>
               </div>
-              <h3 className="font-serif text-xl sm:text-2xl font-normal text-stone-900 dark:text-zinc-50">
+              <h3 className="font-serif text-xl sm:text-2xl leading-snug font-normal text-stone-900 dark:text-zinc-50">
                 {activeDossier.channelName} — {activeDossier.channelSubtitle}
               </h3>
               {isActiveAssociate && platformDossiers.length > 0 && (
@@ -273,7 +275,8 @@ export const LoomStageDossiers: React.FC<LoomStageDossiersProps> = ({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Dedicated Dossier Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-stone-200/70 dark:border-zinc-800/80">
               <button
                 type="button"
                 onClick={() =>
@@ -287,44 +290,46 @@ export const LoomStageDossiers: React.FC<LoomStageDossiersProps> = ({
                       : `Approved ${activeDossier.channelName} dossier.`
                   )
                 }
-                className={`h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                className={`h-9 px-3.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                   activeDossier.status === 'approved'
                     ? 'bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
-                    : 'border border-stone-300 dark:border-zinc-700 text-stone-800 dark:text-zinc-200 hover:bg-stone-100 dark:hover:bg-zinc-800'
+                    : 'bg-stone-900/90 dark:bg-zinc-100 text-white dark:text-zinc-950 hover:bg-stone-800 dark:hover:bg-white'
                 }`}
               >
                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
                 {activeDossier.status === 'approved' ? 'Dossier approved' : 'Approve dossier'}
               </button>
 
-              <button
-                type="button"
-                onClick={() => onRegenerateSingleDossier(activeDossier.channelId, false)}
-                disabled={regeneratingChannelId === activeDossier.channelId}
-                className="h-9 px-3 rounded-lg border border-stone-300 dark:border-zinc-700 text-xs font-medium text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                Recompile this only
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onRegenerateSingleDossier(activeDossier.channelId, false)}
+                  disabled={regeneratingChannelId === activeDossier.channelId}
+                  className="h-9 px-3 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Recompile this only
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onRegenerateSingleDossier(activeDossier.channelId, true)}
-                disabled={regeneratingChannelId === activeDossier.channelId}
-                className="h-9 px-3 rounded-lg border border-stone-300 dark:border-zinc-700 text-xs font-medium text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                {regeneratingChannelId === activeDossier.channelId ? 'Refining...' : 'Gemini'}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onRegenerateSingleDossier(activeDossier.channelId, true)}
+                  disabled={regeneratingChannelId === activeDossier.channelId}
+                  className="h-9 px-3 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  {regeneratingChannelId === activeDossier.channelId ? 'Refining...' : 'Gemini'}
+                </button>
 
-              <button
-                type="button"
-                onClick={() => void handleCopyDossier(activeDossier)}
-                className="h-9 px-3 rounded-lg border border-stone-300 dark:border-zinc-700 text-xs font-medium text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                {copiedChannelId === activeDossier.channelId ? 'Copied' : 'Copy spec'}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDossier(activeDossier)}
+                  className="h-9 px-3 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  {copiedChannelId === activeDossier.channelId ? 'Copied' : 'Copy spec'}
+                </button>
+              </div>
             </div>
           </div>
 

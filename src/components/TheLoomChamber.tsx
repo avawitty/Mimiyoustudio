@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LoomAudienceSegment,
   LoomBrandDoctrine,
@@ -103,6 +103,42 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
   const [defaultCalibrationMode, setDefaultCalibrationMode] =
     useState<LoomCalibrationMode>('unconditioned');
   const [contextualSeedingEnabled, setContextualSeedingEnabled] = useState<boolean>(false);
+
+  // Scroll restoration & keyboard focus orientation across Workspace <-> Compiler / Foundations
+  const workspaceScrollYRef = useRef<number>(0);
+  const lastOpenedCampaignIdRef = useRef<string | null>(null);
+  const shouldRestoreWorkspaceScrollRef = useRef<boolean>(false);
+
+  const captureWorkspaceScroll = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      workspaceScrollYRef.current = window.scrollY || window.pageYOffset || 0;
+    }
+  }, []);
+
+  const resetScrollToTop = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (view === 'overview' && shouldRestoreWorkspaceScrollRef.current) {
+      shouldRestoreWorkspaceScrollRef.current = false;
+      const targetY = workspaceScrollYRef.current;
+      const focusCampaignId = lastOpenedCampaignIdRef.current;
+      if (typeof window !== 'undefined') {
+        requestAnimationFrame(() => {
+          window.scrollTo({ top: targetY, behavior: 'auto' });
+          if (focusCampaignId) {
+            const btn = document.querySelector<HTMLElement>(
+              `[data-loom-campaign-trigger="${focusCampaignId}"]`
+            );
+            btn?.focus({ preventScroll: true });
+          }
+        });
+      }
+    }
+  }, [view]);
 
   // Load durable Loom workspace snapshot
   useEffect(() => {
@@ -218,14 +254,38 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
   );
 
   // --- Overview Actions ---
-  const handleOpenCampaign = useCallback((campaignId: string) => {
-    setActiveCampaignId(campaignId);
-    setView('compiler');
-    setStatusMessage(null);
-    setErrorMessage(null);
+  const handleOpenCampaign = useCallback(
+    (campaignId: string) => {
+      captureWorkspaceScroll();
+      lastOpenedCampaignIdRef.current = campaignId;
+      setActiveCampaignId(campaignId);
+      setView('compiler');
+      setStatusMessage(null);
+      setErrorMessage(null);
+      resetScrollToTop();
+    },
+    [captureWorkspaceScroll, resetScrollToTop]
+  );
+
+  const handleOpenDoctrineFoundation = useCallback(() => {
+    captureWorkspaceScroll();
+    setView('foundation_doctrine');
+    resetScrollToTop();
+  }, [captureWorkspaceScroll, resetScrollToTop]);
+
+  const handleOpenAudienceFoundation = useCallback(() => {
+    captureWorkspaceScroll();
+    setView('foundation_audience');
+    resetScrollToTop();
+  }, [captureWorkspaceScroll, resetScrollToTop]);
+
+  const handleBackToOverview = useCallback(() => {
+    shouldRestoreWorkspaceScrollRef.current = true;
+    setView('overview');
   }, []);
 
   const handleCreateNewCampaign = useCallback(() => {
+    captureWorkspaceScroll();
     const draft = createNewLoomCampaignDraft({
       uid: ownerId,
       doctrine: activeDoctrine,
@@ -236,6 +296,7 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
       tailorCalibration,
     });
     persistCampaign(draft);
+    lastOpenedCampaignIdRef.current = draft.id;
     setActiveCampaignId(draft.id);
     setView('compiler');
     setErrorMessage(null);
@@ -244,7 +305,10 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
         ? 'Created new Stage 1 campaign with editable contextual proposals. Stages 2–4 remain queued until you compile.'
         : 'Created new Stage 1 campaign.'
     );
+    resetScrollToTop();
   }, [
+    captureWorkspaceScroll,
+    resetScrollToTop,
     ownerId,
     activeDoctrine,
     audiences,
@@ -602,8 +666,8 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
             }
           }}
           onToggleContextualSeeding={(enabled) => setContextualSeedingEnabled(enabled)}
-          onOpenDoctrineFoundation={() => setView('foundation_doctrine')}
-          onOpenAudienceFoundation={() => setView('foundation_audience')}
+          onOpenDoctrineFoundation={handleOpenDoctrineFoundation}
+          onOpenAudienceFoundation={handleOpenAudienceFoundation}
           onOpenCampaign={handleOpenCampaign}
           onCreateNewCampaign={handleCreateNewCampaign}
           onDeleteCampaign={handleDeleteCampaign}
@@ -620,10 +684,11 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
           activeDoctrine={activeDoctrine}
           audiences={audiences}
           tailorCalibration={tailorCalibration}
-          onBackToOverview={() => setView('overview')}
-          onSwitchMode={(m) =>
-            setView(m === 'doctrine' ? 'foundation_doctrine' : 'foundation_audience')
-          }
+          onBackToOverview={handleBackToOverview}
+          onSwitchMode={(m) => {
+            setView(m === 'doctrine' ? 'foundation_doctrine' : 'foundation_audience');
+            resetScrollToTop();
+          }}
           onSelectDoctrine={(id) => setActiveDoctrineId(id)}
           onSaveDoctrine={handleSaveDoctrine}
           onCreateDoctrine={handleCreateDoctrine}
@@ -645,7 +710,7 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
           calibrationCapabilities={calibrationCapabilities}
           isSynthesizingGemini={isSynthesizingGemini}
           regeneratingChannelId={regeneratingChannelId}
-          onBackToOverview={() => setView('overview')}
+          onBackToOverview={handleBackToOverview}
           onSelectStage={handleSelectStage}
           onUpdateCampaign={handleUpdateCampaign}
           onCompileDirection={handleCompileDirection}
