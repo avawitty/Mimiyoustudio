@@ -31,6 +31,10 @@ import {
 } from '../types';
 import { formatCanonicalRef } from './canonicalEntityRef';
 import type { CheckpointGatheredReference } from './editorialCheckpoint';
+import {
+  compileChromaticThemeDirective,
+  resolveChromaticThemeRef,
+} from '../services/chromaticThemeLibrary';
 
 export const MIMI_INITIAL_BRAND_DOCTRINE_ID = 'doctrine_mimi_house';
 
@@ -2104,6 +2108,33 @@ export function exportIntegratedCampaignBriefMarkdown(
     `- **Origin Mode**: ${campaign.sourceCampaign.originMode.toUpperCase()}`,
     `- **Intention**: ${campaign.sourceCampaign.intention}`,
     `- **Objective**: ${campaign.sourceCampaign.objective}`,
+    ...(campaign.sourceCampaign.sessionAuraOverride?.trim()
+      ? [
+          `- **Campaign Session Aura Override (Non-Persistent)**: ${campaign.sourceCampaign.sessionAuraOverride.trim()}`,
+        ]
+      : []),
+    ...(campaign.sourceCampaign.sessionChromaticThemeRef
+      ? (() => {
+          const resolvedTheme = resolveChromaticThemeRef(
+            campaign.ownerId,
+            campaign.sourceCampaign.sessionChromaticThemeRef
+          );
+          if (resolvedTheme) {
+            return [
+              `- **Campaign Chromatic Theme Override (${(
+                campaign.sourceCampaign.sessionChromaticThemeRef.adherenceMode ||
+                resolvedTheme.adherenceMode
+              ).toUpperCase()})**: ${compileChromaticThemeDirective(resolvedTheme, {
+                scopeLabel: 'CAMPAIGN CHROMATIC THEME OVERRIDE',
+                adherenceOverride: campaign.sourceCampaign.sessionChromaticThemeRef.adherenceMode,
+              })}`,
+            ];
+          }
+          return [
+            `- **Campaign Chromatic Theme Reference**: \`${campaign.sourceCampaign.sessionChromaticThemeRef.canonicalRef}\` (${campaign.sourceCampaign.sessionChromaticThemeRef.adherenceMode})`,
+          ];
+        })()
+      : []),
     ...(campaign.sourceCampaign.resolvedConcordanceBindings.length > 0
       ? [
           `- **Resolved Concordance References**:`,
@@ -3104,6 +3135,24 @@ export function compileLoomStageDirection(params: {
             campaign.sourceCampaign.unstructuredBrief,
             campaign.sourceCampaign.visualDirection
               ? `Visual direction: ${campaign.sourceCampaign.visualDirection}`
+              : '',
+            campaign.sourceCampaign.sessionAuraOverride?.trim()
+              ? `Session Aura Override: ${campaign.sourceCampaign.sessionAuraOverride.trim()}`
+              : '',
+            campaign.sourceCampaign.sessionChromaticThemeRef
+              ? (() => {
+                  const theme = resolveChromaticThemeRef(
+                    campaign.ownerId,
+                    campaign.sourceCampaign.sessionChromaticThemeRef
+                  );
+                  return theme
+                    ? compileChromaticThemeDirective(theme, {
+                        scopeLabel: 'CAMPAIGN CHROMATIC THEME OVERRIDE',
+                        adherenceOverride:
+                          campaign.sourceCampaign.sessionChromaticThemeRef.adherenceMode,
+                      })
+                    : `Session Chromatic Theme Ref: ${campaign.sourceCampaign.sessionChromaticThemeRef.canonicalRef}`;
+                })()
               : '',
           ]
             .filter(Boolean)

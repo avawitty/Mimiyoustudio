@@ -35,6 +35,7 @@ export type CanonicalEntityType =
   // Knowledge Ledger entities
   | 'dossier'
   | 'tailor_directive'
+  | 'chromatic_theme'
   | 'brand_doctrine'
   | 'idiolect_term'
   | 'inquiry'
@@ -73,6 +74,7 @@ const ENTITY_TO_LEDGER_AND_CHAMBER: Record<
 > = {
   dossier: { ledger: 'knowledge', chamber: 'dossier' },
   tailor_directive: { ledger: 'knowledge', chamber: 'tailor' },
+  chromatic_theme: { ledger: 'knowledge', chamber: 'tailor' },
   brand_doctrine: { ledger: 'knowledge', chamber: 'the_loom' },
   idiolect_term: { ledger: 'knowledge', chamber: 'idiolect' },
   inquiry: { ledger: 'knowledge', chamber: 'scry' },
@@ -100,6 +102,8 @@ const LEGACY_TYPE_ALIASES: Record<string, CanonicalEntityType> = {
   tailor: 'tailor_directive',
   tailor_directive: 'tailor_directive',
   directive: 'tailor_directive',
+  chromatic_theme: 'chromatic_theme',
+  theme: 'chromatic_theme',
   brand: 'brand_doctrine',
   brand_doctrine: 'brand_doctrine',
   doctrine: 'brand_doctrine',

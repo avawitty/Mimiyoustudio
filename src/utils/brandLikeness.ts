@@ -7,6 +7,7 @@ import {
   ToneTag,
   ZineMetadata,
 } from '../types';
+import { compileExpandedBrandLikenessDirective } from './tailorExpressiveOntology';
 
 export interface ResolveBrandLikenessInput {
   rawModeActive?: boolean;
@@ -67,6 +68,32 @@ export function resolveBrandLikenessOverlay(
     cleanString(input.studioConfig?.studio?.intelligence?.brandHouseName) ||
     'House Identity';
 
+  const applyBrandKitAssets =
+    typeof explicitOverlay?.applyBrandKitAssets === 'boolean'
+      ? explicitOverlay.applyBrandKitAssets
+      : typeof input.tailorGuide?.applyBrandKitAssets === 'boolean'
+      ? input.tailorGuide.applyBrandKitAssets
+      : typeof guideBrand?.applyBrandKitAssets === 'boolean'
+      ? guideBrand.applyBrandKitAssets
+      : typeof fallback?.applyBrandKitAssets === 'boolean'
+      ? fallback.applyBrandKitAssets
+      : true;
+
+  const chromaticThemeRef =
+    explicitOverlay?.chromaticThemeRef ||
+    guideBrand?.chromaticThemeRef ||
+    fallback?.chromaticThemeRef;
+
+  const resolvedChromaticTheme =
+    explicitOverlay?.resolvedChromaticTheme ||
+    input.tailorGuide?.resolvedBrandChromaticTheme ||
+    null;
+
+  const likenessConditioning =
+    explicitOverlay?.likenessConditioning ||
+    guideBrand?.likenessConditioning ||
+    fallback?.likenessConditioning;
+
   const overlay: BrandLikenessOverlayConfig = {
     enabled: true,
     brandName,
@@ -90,6 +117,10 @@ export function resolveBrandLikenessOverlay(
       cleanString(explicitOverlay?.houseRules) ||
       cleanString(guideBrand?.houseRules) ||
       cleanString(fallback?.houseRules),
+    applyBrandKitAssets,
+    ...(chromaticThemeRef ? { chromaticThemeRef } : {}),
+    ...(resolvedChromaticTheme ? { resolvedChromaticTheme } : {}),
+    ...(likenessConditioning ? { likenessConditioning } : {}),
   };
 
   return { enabled: true, overlay };
@@ -97,37 +128,14 @@ export function resolveBrandLikenessOverlay(
 
 /**
  * Compiles a Gemini-ready style-adherence directive for Brand Likeness when active.
+ * Explicitly separates Brand Kit assets (applyBrandKitAssets) from Brand Likeness expressive conditioning.
  * Returns an empty string when Brand Likeness is OFF so personal taste remains unpolluted.
  */
 export function buildBrandLikenessDirective(
   overlay?: BrandLikenessOverlayConfig | null
 ): string {
   if (!overlay || !overlay.enabled) return '';
-
-  const brandName = cleanString(overlay.brandName) || 'HOUSE IDENTITY';
-  const details: string[] = [];
-
-  if (cleanString(overlay.brandThesis)) {
-    details.push(`Thesis: "${cleanString(overlay.brandThesis)}"`);
-  }
-  if (cleanString(overlay.typographySystem)) {
-    details.push(`Typography: ${cleanString(overlay.typographySystem)}`);
-  }
-  const swatches = [cleanString(overlay.primarySwatch), cleanString(overlay.accentSwatch)].filter(
-    Boolean
-  ) as string[];
-  if (swatches.length > 0) {
-    details.push(`House Swatches: ${swatches.join(', ')}`);
-  }
-  if (cleanString(overlay.houseRules)) {
-    details.push(`House Rules: ${cleanString(overlay.houseRules)}`);
-  }
-
-  return `[BRAND LIKENESS OVERLAY ACTIVE — ${brandName}]: Enforce house style adherence across prose cadence, visual palette tokens, and editorial framing. ${
-    details.length > 0
-      ? details.join(' · ')
-      : 'Apply configured house editorial voice and visual insignia.'
-  }`;
+  return compileExpandedBrandLikenessDirective(overlay);
 }
 
 /**

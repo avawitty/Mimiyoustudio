@@ -50,7 +50,17 @@ import {
   ConcordanceManifestEntry,
   EditorialThesis,
   ValidatedInquiryRecord,
+  ChromaticAdherenceMode,
+  CustomChromaticTheme,
+  TailorSessionOverrides,
 } from '../types';
+import {
+  MIMI_CHROMATIC_THEMES_UPDATED_EVENT,
+  createChromaticThemeRef,
+  hydrateCustomChromaticThemes,
+  listCustomChromaticThemes,
+  resolveChromaticThemeRef,
+} from '../services/chromaticThemeLibrary';
 import {
   buildVerifiedReferenceItem,
   resolveReferenceUrl,
@@ -1083,6 +1093,74 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     }
   }, [activeTasteVersion]);
 
+  // Session-only Aura & Chromatic Theme overrides (ephemeral — never mutates persistent Tailor or Brand profiles)
+  const [availableChromaticThemes, setAvailableChromaticThemes] = useState<CustomChromaticTheme[]>(
+    () => listCustomChromaticThemes(uid)
+  );
+  const [sessionAuraOverride, setSessionAuraOverride] = useState<string>('');
+  const [sessionChromaticThemeId, setSessionChromaticThemeId] = useState<string>('');
+  const [sessionChromaticAdherence, setSessionChromaticAdherence] =
+    useState<ChromaticAdherenceMode>('interpretive');
+  const [sessionApplyBrandKitAssets, setSessionApplyBrandKitAssets] = useState<boolean>(true);
+
+  useEffect(() => {
+    let active = true;
+    setAvailableChromaticThemes(listCustomChromaticThemes(uid));
+    hydrateCustomChromaticThemes(uid).then((loaded) => {
+      if (active) setAvailableChromaticThemes(loaded);
+    });
+    const onThemesUpdated = () => {
+      setAvailableChromaticThemes(listCustomChromaticThemes(uid));
+    };
+    window.addEventListener(MIMI_CHROMATIC_THEMES_UPDATED_EVENT, onThemesUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(MIMI_CHROMATIC_THEMES_UPDATED_EVENT, onThemesUpdated);
+    };
+  }, [uid]);
+
+  const resolvedSessionTheme = useMemo(
+    () =>
+      sessionChromaticThemeId
+        ? availableChromaticThemes.find((t) => t.id === sessionChromaticThemeId) || null
+        : null,
+    [availableChromaticThemes, sessionChromaticThemeId]
+  );
+
+  const activeSessionOverrides: TailorSessionOverrides | null = useMemo(() => {
+    if (rawModeActive) return null;
+    const auraNote = sessionAuraOverride.trim();
+    if (!auraNote && !resolvedSessionTheme) return null;
+    return {
+      ...(auraNote ? { sessionAura: auraNote } : {}),
+      ...(resolvedSessionTheme
+        ? {
+            sessionChromaticThemeRef: createChromaticThemeRef(
+              resolvedSessionTheme,
+              sessionChromaticAdherence
+            ),
+            resolvedSessionTheme,
+          }
+        : {}),
+    };
+  }, [rawModeActive, sessionAuraOverride, resolvedSessionTheme, sessionChromaticAdherence]);
+
+  const resolvedPersonalChromaticTheme = useMemo(
+    () =>
+      resolveChromaticThemeRef(uid, activeTasteVersion?.calibration?.chromatics?.activeThemeRef),
+    [uid, activeTasteVersion, availableChromaticThemes]
+  );
+
+  const resolvedBrandChromaticTheme = useMemo(
+    () =>
+      resolveChromaticThemeRef(
+        uid,
+        activeTasteVersion?.calibration?.brandIdentity?.chromaticThemeRef ||
+          resolvedBrandIdentity.chromaticThemeRef
+      ),
+    [uid, activeTasteVersion, resolvedBrandIdentity, availableChromaticThemes]
+  );
+
   const resolvedTailorGuide: TailorStudioGuideConfig | null = activeTasteVersion
     ? {
         enabled: rawModeActive ? false : tailorGuideState.enabled,
@@ -1090,6 +1168,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         applyToSuggestions: rawModeActive ? false : tailorGuideState.applyToSuggestions,
         applyToImages: rawModeActive ? false : tailorGuideState.applyToImages,
         applyBrandLikeness: rawModeActive ? false : tailorGuideState.applyBrandLikeness,
+        applyBrandKitAssets: rawModeActive ? false : sessionApplyBrandKitAssets,
         activeVersionNumber: activeTasteVersion.versionNumber,
         styleDna:
           activeTasteVersion.styleDna || compileStyleDna(activeTasteVersion.calibration),
@@ -1098,14 +1177,18 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           brandIdentity:
             activeTasteVersion.calibration.brandIdentity || resolvedBrandIdentity,
         },
+        resolvedPersonalChromaticTheme,
+        resolvedBrandChromaticTheme,
+        sessionOverrides: activeSessionOverrides,
       }
-    : tailorGuideState.applyBrandLikeness && !rawModeActive
+    : (tailorGuideState.applyBrandLikeness || Boolean(activeSessionOverrides)) && !rawModeActive
     ? {
         enabled: false,
         applyToText: false,
         applyToSuggestions: false,
         applyToImages: false,
-        applyBrandLikeness: true,
+        applyBrandLikeness: tailorGuideState.applyBrandLikeness,
+        applyBrandKitAssets: sessionApplyBrandKitAssets,
         calibration: {
           visualVocabulary: [],
           materiality: [],
@@ -1125,6 +1208,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           },
           brandIdentity: resolvedBrandIdentity,
         },
+        resolvedBrandChromaticTheme,
+        sessionOverrides: activeSessionOverrides,
       }
     : null;
 
@@ -3828,9 +3913,87 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                           : `${brandLikenessState.overlay.typographySystem || 'House editorial cadence'} · Style adherence active`}
                       </p>
                     </div>
-                    <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300 shrink-0">
-                      {tailorGuideState.enabled ? 'Dual Calibration' : 'Brand Only'}
-                    </span>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <label className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-nous-subtle cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={sessionApplyBrandKitAssets}
+                          onChange={(e) => setSessionApplyBrandKitAssets(e.target.checked)}
+                          className="accent-stone-900"
+                        />
+                        <span>{sessionApplyBrandKitAssets ? 'Kit + Likeness' : 'Likeness Only'}</span>
+                      </label>
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300">
+                        {tailorGuideState.enabled ? 'Dual Calibration' : 'Brand Only'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Ephemeral Studio Session Overrides (Aura & Chromatic Theme — never mutates Tailor) */}
+                {!rawModeActive && (
+                  <div
+                    data-testid="studio-session-overrides"
+                    className="border-t border-nous-border pt-3 space-y-2.5 text-left"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                        Session Override (This Edition Only · Does Not Alter Tailor)
+                      </span>
+                      {(sessionAuraOverride.trim() || sessionChromaticThemeId) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSessionAuraOverride('');
+                            setSessionChromaticThemeId('');
+                          }}
+                          className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer"
+                        >
+                          Clear Override
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={sessionAuraOverride}
+                        onChange={(e) => setSessionAuraOverride(e.target.value)}
+                        placeholder="Session Aura override (e.g., nocturnal, sharper tension...)"
+                        className="w-full min-h-[36px] px-3 py-1.5 rounded-lg border border-nous-border bg-white/90 dark:bg-stone-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          aria-label="Session Chromatic Theme Override"
+                          value={sessionChromaticThemeId}
+                          onChange={(e) => setSessionChromaticThemeId(e.target.value)}
+                          className="flex-1 min-h-[36px] px-2.5 py-1.5 rounded-lg border border-nous-border bg-white/90 dark:bg-stone-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                        >
+                          <option value="">
+                            {availableChromaticThemes.length > 0
+                              ? 'Session Chromatic Theme (None)'
+                              : 'No saved Chromatic Themes in Tailor'}
+                          </option>
+                          {availableChromaticThemes.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name} (v{t.version})
+                            </option>
+                          ))}
+                        </select>
+                        {sessionChromaticThemeId && (
+                          <select
+                            aria-label="Session Chromatic Adherence"
+                            value={sessionChromaticAdherence}
+                            onChange={(e) =>
+                              setSessionChromaticAdherence(e.target.value as ChromaticAdherenceMode)
+                            }
+                            className="min-h-[36px] px-2 py-1.5 rounded-lg border border-nous-border bg-white/90 dark:bg-stone-900 font-mono text-[10px] uppercase text-nous-text"
+                          >
+                            <option value="interpretive">Interpretive</option>
+                            <option value="strict">Strict</option>
+                          </select>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

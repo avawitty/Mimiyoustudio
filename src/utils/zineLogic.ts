@@ -2,6 +2,11 @@ import {
   compileNarrativeVoiceDirective,
   normalizeNarrativeVoice,
 } from './narrativeVoiceCalibrator';
+import {
+  compileAdaptiveTailorContract,
+  compileExpandedBrandLikenessDirective,
+  normalizeExpressiveOntology,
+} from './tailorExpressiveOntology';
 import { enrichSemioticTouchpointsWithGroundingLinks } from './semioticGrounding';
 import {
   Anchor,
@@ -348,24 +353,50 @@ export function compileStyleDna(calibration: TailorCalibrationInput): StyleDNA {
     calibration.narrativeRegister || []
   );
 
+  const ontology = normalizeExpressiveOntology(calibration.expressiveOntology);
+  const adaptiveContract = compileAdaptiveTailorContract({
+    calibration,
+    targetMedium: 'all',
+  });
+  const includeTechMechanics = ontology.applyTechnicalMechanics !== false;
+
   const opticalDirective = `${optical.lensCharacter} lens · ${optical.lightingKey} lighting · ${optical.filmEmulsion} emulsion · ${optical.apertureDepth}`;
   const printFinishingDirective = `${printFin.paperStock} · ${printFin.grainIntensity}% tactile grain · ${printFin.borderRule} · ${printFin.cornerStyle}`;
   const proseVoiceDirective = `${proseMech.sentenceCadence} cadence (${proseMech.syntaxDensity}% syntax density) · ${proseMech.marginaliaStyle} · ${proseMech.citationRegister} register`;
   const frequencyDirective = `Melancholy ${freq.melancholy}% · Irony ${freq.irony}% · Glamour ${freq.glamour}% · Grit ${freq.grit}% · Esotericism ${freq.esotericism}%`;
 
-  const summaryStatement = `A ${registers.toLowerCase()} editorial language anchored in ${vocab.slice(0, 90)}, rendered on ${materials.slice(0, 3).join(', ').toLowerCase()} (${printFin.paperStock.toLowerCase()}) with ${String(spacing).toLowerCase()} margins and ${optical.lensCharacter.toLowerCase()} optics.`;
+  const summaryStatement = ontology.aestheticAura?.ambientIdentity
+    ? `${ontology.aestheticAura.ambientIdentity} — a ${registers.toLowerCase()} editorial language anchored in ${vocab.slice(0, 90)}, rendered on ${materials.slice(0, 3).join(', ').toLowerCase()}.`
+    : `A ${registers.toLowerCase()} editorial language anchored in ${vocab.slice(0, 90)}, rendered on ${materials.slice(0, 3).join(', ').toLowerCase()} (${printFin.paperStock.toLowerCase()}) with ${String(spacing).toLowerCase()} margins and ${optical.lensCharacter.toLowerCase()} optics.`;
 
-  const visualDirection = `Contrast ${contrast}%, Warmth ${warmth}%, Saturation ${saturation}%. Symmetry ${symmetry}% with ${typography} typography (${imageToTextRatio}% visual plate ratio). Optical: ${opticalDirective}. Print: ${printFinishingDirective}. Lineage: ${lineage}.`;
+  const visualDirection = `Contrast ${contrast}%, Warmth ${warmth}%, Saturation ${saturation}%. Symmetry ${symmetry}% with ${typography} typography (${imageToTextRatio}% visual plate ratio).${
+    includeTechMechanics
+      ? ` Optical: ${opticalDirective}. Print: ${printFinishingDirective}.`
+      : ' Technical optical/print mechanics treated as optional contextual refinements.'
+  } Lineage: ${lineage}.`;
 
   const compiledPromptBlock = [
     `STYLE DNA DIRECTIVE: ${summaryStatement}`,
-    `VISUAL VOCABULARY: ${vocab}.`,
-    `MATERIALITY: ${materials.join(', ')}.`,
+    adaptiveContract.auraDirective || '',
+    adaptiveContract.influenceDirective || '',
+    adaptiveContract.chromaticThemeDirective || '',
+    `VISUAL & PERCEPTUAL GRAMMAR: ${vocab}.${
+      ontology.perceptualGrammarWriteIn ? ` ${ontology.perceptualGrammarWriteIn}` : ''
+    }`,
+    `MATERIAL & SENSORY LANGUAGE: ${materials.join(', ')}.${
+      ontology.sensoryLanguageWriteIn ? ` ${ontology.sensoryLanguageWriteIn}` : ''
+    }`,
     `COMPOSITION & TYPOGRAPHY: ${spacing} spacing, ${typography}, ${symmetry}% symmetry.`,
-    `OPTICAL & LIGHTING SIGNATURE: ${opticalDirective}.`,
-    `PRINT FINISHING & BORDER RULES: ${printFinishingDirective}.`,
-    `PROSE CADENCE & MARGINALIA: ${proseVoiceDirective}.`,
+    includeTechMechanics ? `OPTICAL & LIGHTING SIGNATURE: ${opticalDirective}.` : '',
+    includeTechMechanics ? `PRINT FINISHING & BORDER RULES: ${printFinishingDirective}.` : '',
+    includeTechMechanics ? `PROSE CADENCE & MARGINALIA: ${proseVoiceDirective}.` : '',
+    ontology.narrativeIntelligenceWriteIn
+      ? `LANGUAGE & NARRATIVE INTELLIGENCE: ${ontology.narrativeIntelligenceWriteIn}.`
+      : '',
     narrativeVoiceDirective,
+    adaptiveContract.creativeLawsDirective || '',
+    adaptiveContract.negativeNuanceDirective || '',
+    adaptiveContract.expressiveDomainsDirective || '',
     `5-AXIS EDITORIAL FREQUENCY: ${frequencyDirective}.`,
     `EDITORIAL INTENT: ${calibration.editorialIntent || 'Communicate quiet structural authority to an aesthetically literate reader.'}`,
     celestialNote ? `CELESTIAL INFLECTION: ${celestialNote}` : '',
@@ -396,6 +427,9 @@ export function compileStyleDna(calibration: TailorCalibrationInput): StyleDNA {
     narrativeRegister: calibration.narrativeRegister,
     narrativeVoice,
     narrativeVoiceDirective,
+    auraDirective: adaptiveContract.auraDirective || undefined,
+    chromaticThemeDirective: adaptiveContract.chromaticThemeDirective || undefined,
+    influencePostureSummary: adaptiveContract.influenceDirective || undefined,
   };
 }
 
@@ -408,9 +442,16 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
   suggestionsDirective: string;
   imagesDirective: string;
   brandLikenessDirective: string;
+  auraDirective?: string;
+  chromaticThemeDirective?: string;
   combinedBlock: string;
 } {
-  if (!guide || (!guide.enabled && !guide.applyBrandLikeness)) {
+  const hasSessionOverride = Boolean(
+    guide?.sessionOverrides?.sessionAura?.trim() ||
+      guide?.sessionOverrides?.resolvedSessionTheme
+  );
+
+  if (!guide || (!guide.enabled && !guide.applyBrandLikeness && !hasSessionOverride)) {
     return {
       isActive: false,
       textDirective: '',
@@ -423,7 +464,7 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
 
   const cal = guide.calibration;
   const dna = guide.styleDna || (cal ? compileStyleDna(cal) : null);
-  if (!dna && !cal) {
+  if (!dna && !cal && !hasSessionOverride) {
     return {
       isActive: false,
       textDirective: '',
@@ -446,6 +487,16 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
       ? `STRICT EXCLUSIONS (NEVER USE): ${resolvedDna.negativeConstraints.join('; ')}.`
       : '';
 
+  const ontology = normalizeExpressiveOntology(cal?.expressiveOntology);
+  const includeTechMechanics = ontology.applyTechnicalMechanics !== false;
+  const adaptiveContract = compileAdaptiveTailorContract({
+    calibration: cal,
+    guide,
+    resolvedPersonalTheme: guide.resolvedPersonalChromaticTheme || null,
+    sessionOverrides: guide.sessionOverrides || null,
+    targetMedium: guide.targetMedium || 'zine',
+  });
+
   const personalActive = Boolean(guide.enabled && resolvedDna);
 
   const voiceDirective =
@@ -454,48 +505,100 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
       ? compileNarrativeVoiceDirective(cal.narrativeVoice, cal.narrativeRegister || [])
       : '');
 
+  const auraDirective =
+    personalActive || hasSessionOverride
+      ? [adaptiveContract.auraDirective, adaptiveContract.sessionOverrideDirective]
+          .filter(Boolean)
+          .join('\n')
+      : '';
+  const chromaticThemeDirective =
+    personalActive || hasSessionOverride ? adaptiveContract.chromaticThemeDirective : '';
+
   const textDirective =
     personalActive && guide.applyToText && resolvedDna
-      ? `[TAILOR PROFILE GUIDE — TEXT & PROSE ACTIVE]: Write in a ${registers} narrative register with ${detailing.proseMechanics.sentenceCadence} sentence cadence (${detailing.proseMechanics.syntaxDensity}% syntax density). ${voiceDirective} Marginalia & framing style: ${detailing.proseMechanics.marginaliaStyle} in a ${detailing.proseMechanics.citationRegister} register. 5-Axis Frequency: Melancholy ${freq.melancholy}%, Irony ${freq.irony}%, Glamour ${freq.glamour}%, Grit ${freq.grit}%, Esotericism ${freq.esotericism}%. Editorial Intent: "${cal?.editorialIntent || resolvedDna.summaryStatement}". ${exclusions}`
+      ? [
+          `[TAILOR PROFILE GUIDE — TEXT & PROSE ACTIVE]: Write in a ${registers} narrative register${
+            includeTechMechanics
+              ? ` with ${detailing.proseMechanics.sentenceCadence} sentence cadence (${detailing.proseMechanics.syntaxDensity}% syntax density)`
+              : ''
+          }. ${voiceDirective}${
+            ontology.narrativeIntelligenceWriteIn
+              ? ` Language & Narrative Intelligence: ${ontology.narrativeIntelligenceWriteIn}.`
+              : ''
+          }${
+            includeTechMechanics
+              ? ` Marginalia & framing style: ${detailing.proseMechanics.marginaliaStyle} in a ${detailing.proseMechanics.citationRegister} register.`
+              : ''
+          } 5-Axis Frequency: Melancholy ${freq.melancholy}%, Irony ${freq.irony}%, Glamour ${freq.glamour}%, Grit ${freq.grit}%, Esotericism ${freq.esotericism}%. Editorial Intent: "${
+            cal?.editorialIntent || resolvedDna.summaryStatement
+          }". ${exclusions}`,
+          adaptiveContract.influenceDirective,
+          adaptiveContract.creativeLawsDirective,
+          adaptiveContract.negativeNuanceDirective,
+        ]
+          .filter(Boolean)
+          .join(' ')
       : '';
 
   const suggestionsDirective =
     personalActive && guide.applyToSuggestions
-      ? `[TAILOR PROFILE GUIDE — SUGGESTIONS & TOUCHPOINTS ACTIVE]: Anchor all semiotic touchpoints, lexicon terms, objects, and editorial sparks in Cultural Lineage (${lineage}) and Visual Vocabulary (${vocab}). Favor ${registers} curatorial framing. ${exclusions}`
+      ? [
+          `[TAILOR PROFILE GUIDE — SUGGESTIONS & TOUCHPOINTS ACTIVE]: Anchor all semiotic touchpoints, lexicon terms, objects, and editorial sparks in Cultural Lineage (${lineage}) and Visual & Perceptual Grammar (${vocab}). Favor ${registers} curatorial framing. ${exclusions}`,
+          adaptiveContract.expressiveDomainsDirective,
+        ]
+          .filter(Boolean)
+          .join(' ')
       : '';
 
   const imagesDirective =
     personalActive && guide.applyToImages && resolvedDna
-      ? `[TAILOR PROFILE GUIDE — IMAGES & PLATES ACTIVE]: Direct all visual plates and imagePrompts with Optical Signature (${resolvedDna.opticalDirective || `${detailing.opticalSignature.lensCharacter}, ${detailing.opticalSignature.lightingKey}, ${detailing.opticalSignature.filmEmulsion}`}), Print Finishing (${resolvedDna.printFinishingDirective || detailing.printFinishing.paperStock}), Materiality (${materials}), and Approved Palette (${resolvedDna.paletteHexes.join(', ')}). ${exclusions}`
+      ? [
+          includeTechMechanics
+            ? `[TAILOR PROFILE GUIDE — IMAGES & PLATES ACTIVE]: Direct all visual plates and imagePrompts with Optical Signature (${
+                resolvedDna.opticalDirective ||
+                `${detailing.opticalSignature.lensCharacter}, ${detailing.opticalSignature.lightingKey}, ${detailing.opticalSignature.filmEmulsion}`
+              }), Print Finishing (${
+                resolvedDna.printFinishingDirective || detailing.printFinishing.paperStock
+              }), Material & Sensory Language (${materials}), and Approved Palette (${resolvedDna.paletteHexes.join(
+                ', '
+              )}). ${exclusions}`
+            : `[TAILOR PROFILE GUIDE — IMAGES & PLATES ACTIVE (AMBIENT/NON-PRESCRIPTIVE)]: Guide visual plates through Material & Sensory Language (${materials}) and Visual & Perceptual Grammar (${vocab}) without enforcing rigid lens or paper prescriptions. ${exclusions}`,
+          ontology.sensoryLanguageWriteIn
+            ? `Material & Sensory Note: ${ontology.sensoryLanguageWriteIn}.`
+            : '',
+          ontology.perceptualGrammarWriteIn
+            ? `Visual & Perceptual Grammar Note: ${ontology.perceptualGrammarWriteIn}.`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
       : '';
 
   const brand = cal?.brandIdentity;
-  const brandName = String(brand?.brandName || '').trim();
-  const brandParts: string[] = [];
-  if (brand?.brandThesis?.trim()) brandParts.push(`Thesis: "${brand.brandThesis.trim()}"`);
-  if (brand?.typographySystem?.trim()) {
-    brandParts.push(`Typography: ${brand.typographySystem.trim()}`);
-  }
-  const brandSwatches = [brand?.primarySwatch, brand?.accentSwatch]
-    .map((s) => String(s || '').trim())
-    .filter(Boolean);
-  if (brandSwatches.length > 0) {
-    brandParts.push(`House Swatches: ${brandSwatches.join(', ')}`);
-  }
-  if (brand?.houseRules?.trim()) {
-    brandParts.push(`House Rules: ${brand.houseRules.trim()}`);
-  }
-
-  const brandLikenessDirective =
-    guide.applyBrandLikeness && (brandName || brandParts.length > 0)
-      ? `[BRAND LIKENESS OVERLAY ACTIVE — ${brandName || 'HOUSE IDENTITY'}]: ${
-          brandParts.length > 0
-            ? brandParts.join(' · ')
-            : 'Apply configured house editorial voice and visual insignia.'
-        }`
-      : '';
+  const brandLikenessDirective = guide.applyBrandLikeness
+    ? compileExpandedBrandLikenessDirective({
+        enabled: true,
+        brandName: String(brand?.brandName || '').trim() || 'HOUSE IDENTITY',
+        brandThesis: brand?.brandThesis,
+        typographySystem: brand?.typographySystem,
+        primarySwatch: brand?.primarySwatch,
+        accentSwatch: brand?.accentSwatch,
+        houseRules: brand?.houseRules,
+        applyBrandKitAssets:
+          typeof guide.applyBrandKitAssets === 'boolean'
+            ? guide.applyBrandKitAssets
+            : typeof brand?.applyBrandKitAssets === 'boolean'
+            ? brand.applyBrandKitAssets
+            : true,
+        chromaticThemeRef: brand?.chromaticThemeRef,
+        resolvedChromaticTheme: guide.resolvedBrandChromaticTheme || null,
+        likenessConditioning: brand?.likenessConditioning,
+      })
+    : '';
 
   const combinedBlock = [
+    auraDirective,
+    chromaticThemeDirective,
     textDirective,
     suggestionsDirective,
     imagesDirective,
@@ -506,12 +609,19 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
 
   return {
     isActive: Boolean(
-      textDirective || suggestionsDirective || imagesDirective || brandLikenessDirective
+      auraDirective ||
+        chromaticThemeDirective ||
+        textDirective ||
+        suggestionsDirective ||
+        imagesDirective ||
+        brandLikenessDirective
     ),
     textDirective,
     suggestionsDirective,
     imagesDirective,
     brandLikenessDirective,
+    auraDirective: auraDirective || undefined,
+    chromaticThemeDirective: chromaticThemeDirective || undefined,
     combinedBlock,
   };
 }

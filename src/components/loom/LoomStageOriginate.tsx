@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -11,6 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ChromaticAdherenceMode,
+  CustomChromaticTheme,
   LoomAudienceSegment,
   LoomBrandDoctrine,
   LoomCalibrationMode,
@@ -23,6 +25,12 @@ import {
   TailorCalibrationInput,
   ZineMetadata,
 } from '../../types';
+import {
+  MIMI_CHROMATIC_THEMES_UPDATED_EVENT,
+  createChromaticThemeRef,
+  hydrateCustomChromaticThemes,
+  listCustomChromaticThemes,
+} from '../../services/chromaticThemeLibrary';
 import {
   computeContextualStage1Seed,
   createCustomChannelProfile,
@@ -140,6 +148,24 @@ export const LoomStageOriginate: React.FC<LoomStageOriginateProps> = ({
   const provenance = stageState.fieldProvenance || {};
 
   const [showCalibrationPanel, setShowCalibrationPanel] = useState(false);
+  const [savedChromaticThemes, setSavedChromaticThemes] = useState<CustomChromaticTheme[]>(() =>
+    listCustomChromaticThemes(campaign.ownerId)
+  );
+
+  useEffect(() => {
+    let active = true;
+    setSavedChromaticThemes(listCustomChromaticThemes(campaign.ownerId));
+    hydrateCustomChromaticThemes(campaign.ownerId).then((loaded) => {
+      if (active) setSavedChromaticThemes(loaded);
+    });
+    const onUpdated = () => setSavedChromaticThemes(listCustomChromaticThemes(campaign.ownerId));
+    window.addEventListener(MIMI_CHROMATIC_THEMES_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(MIMI_CHROMATIC_THEMES_UPDATED_EVENT, onUpdated);
+    };
+  }, [campaign.ownerId]);
+
   const [showReferencesDrawer, setShowReferencesDrawer] = useState(false);
   const [showCustomChannelForm, setShowCustomChannelForm] = useState<'platform' | 'associate' | null>(
     null
@@ -545,6 +571,109 @@ export const LoomStageOriginate: React.FC<LoomStageOriginateProps> = ({
                   Clear proposals
                 </button>
               )}
+            </div>
+          </div>
+
+          {/* Campaign-Scoped Aura & Chromatic Theme Override (Non-Persistent) */}
+          <div className="border-t border-stone-200 dark:border-zinc-800 pt-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-medium tracking-[0.06em] uppercase text-stone-600 dark:text-zinc-400">
+                Campaign Session Override (Scoped to This Campaign · Does Not Alter Tailor)
+              </span>
+              {(campaign.sourceCampaign.sessionAuraOverride ||
+                campaign.sourceCampaign.sessionChromaticThemeRef) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleFieldEdit(
+                      {
+                        sessionAuraOverride: undefined,
+                        sessionChromaticThemeRef: undefined,
+                      },
+                      undefined,
+                      'Cleared campaign session Aura & Chromatic Theme overrides.'
+                    )
+                  }
+                  className="text-[11px] text-stone-500 hover:text-stone-900 dark:hover:text-zinc-100"
+                >
+                  Clear overrides
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <input
+                type="text"
+                value={campaign.sourceCampaign.sessionAuraOverride || ''}
+                onChange={(e) =>
+                  handleFieldEdit(
+                    { sessionAuraOverride: e.target.value || undefined },
+                    undefined,
+                    'Updated campaign session Aura override.'
+                  )
+                }
+                placeholder="Campaign-only Aura override (e.g., nocturnal restraint, warmer tension...)"
+                className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs text-stone-900 dark:text-zinc-100 focus:outline-none focus:border-stone-900 dark:focus:border-zinc-300"
+              />
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="Campaign Chromatic Theme Override"
+                  value={campaign.sourceCampaign.sessionChromaticThemeRef?.themeId || ''}
+                  onChange={(e) => {
+                    const selected = savedChromaticThemes.find((t) => t.id === e.target.value);
+                    handleFieldEdit(
+                      {
+                        sessionChromaticThemeRef: selected
+                          ? createChromaticThemeRef(
+                              selected,
+                              campaign.sourceCampaign.sessionChromaticThemeRef?.adherenceMode ||
+                                selected.adherenceMode
+                            )
+                          : undefined,
+                      },
+                      undefined,
+                      selected
+                        ? `Bound campaign Chromatic Theme "${selected.name}".`
+                        : 'Cleared campaign Chromatic Theme override.'
+                    );
+                  }}
+                  className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs text-stone-900 dark:text-zinc-100"
+                >
+                  <option value="">
+                    {savedChromaticThemes.length > 0
+                      ? 'Campaign Chromatic Theme (Use Doctrine / Tailor)'
+                      : 'No saved Chromatic Themes in Tailor'}
+                  </option>
+                  {savedChromaticThemes.map((theme) => (
+                    <option key={theme.id} value={theme.id}>
+                      {theme.name} (v{theme.version})
+                    </option>
+                  ))}
+                </select>
+                {campaign.sourceCampaign.sessionChromaticThemeRef && (
+                  <select
+                    aria-label="Campaign Chromatic Adherence"
+                    value={campaign.sourceCampaign.sessionChromaticThemeRef.adherenceMode || 'interpretive'}
+                    onChange={(e) => {
+                      const current = campaign.sourceCampaign.sessionChromaticThemeRef;
+                      if (!current) return;
+                      handleFieldEdit(
+                        {
+                          sessionChromaticThemeRef: {
+                            ...current,
+                            adherenceMode: e.target.value as ChromaticAdherenceMode,
+                          },
+                        },
+                        undefined,
+                        'Updated campaign Chromatic Theme adherence mode.'
+                      );
+                    }}
+                    className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-mono uppercase text-stone-900 dark:text-zinc-100"
+                  >
+                    <option value="interpretive">Interpretive</option>
+                    <option value="strict">Strict</option>
+                  </select>
+                )}
+              </div>
             </div>
           </div>
         </div>

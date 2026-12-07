@@ -2095,6 +2095,167 @@ export interface CommencerAnalysisResult {
   };
 }
 
+export type ExpressiveDomain =
+  | 'houseThesis'
+  | 'aestheticAura'
+  | 'sensoryLanguage'
+  | 'perceptualGrammar'
+  | 'narrativeIntelligence'
+  | 'semioticRepertoire'
+  | 'brandSignatures'
+  | 'perceptionIntent'
+  | 'creativeBoundaries'
+  | 'creativeEvolution'
+  | 'custom';
+
+export interface ExpressiveStatement {
+  id: string;
+  domain: ExpressiveDomain;
+  customDomainLabel?: string;
+  statement: string;
+  scope: 'personal' | 'house' | 'project';
+  evidenceRefs: string[];
+  creatorConfirmed?: boolean;
+  updatedAt?: number;
+}
+
+export type CreativeLawEnforcement =
+  | 'invariant'
+  | 'preference'
+  | 'conditional'
+  | 'exploratory'
+  | 'refusal';
+
+export interface TailorCreativeLaw {
+  id: string;
+  domain?: ExpressiveDomain;
+  interpretation: string;
+  evidenceRefs: string[];
+  enforcement: CreativeLawEnforcement;
+  applicability: {
+    mediums?: string[];
+    contexts?: string[];
+    exclusions?: string[];
+  };
+  scope?: 'personal' | 'house';
+  confidence?: number;
+  creatorConfirmed: boolean;
+}
+
+export interface TailorAestheticAura {
+  ambientIdentity: string;
+  emotionalAtmosphere: string;
+  conceptualAssociations: string[];
+  perceptualIntention: string;
+  aestheticTensions: string[];
+  whatBreaksAura: string[];
+}
+
+export type TailorInfluencePreset = 'ambient' | 'adaptive' | 'faithful' | 'experimental';
+
+export interface TailorInfluenceCalibration {
+  preset: TailorInfluencePreset;
+  conceptualIdentityWeight: number; // 0-100
+  expressiveConventionsWeight: number; // 0-100
+  executionFidelityWeight: number; // 0-100
+  expansionTolerance: number; // 0-100
+  dissonanceDial: number; // 0-100
+  strictAreas: string[];
+  flexibleRoom: string[];
+  transformReferences: boolean;
+}
+
+export interface TailorCreativeEvolution {
+  deepen: string[];
+  reduce: string[];
+  experiment: string[];
+  refuse: string[];
+}
+
+export interface TailorExpressiveOntologyV2 {
+  schemaVersion: 2;
+  /** Layer 1: Direct creator expressive statements (personal, house, or custom domains) */
+  statements: ExpressiveStatement[];
+  /** Medium-independent Aesthetic Aura */
+  aestheticAura?: TailorAestheticAura;
+  /** Expanded write-ins for the three upgraded semantic domains */
+  sensoryLanguageWriteIn?: string;
+  perceptualGrammarWriteIn?: string;
+  narrativeIntelligenceWriteIn?: string;
+  /** Whether technical mechanics (optics, print specs, syntax density) act as active defaults or optional contextual refinements */
+  applyTechnicalMechanics?: boolean;
+  /** Legacy cultural & semiotic depth preserved without loss */
+  culturalPositioning?: {
+    culturalSynthesis?: string;
+    ideologicalPositioning?: string;
+    eraBias?: string;
+    symbolicMotifs?: string[];
+    recurringThemes?: string[];
+  };
+  /** Negative taste nuance beyond simple exclusions */
+  nearMisses?: string[];
+  costumeTriggers?: string[];
+  antiLogic?: string[];
+  /** Directional evolution controls */
+  creativeEvolution?: TailorCreativeEvolution;
+  /** Influence calibration & elasticity */
+  influenceCalibration?: TailorInfluenceCalibration;
+  /** Layer 4: Contextual, classified Creative Laws */
+  creativeLaws?: TailorCreativeLaw[];
+  /** Unmapped legacy keys preserved verbatim for lossless round-trip projection */
+  legacyPassthrough?: Record<string, unknown>;
+}
+
+export type ChromaticAdherenceMode = 'strict' | 'interpretive';
+export type ChromaticThemeSourceKind = 'manual' | 'visual_reference' | 'tailor_intelligence';
+
+export interface CustomChromaticThemeRoles {
+  primary: string;
+  secondary: string;
+  neutral: string;
+  accent: string;
+  background: string;
+  foreground: string;
+}
+
+export interface CustomChromaticTheme {
+  id: string;
+  canonicalRef: string;
+  ownerId: string;
+  version: number;
+  name: string;
+  description?: string;
+  adherenceMode: ChromaticAdherenceMode;
+  roles: CustomChromaticThemeRoles;
+  chromaticRelationships?: string;
+  tonalAtmosphere?: string;
+  contrastNotes?: string;
+  saturationNotes?: string;
+  gradientDirection?: string;
+  contextualApplication?: string;
+  sourceKind: ChromaticThemeSourceKind;
+  sourceProvenance?: string;
+  creatorReviewed: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ChromaticThemeReference {
+  themeId: string;
+  canonicalRef?: string;
+  version?: number;
+  adherenceMode?: ChromaticAdherenceMode;
+}
+
+export interface TailorSessionOverrides {
+  /** Session-only Aura write-in (never mutates persistent Tailor or Brand Likeness profiles) */
+  sessionAura?: string;
+  /** Session-only reusable Chromatic Theme reference */
+  sessionChromaticThemeRef?: ChromaticThemeReference | null;
+  /** Resolved snapshot of the selected session chromatic theme for prompt compilation */
+  resolvedSessionTheme?: CustomChromaticTheme | null;
+}
+
 export interface TailorStudioGuideConfig {
   enabled: boolean;
   applyToText: boolean;
@@ -2102,9 +2263,19 @@ export interface TailorStudioGuideConfig {
   applyToImages: boolean;
   /** When true, overlays Tailor Axis 10 Brand Identity / House rules onto Studio generation. Defaults to false (pure personal taste). */
   applyBrandLikeness?: boolean;
+  /** Optional independent toggle to include Brand Kit assets (logo, exact swatches, font family) when Brand Likeness is active */
+  applyBrandKitAssets?: boolean;
   activeVersionNumber?: number;
   styleDna?: StyleDNA;
   calibration?: TailorCalibrationInput;
+  /** Optional resolved personal chromatic theme referenced by calibration.chromatics.activeThemeRef */
+  resolvedPersonalChromaticTheme?: CustomChromaticTheme | null;
+  /** Optional resolved brand chromatic theme referenced by calibration.brandIdentity.chromaticThemeRef */
+  resolvedBrandChromaticTheme?: CustomChromaticTheme | null;
+  /** Temporary per-session overrides (Studio / Loom) that never mutate persistent profiles */
+  sessionOverrides?: TailorSessionOverrides | null;
+  /** Target generation medium for contextual Creative Law filtering */
+  targetMedium?: 'zine' | 'image' | 'prose' | 'campaign' | 'audio' | 'interface';
 }
 
 export interface StyleDNA {
@@ -2120,12 +2291,51 @@ export interface StyleDNA {
   printFinishingDirective?: string;
   proseVoiceDirective?: string;
   frequencyDirective?: string;
+  auraDirective?: string;
+  chromaticThemeDirective?: string;
+  influencePostureSummary?: string;
   negativeConstraints: string[];
   compiledPromptBlock: string;
   celestialNote?: string;
   narrativeRegister?: string[];
   narrativeVoice?: NarrativeVoiceCalibration;
   narrativeVoiceDirective?: string;
+}
+
+export interface TailorBrandLikenessConditioning {
+  /** 10.1 House Thesis extensions */
+  culturalPositioning?: string;
+  authorityPosture?: string;
+  /** 10.2 Brand Aesthetic Aura */
+  brandAura?: TailorAestheticAura;
+  /** 10.3 Material & Sensory Language */
+  sensoryLanguage?: string;
+  /** 10.4 Visual & Perceptual Grammar */
+  perceptualGrammar?: string;
+  /** 10.5 Language & Narrative Intelligence */
+  narrativeIntelligence?: string;
+  /** 10.6 Semiotic Repertoire */
+  semioticRepertoire?: {
+    motifs?: string[];
+    metaphors?: string[];
+    symbols?: string[];
+    culturalLineages?: string[];
+  };
+  /** 10.8 Audience & Perception */
+  audiencePerceptionIntent?: string;
+  desiredImpressions?: string[];
+  /** 10.9 Creative Boundaries extensions */
+  nearMisses?: string[];
+  antiReferences?: string[];
+  /** 10.10 Expressive Elasticity */
+  elasticity?: {
+    preset?: TailorInfluencePreset;
+    variationRoom?: string;
+    experimentalAllowance?: string;
+    evolutionDirection?: string;
+  };
+  /** Custom brand expressive domains */
+  customStatements?: ExpressiveStatement[];
 }
 
 export interface TailorCalibrationInput {
@@ -2144,6 +2354,8 @@ export interface TailorCalibrationInput {
     warmth?: number;
     saturation?: number;
     paletteAssociation?: string;
+    /** Reference to a reusable, independently addressable CustomChromaticTheme */
+    activeThemeRef?: ChromaticThemeReference | null;
   };
   creativeBoundaries: string[];
   celestialProfile?: CelestialProfile | null;
@@ -2168,6 +2380,8 @@ export interface TailorCalibrationInput {
     esotericism: number;
   };
   commencerSlots?: CommencerGridSlot[];
+  /** V2 Expressive Ontology & Aura layer (preserves 8 canonical layers without parallel schema) */
+  expressiveOntology?: TailorExpressiveOntologyV2;
   brandIdentity?: {
     brandName?: string;
     brandThesis?: string;
@@ -2180,6 +2394,12 @@ export interface TailorCalibrationInput {
     monogramText?: string;
     monogramSubtext?: string;
     scryDirectives?: string[];
+    /** Reusable CustomChromaticTheme reference for House chromatics */
+    chromaticThemeRef?: ChromaticThemeReference | null;
+    /** Explicit separation: apply Brand Kit physical assets (logo, exact swatches, font family) vs Brand Likeness expressive conditioning */
+    applyBrandKitAssets?: boolean;
+    /** Expanded Axis 10 Brand Likeness expressive conditioning (10.1–10.10) */
+    likenessConditioning?: TailorBrandLikenessConditioning;
   };
 }
 
@@ -4251,6 +4471,11 @@ export interface BrandLikenessOverlayConfig {
   primarySwatch?: string;
   accentSwatch?: string;
   houseRules?: string;
+  /** Independent Brand Kit asset enforcement (logo, exact swatches, font family) */
+  applyBrandKitAssets?: boolean;
+  chromaticThemeRef?: ChromaticThemeReference | null;
+  resolvedChromaticTheme?: CustomChromaticTheme | null;
+  likenessConditioning?: TailorBrandLikenessConditioning;
 }
 
 export interface StudioInvocationRecord<TMedia = any> {
@@ -5828,6 +6053,10 @@ export interface LoomSourceCampaign {
   selectedAudienceIds: string[];
   canonicalThesis: string;
   thesisEditedByUser?: boolean;
+  /** Campaign-session-only Aura override (never mutates persistent Tailor or Brand Likeness profiles) */
+  sessionAuraOverride?: string;
+  /** Campaign-session-only reusable Chromatic Theme reference */
+  sessionChromaticThemeRef?: ChromaticThemeReference | null;
 }
 
 export interface LoomCreativeApproach {

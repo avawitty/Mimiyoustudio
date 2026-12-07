@@ -42,6 +42,10 @@ import {
 } from '../utils/celestialReadingEngine';
 import { CosmicCoordinatesEditor } from './CosmicCoordinatesEditor';
 import { NarrativeVoiceCalibrator } from './NarrativeVoiceCalibrator';
+import { AestheticAuraAndOntologyPanel } from './tailor/AestheticAuraAndOntologyPanel';
+import { ChromaticThemeBuilder } from './tailor/ChromaticThemeBuilder';
+import { BrandLikenessExpandedSection } from './tailor/BrandLikenessExpandedSection';
+import { normalizeExpressiveOntology } from '../utils/tailorExpressiveOntology';
 import { FILM_FRAME_SPECS, createDefaultContactSheetSlots } from '../utils/contactSheetPresets';
 import {
   canvasToPngBlob,
@@ -644,6 +648,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     const nextCalibration = {
       ...calibration,
       brandIdentity: {
+        ...calibration.brandIdentity,
         brandName, brandThesis: brandTagline, primarySwatch: brandPrimaryHex,
         accentSwatch: brandAccentHex, typographySystem: brandTypography,
         houseRules: brandRules, logoType, logoUrl, monogramText, monogramSubtext,
@@ -691,6 +696,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     ...calibration,
     commencerSlots,
     brandIdentity: {
+      ...calibration.brandIdentity,
       brandName, brandThesis: brandTagline, primarySwatch: brandPrimaryHex,
       accentSwatch: brandAccentHex, typographySystem: brandTypography, houseRules: brandRules,
       logoType, logoUrl, monogramText, monogramSubtext,
@@ -1596,9 +1602,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         </span>
         {[
           { id: 'tailor-commencer', label: '00 Commencer' },
+          { id: 'tailor-axis-aura', label: '00.5 Aura & Laws' },
           { id: 'tailor-axis-01', label: '01 Vocabulary' },
           { id: 'tailor-axis-02', label: '02 Chromatics' },
-          { id: 'tailor-axis-03', label: '03 Materiality' },
+          { id: 'tailor-axis-03', label: '03 Material & Sensory' },
           { id: 'tailor-axis-04', label: '04 Composition' },
           { id: 'tailor-axis-05', label: '05 Register' },
           { id: 'tailor-axis-06', label: '06 Lineage' },
@@ -2726,6 +2733,25 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           className="lg:col-span-7 2xl:col-span-8 min-w-0 space-y-5 xl:space-y-6"
         >
           {/* 01. Visual Vocabulary */}
+          <AestheticAuraAndOntologyPanel
+            calibration={effectiveCalibration}
+            onUpdateOntology={(nextOntology) => {
+              setCalibration((prev) => ({
+                ...prev,
+                expressiveOntology: nextOntology,
+              }));
+              setApprovalStatus('draft');
+            }}
+            onImportLegacyCalibration={(merged, summary) => {
+              setCalibration(merged);
+              if (merged.brandIdentity?.brandName) setBrandName(merged.brandIdentity.brandName);
+              if (merged.brandIdentity?.brandThesis) setBrandTagline(merged.brandIdentity.brandThesis);
+              if (merged.brandIdentity?.houseRules) setBrandRules(merged.brandIdentity.houseRules);
+              setApprovalStatus('draft');
+              setStatusBanner(summary);
+            }}
+          />
+
           <section id="tailor-axis-01" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
@@ -3152,14 +3178,32 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 </div>
               ))}
             </div>
+
+            {/* Custom Chromatic Themes Library & Builder (Axis 02 Expansion) */}
+            <ChromaticThemeBuilder
+              ownerId={uid}
+              scope="personal"
+              activeThemeRef={calibration.chromatics.activeThemeRef}
+              calibration={effectiveCalibration}
+              onSelectThemeRef={(nextRef) => {
+                setCalibration((prev) => ({
+                  ...prev,
+                  chromatics: {
+                    ...prev.chromatics,
+                    activeThemeRef: nextRef,
+                  },
+                }));
+                setApprovalStatus('draft');
+              }}
+            />
           </section>
 
-          {/* 03. Materiality & 04.5 Foundry Typography (balanced 2-col row on xl desktop) */}
+          {/* 03. Material & Sensory Language & 04.5 Foundry Typography (balanced 2-col row on xl desktop) */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 xl:gap-6 items-stretch">
             <section id="tailor-axis-03" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                  03 // MATERIALITY & TEXTURE
+                  03 // MATERIAL &amp; SENSORY LANGUAGE
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-1.5 py-0.5 rounded font-bold">[PL-03]</span>
@@ -3224,6 +3268,28 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 >
                   Add
                 </button>
+              </div>
+              <div className="pt-2 border-t border-nous-border">
+                <label className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle mb-1">
+                  SENSORY &amp; TACTILE ATMOSPHERE WRITE-IN (OPTIONAL)
+                </label>
+                <textarea
+                  rows={2}
+                  value={normalizeExpressiveOntology(calibration.expressiveOntology).sensoryLanguageWriteIn || ''}
+                  onChange={(e) => {
+                    const note = e.target.value;
+                    setCalibration((prev) => ({
+                      ...prev,
+                      expressiveOntology: {
+                        ...normalizeExpressiveOntology(prev.expressiveOntology),
+                        sensoryLanguageWriteIn: note,
+                      },
+                    }));
+                    setApprovalStatus('draft');
+                  }}
+                  placeholder="Describe tactile weight, surface temperature, acoustics, or finish beyond physical paper..."
+                  className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
               </div>
             </section>
 
@@ -4248,23 +4314,70 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
               </div>
             </div>
 
-            {/* 04. CONSOLIDATED PRINT FINISHING, OPTICAL CAMERA, & PROSE CADENCE */}
+            {/* 03.5 EXPANDED BRAND LIKENESS CONDITIONING, BRAND KIT SEPARATION & HOUSE CHROMATIC THEME */}
+            <BrandLikenessExpandedSection
+              ownerId={uid}
+              calibration={effectiveCalibration}
+              brandThesis={brandTagline}
+              onChangeBrandThesis={(val) => {
+                setBrandTagline(val);
+                setApprovalStatus('draft');
+              }}
+              applyBrandKitAssets={calibration.brandIdentity?.applyBrandKitAssets !== false}
+              onToggleBrandKitAssets={(val) => {
+                setCalibration((prev) => ({
+                  ...prev,
+                  brandIdentity: {
+                    ...prev.brandIdentity,
+                    brandName,
+                    applyBrandKitAssets: val,
+                  },
+                }));
+                setApprovalStatus('draft');
+              }}
+              chromaticThemeRef={calibration.brandIdentity?.chromaticThemeRef}
+              onChangeChromaticThemeRef={(ref) => {
+                setCalibration((prev) => ({
+                  ...prev,
+                  brandIdentity: {
+                    ...prev.brandIdentity,
+                    brandName,
+                    chromaticThemeRef: ref,
+                  },
+                }));
+                setApprovalStatus('draft');
+              }}
+              conditioning={calibration.brandIdentity?.likenessConditioning || {}}
+              onChangeConditioning={(nextConditioning) => {
+                setCalibration((prev) => ({
+                  ...prev,
+                  brandIdentity: {
+                    ...prev.brandIdentity,
+                    brandName,
+                    likenessConditioning: nextConditioning,
+                  },
+                }));
+                setApprovalStatus('draft');
+              }}
+            />
+
+            {/* 04. OPTIONAL CONTEXTUAL MECHANICS: MATERIAL & SENSORY, VISUAL GRAMMAR & NARRATIVE INTELLIGENCE */}
             <div className="space-y-4 pt-4 border-t border-nous-border">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-semibold">
-                  04 // PHYSICAL MATERIALITY, OPTICAL & PROSE MECHANICS
+                  04 // MATERIAL &amp; SENSORY, VISUAL GRAMMAR &amp; NARRATIVE INTELLIGENCE
                 </span>
                 <span className="font-mono text-[8.5px] uppercase tracking-wider text-[#0D7A53] font-semibold">
-                  CONSOLIDATED APPARATUS GOVERNANCE
+                  OPTIONAL CONTEXTUAL REFINEMENTS
                 </span>
               </div>
 
               <div className="grid md:grid-cols-3 gap-4">
-                {/* 03.5 Print Paper Stock, Grain & Border Rules */}
+                {/* 03.5 Material & Print Finishing */}
                 <div className="p-4 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border space-y-3">
                   <div className="flex items-center justify-between border-b border-nous-border pb-2">
                     <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#0D7A53]">
-                      03.5 // PRINT & PAPER STOCK
+                      03.5 // MATERIAL &amp; SENSORY FINISH
                     </span>
                     <Layers size={12} className="text-[#109E6C]" />
                   </div>
@@ -4388,11 +4501,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                   </div>
                 </div>
 
-                {/* 04.2 Optical & Lighting Camera Signature */}
+                {/* 04.2 Visual & Perceptual Grammar (with Optional Optical Refinements) */}
                 <div className="p-4 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border space-y-3">
                   <div className="flex items-center justify-between border-b border-nous-border pb-2">
                     <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#0D7A53]">
-                      04.2 // OPTICAL & CAMERA
+                      04.2 // VISUAL &amp; PERCEPTUAL GRAMMAR
                     </span>
                     <Camera size={12} className="text-[#109E6C]" />
                   </div>
@@ -4523,14 +4636,37 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                         ))}
                       </select>
                     </div>
+
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        PERCEPTUAL GRAMMAR NOTE (OPTIONAL)
+                      </label>
+                      <input
+                        type="text"
+                        value={normalizeExpressiveOntology(calibration.expressiveOntology).perceptualGrammarWriteIn || ''}
+                        onChange={(e) => {
+                          const note = e.target.value;
+                          setCalibration((prev) => ({
+                            ...prev,
+                            expressiveOntology: {
+                              ...normalizeExpressiveOntology(prev.expressiveOntology),
+                              perceptualGrammarWriteIn: note,
+                            },
+                          }));
+                          setApprovalStatus('draft');
+                        }}
+                        placeholder="Framing rhythm, spatial breathing, focal restraint..."
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs text-nous-text"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* 05.2 Prose Cadence, Syntax & Marginalia */}
+                {/* 05.2 Language & Narrative Intelligence (with Optional Prose Refinements) */}
                 <div className="p-4 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border space-y-3">
                   <div className="flex items-center justify-between border-b border-nous-border pb-2">
                     <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#0D7A53]">
-                      05.2 // PROSE & MARGINALIA
+                      05.2 // LANGUAGE &amp; NARRATIVE INTELLIGENCE
                     </span>
                     <FileText size={12} className="text-[#109E6C]" />
                   </div>
@@ -4653,6 +4789,29 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                           setApprovalStatus('draft');
                         }}
                         className="w-full accent-[#109E6C]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle mb-1">
+                        NARRATIVE INTELLIGENCE NOTE (OPTIONAL)
+                      </label>
+                      <input
+                        type="text"
+                        value={normalizeExpressiveOntology(calibration.expressiveOntology).narrativeIntelligenceWriteIn || ''}
+                        onChange={(e) => {
+                          const note = e.target.value;
+                          setCalibration((prev) => ({
+                            ...prev,
+                            expressiveOntology: {
+                              ...normalizeExpressiveOntology(prev.expressiveOntology),
+                              narrativeIntelligenceWriteIn: note,
+                            },
+                          }));
+                          setApprovalStatus('draft');
+                        }}
+                        placeholder="Voice posture, rhetorical pacing, conceptual restraint..."
+                        className="w-full rounded-xl bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1.5 text-xs text-nous-text"
                       />
                     </div>
                   </div>
