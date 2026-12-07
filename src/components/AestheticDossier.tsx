@@ -62,6 +62,14 @@ import {
   fetchCompleteSemioticSlips,
   getLocalSemioticSlips,
 } from '../services/semioticSlips';
+import {
+  fetchCompleteFoundryMotifs,
+  fetchCompleteFoundryPresets,
+} from '../services/foundryStore';
+import {
+  hydrateCustomChromaticThemes,
+  MIMI_CHROMATIC_THEMES_UPDATED_EVENT,
+} from '../services/chromaticThemeLibrary';
 import { buildAccountDossierJsonLd } from '../utils/dossierIntelligence';
 import {
   getUnratifiedLexicon,
@@ -113,6 +121,8 @@ interface AestheticDossierProps {
   onExploreInScry?: (seed: string) => void;
   onOpenTailor?: () => void;
   onOpenPocket?: () => void;
+  onOpenFoundry?: () => void;
+  onOpenLoom?: () => void;
 }
 
 export const AestheticDossier: React.FC<AestheticDossierProps> = ({
@@ -120,6 +130,8 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
   onExploreInScry,
   onOpenTailor,
   onOpenPocket,
+  onOpenFoundry,
+  onOpenLoom,
 }) => {
   const { user, profile, updateProfile, activeTier, isPrivilegedCurator } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
@@ -352,6 +364,19 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
       })
       .catch(() => {});
 
+    // Hydrate current-build chambers (Foundry presets/motifs & Tailor Custom Chromatic Themes)
+    Promise.allSettled([
+      fetchCompleteFoundryPresets(uid),
+      fetchCompleteFoundryMotifs(uid),
+      hydrateCustomChromaticThemes(uid),
+    ]).then(() => {
+      if (!active) return;
+      const refreshed = reconcileAccountAestheticDossier(uid, profile, {
+        userEmail: user?.email,
+      });
+      setDossier(refreshed);
+    });
+
     const onSlipsChanged = (ev: Event) => {
       const detail = (ev as CustomEvent<{ uid?: string; slips?: SavedSemioticSlip[] }>).detail;
       if (!detail || !detail.uid || detail.uid === uid) {
@@ -359,6 +384,13 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
       }
     };
     const onTreatmentsChanged = () => setTreatmentsVersion((v) => v + 1);
+    const onCurrentBuildChamberUpdated = () => {
+      if (!active) return;
+      const refreshed = reconcileAccountAestheticDossier(uid, profile, {
+        userEmail: user?.email,
+      });
+      setDossier(refreshed);
+    };
     const onOpenDossierTab = (ev: Event) => {
       const tab = (ev as CustomEvent<{ tab?: string }>).detail?.tab;
       if (tab) {
@@ -371,11 +403,17 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
 
     window.addEventListener('mimi:semiotic-slips-changed', onSlipsChanged);
     window.addEventListener('mimi:treatments-changed', onTreatmentsChanged);
+    window.addEventListener('mimi:foundry-updated', onCurrentBuildChamberUpdated);
+    window.addEventListener(MIMI_CHROMATIC_THEMES_UPDATED_EVENT, onCurrentBuildChamberUpdated);
+    window.addEventListener('mimi:loom-updated', onCurrentBuildChamberUpdated);
     window.addEventListener('mimi:open-dossier-tab', onOpenDossierTab);
     return () => {
       active = false;
       window.removeEventListener('mimi:semiotic-slips-changed', onSlipsChanged);
       window.removeEventListener('mimi:treatments-changed', onTreatmentsChanged);
+      window.removeEventListener('mimi:foundry-updated', onCurrentBuildChamberUpdated);
+      window.removeEventListener(MIMI_CHROMATIC_THEMES_UPDATED_EVENT, onCurrentBuildChamberUpdated);
+      window.removeEventListener('mimi:loom-updated', onCurrentBuildChamberUpdated);
       window.removeEventListener('mimi:open-dossier-tab', onOpenDossierTab);
     };
   }, [uid, profile, user?.email]);
@@ -1450,6 +1488,8 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
             onApplyToStudio={onApplyToStudio}
             onExploreInScry={onExploreInScry}
             onOpenTailor={onOpenTailor}
+            onOpenFoundry={onOpenFoundry}
+            onOpenLoom={onOpenLoom}
           />
 
           {/* 04 · 6-Dimension Compiled Aesthetic Signature (The Concordance) */}

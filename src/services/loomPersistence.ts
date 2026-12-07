@@ -115,6 +115,15 @@ export async function fetchLoomWorkspaceSnapshot(uid: string = 'ghost_user'): Pr
   return { doctrines, audiences, campaigns };
 }
 
+function dispatchLoomUpdated(uid: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent('mimi:loom-updated', { detail: { uid } }));
+  } catch {
+    // Non-fatal in non-DOM test environments
+  }
+}
+
 export async function saveLoomDoctrine(
   uid: string,
   doctrine: LoomBrandDoctrine
@@ -127,6 +136,7 @@ export async function saveLoomDoctrine(
   const current = getLocalLoomDoctrines(uid);
   const next = [normalized, ...current.filter((d) => d.id !== normalized.id)];
   safeStorageSet(LOOM_DOCTRINES_KEY(uid), JSON.stringify(next));
+  dispatchLoomUpdated(uid);
   try {
     await saveWorkspaceRecord(uid, 'loomDoctrines', normalized);
   } catch {
@@ -186,6 +196,7 @@ export async function saveLoomCampaign(
   const current = getLocalLoomCampaigns(uid);
   const next = [normalized, ...current.filter((c) => c.id !== normalized.id)];
   safeStorageSet(LOOM_CAMPAIGNS_KEY(uid), JSON.stringify(next));
+  dispatchLoomUpdated(uid);
   try {
     await saveWorkspaceRecord(uid, 'loomCampaigns', normalized);
   } catch {
@@ -202,6 +213,7 @@ export async function removeLoomCampaign(
     (c) => c.id !== campaignId
   );
   safeStorageSet(LOOM_CAMPAIGNS_KEY(uid), JSON.stringify(current));
+  dispatchLoomUpdated(uid);
   try {
     await workspaceRecords.remove(uid, 'loomCampaigns', campaignId);
   } catch {

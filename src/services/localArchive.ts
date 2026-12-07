@@ -30,10 +30,14 @@ import {
   DollRecord,
   SpecimenPassport,
   AestheticDossierRecord,
+  CustomChromaticTheme,
+  DossierCurrentBuildSnapshot,
   DossierPortraitOption,
   DossierDriftAlert,
   DossierJsonLdSource,
   DossierProvenanceLinkItem,
+  LoomBrandDoctrine,
+  LoomCampaignRecord,
   TasteWeightBreakdown,
   WardrobeItem,
   WardrobeCapsule,
@@ -52,6 +56,8 @@ import foundationalZinesRaw from '../data/foundationalZines.json';
 import { buildCoverCompositeMonograph } from '../utils/plateIntelligence';
 import { sanitizeZineProvenanceAndCitations } from '../utils/zineResearchIntelligence';
 import { synthesizeAccountDossierIntelligence } from '../utils/dossierIntelligence';
+import { getLocalFoundryMotifs, getLocalFoundryPresets } from './foundryStore';
+import { renderFoundryPlateDataUri } from '../utils/foundryPlateEngine';
 import { generateDefaultLinguisticSignature } from './idiolectService';
 import {
   normalizeTreatmentNegative,
@@ -4164,6 +4170,220 @@ export function reconcileAccountAestheticDossier(
       });
     });
 
+  // 3B. Collect Current-Build Signals (Tailor V2 Aura & Axis 10 Brand Likeness, Chromatic Themes, Foundry, Loom)
+  const readStorageArray = <T,>(key: string): T[] => {
+    if (typeof localStorage === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as T[]) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const tasteVersions = getLocalTasteVersions(uid);
+  const activeTailorCalibration = tasteVersions[0]?.calibration;
+
+  const storedChromaticThemes = readStorageArray<CustomChromaticTheme>(
+    `mimi_chromatic_themes_v1_${uid}`
+  ).filter((t) => Boolean(t && typeof t.id === 'string'));
+  const activeChromaticThemeId =
+    activeTailorCalibration?.chromatics?.activeThemeRef?.themeId ||
+    activeTailorCalibration?.brandIdentity?.chromaticThemeRef?.themeId ||
+    null;
+
+  const chromaticThemeSummaries = storedChromaticThemes.slice(0, 6).map((theme) => ({
+    id: theme.id,
+    name: theme.name,
+    isActive: activeChromaticThemeId ? theme.id === activeChromaticThemeId : false,
+    adherenceMode:
+      theme.id === activeChromaticThemeId
+        ? activeTailorCalibration?.chromatics?.activeThemeRef?.adherenceMode ||
+          activeTailorCalibration?.brandIdentity?.chromaticThemeRef?.adherenceMode
+        : undefined,
+    swatches: [
+      theme.roles?.background,
+      theme.roles?.primary,
+      theme.roles?.accent,
+      theme.roles?.secondary,
+      theme.roles?.neutral,
+    ].filter((hex): hex is string => Boolean(hex && hex.trim())),
+  }));
+
+  const foundryPresets = getLocalFoundryPresets(uid);
+  const foundryMotifs = getLocalFoundryMotifs(uid);
+  const activeFoundryPreset =
+    foundryPresets.find((p) => p.isDefault) || foundryPresets[0];
+  const hasStoredFoundryPresets =
+    typeof localStorage !== 'undefined' &&
+    Boolean(localStorage.getItem(`mimi_foundry_presets_v1_${uid && uid.trim() ? uid.trim() : 'guest'}`));
+  const foundryCustomized = hasStoredFoundryPresets || foundryMotifs.length > 0;
+
+  const foundryPreviewUri = activeFoundryPreset
+    ? renderFoundryPlateDataUri(activeFoundryPreset, {
+        role: 'cover',
+        title: activeFoundryPreset.name || 'Plate Identity',
+        subtitle: activeFoundryPreset.imprint.houseName || 'Grounded Stand-In Plate',
+        actMarker: 'FOUNDRY',
+        plateNumber: 1,
+        totalPlates: 4,
+        accountHandle: handleLabel,
+        motifCabinet: foundryMotifs,
+      })
+    : undefined;
+
+  const storedLoomDoctrines = readStorageArray<LoomBrandDoctrine>(
+    `mimi_loom_doctrines_v1_${uid}`
+  );
+  const storedLoomCampaigns = readStorageArray<LoomCampaignRecord>(
+    `mimi_loom_campaigns_v1_${uid}`
+  );
+  const loomHasUserRecords =
+    storedLoomDoctrines.length > 0 || storedLoomCampaigns.length > 0;
+  const latestLoomCampaign = [...storedLoomCampaigns].sort(
+    (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+  )[0];
+  const activeLoomDoctrine = [...storedLoomDoctrines].sort(
+    (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+  )[0];
+  const totalLoomDeliverables = storedLoomCampaigns.reduce(
+    (sum, c) => sum + (Array.isArray(c.assetManifest) ? c.assetManifest.length : 0),
+    0
+  );
+
+  const ontology = activeTailorCalibration?.expressiveOntology;
+  const aura = ontology?.aestheticAura;
+  const hasTailorV2Signals = Boolean(
+    aura?.ambientIdentity?.trim() ||
+      aura?.emotionalAtmosphere?.trim() ||
+      aura?.perceptualIntention?.trim() ||
+      (aura?.conceptualAssociations && aura.conceptualAssociations.length > 0) ||
+      (aura?.aestheticTensions && aura.aestheticTensions.length > 0) ||
+      ontology?.sensoryLanguageWriteIn?.trim() ||
+      ontology?.perceptualGrammarWriteIn?.trim() ||
+      ontology?.narrativeIntelligenceWriteIn?.trim() ||
+      (ontology?.statements && ontology.statements.length > 0) ||
+      (ontology?.creativeLaws && ontology.creativeLaws.length > 0)
+  );
+
+  const brandId = activeTailorCalibration?.brandIdentity;
+  const likeness = brandId?.likenessConditioning;
+  const hasBrandLikenessSignals = Boolean(
+    brandId?.brandName?.trim() ||
+      brandId?.brandThesis?.trim() ||
+      likeness?.culturalPositioning?.trim() ||
+      likeness?.authorityPosture?.trim() ||
+      likeness?.sensoryLanguage?.trim() ||
+      likeness?.perceptualGrammar?.trim() ||
+      likeness?.narrativeIntelligence?.trim() ||
+      likeness?.brandAura?.ambientIdentity?.trim()
+  );
+
+  const currentBuildSnapshot: DossierCurrentBuildSnapshot = {
+    capturedAt: Date.now(),
+    ...(hasTailorV2Signals
+      ? {
+          tailorV2: {
+            auraAmbientIdentity: aura?.ambientIdentity?.trim() || undefined,
+            auraAtmosphere: aura?.emotionalAtmosphere?.trim() || undefined,
+            auraPerceptualIntention: aura?.perceptualIntention?.trim() || undefined,
+            auraTensions: aura?.aestheticTensions?.filter(Boolean),
+            auraConceptualAssociations: aura?.conceptualAssociations?.filter(Boolean),
+            whatBreaksAura: aura?.whatBreaksAura?.filter(Boolean),
+            sensoryLanguage: ontology?.sensoryLanguageWriteIn?.trim() || undefined,
+            perceptualGrammar: ontology?.perceptualGrammarWriteIn?.trim() || undefined,
+            narrativeIntelligence: ontology?.narrativeIntelligenceWriteIn?.trim() || undefined,
+            influencePreset: ontology?.influenceCalibration?.preset,
+            creativeLawsCount: ontology?.creativeLaws?.length || 0,
+            statementsCount: ontology?.statements?.length || 0,
+          },
+        }
+      : {}),
+    ...(hasBrandLikenessSignals
+      ? {
+          brandLikeness: {
+            houseName: brandId?.brandName?.trim() || undefined,
+            houseThesis: brandId?.brandThesis?.trim() || undefined,
+            culturalPositioning: likeness?.culturalPositioning?.trim() || undefined,
+            authorityPosture: likeness?.authorityPosture?.trim() || undefined,
+            sensoryLanguage: likeness?.sensoryLanguage?.trim() || undefined,
+            perceptualGrammar: likeness?.perceptualGrammar?.trim() || undefined,
+            narrativeIntelligence: likeness?.narrativeIntelligence?.trim() || undefined,
+            brandAuraAmbient: likeness?.brandAura?.ambientIdentity?.trim() || undefined,
+            elasticityPreset: likeness?.elasticity?.preset,
+            conditioningEnabled: Boolean(
+              likeness &&
+                (likeness.culturalPositioning?.trim() ||
+                  likeness.authorityPosture?.trim() ||
+                  likeness.sensoryLanguage?.trim() ||
+                  likeness.perceptualGrammar?.trim() ||
+                  likeness.narrativeIntelligence?.trim() ||
+                  likeness.brandAura?.ambientIdentity?.trim())
+            ),
+            applyBrandKitAssets: Boolean(brandId?.applyBrandKitAssets),
+          },
+        }
+      : {}),
+    chromaticThemes: chromaticThemeSummaries,
+    ...(activeFoundryPreset
+      ? {
+          foundry: {
+            presetCount: foundryPresets.length,
+            customMotifCount: foundryMotifs.length,
+            activePresetId: activeFoundryPreset.id,
+            activePresetName: activeFoundryPreset.name,
+            archetype: activeFoundryPreset.repertoire.archetype,
+            surfaceTreatment: activeFoundryPreset.surface.treatment,
+            typographyStyle: activeFoundryPreset.composition.typographyStyle,
+            houseName: activeFoundryPreset.imprint.houseName?.trim() || undefined,
+            publicHandle: activeFoundryPreset.imprint.publicHandleOverride?.trim() || undefined,
+            backgroundHex: activeFoundryPreset.surface.backgroundHex,
+            inkHex: activeFoundryPreset.surface.inkHex,
+            accentHex: activeFoundryPreset.surface.accentHex,
+            isCustomized: foundryCustomized,
+            previewSvgUri: foundryPreviewUri,
+          },
+        }
+      : {}),
+    loom: {
+      doctrineCount: storedLoomDoctrines.length,
+      campaignCount: storedLoomCampaigns.length,
+      deliverableCount: totalLoomDeliverables,
+      activeDoctrineName: activeLoomDoctrine?.brandName?.trim() || undefined,
+      activeDoctrineThesis: activeLoomDoctrine?.dimensions?.brandThesis?.trim() || undefined,
+      latestCampaignTitle: latestLoomCampaign?.name?.trim() || undefined,
+      latestCampaignStatus: latestLoomCampaign?.status || undefined,
+      hasUserAuthoredRecords: loomHasUserRecords,
+    },
+  };
+
+  if (foundryCustomized && activeFoundryPreset) {
+    liveProvenanceLinks.push({
+      sourceId: `foundry_${activeFoundryPreset.id}`,
+      title: `Foundry Plate — ${activeFoundryPreset.name}`,
+      type: 'anchor',
+      intent: 'identity',
+      note: `${activeFoundryPreset.repertoire.archetype} archetype · ${activeFoundryPreset.surface.treatment.replace(/_/g, ' ')} stock · ${foundryMotifs.length} custom motifs.`,
+      thumbnailUrl: foundryPreviewUri,
+      accessionCode: 'FOUNDRY.01',
+      sourceChamber: 'The Foundry',
+    });
+  }
+
+  if (latestLoomCampaign) {
+    liveProvenanceLinks.push({
+      sourceId: `loom_${latestLoomCampaign.id}`,
+      title: latestLoomCampaign.name,
+      type: 'edit',
+      intent: 'project',
+      note: `${latestLoomCampaign.assetManifest?.length || 0} planned deliverables · ${activeLoomDoctrine?.brandName || 'Loom Strategy'}.`,
+      accessionCode: 'LOOM.01',
+      sourceChamber: 'The Loom',
+    });
+  }
+
   // Merge any custom provenance links the user added
   const seenSourceIds = new Set(liveProvenanceLinks.map((l) => l.sourceId));
   current.provenanceLinks.forEach((l) => {
@@ -4172,9 +4392,18 @@ export function reconcileAccountAestheticDossier(
     }
   });
 
-  // 4. Compute Account Coverage & Stylistic Drift Audit
+  // 4. Compute Account Coverage & Stylistic Drift Audit (Current Build Chambers)
+  const tailorSignalCount =
+    dolls.length +
+    (profile?.celestialProfile?.isUserAuthorized ? 1 : 0) +
+    (hasTailorV2Signals ? 1 : 0) +
+    (hasBrandLikenessSignals ? 1 : 0);
+
   const chamberCounts: Record<string, number> = {
-    'Identity & Tailor': dolls.length + (profile?.celestialProfile ? 1 : 0),
+    'Identity & Tailor': tailorSignalCount,
+    'Foundry Plates': (foundryCustomized ? foundryPresets.length : 0) + foundryMotifs.length,
+    'The Loom': storedLoomDoctrines.length + storedLoomCampaigns.length,
+    'Chromatic Themes': storedChromaticThemes.length,
     'Zines & Edits': zines.length + savedEdits.length,
     'Wardrobe & Looks': garments.length + capsules.length,
     'Specimens & Pocket': specimens.length,
@@ -4182,6 +4411,7 @@ export function reconcileAccountAestheticDossier(
     'Darkroom Recipes': recipes.length,
   };
 
+  const chamberTotalSlots = Object.keys(chamberCounts).length;
   const populatedChamberCount = Object.values(chamberCounts).filter((c) => c > 0).length;
   const totalArtifactsAnalyzed = Object.values(chamberCounts).reduce(
     (sum, c) => sum + c,
@@ -4189,12 +4419,38 @@ export function reconcileAccountAestheticDossier(
   );
   const coverageScore = Math.min(
     100,
-    Math.round((populatedChamberCount / 6) * 75 + Math.min(25, totalArtifactsAnalyzed))
+    Math.round(
+      (populatedChamberCount / Math.max(1, chamberTotalSlots)) * 75 +
+        Math.min(25, totalArtifactsAnalyzed)
+    )
   );
 
   const proposedCount = graph.nodes.filter(
     (n) => n.approvalState === 'proposed'
   ).length;
+
+  // Sync active Tailor Custom Chromatic Theme palette & Aesthetic Aura keywords when present
+  const activeCustomTheme =
+    storedChromaticThemes.find((t) => t.id === activeChromaticThemeId) ||
+    storedChromaticThemes[0];
+  const syncedPalette =
+    activeCustomTheme && activeCustomTheme.roles
+      ? [
+          { hex: activeCustomTheme.roles.background, name: `${activeCustomTheme.name} Ground`, role: 'ground' },
+          { hex: activeCustomTheme.roles.primary, name: `${activeCustomTheme.name} Primary`, role: 'primary' },
+          { hex: activeCustomTheme.roles.accent, name: `${activeCustomTheme.name} Accent`, role: 'accent' },
+          { hex: activeCustomTheme.roles.secondary, name: `${activeCustomTheme.name} Secondary`, role: 'secondary' },
+          { hex: activeCustomTheme.roles.neutral, name: `${activeCustomTheme.name} Neutral`, role: 'neutral' },
+          { hex: activeCustomTheme.roles.foreground, name: `${activeCustomTheme.name} Ink`, role: 'ink' },
+        ]
+      : current.dimensions.formal.palette;
+
+  const syncedAtmosphericKeywords = Array.from(
+    new Set([
+      ...(aura?.conceptualAssociations || []),
+      ...(current.dimensions.atmospheric.keywords || []),
+    ])
+  ).slice(0, 12);
 
   const activeJsonLdSources = options?.jsonLdSources ?? current.jsonLdSources ?? [];
   const baseForIntelligence: AestheticDossierRecord = {
@@ -4203,6 +4459,7 @@ export function reconcileAccountAestheticDossier(
       ...current.dimensions,
       formal: {
         ...current.dimensions.formal,
+        palette: syncedPalette,
         contrast: syncedContrast,
         warmth: syncedWarmth,
       },
@@ -4210,9 +4467,11 @@ export function reconcileAccountAestheticDossier(
         ...current.dimensions.atmospheric,
         tension: syncedTension,
         theatricality: syncedTheatricality,
+        keywords: syncedAtmosphericKeywords,
       },
     },
     jsonLdSources: activeJsonLdSources,
+    currentBuildSnapshot,
   };
 
   const intelligence = synthesizeAccountDossierIntelligence({
@@ -4231,6 +4490,7 @@ export function reconcileAccountAestheticDossier(
     dolls,
     tasteGraph: graph,
     jsonLdSources: activeJsonLdSources,
+    currentBuildSnapshot,
   });
 
   const reconciled: AestheticDossierRecord = {
@@ -4259,6 +4519,7 @@ export function reconcileAccountAestheticDossier(
     emergentInferences: intelligence.emergentInferences,
     idiomaticSyntheses: intelligence.idiomaticSyntheses,
     jsonLdSources: activeJsonLdSources,
+    currentBuildSnapshot,
     accountAudit: {
       lastReconciledAt: Date.now(),
       totalArtifactsAnalyzed,

@@ -1026,6 +1026,8 @@ const MainApp: React.FC = () => {
                 onExploreInScry={handleLaunchScryWithSeed}
                 onOpenTailor={() => setViewMode('tailor')}
                 onOpenPocket={() => setViewMode('archive')}
+                onOpenFoundry={() => setViewMode('foundry')}
+                onOpenLoom={() => setViewMode('the_loom')}
               />
             )}
             {viewMode === 'studio' && (

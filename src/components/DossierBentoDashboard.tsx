@@ -57,6 +57,8 @@ export interface DossierBentoDashboardProps {
   onApplyToStudio?: (directiveBlock: string) => void;
   onExploreInScry?: (seed: string) => void;
   onOpenTailor?: () => void;
+  onOpenFoundry?: () => void;
+  onOpenLoom?: () => void;
 }
 
 const GROUNDING_LABELS: Record<'declared' | 'corroborated' | 'inferred', string> = {
@@ -90,6 +92,8 @@ export const DossierBentoDashboard: React.FC<DossierBentoDashboardProps> = ({
   onApplyToStudio,
   onExploreInScry,
   onOpenTailor,
+  onOpenFoundry,
+  onOpenLoom,
 }) => {
   const [selectedSynthesisIndex, setSelectedSynthesisIndex] = useState(0);
   const [inferenceFilter, setInferenceFilter] = useState<'all' | 'account' | 'idiolect' | 'jsonld'>(
@@ -101,6 +105,7 @@ export const DossierBentoDashboard: React.FC<DossierBentoDashboardProps> = ({
   const inferences = dossier.emergentInferences || [];
   const jsonLdSources = dossier.jsonLdSources || [];
   const chamberCounts = dossier.accountAudit?.chamberCounts || {};
+  const currentBuild = dossier.currentBuildSnapshot;
 
   const safeSynIndex = syntheses.length > 0 ? Math.min(selectedSynthesisIndex, syntheses.length - 1) : 0;
   const activeSynthesis = syntheses[safeSynIndex] || null;
@@ -476,6 +481,295 @@ export const DossierBentoDashboard: React.FC<DossierBentoDashboardProps> = ({
           </div>
         )}
       </article>
+
+      {/* ===================================================================== */}
+      {/* TILE 02B · CURRENT ATELIER ARCHITECTURE (12 cols)                     */}
+      {/* Live signals from Tailor V2 Aura & Brand Likeness, Foundry, and Loom  */}
+      {/* ===================================================================== */}
+      {currentBuild && (
+        <article
+          data-testid="bento-current-build-tile"
+          className="md:col-span-12 rounded-2xl border border-nous-border bg-nous-surface p-5 sm:p-6 space-y-5"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-nous-border/70 pb-3">
+            <div>
+              <h2 className="text-xs font-medium tracking-wide text-nous-subtle">
+                Current Atelier Architecture
+              </h2>
+              <p className="text-[11.5px] text-nous-subtle mt-0.5">
+                Live configuration across Tailor V2 Aesthetic Aura &amp; Brand Likeness, Custom Chromatic Themes, The Foundry plate identity, and The Loom.
+              </p>
+            </div>
+            <span className="font-mono text-[10px] text-nous-subtle tabular-nums">
+              Synced {new Date(currentBuild.capturedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 lg:gap-0 lg:divide-x lg:divide-nous-border/70">
+            {/* Column 1: Tailor V2 Aura, Axis 10 Brand Likeness & Chromatic Themes */}
+            <div className="lg:pr-6 flex flex-col justify-between gap-3">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle">
+                    01 · Tailor V2 &amp; Brand Likeness
+                  </span>
+                  {onOpenTailor && (
+                    <button
+                      type="button"
+                      onClick={onOpenTailor}
+                      className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Open Tailor</span>
+                      <ArrowUpRight size={11} />
+                    </button>
+                  )}
+                </div>
+
+                {currentBuild.tailorV2 || currentBuild.brandLikeness ? (
+                  <div className="space-y-2.5 text-xs">
+                    {currentBuild.tailorV2?.auraAmbientIdentity && (
+                      <div>
+                        <span className="font-mono text-[9.5px] text-nous-subtle block">
+                          Aesthetic Aura
+                        </span>
+                        <p className="text-nous-text leading-relaxed mt-0.5 line-clamp-2">
+                          {currentBuild.tailorV2.auraAmbientIdentity}
+                        </p>
+                      </div>
+                    )}
+                    {currentBuild.brandLikeness && (
+                      <div className="pt-2 border-t border-nous-border/50">
+                        <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] text-nous-subtle">
+                          <span>Axis 10 House Thesis</span>
+                          <span className={currentBuild.brandLikeness.conditioningEnabled ? 'text-[#0D7A53] dark:text-emerald-300' : ''}>
+                            {currentBuild.brandLikeness.conditioningEnabled ? 'Conditioning On' : 'Saved'}
+                          </span>
+                        </div>
+                        <p className="text-nous-text font-medium mt-0.5">
+                          {currentBuild.brandLikeness.houseName || 'House Identity'}
+                        </p>
+                        {(currentBuild.brandLikeness.houseThesis ||
+                          currentBuild.brandLikeness.culturalPositioning ||
+                          currentBuild.brandLikeness.sensoryLanguage) && (
+                          <p className="text-nous-subtle leading-snug mt-0.5 line-clamp-2">
+                            {currentBuild.brandLikeness.houseThesis ||
+                              currentBuild.brandLikeness.culturalPositioning ||
+                              currentBuild.brandLikeness.sensoryLanguage}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {(currentBuild.tailorV2?.sensoryLanguage ||
+                      currentBuild.tailorV2?.perceptualGrammar ||
+                      currentBuild.tailorV2?.narrativeIntelligence) && (
+                      <div className="font-mono text-[10px] text-nous-subtle pt-1">
+                        {[
+                          currentBuild.tailorV2.sensoryLanguage ? 'Sensory' : null,
+                          currentBuild.tailorV2.perceptualGrammar ? 'Perceptual' : null,
+                          currentBuild.tailorV2.narrativeIntelligence ? 'Narrative' : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}{' '}
+                        grammar configured
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-nous-subtle leading-relaxed">
+                    No Tailor V2 Aesthetic Aura or Axis 10 House Thesis recorded yet. Formulate your personal aura via Commencer or configure Axis 10 Brand Likeness in The Tailor.
+                  </p>
+                )}
+
+                {currentBuild.chromaticThemes.length > 0 && (
+                  <div className="pt-2.5 border-t border-nous-border/50 space-y-1.5">
+                    <div className="flex items-center justify-between font-mono text-[9.5px] text-nous-subtle">
+                      <span>Axis 02 Chromatic Themes</span>
+                      <span className="tabular-nums">{currentBuild.chromaticThemes.length} saved</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {currentBuild.chromaticThemes.slice(0, 2).map((theme) => (
+                        <div key={theme.id} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate text-nous-text">
+                            {theme.name}
+                            {theme.isActive ? ' · Active' : ''}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0" aria-hidden="true">
+                            {theme.swatches.slice(0, 4).map((hex, i) => (
+                              <span
+                                key={`${theme.id}-${i}`}
+                                className="w-3 h-3 rounded-[3px] border border-nous-border/70"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-nous-border/50 font-mono text-[10px] text-nous-subtle tabular-nums">
+                {currentBuild.tailorV2
+                  ? `${currentBuild.tailorV2.statementsCount} statements · ${currentBuild.tailorV2.creativeLawsCount} creative laws`
+                  : `${currentBuild.chromaticThemes.length} custom chromatic themes`}
+              </div>
+            </div>
+
+            {/* Column 2: The Foundry · Grounded Plate Identity */}
+            <div className="lg:px-6 flex flex-col justify-between gap-3">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle">
+                    02 · The Foundry Plate Identity
+                  </span>
+                  {onOpenFoundry && (
+                    <button
+                      type="button"
+                      data-testid="bento-open-foundry-btn"
+                      onClick={onOpenFoundry}
+                      className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Open Foundry</span>
+                      <ArrowUpRight size={11} />
+                    </button>
+                  )}
+                </div>
+
+                {currentBuild.foundry ? (
+                  <div className="flex items-start gap-3.5">
+                    {currentBuild.foundry.previewSvgUri && (
+                      <div className="w-[78px] shrink-0 aspect-[4/5] rounded-lg overflow-hidden border border-nous-border/60 bg-[#EAE4DB] dark:bg-[#191816] p-1">
+                        <img
+                          src={currentBuild.foundry.previewSvgUri}
+                          alt={`Active Foundry plate identity: ${currentBuild.foundry.activePresetName}`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+                      <div className="font-serif text-base text-nous-text leading-snug truncate">
+                        {currentBuild.foundry.activePresetName}
+                      </div>
+                      <div className="font-mono text-[10px] text-nous-subtle capitalize">
+                        {currentBuild.foundry.archetype} ·{' '}
+                        {currentBuild.foundry.surfaceTreatment.replace(/_/g, ' ')}
+                      </div>
+                      <div className="font-mono text-[10px] text-nous-subtle capitalize">
+                        Type: {currentBuild.foundry.typographyStyle.replace(/_/g, ' ')}
+                      </div>
+                      {currentBuild.foundry.houseName && (
+                        <div className="text-[11px] text-nous-text truncate">
+                          Imprint: {currentBuild.foundry.houseName}
+                        </div>
+                      )}
+                      <div className="flex items-center gap-1.5 pt-1 font-mono text-[9.5px] text-nous-subtle">
+                        {[
+                          currentBuild.foundry.backgroundHex,
+                          currentBuild.foundry.inkHex,
+                          currentBuild.foundry.accentHex,
+                        ].map((hex, idx) => (
+                          <span key={`foundry-sw-${idx}`} className="inline-flex items-center gap-1">
+                            <span
+                              className="w-2.5 h-2.5 rounded-[2px] border border-nous-border/70 inline-block"
+                              style={{ backgroundColor: hex }}
+                            />
+                            <span>{hex}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-nous-subtle leading-relaxed">
+                    Configure grounded stand-in plate typography, imprints, and surface stock in The Foundry.
+                  </p>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-nous-border/50 font-mono text-[10px] text-nous-subtle tabular-nums flex items-center justify-between gap-2">
+                <span>
+                  {currentBuild.foundry
+                    ? `${currentBuild.foundry.presetCount} presets · ${currentBuild.foundry.customMotifCount} custom motifs`
+                    : 'No presets loaded'}
+                </span>
+                <span>
+                  {currentBuild.foundry?.isCustomized ? 'Customized' : 'Starter Default'}
+                </span>
+              </div>
+            </div>
+
+            {/* Column 3: The Loom · Brand Doctrines & Campaigns */}
+            <div className="lg:pl-6 flex flex-col justify-between gap-3">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle">
+                    03 · The Loom Strategy
+                  </span>
+                  {onOpenLoom && (
+                    <button
+                      type="button"
+                      data-testid="bento-open-loom-btn"
+                      onClick={onOpenLoom}
+                      className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Open Loom</span>
+                      <ArrowUpRight size={11} />
+                    </button>
+                  )}
+                </div>
+
+                {currentBuild.loom?.hasUserAuthoredRecords ? (
+                  <div className="space-y-2.5 text-xs">
+                    {currentBuild.loom.activeDoctrineName && (
+                      <div>
+                        <span className="font-mono text-[9.5px] text-nous-subtle block">
+                          Active Brand Doctrine
+                        </span>
+                        <p className="text-nous-text font-medium mt-0.5">
+                          {currentBuild.loom.activeDoctrineName}
+                        </p>
+                        {currentBuild.loom.activeDoctrineThesis && (
+                          <p className="text-nous-subtle leading-snug mt-0.5 line-clamp-2">
+                            {currentBuild.loom.activeDoctrineThesis}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {currentBuild.loom.latestCampaignTitle && (
+                      <div className="pt-2 border-t border-nous-border/50">
+                        <span className="font-mono text-[9.5px] text-nous-subtle block">
+                          Latest Campaign Brief
+                        </span>
+                        <p className="text-nous-text font-medium mt-0.5">
+                          {currentBuild.loom.latestCampaignTitle}
+                        </p>
+                        {currentBuild.loom.latestCampaignStatus && (
+                          <span className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 capitalize">
+                            Status: {currentBuild.loom.latestCampaignStatus}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-nous-subtle leading-relaxed">
+                    No saved Loom Brand Doctrines or campaigns on this account yet. Author a campaign brief in The Loom to pull specs directly into Studio editions.
+                  </p>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-nous-border/50 font-mono text-[10px] text-nous-subtle tabular-nums flex items-center justify-between gap-2">
+                <span>
+                  {currentBuild.loom?.doctrineCount || 0} doctrines · {currentBuild.loom?.campaignCount || 0} campaigns
+                </span>
+                <span>{currentBuild.loom?.deliverableCount || 0} deliverables</span>
+              </div>
+            </div>
+          </div>
+        </article>
+      )}
 
       {/* ===================================================================== */}
       {/* TILE 03 · EMERGENT INSIGHTS & INFERENCES (7 cols)                     */}

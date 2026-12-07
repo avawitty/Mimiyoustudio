@@ -184,6 +184,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
   const [isRestylingArchive, setIsRestylingArchive] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
+  const [inspectedTemplate, setInspectedTemplate] = useState<FoundryLayoutTemplate | null>(null);
 
   const customMotifInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -220,9 +221,15 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
   };
 
   const patchDraft = (updater: (prev: FoundryPlatePreset) => FoundryPlatePreset) => {
+    setInspectedTemplate(null);
     setDraft((prev) => updater(prev));
     setHasUnsavedEdits(true);
   };
+
+  const stagePreset = useMemo(
+    () => (inspectedTemplate ? inspectedTemplate.applyPatch(draft) : draft),
+    [inspectedTemplate, draft]
+  );
 
   const allMotifs = useMemo(
     () => [...BUILTIN_FOUNDRY_MOTIFS, ...customMotifs],
@@ -241,7 +248,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
 
   const previewSvgUri = useMemo(
     () =>
-      renderFoundryPlateDataUri(draft, {
+      renderFoundryPlateDataUri(stagePreset, {
         role: previewRole,
         title: previewSample.title,
         subtitle: previewSample.subtitle,
@@ -258,17 +265,17 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
         keywords: previewSample.keywords,
         mimiId: 'mimi_ed_04',
         accountHandle,
-        authorName: draft.imprint.creatorName || accountHandle,
+        authorName: stagePreset.imprint.creatorName || accountHandle,
         dateIso: new Date().toISOString(),
         showAnatomyOverlay: showAnatomy,
         motifCabinet: customMotifs,
       }),
-    [draft, previewRole, previewSample, accountHandle, showAnatomy, customMotifs]
+    [stagePreset, previewRole, previewSample, accountHandle, showAnatomy, customMotifs]
   );
 
   const contrastRatio = useMemo(
-    () => computeContrastRatioHex(draft.surface.backgroundHex, draft.surface.inkHex),
-    [draft.surface.backgroundHex, draft.surface.inkHex]
+    () => computeContrastRatioHex(stagePreset.surface.backgroundHex, stagePreset.surface.inkHex),
+    [stagePreset.surface.backgroundHex, stagePreset.surface.inkHex]
   );
 
   const archiveRestyleStats = useMemo(() => {
@@ -568,7 +575,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
     setIsExportingImage(true);
     try {
       const result = await exportFoundryPlateHighResImage(
-        draft,
+        stagePreset,
         {
           role: previewRole,
           title: previewSample.title,
@@ -604,6 +611,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
   };
 
   const handleApplyLayoutTemplate = (template: FoundryLayoutTemplate) => {
+    setInspectedTemplate(null);
     patchDraft((prev) => template.applyPatch(prev));
     showTempNotice('ok', `Applied "${template.name}" ${template.category} template to live plate.`);
   };
@@ -806,23 +814,69 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
             <div className="rounded-2xl bg-[#EAE4DB] dark:bg-[#191816] p-4 sm:p-6 flex items-center justify-center border border-nous-border/50">
               <img
                 src={previewSvgUri}
-                alt={`Foundry live ${previewRole} plate preview for ${draft.name}`}
+                alt={
+                  inspectedTemplate
+                    ? `Inspecting ${inspectedTemplate.name} ${inspectedTemplate.category} template on ${previewRole} plate`
+                    : `Foundry live ${previewRole} plate preview for ${draft.name}`
+                }
                 referrerPolicy="no-referrer"
                 className="w-full max-w-[380px] aspect-[4/5] object-contain shadow-md rounded-sm"
               />
             </div>
+
+            {/* Live Non-Destructive Template Inspection Bar */}
+            {inspectedTemplate && (
+              <div
+                data-testid="foundry-template-inspect-bar"
+                className="rounded-xl border border-[#0D7A53]/45 bg-[#0D7A53]/8 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300">
+                    Inspecting {inspectedTemplate.category} template · Draft unchanged
+                  </div>
+                  <div className="text-xs font-medium text-nous-text truncate">
+                    {inspectedTemplate.name} — {inspectedTemplate.specLine}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="foundry-inspect-dismiss-btn"
+                    onClick={() => setInspectedTemplate(null)}
+                    className="px-2.5 py-1.5 rounded-lg border border-nous-border/80 bg-white dark:bg-stone-900 text-[11px] font-medium text-nous-subtle hover:text-nous-text cursor-pointer whitespace-nowrap"
+                  >
+                    Exit Preview
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="foundry-inspect-apply-btn"
+                    onClick={() => handleApplyLayoutTemplate(inspectedTemplate)}
+                    className="px-3 py-1.5 rounded-lg bg-[#0D7A53] hover:bg-[#0A6242] text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <Check size={12} />
+                    <span>Apply to Plate</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Clean Unboxed Catalog Metadata Line (Zero Pills) */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-nous-subtle font-mono tabular-nums pt-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span>{exportFormat === 'svg' ? '800 × 1000 SVG' : `${800 * exportScale} × ${1000 * exportScale}`}</span>
                 <span aria-hidden="true">·</span>
-                <span className="capitalize">{draft.repertoire.archetype}</span>
+                <span className="capitalize">{stagePreset.repertoire.archetype}</span>
                 <span aria-hidden="true">·</span>
                 <span>Contrast {contrastRatio.toFixed(1)}:1</span>
               </div>
               <span className="text-nous-text">
-                {draft.isDefault ? 'Account Default' : hasUnsavedEdits ? 'Unsaved edits' : 'Saved preset'}
+                {inspectedTemplate
+                  ? 'Preview Mode'
+                  : draft.isDefault
+                  ? 'Account Default'
+                  : hasUnsavedEdits
+                  ? 'Unsaved edits'
+                  : 'Saved preset'}
               </span>
             </div>
 
@@ -920,6 +974,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
                   onChange={(e) => {
                     const next = presets.find((p) => p.id === e.target.value);
                     if (next) {
+                      setInspectedTemplate(null);
                       setDraft(next);
                       setHasUnsavedEdits(false);
                     }
@@ -997,12 +1052,14 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
             })}
           </nav>
 
-          {/* Predefined Imprint & Surface Layout Templates Sub-Component */}
+          {/* Predefined Imprint & Surface Layout Templates Thumbnail Preview Gallery */}
           <FoundryTemplateGallery
             currentDraft={draft}
             previewRole={previewRole}
             accountHandle={accountHandle}
             customMotifs={customMotifs}
+            inspectedTemplateId={inspectedTemplate?.id || null}
+            onInspectTemplate={setInspectedTemplate}
             onApplyTemplate={handleApplyLayoutTemplate}
             onStartCinematicZine={(tpl) => void handleStartCinematicZine(tpl)}
           />
@@ -1637,6 +1694,19 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
                 </button>
               </div>
 
+              {/* Contextual Imprint Layout Thumbnail Preview Strip */}
+              <FoundryTemplateGallery
+                currentDraft={draft}
+                previewRole={previewRole}
+                accountHandle={accountHandle}
+                customMotifs={customMotifs}
+                inspectedTemplateId={inspectedTemplate?.id || null}
+                onInspectTemplate={setInspectedTemplate}
+                onApplyTemplate={handleApplyLayoutTemplate}
+                lockedCategory="imprint"
+                compact
+              />
+
               {/* Logo & Variant Uploaders */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {(
@@ -2031,6 +2101,19 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
                   </div>
                 )}
               </div>
+
+              {/* Contextual Surface Stock Thumbnail Preview Strip */}
+              <FoundryTemplateGallery
+                currentDraft={draft}
+                previewRole={previewRole}
+                accountHandle={accountHandle}
+                customMotifs={customMotifs}
+                inspectedTemplateId={inspectedTemplate?.id || null}
+                onInspectTemplate={setInspectedTemplate}
+                onApplyTemplate={handleApplyLayoutTemplate}
+                lockedCategory="surface"
+                compact
+              />
 
               {/* Chromatic Swatches */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

@@ -2875,6 +2875,70 @@ export interface DossierAccountAudit {
   driftAlerts: DossierDriftAlert[];
 }
 
+export interface DossierCurrentBuildSnapshot {
+  capturedAt: number;
+  tailorV2?: {
+    auraAmbientIdentity?: string;
+    auraAtmosphere?: string;
+    auraPerceptualIntention?: string;
+    auraTensions?: string[];
+    auraConceptualAssociations?: string[];
+    whatBreaksAura?: string[];
+    sensoryLanguage?: string;
+    perceptualGrammar?: string;
+    narrativeIntelligence?: string;
+    influencePreset?: TailorInfluencePreset;
+    creativeLawsCount: number;
+    statementsCount: number;
+  };
+  brandLikeness?: {
+    houseName?: string;
+    houseThesis?: string;
+    culturalPositioning?: string;
+    authorityPosture?: string;
+    sensoryLanguage?: string;
+    perceptualGrammar?: string;
+    narrativeIntelligence?: string;
+    brandAuraAmbient?: string;
+    elasticityPreset?: TailorInfluencePreset;
+    conditioningEnabled: boolean;
+    applyBrandKitAssets: boolean;
+  };
+  chromaticThemes: Array<{
+    id: string;
+    name: string;
+    isActive?: boolean;
+    adherenceMode?: ChromaticAdherenceMode;
+    swatches: string[];
+  }>;
+  foundry?: {
+    presetCount: number;
+    customMotifCount: number;
+    activePresetId: string;
+    activePresetName: string;
+    archetype: string;
+    surfaceTreatment: string;
+    typographyStyle: string;
+    houseName?: string;
+    publicHandle?: string;
+    backgroundHex: string;
+    inkHex: string;
+    accentHex: string;
+    isCustomized: boolean;
+    previewSvgUri?: string;
+  };
+  loom?: {
+    doctrineCount: number;
+    campaignCount: number;
+    deliverableCount: number;
+    activeDoctrineName?: string;
+    activeDoctrineThesis?: string;
+    latestCampaignTitle?: string;
+    latestCampaignStatus?: string;
+    hasUserAuthoredRecords: boolean;
+  };
+}
+
 export interface AestheticDossierRecord {
   id: string;
   ownerId: string;
@@ -2921,6 +2985,7 @@ export interface AestheticDossierRecord {
   emergentInferences?: DossierEmergentInference[];
   idiomaticSyntheses?: DossierIdiomaticSynthesis[];
   jsonLdSources?: DossierJsonLdSource[];
+  currentBuildSnapshot?: DossierCurrentBuildSnapshot;
 }
 
 export interface StylometryMetrics {

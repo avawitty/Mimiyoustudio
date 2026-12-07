@@ -4,6 +4,7 @@ import type {
   DollRecord,
   DossierBoundaryItem,
   DossierCulturalLineageItem,
+  DossierCurrentBuildSnapshot,
   DossierDialecticItem,
   DossierDriftAlert,
   DossierEmergentInference,
@@ -805,6 +806,7 @@ export function synthesizeAccountDossierIntelligence(params: {
   dolls: DollRecord[];
   tasteGraph: { nodes: TasteNode[]; edges: TasteEdge[] };
   jsonLdSources?: DossierJsonLdSource[];
+  currentBuildSnapshot?: DossierCurrentBuildSnapshot;
 }): {
   identitySummary: DossierIdentitySummary;
   emergentInferences: DossierEmergentInference[];
@@ -831,6 +833,7 @@ export function synthesizeAccountDossierIntelligence(params: {
     scryFindings,
     tasteGraph,
   } = params;
+  const currentBuild = params.currentBuildSnapshot ?? dossier.currentBuildSnapshot;
 
   const sources = params.jsonLdSources ?? dossier.jsonLdSources ?? [];
   const parsedPayloads: Array<{ source: DossierJsonLdSource; payload: ParsedDossierJsonLdPayload }> =
@@ -886,6 +889,7 @@ export function synthesizeAccountDossierIntelligence(params: {
     keywords: dedupeStrings(
       [
         ...parsedPayloads.flatMap((p) => p.payload.keywords),
+        ...(currentBuild?.tailorV2?.auraConceptualAssociations || []),
         ...profileKeywords,
         ...zineThemes,
       ],
@@ -895,6 +899,7 @@ export function synthesizeAccountDossierIntelligence(params: {
       [
         ...parsedPayloads.flatMap((p) => p.payload.archetypes),
         ...(profile?.tasteProfile?.dominant_archetypes || []),
+        ...(currentBuild?.brandLikeness?.houseName ? [currentBuild.brandLikeness.houseName] : []),
         ...zineArchetypes,
       ],
       8
@@ -1212,6 +1217,158 @@ export function synthesizeAccountDossierIntelligence(params: {
     sourceOrigin: 'account',
   });
 
+  // Current-Build Inference: Tailor V2 Aesthetic Aura & Expressive Ontology
+  if (currentBuild?.tailorV2) {
+    const tv2 = currentBuild.tailorV2;
+    const auraLead =
+      tv2.auraAmbientIdentity ||
+      tv2.auraAtmosphere ||
+      tv2.sensoryLanguage ||
+      tv2.perceptualGrammar ||
+      tv2.narrativeIntelligence;
+    if (auraLead) {
+      const domainLabels = [
+        tv2.auraAmbientIdentity ? 'Aesthetic Aura' : null,
+        tv2.sensoryLanguage ? 'Material & Sensory' : null,
+        tv2.perceptualGrammar ? 'Visual & Perceptual' : null,
+        tv2.narrativeIntelligence ? 'Language & Narrative' : null,
+      ].filter((x): x is string => Boolean(x));
+
+      inferences.push({
+        id: 'inf_tailor_v2_aura',
+        category: 'aesthetic',
+        title: `Tailor V2 Aesthetic Aura${tv2.influencePreset ? ` (${tv2.influencePreset})` : ''}`,
+        insight: `${auraLead}${
+          tv2.auraAtmosphere && tv2.auraAtmosphere !== auraLead
+            ? ` Atmosphere: ${tv2.auraAtmosphere}.`
+            : ''
+        }${
+          tv2.creativeLawsCount > 0 || tv2.statementsCount > 0
+            ? ` Backed by ${tv2.statementsCount} expressive statements and ${tv2.creativeLawsCount} creative laws.`
+            : ''
+        }`,
+        inferenceBasis: 'Compiled from Tailor V2 Expressive Ontology & Commencer Aura formulation',
+        grounding: 'declared',
+        evidenceSources: dedupeStrings([
+          ...domainLabels,
+          ...(tv2.auraTensions || []).slice(0, 2),
+          ...(tv2.auraConceptualAssociations || []).slice(0, 3),
+        ]),
+        sourceOrigin: 'account',
+        directiveHint: `Hold the Tailor Aesthetic Aura (${auraLead.slice(0, 120)}) across Studio spreads.`,
+      });
+    }
+  }
+
+  // Current-Build Inference: Axis 10 Brand Likeness & House Thesis
+  if (currentBuild?.brandLikeness) {
+    const bl = currentBuild.brandLikeness;
+    const houseLabel = bl.houseName || 'House Brand Likeness';
+    const summaryLine =
+      bl.houseThesis ||
+      bl.culturalPositioning ||
+      bl.brandAuraAmbient ||
+      bl.sensoryLanguage ||
+      bl.perceptualGrammar ||
+      bl.narrativeIntelligence;
+    if (summaryLine) {
+      inferences.push({
+        id: 'inf_brand_likeness_house',
+        category: 'identity',
+        title: `Axis 10 Brand Likeness: ${houseLabel}`,
+        insight: `${summaryLine}${
+          bl.conditioningEnabled
+            ? ' Brand Likeness conditioning is active across Studio and Loom generations.'
+            : ' Stored as optional house conditioning ready to enable in Tailor Axis 10.'
+        }`,
+        inferenceBasis: 'Synthesized from Tailor Axis 10 Brand Likeness & House Thesis',
+        grounding: 'declared',
+        evidenceSources: dedupeStrings([
+          houseLabel,
+          ...(bl.authorityPosture ? [`Posture: ${bl.authorityPosture}`] : []),
+          ...(bl.elasticityPreset ? [`Elasticity: ${bl.elasticityPreset}`] : []),
+          ...(bl.applyBrandKitAssets ? ['Brand Kit Assets Enabled'] : []),
+        ]),
+        sourceOrigin: 'account',
+        directiveHint: `Apply ${houseLabel} Brand Likeness thesis: ${summaryLine.slice(0, 120)}`,
+      });
+    }
+  }
+
+  // Current-Build Inference: The Foundry Plate Identity
+  if (currentBuild?.foundry) {
+    const f = currentBuild.foundry;
+    const surfaceLabel = f.surfaceTreatment.replace(/_/g, ' ');
+    const typoLabel = f.typographyStyle.replace(/_/g, ' ');
+    inferences.push({
+      id: 'inf_foundry_plate_identity',
+      category: 'aesthetic',
+      title: `Foundry Plate Identity: ${f.activePresetName}`,
+      insight: `Stand-in edition plates render with the "${f.archetype}" archetype on ${surfaceLabel} stock (${f.backgroundHex} / ${f.inkHex}) with ${typoLabel} typography${
+        f.houseName ? ` and "${f.houseName}" imprint` : ''
+      }${f.customMotifCount > 0 ? `, drawing from ${f.customMotifCount} custom Motif Cabinet sigils` : ''}.`,
+      inferenceBasis: `Live record from The Foundry (${f.presetCount} plate ${f.presetCount === 1 ? 'identity' : 'identities'}, ${f.customMotifCount} custom motifs)`,
+      grounding: f.isCustomized ? 'declared' : 'corroborated',
+      evidenceSources: dedupeStrings([
+        `Archetype: ${f.archetype}`,
+        `Surface: ${surfaceLabel}`,
+        `Typography: ${typoLabel}`,
+        ...(f.houseName ? [`Imprint: ${f.houseName}`] : []),
+      ]),
+      sourceOrigin: 'account',
+      directiveHint: `Compose Studio stand-in plates using Foundry "${f.activePresetName}" (${f.archetype} · ${surfaceLabel}).`,
+    });
+  }
+
+  // Current-Build Inference: Custom Chromatic Themes (Axis 02)
+  if (currentBuild?.chromaticThemes && currentBuild.chromaticThemes.length > 0) {
+    const activeTheme =
+      currentBuild.chromaticThemes.find((t) => t.isActive) || currentBuild.chromaticThemes[0];
+    inferences.push({
+      id: 'inf_chromatic_themes_library',
+      category: 'aesthetic',
+      title: `Chromatic Theme Library (${currentBuild.chromaticThemes.length} Saved)`,
+      insight: `Active chromatic theme "${activeTheme.name}" (${activeTheme.swatches.slice(0, 4).join(', ')}) governs tonal harmony${
+        activeTheme.adherenceMode ? ` in ${activeTheme.adherenceMode} adherence mode` : ''
+      } and syncs directly with Foundry surfaces and Studio issues.`,
+      inferenceBasis: 'Synced from Tailor Axis 02 Custom Chromatic Themes',
+      grounding: 'declared',
+      evidenceSources: currentBuild.chromaticThemes.slice(0, 4).map((t) => t.name),
+      sourceOrigin: 'account',
+      directiveHint: `Honor "${activeTheme.name}" chromatic register (${activeTheme.swatches.slice(0, 3).join(' / ')}).`,
+    });
+  }
+
+  // Current-Build Inference: The Loom Brand Doctrine & Campaigns (only when user-authored)
+  if (currentBuild?.loom?.hasUserAuthoredRecords) {
+    const loom = currentBuild.loom;
+    inferences.push({
+      id: 'inf_loom_campaigns',
+      category: 'behavioral',
+      title: `The Loom: ${loom.campaignCount} ${loom.campaignCount === 1 ? 'Campaign' : 'Campaigns'} · ${loom.doctrineCount} ${loom.doctrineCount === 1 ? 'Doctrine' : 'Doctrines'}`,
+      insight: `${
+        loom.latestCampaignTitle
+          ? `Latest strategic build "${loom.latestCampaignTitle}"`
+          : 'Active Loom strategy records'
+      }${
+        loom.activeDoctrineName ? ` anchored to "${loom.activeDoctrineName}" doctrine` : ''
+      }${
+        loom.deliverableCount > 0 ? ` across ${loom.deliverableCount} planned deliverables` : ''
+      }, ready to pull specs into Studio.`,
+      inferenceBasis: 'Synthesized from saved Loom Brand Doctrines & Campaigns',
+      grounding: 'corroborated',
+      evidenceSources: dedupeStrings([
+        ...(loom.activeDoctrineName ? [`Doctrine: ${loom.activeDoctrineName}`] : []),
+        ...(loom.latestCampaignTitle ? [`Campaign: ${loom.latestCampaignTitle}`] : []),
+        `${loom.deliverableCount} Deliverables`,
+      ]),
+      sourceOrigin: 'account',
+      directiveHint: loom.latestCampaignTitle
+        ? `Pull Loom brief from "${loom.latestCampaignTitle}" into Studio edition composition.`
+        : undefined,
+    });
+  }
+
   // Deduplicate inferences by id
   const uniqueInferences = Array.from(new Map(inferences.map((i) => [i.id, i])).values());
 
@@ -1366,6 +1523,33 @@ export function buildAccountDossierJsonLd(params: {
       ...(profile?.coreNeed
         ? [{ '@type': 'PropertyValue', name: 'Core Need', value: profile.coreNeed }]
         : []),
+      ...(dossier.currentBuildSnapshot?.tailorV2?.auraAmbientIdentity
+        ? [
+            {
+              '@type': 'PropertyValue',
+              name: 'Aesthetic Aura',
+              value: dossier.currentBuildSnapshot.tailorV2.auraAmbientIdentity,
+            },
+          ]
+        : []),
+      ...(dossier.currentBuildSnapshot?.brandLikeness?.houseName
+        ? [
+            {
+              '@type': 'PropertyValue',
+              name: 'House Brand Likeness',
+              value: dossier.currentBuildSnapshot.brandLikeness.houseName,
+            },
+          ]
+        : []),
+      ...(dossier.currentBuildSnapshot?.foundry?.activePresetName
+        ? [
+            {
+              '@type': 'PropertyValue',
+              name: 'Active Foundry Plate Identity',
+              value: `${dossier.currentBuildSnapshot.foundry.activePresetName} (${dossier.currentBuildSnapshot.foundry.archetype} / ${dossier.currentBuildSnapshot.foundry.surfaceTreatment})`,
+            },
+          ]
+        : []),
     ],
   };
 
@@ -1404,6 +1588,40 @@ export function buildAccountDossierJsonLd(params: {
     })),
   };
 
+  const currentBuildExport = dossier.currentBuildSnapshot
+    ? {
+        capturedAt: new Date(dossier.currentBuildSnapshot.capturedAt).toISOString(),
+        ...(dossier.currentBuildSnapshot.tailorV2
+          ? { tailorV2: dossier.currentBuildSnapshot.tailorV2 }
+          : {}),
+        ...(dossier.currentBuildSnapshot.brandLikeness
+          ? { brandLikeness: dossier.currentBuildSnapshot.brandLikeness }
+          : {}),
+        chromaticThemes: dossier.currentBuildSnapshot.chromaticThemes,
+        ...(dossier.currentBuildSnapshot.foundry
+          ? {
+              foundry: {
+                presetCount: dossier.currentBuildSnapshot.foundry.presetCount,
+                customMotifCount: dossier.currentBuildSnapshot.foundry.customMotifCount,
+                activePresetId: dossier.currentBuildSnapshot.foundry.activePresetId,
+                activePresetName: dossier.currentBuildSnapshot.foundry.activePresetName,
+                archetype: dossier.currentBuildSnapshot.foundry.archetype,
+                surfaceTreatment: dossier.currentBuildSnapshot.foundry.surfaceTreatment,
+                typographyStyle: dossier.currentBuildSnapshot.foundry.typographyStyle,
+                houseName: dossier.currentBuildSnapshot.foundry.houseName,
+                publicHandle: dossier.currentBuildSnapshot.foundry.publicHandle,
+                backgroundHex: dossier.currentBuildSnapshot.foundry.backgroundHex,
+                inkHex: dossier.currentBuildSnapshot.foundry.inkHex,
+                accentHex: dossier.currentBuildSnapshot.foundry.accentHex,
+              },
+            }
+          : {}),
+        ...(dossier.currentBuildSnapshot.loom
+          ? { loom: dossier.currentBuildSnapshot.loom }
+          : {}),
+      }
+    : undefined;
+
   const motifsAndLineages = {
     '@type': 'CreativeWork',
     '@id': `${baseUri}#aesthetic-grammar`,
@@ -1413,6 +1631,7 @@ export function buildAccountDossierJsonLd(params: {
     boundaries: dossier.boundaries,
     textures: dossier.dimensions.formal.textures,
     palette: dossier.dimensions.formal.palette,
+    ...(currentBuildExport ? { currentBuildArchitecture: currentBuildExport } : {}),
     ...(linguisticSignature
       ? {
           idiolectDirectives: linguisticSignature.approvedDirectives,

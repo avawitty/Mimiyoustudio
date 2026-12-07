@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Check, Film, Palette, Sparkles, Stamp } from 'lucide-react';
+import { ArrowRight, Check, Eye, Film, Palette, Sparkles, Stamp } from 'lucide-react';
 import {
   renderFoundryPlateDataUri,
   type FoundryMotifItem,
@@ -424,8 +424,12 @@ interface FoundryTemplateGalleryProps {
   previewRole: FoundryPlateRole;
   accountHandle: string;
   customMotifs: FoundryMotifItem[];
+  inspectedTemplateId?: string | null;
+  onInspectTemplate?: (template: FoundryLayoutTemplate | null) => void;
   onApplyTemplate: (template: FoundryLayoutTemplate) => void;
   onStartCinematicZine?: (template?: FoundryLayoutTemplate) => void;
+  lockedCategory?: Exclude<FoundryStarterCategory, 'all'>;
+  compact?: boolean;
 }
 
 export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
@@ -433,81 +437,155 @@ export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
   previewRole,
   accountHandle,
   customMotifs,
+  inspectedTemplateId = null,
+  onInspectTemplate,
   onApplyTemplate,
   onStartCinematicZine,
+  lockedCategory,
+  compact = false,
 }) => {
-  const [category, setCategory] = useState<FoundryStarterCategory>('all');
+  const [category, setCategory] = useState<FoundryStarterCategory>(lockedCategory || 'all');
   const [appliedTemplateId, setAppliedTemplateId] = useState<string | null>(null);
 
+  const effectiveCategory: FoundryStarterCategory = lockedCategory || category;
+
   const visibleTemplates = useMemo(() => {
-    if (category === 'all') return FOUNDRY_LAYOUT_TEMPLATES;
-    return FOUNDRY_LAYOUT_TEMPLATES.filter((t) => t.category === category);
-  }, [category]);
+    if (effectiveCategory === 'all') return FOUNDRY_LAYOUT_TEMPLATES;
+    return FOUNDRY_LAYOUT_TEMPLATES.filter((t) => t.category === effectiveCategory);
+  }, [effectiveCategory]);
 
   const appliedTemplate = useMemo(
     () => FOUNDRY_LAYOUT_TEMPLATES.find((t) => t.id === appliedTemplateId) || null,
     [appliedTemplateId]
   );
 
-  const handleSelect = (tpl: FoundryLayoutTemplate) => {
+  // Memoize rendered plate thumbnail URIs so preview toggling never regenerates all SVGs
+  const renderedThumbnails = useMemo(() => {
+    return visibleTemplates.map((tpl) => {
+      const previewPreset = tpl.applyPatch(currentDraft);
+      const thumbUri = renderFoundryPlateDataUri(previewPreset, {
+        role: previewRole,
+        title: tpl.name,
+        subtitle:
+          tpl.category === 'imprint'
+            ? 'Imprint Study'
+            : tpl.category === 'surface'
+            ? 'Surface Stock'
+            : 'Cinematic Study',
+        actMarker: tpl.category === 'cinematic' ? 'REEL I' : 'PLATE I',
+        plateNumber: 1,
+        totalPlates: 4,
+        folio: 'ISSUE IV · 4 PLATES',
+        accountHandle,
+        motifCabinet: customMotifs,
+      });
+      return {
+        tpl,
+        thumbUri,
+        swatches: [
+          previewPreset.surface.backgroundHex,
+          previewPreset.surface.inkHex,
+          previewPreset.surface.accentHex,
+        ],
+      };
+    });
+  }, [visibleTemplates, currentDraft, previewRole, accountHandle, customMotifs]);
+
+  const handleInspect = (tpl: FoundryLayoutTemplate) => {
+    if (!onInspectTemplate) {
+      handleApply(tpl);
+      return;
+    }
+    onInspectTemplate(inspectedTemplateId === tpl.id ? null : tpl);
+  };
+
+  const handleApply = (tpl: FoundryLayoutTemplate) => {
     setAppliedTemplateId(tpl.id);
+    if (onInspectTemplate) onInspectTemplate(null);
     onApplyTemplate(tpl);
   };
 
+  const headingTitle =
+    lockedCategory === 'imprint'
+      ? 'Imprint Layout Previews'
+      : lockedCategory === 'surface'
+      ? 'Surface Stock Previews'
+      : 'Imprint & Surface Thumbnail Gallery';
+
+  const headingSubtitle =
+    lockedCategory === 'imprint'
+      ? 'Inspect how each seal placement, folio rule, and attribution layout sits on your active plate before applying.'
+      : lockedCategory === 'surface'
+      ? 'Preview archival paper stocks, optical finishes, and ink pairings on the live stage before committing.'
+      : 'Click any thumbnail to inspect it full-size on the live plate stage without modifying your draft, then Apply when ready.';
+
   return (
     <section
-      data-testid="foundry-template-gallery"
-      aria-label="Imprint and Surface Layout Templates"
-      className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4"
+      data-testid={
+        lockedCategory
+          ? `foundry-template-gallery-${lockedCategory}`
+          : 'foundry-template-gallery'
+      }
+      aria-label={headingTitle}
+      className={
+        compact
+          ? 'rounded-2xl border border-nous-border/70 bg-[#FAF8F5]/75 dark:bg-stone-900/50 p-4 space-y-3.5'
+          : 'porcelain-card rounded-3xl p-5 sm:p-6 space-y-4'
+      }
     >
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.16em] text-nous-subtle">
-            <span>Template Library</span>
+          <div className="flex items-center gap-2 text-[10.5px] font-mono uppercase tracking-[0.16em] text-nous-subtle">
+            <span>{lockedCategory ? `${lockedCategory} gallery` : 'Visual Preview Gallery'}</span>
             <span aria-hidden="true">·</span>
-            <span>Imprint &amp; Surface Starters</span>
+            <span className="tabular-nums">{visibleTemplates.length} templates</span>
           </div>
-          <h2 className="font-serif text-xl sm:text-2xl text-nous-text leading-snug">
-            Predefined Imprint &amp; Surface Layouts
+          <h2
+            className={
+              compact
+                ? 'font-serif text-lg text-nous-text leading-snug'
+                : 'font-serif text-xl sm:text-2xl text-nous-text leading-snug'
+            }
+          >
+            {headingTitle}
           </h2>
-          <p className="text-xs text-nous-subtle max-w-2xl">
-            Apply a curated Imprint layout, Surface stock, or full Cinematic starter directly onto
-            your current plate without losing custom uploads.
-          </p>
+          <p className="text-xs text-nous-subtle max-w-2xl">{headingSubtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div
-            role="tablist"
-            aria-label="Template category filter"
-            className="inline-flex items-center p-1 rounded-xl bg-[#F2EDE6] dark:bg-stone-900 border border-nous-border/60"
-          >
-            {(
-              [
-                { id: 'all', label: 'All' },
-                { id: 'imprint', label: 'Imprint' },
-                { id: 'surface', label: 'Surface' },
-                { id: 'cinematic', label: 'Cinematic' },
-              ] as Array<{ id: FoundryStarterCategory; label: string }>
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={category === tab.id}
-                onClick={() => setCategory(tab.id)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  category === tab.id
-                    ? 'bg-white dark:bg-stone-800 text-nous-text shadow-xs'
-                    : 'text-nous-subtle hover:text-nous-text'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          {!lockedCategory && (
+            <div
+              role="tablist"
+              aria-label="Template category filter"
+              className="inline-flex items-center p-1 rounded-xl bg-[#F2EDE6] dark:bg-stone-900 border border-nous-border/60"
+            >
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'imprint', label: 'Imprint' },
+                  { id: 'surface', label: 'Surface' },
+                  { id: 'cinematic', label: 'Cinematic' },
+                ] as Array<{ id: FoundryStarterCategory; label: string }>
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveCategory === tab.id}
+                  onClick={() => setCategory(tab.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    effectiveCategory === tab.id
+                      ? 'bg-white dark:bg-stone-800 text-nous-text shadow-xs'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
 
-          {onStartCinematicZine && (
+          {onStartCinematicZine && !compact && (
             <button
               type="button"
               data-testid="foundry-start-cinematic-zine-btn"
@@ -522,21 +600,17 @@ export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-        {visibleTemplates.map((tpl) => {
-          const isSelected = appliedTemplateId === tpl.id;
-          const previewPreset = tpl.applyPatch(currentDraft);
-          const thumbUri = renderFoundryPlateDataUri(previewPreset, {
-            role: previewRole,
-            title: tpl.name,
-            subtitle: tpl.category === 'imprint' ? 'Imprint Study' : tpl.category === 'surface' ? 'Surface Stock' : 'Cinematic Study',
-            actMarker: tpl.category === 'cinematic' ? 'REEL I' : 'PLATE I',
-            plateNumber: 1,
-            totalPlates: 4,
-            accountHandle,
-            motifCabinet: customMotifs,
-          });
-
+      {/* Visual 4:5 Thumbnail Preview Grid */}
+      <div
+        className={
+          compact
+            ? 'grid grid-cols-2 sm:grid-cols-3 gap-3'
+            : 'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5'
+        }
+      >
+        {renderedThumbnails.map(({ tpl, thumbUri, swatches }) => {
+          const isInspected = inspectedTemplateId === tpl.id;
+          const isApplied = appliedTemplateId === tpl.id;
           const CategoryIcon =
             tpl.category === 'imprint'
               ? Stamp
@@ -545,53 +619,92 @@ export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
               : Sparkles;
 
           return (
-            <button
+            <article
               key={tpl.id}
-              type="button"
               data-testid={`foundry-template-card-${tpl.id}`}
-              onClick={() => handleSelect(tpl)}
-              className={`group text-left rounded-2xl p-3 border transition-colors cursor-pointer flex items-start gap-3 ${
-                isSelected
-                  ? 'border-[#0D7A53] bg-[#0D7A53]/6'
-                  : 'border-nous-border/70 bg-[#FAF8F5]/75 dark:bg-stone-900/60 hover:border-nous-text/45'
+              className={`group rounded-2xl border p-2.5 transition-colors flex flex-col justify-between gap-2.5 ${
+                isInspected
+                  ? 'border-[#0D7A53] bg-[#0D7A53]/8'
+                  : isApplied
+                  ? 'border-nous-text/55 bg-[#FAF8F5] dark:bg-stone-900'
+                  : 'border-nous-border/70 bg-[#FAF8F5]/70 dark:bg-stone-900/55 hover:border-nous-text/45'
               }`}
             >
-              <div className="w-[74px] shrink-0 aspect-[4/5] rounded-lg overflow-hidden border border-nous-border/50 bg-[#EAE4DB] dark:bg-stone-950">
-                <img
-                  src={thumbUri}
-                  alt={`${tpl.name} ${tpl.category} template preview`}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-contain"
-                />
-              </div>
+              {/* Clickable 4:5 Visual Thumbnail Preview */}
+              <button
+                type="button"
+                onClick={() => handleInspect(tpl)}
+                aria-pressed={isInspected}
+                aria-label={`Inspect ${tpl.name} ${tpl.category} template on live stage`}
+                className="w-full text-left space-y-2 cursor-pointer focus:outline-none"
+              >
+                <div className="w-full aspect-[4/5] rounded-xl overflow-hidden border border-nous-border/50 bg-[#EAE4DB] dark:bg-[#191816] p-1.5 flex items-center justify-center">
+                  <img
+                    src={thumbUri}
+                    alt={`${tpl.name} ${tpl.category} plate thumbnail preview`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain rounded-[2px] shadow-xs transition-transform duration-200 group-hover:scale-[1.02]"
+                  />
+                </div>
 
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
-                    <CategoryIcon size={10} />
-                    <span>{tpl.category}</span>
-                  </span>
-                  {isSelected && (
-                    <span className="inline-flex items-center gap-0.5 text-[10px] font-mono text-[#0D7A53] dark:text-emerald-400">
-                      <Check size={11} />
-                      <span>Applied</span>
+                <div className="space-y-0.5 px-0.5">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
+                      <CategoryIcon size={10} />
+                      <span>{tpl.category}</span>
                     </span>
-                  )}
-                </div>
+                    <div className="flex items-center gap-1" aria-hidden="true">
+                      {swatches.map((hex, i) => (
+                        <span
+                          key={`${tpl.id}-sw-${i}`}
+                          className="w-2.5 h-2.5 rounded-[3px] border border-nous-border/70"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                  </div>
 
-                <div className="text-sm font-serif text-nous-text leading-tight truncate">
-                  {tpl.name}
-                </div>
+                  <div className="text-[13px] font-serif text-nous-text leading-snug truncate">
+                    {tpl.name}
+                  </div>
 
-                <p className="text-[11px] text-nous-subtle leading-snug line-clamp-2">
-                  {tpl.subtitle}
-                </p>
-
-                <div className="pt-1 text-[10px] font-mono text-nous-subtle/85 truncate">
-                  {tpl.specLine}
+                  <p className="text-[10.5px] text-nous-subtle leading-snug line-clamp-2">
+                    {tpl.subtitle}
+                  </p>
                 </div>
+              </button>
+
+              {/* Inspect vs Apply Action Row */}
+              <div className="pt-2 border-t border-nous-border/50 flex items-center justify-between gap-1.5">
+                <button
+                  type="button"
+                  data-testid={`foundry-template-preview-btn-${tpl.id}`}
+                  onClick={() => handleInspect(tpl)}
+                  className={`flex-1 px-2 py-1.5 rounded-lg text-[10.5px] font-mono inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    isInspected
+                      ? 'bg-[#0D7A53]/15 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                      : 'border border-nous-border/70 text-nous-subtle hover:text-nous-text hover:border-nous-text/45'
+                  }`}
+                >
+                  <Eye size={11} />
+                  <span>{isInspected ? 'Inspecting' : 'Preview'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid={`foundry-template-apply-btn-${tpl.id}`}
+                  onClick={() => handleApply(tpl)}
+                  className={`flex-1 px-2 py-1.5 rounded-lg text-[10.5px] font-mono inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    isApplied
+                      ? 'bg-[#0D7A53] text-white font-semibold'
+                      : 'bg-[#141413] dark:bg-[#F5F5F7] text-white dark:text-[#141413] hover:opacity-90'
+                  }`}
+                >
+                  {isApplied && <Check size={11} />}
+                  <span>{isApplied ? 'Applied' : 'Apply'}</span>
+                </button>
               </div>
-            </button>
+            </article>
           );
         })}
       </div>
