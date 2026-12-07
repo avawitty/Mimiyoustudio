@@ -41,6 +41,7 @@ import {
   normalizeEditorialPresentation,
 } from './utils/editorialPresentation';
 import { isCloudUser, saveZineToProfile } from './services/firebase';
+import { hydrateSelectedSharedZineIfChunked } from './services/sharedPublicationStore';
 import { extractZineSemanticSignals } from './utils/scryTelemetryAndVectors';
 import { InputStudio } from './components/InputStudio';
 import { AnalysisDisplay } from './components/AnalysisDisplay';
@@ -1108,6 +1109,13 @@ const MainApp: React.FC = () => {
                 onSelectZine={(z) => {
                   setZineMetadata(z);
                   setAppState(AppState.REVEALED);
+                  if ((z as any)?.__chunkedCloudRouteKey) {
+                    void hydrateSelectedSharedZineIfChunked(z).then((fullZine) => {
+                      setZineMetadata((current) =>
+                        current && current.id === z.id ? fullZine : current
+                      );
+                    });
+                  }
                 }}
                 onOpenCanonicalReader={(slug) => {
                   if (typeof window !== 'undefined') {
@@ -1181,6 +1189,13 @@ const MainApp: React.FC = () => {
                 onSelectZine={(z) => {
                   setZineMetadata(z);
                   setAppState(AppState.REVEALED);
+                  if ((z as any)?.__chunkedCloudRouteKey) {
+                    void hydrateSelectedSharedZineIfChunked(z).then((fullZine) => {
+                      setZineMetadata((current) =>
+                        current && current.id === z.id ? fullZine : current
+                      );
+                    });
+                  }
                 }}
                 onLaunchScry={handleLaunchScryWithSeed}
               />

@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -10,12 +11,27 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, uploadMediaToStorage } from './firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+  uploadMediaToStorage,
+} from './firebase';
 import { buildZineSlug } from './localArchive';
 import { projectPublicAperture } from '../utils/publicAperture';
+import {
+  buildPublicationChunkId,
+  encodePublicationManifest,
+  parsePublicationPayloadJson,
+  reassembleChunkedPublicationManifest,
+  type ChunkedPublicationEnvelopeV2,
+  type PublicationManifestChunk,
+} from '../utils/publicationManifestCodec';
 import type { PublicationVisibility, ZineMetadata } from '../types';
 
 export const SHARED_PUBLICATIONS_COLLECTION = 'shared_publications';
+export const SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION = 'chunks';
 const STABLE_TOKENS_STORAGE_KEY = 'mimi_stable_share_tokens_v1';
 const MAX_PAYLOAD_JSON_CHARS = 860_000;
 const SHARE_TOKEN_REGEX = /^shr_[A-Za-z0-9_-]{24,96}$/;
@@ -656,13 +672,97 @@ function sanitizeIdForFirestore(raw: string): string {
     .slice(0, 128) || 'zine_01';
 }
 
+async function writePublicationChunks(
+  routeKey: string,
+  ownerId: string,
+  chunks: PublicationManifestChunk[]
+): Promise<void> {
+  const CONCURRENCY = 4;
+  for (let i = 0; i < chunks.length; i += CONCURRENCY) {
+    const batch = chunks.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (chunk) => {
+        const chunkPath = `${SHARED_PUBLICATIONS_COLLECTION}/${routeKey}/${SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION}/${chunk.chunkId}`;
+        const chunkRef = doc(
+          db,
+          SHARED_PUBLICATIONS_COLLECTION,
+          routeKey,
+          SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION,
+          chunk.chunkId
+        );
+        try {
+          await setDoc(chunkRef, {
+            routeKey,
+            ownerId,
+            version: chunk.version,
+            chunkIndex: chunk.chunkIndex,
+            chunkCount: chunk.chunkCount,
+            data: chunk.data,
+            sha256: chunk.sha256,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err: any) {
+          if (err?.code === 'permission-denied') {
+            handleFirestoreError(err, OperationType.WRITE, chunkPath);
+          }
+          throw err;
+        }
+      })
+    );
+  }
+}
+
+async function cleanupSupersededChunks(
+  routeKey: string,
+  previousEnvelope: ChunkedPublicationEnvelopeV2 | null
+): Promise<void> {
+  if (!previousEnvelope || previousEnvelope.chunkCount <= 0) return;
+  const deletions: Array<Promise<void>> = [];
+  for (let idx = 0; idx < previousEnvelope.chunkCount; idx++) {
+    const chunkId = buildPublicationChunkId(previousEnvelope.version, idx);
+    const chunkRef = doc(
+      db,
+      SHARED_PUBLICATIONS_COLLECTION,
+      routeKey,
+      SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION,
+      chunkId
+    );
+    deletions.push(deleteDoc(chunkRef).catch(() => undefined));
+  }
+  await Promise.all(deletions);
+}
+
+function tryExtractChunkedEnvelope(payloadJson: string | undefined): ChunkedPublicationEnvelopeV2 | null {
+  if (!payloadJson) return null;
+  try {
+    const parsed = parsePublicationPayloadJson(payloadJson);
+    return parsed.kind === 'chunked' ? parsed.envelope : null;
+  } catch {
+    return null;
+  }
+}
+
+type RouteDocBaseFields = Omit<
+  SharedPublicationRecord,
+  'routeKey' | 'routeKind' | 'version' | 'payloadJson' | 'createdAt' | 'updatedAt'
+>;
+
+/**
+ * Commits a publication route document using:
+ * - Fast inline single-doc path when UTF-8 payload <= 500 KB (0 extra reads/writes).
+ * - Two-phase, zero-tearing versioned chunked path when payload > 500 KB (up to ~13.4 MB):
+ *   chunks are written under `/shared_publications/{routeKey}/chunks/v{version}_c{index}`
+ *   and verified by SHA-256 before the parent document flips live.
+ */
 async function upsertRouteDoc(
   routeKey: string,
   routeKind: 'slug' | 'token',
-  payload: Omit<SharedPublicationRecord, 'routeKey' | 'routeKind' | 'version' | 'createdAt' | 'updatedAt'>,
+  projectedZine: ZineMetadata,
+  baseFields: RouteDocBaseFields,
   ownerId: string
-): Promise<{ version: number; conflict: boolean }> {
+): Promise<{ version: number; conflict: boolean; zine: ZineMetadata; storageMode: 'inline' | 'chunked'; chunkCount: number }> {
   const ref = doc(db, SHARED_PUBLICATIONS_COLLECTION, routeKey);
+  const docPath = `${SHARED_PUBLICATIONS_COLLECTION}/${routeKey}`;
   let existingData: SharedPublicationRecord | null = null;
   try {
     const snap = await getDoc(ref);
@@ -671,44 +771,143 @@ async function upsertRouteDoc(
     }
   } catch {
     // If doc is private and owned by another user, getDoc throws permission-denied.
-    return { version: 0, conflict: true };
+    return { version: 0, conflict: true, zine: projectedZine, storageMode: 'inline', chunkCount: 0 };
   }
 
   if (existingData && existingData.ownerId !== ownerId) {
-    return { version: 0, conflict: true };
+    return { version: 0, conflict: true, zine: projectedZine, storageMode: 'inline', chunkCount: 0 };
   }
 
-  if (existingData) {
-    const nextVersion = Math.max(1, (existingData.version || 1) + 1);
-    await updateDoc(ref, {
-      authorHandle: payload.authorHandle,
-      slug: payload.slug,
-      visibility: payload.visibility,
-      status: payload.status,
-      title: payload.title,
-      subtitle: payload.subtitle,
-      tone: payload.tone,
-      coverImageUrl: payload.coverImageUrl,
-      allowComments: payload.allowComments,
-      allowDownloadPdf: payload.allowDownloadPdf,
-      allowEmbed: payload.allowEmbed,
+  const nextVersion = existingData ? Math.max(1, (existingData.version || 1) + 1) : 1;
+  const previousEnvelope = existingData ? tryExtractChunkedEnvelope(existingData.payloadJson) : null;
+  const encoded = await encodePublicationManifest(projectedZine, nextVersion);
+
+  const finalizedFields: RouteDocBaseFields = {
+    ...baseFields,
+    title:
+      String(encoded.zine.title || baseFields.title || 'Untitled Edition').trim().slice(0, 200) ||
+      'Untitled Edition',
+    subtitle: String(encoded.zine.subtitle || baseFields.subtitle || '').trim().slice(0, 240),
+    tone: String(encoded.zine.tone || baseFields.tone || 'Academic').trim().slice(0, 60) || 'Academic',
+  };
+
+  if (encoded.storageMode === 'inline') {
+    try {
+      if (existingData) {
+        await updateDoc(ref, {
+          authorHandle: finalizedFields.authorHandle,
+          slug: finalizedFields.slug,
+          visibility: finalizedFields.visibility,
+          status: finalizedFields.status,
+          title: finalizedFields.title,
+          subtitle: finalizedFields.subtitle,
+          tone: finalizedFields.tone,
+          coverImageUrl: finalizedFields.coverImageUrl,
+          allowComments: finalizedFields.allowComments,
+          allowDownloadPdf: finalizedFields.allowDownloadPdf,
+          allowEmbed: finalizedFields.allowEmbed,
+          version: nextVersion,
+          payloadJson: encoded.payloadJson,
+          publishedAtMs: finalizedFields.publishedAtMs,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          routeKey,
+          routeKind,
+          ...finalizedFields,
+          version: nextVersion,
+          payloadJson: encoded.payloadJson,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err: any) {
+      if (err?.code === 'permission-denied') {
+        handleFirestoreError(err, existingData ? OperationType.UPDATE : OperationType.CREATE, docPath);
+      }
+      throw err;
+    }
+
+    if (previousEnvelope) {
+      void cleanupSupersededChunks(routeKey, previousEnvelope);
+    }
+
+    return {
       version: nextVersion,
-      payloadJson: payload.payloadJson,
-      publishedAtMs: payload.publishedAtMs,
+      conflict: false,
+      zine: encoded.zine,
+      storageMode: 'inline',
+      chunkCount: 0,
+    };
+  }
+
+  // Chunked two-phase publish protocol (>500 KB manifest):
+  // 1) Ensure parent document exists so chunk Master Gate validates `parent.ownerId == uid`.
+  //    For brand-new publications, stage as private/revoked until 100% of chunks are committed.
+  if (!existingData) {
+    try {
+      await setDoc(ref, {
+        routeKey,
+        routeKind,
+        ...finalizedFields,
+        visibility: 'private',
+        status: 'revoked',
+        version: nextVersion,
+        payloadJson: encoded.payloadJson,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err: any) {
+      if (err?.code === 'permission-denied') {
+        handleFirestoreError(err, OperationType.CREATE, docPath);
+      }
+      throw err;
+    }
+  }
+
+  // 2) Upload all version-scoped chunks (`v{nextVersion}_c0000 .. cNNNN`).
+  //    Active readers on an existing version continue reading their previous version without tearing.
+  await writePublicationChunks(routeKey, ownerId, encoded.chunks);
+
+  // 3) Atomically flip the parent document live with the new version & V2 envelope.
+  try {
+    await updateDoc(ref, {
+      authorHandle: finalizedFields.authorHandle,
+      slug: finalizedFields.slug,
+      visibility: finalizedFields.visibility,
+      status: finalizedFields.status,
+      title: finalizedFields.title,
+      subtitle: finalizedFields.subtitle,
+      tone: finalizedFields.tone,
+      coverImageUrl: finalizedFields.coverImageUrl,
+      allowComments: finalizedFields.allowComments,
+      allowDownloadPdf: finalizedFields.allowDownloadPdf,
+      allowEmbed: finalizedFields.allowEmbed,
+      version: nextVersion,
+      payloadJson: encoded.payloadJson,
+      publishedAtMs: finalizedFields.publishedAtMs,
       updatedAt: serverTimestamp(),
     });
-    return { version: nextVersion, conflict: false };
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.UPDATE, docPath);
+    }
+    throw err;
   }
 
-  await setDoc(ref, {
-    routeKey,
-    routeKind,
-    ...payload,
-    version: 1,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  return { version: 1, conflict: false };
+  // 4) Best-effort garbage collection of superseded chunks from the previous version.
+  if (previousEnvelope && previousEnvelope.version !== nextVersion) {
+    void cleanupSupersededChunks(routeKey, previousEnvelope);
+  }
+
+  return {
+    version: nextVersion,
+    conflict: false,
+    zine: encoded.zine,
+    storageMode: 'chunked',
+    chunkCount: encoded.chunks.length,
+  };
 }
 
 async function revokeOwnedRouteDoc(routeKey: string, ownerId: string): Promise<void> {
@@ -852,33 +1051,28 @@ export async function publishSharedEditionToCloud(
     '';
   const safeCoverUrl = sanitizeCoverUrlForCloud(rawCover);
 
-  const buildPayloadForSlug = (slugToUse: string) => {
+  const buildProjectionAndBaseFields = (slugToUse: string) => {
     const projected = projectPublicAperture(
       { ...hydratedZine, slug: slugToUse, visibility, isPublic: visibility === 'public' },
       { visibility }
     ).zine;
-    const { zine: boundedZine, payloadJson } = serializeBoundedProjection(projected);
-    const baseRecord: Omit<
-      SharedPublicationRecord,
-      'routeKey' | 'routeKind' | 'version' | 'createdAt' | 'updatedAt'
-    > = {
+    const baseFields: RouteDocBaseFields = {
       zineId: cleanZineId,
       ownerId,
       authorHandle,
       slug: slugToUse,
       visibility,
       status: 'published',
-      title: String(boundedZine.title || hydratedZine.title || 'Untitled Edition').trim().slice(0, 200) || 'Untitled Edition',
-      subtitle: String(boundedZine.subtitle || hydratedZine.subtitle || '').trim().slice(0, 240),
-      tone: String(boundedZine.tone || hydratedZine.tone || 'Academic').trim().slice(0, 60) || 'Academic',
+      title: String(projected.title || hydratedZine.title || 'Untitled Edition').trim().slice(0, 200) || 'Untitled Edition',
+      subtitle: String(projected.subtitle || hydratedZine.subtitle || '').trim().slice(0, 240),
+      tone: String(projected.tone || hydratedZine.tone || 'Academic').trim().slice(0, 60) || 'Academic',
       coverImageUrl: safeCoverUrl,
       allowComments,
       allowDownloadPdf,
       allowEmbed,
-      payloadJson,
       publishedAtMs: nowMs,
     };
-    return { boundedZine, baseRecord };
+    return { projected, baseFields };
   };
 
   let version = 1;
@@ -886,44 +1080,42 @@ export async function publishSharedEditionToCloud(
 
   if (visibility === 'public') {
     // 1. Write public slug route (handling cross-user slug collisions deterministically)
-    let { boundedZine, baseRecord } = buildPayloadForSlug(resolvedSlug);
-    let slugWrite = await upsertRouteDoc(resolvedSlug, 'slug', baseRecord, ownerId);
+    let { projected, baseFields } = buildProjectionAndBaseFields(resolvedSlug);
+    let slugWrite = await upsertRouteDoc(resolvedSlug, 'slug', projected, baseFields, ownerId);
     if (slugWrite.conflict) {
       const disambiguated = normalizeSharedSlug(
         `${resolvedSlug}-${cleanZineId.slice(-5).toLowerCase()}`,
         cleanZineId
       );
       resolvedSlug = disambiguated;
-      ({ boundedZine, baseRecord } = buildPayloadForSlug(resolvedSlug));
-      slugWrite = await upsertRouteDoc(resolvedSlug, 'slug', baseRecord, ownerId);
+      ({ projected, baseFields } = buildProjectionAndBaseFields(resolvedSlug));
+      slugWrite = await upsertRouteDoc(resolvedSlug, 'slug', projected, baseFields, ownerId);
       if (slugWrite.conflict) {
         throw new Error('This publication URL slug is already claimed by another curator.');
       }
     }
     version = slugWrite.version;
-    finalProjectedZine = boundedZine;
+    finalProjectedZine = slugWrite.zine;
 
     // 2. ALSO keep the unlisted /s/{shareToken} route active so any previously shared unlisted links stay alive!
-    await upsertRouteDoc(shareToken, 'token', baseRecord, ownerId);
+    await upsertRouteDoc(shareToken, 'token', projected, baseFields, ownerId);
 
     // 3. Mirror public visibility onto legacy zines/{id} if owned so comments & legacy Proscenium queries stay synced
     await syncLegacyZinePublicFlag(zine.id, ownerId, true, safeCoverUrl);
   } else {
     // visibility === 'unlisted'
-    const { boundedZine, baseRecord } = buildPayloadForSlug(resolvedSlug);
-    const tokenWrite = await upsertRouteDoc(shareToken, 'token', baseRecord, ownerId);
+    const { projected, baseFields } = buildProjectionAndBaseFields(resolvedSlug);
+    let tokenWrite = await upsertRouteDoc(shareToken, 'token', projected, baseFields, ownerId);
     if (tokenWrite.conflict) {
       // Regenerate fresh token on astronomically unlikely collision
       const retryToken = getOrCreateStableShareToken(zine.id, undefined, true);
-      const retryWrite = await upsertRouteDoc(retryToken, 'token', baseRecord, ownerId);
-      if (retryWrite.conflict) {
+      tokenWrite = await upsertRouteDoc(retryToken, 'token', projected, baseFields, ownerId);
+      if (tokenWrite.conflict) {
         throw new Error('Could not allocate an unlisted share link. Please try again.');
       }
-      version = retryWrite.version;
-    } else {
-      version = tokenWrite.version;
     }
-    finalProjectedZine = boundedZine;
+    version = tokenWrite.version;
+    finalProjectedZine = tokenWrite.zine;
 
     // If it was previously public on Proscenium, revoke the public slug route while keeping the unlisted token active
     await Promise.all([
@@ -953,9 +1145,50 @@ export async function publishSharedEditionToCloud(
   };
 }
 
+async function fetchAndReassembleChunksFromCloud(
+  routeKey: string,
+  envelope: ChunkedPublicationEnvelopeV2
+): Promise<ZineMetadata> {
+  const CONCURRENCY = 6;
+  const fetched: Array<{ chunkIndex: number; data: string; sha256?: string; version?: number }> = [];
+  for (let start = 0; start < envelope.chunkCount; start += CONCURRENCY) {
+    const indices: number[] = [];
+    for (let i = start; i < Math.min(envelope.chunkCount, start + CONCURRENCY); i++) {
+      indices.push(i);
+    }
+    const batchResults = await Promise.all(
+      indices.map(async (idx) => {
+        const chunkId = buildPublicationChunkId(envelope.version, idx);
+        const snap = await getDoc(
+          doc(
+            db,
+            SHARED_PUBLICATIONS_COLLECTION,
+            routeKey,
+            SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION,
+            chunkId
+          )
+        );
+        if (!snap.exists()) {
+          throw new Error(`Missing publication chunk ${chunkId}.`);
+        }
+        const raw = snap.data() as Record<string, any>;
+        return {
+          chunkIndex: typeof raw.chunkIndex === 'number' ? raw.chunkIndex : idx,
+          data: String(raw.data || ''),
+          sha256: typeof raw.sha256 === 'string' ? raw.sha256 : undefined,
+          version: typeof raw.version === 'number' ? raw.version : undefined,
+        };
+      })
+    );
+    fetched.push(...batchResults);
+  }
+  return reassembleChunkedPublicationManifest(envelope, fetched);
+}
+
 /**
  * Fetches a single public slug (`/z/{slug}`) or unlisted capability token (`/s/{shareToken}`)
- * directly from Firestore `/shared_publications/{routeKey}`. Works anonymously across devices.
+ * directly from Firestore `/shared_publications/{routeKey}` (transparently reassembling V2
+ * chunked manifests when present). Works anonymously across devices.
  */
 export async function fetchSharedPublicationFromCloud(
   slugOrToken: string,
@@ -988,7 +1221,12 @@ export async function fetchSharedPublicationFromCloud(
       throw err;
     }
 
-    const parsedZine = JSON.parse(record.payloadJson) as ZineMetadata;
+    const parsedPayload = parsePublicationPayloadJson(record.payloadJson);
+    const parsedZine =
+      parsedPayload.kind === 'chunked'
+        ? await fetchAndReassembleChunksFromCloud(lookupKey, parsedPayload.envelope)
+        : parsedPayload.zine;
+
     const effectiveVisibility: 'public' | 'unlisted' =
       record.visibility === 'unlisted' ? 'unlisted' : 'public';
     const { zine, apertureReport } = projectPublicAperture(
@@ -1036,6 +1274,8 @@ export async function fetchSharedPublicationFromCloud(
 /**
  * Fetches live Public editions pushed to the Proscenium stage across all users & devices.
  * Unlisted token records are strictly excluded by both query and Firestore Security Rules.
+ * Chunked V2 editions return their compact Proscenium preview immediately without reading
+ * subcollection chunks until the reader opens the edition (`hydrateSelectedSharedZineIfChunked`).
  */
 export async function fetchPublicProsceniumEditionsFromCloud(
   maxCount = 36
@@ -1057,21 +1297,26 @@ export async function fetchPublicProsceniumEditionsFromCloud(
         continue;
       }
       try {
-        const parsed = JSON.parse(rec.payloadJson) as ZineMetadata;
+        const parsedPayload = parsePublicationPayloadJson(rec.payloadJson);
+        const sourceZine =
+          parsedPayload.kind === 'chunked' ? parsedPayload.envelope.preview : parsedPayload.zine;
         const hydrated: ZineMetadata = {
-          ...parsed,
-          id: parsed.id || rec.zineId,
+          ...sourceZine,
+          id: sourceZine.id || rec.zineId,
           slug: rec.slug,
-          userId: rec.ownerId || parsed.userId || 'public_edition',
-          userHandle: rec.authorHandle || parsed.userHandle || 'curator',
-          title: rec.title || parsed.title || 'Untitled Edition',
-          subtitle: rec.subtitle || parsed.subtitle || undefined,
-          tone: (rec.tone || parsed.tone || 'Academic') as any,
-          coverImageUrl: parsed.coverImageUrl || rec.coverImageUrl || undefined,
-          timestamp: rec.publishedAtMs || parsed.timestamp || Date.now(),
+          userId: rec.ownerId || sourceZine.userId || 'public_edition',
+          userHandle: rec.authorHandle || sourceZine.userHandle || 'curator',
+          title: rec.title || sourceZine.title || 'Untitled Edition',
+          subtitle: rec.subtitle || sourceZine.subtitle || undefined,
+          tone: (rec.tone || sourceZine.tone || 'Academic') as any,
+          coverImageUrl: sourceZine.coverImageUrl || rec.coverImageUrl || undefined,
+          timestamp: rec.publishedAtMs || sourceZine.timestamp || Date.now(),
           visibility: 'public',
           isPublic: true,
         };
+        if (parsedPayload.kind === 'chunked') {
+          (hydrated as any).__chunkedCloudRouteKey = rec.slug;
+        }
         items.push({ zine: hydrated, publishedAtMs: rec.publishedAtMs || 0 });
       } catch {
         // Skip malformed legacy payload
@@ -1084,4 +1329,19 @@ export async function fetchPublicProsceniumEditionsFromCloud(
     console.warn('[SharedPublications] Proscenium cloud listing skipped:', err);
     return [];
   }
+}
+
+/**
+ * Hydrates a Proscenium preview stub backed by a V2 chunked cloud manifest into
+ * the full edition with all spread plates and verified artwork when opened.
+ */
+export async function hydrateSelectedSharedZineIfChunked(
+  zine: ZineMetadata
+): Promise<ZineMetadata> {
+  const routeKey = (zine as any)?.__chunkedCloudRouteKey;
+  if (typeof routeKey !== 'string' || !routeKey.trim()) {
+    return zine;
+  }
+  const full = await fetchSharedPublicationFromCloud(routeKey);
+  return full?.zine || zine;
 }

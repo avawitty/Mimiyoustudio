@@ -2943,6 +2943,33 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSharedChunkId(chunkId) {
+      return chunkId is string && chunkId.matches('^v[0-9]{1,6}_c[0-9]{4}$');
+    }
+
+    function isValidSharedPublicationChunk(data, routeKey) {
+      return data is map
+        && data.keys().hasAll([
+          'routeKey', 'ownerId', 'version', 'chunkIndex', 'chunkCount',
+          'data', 'sha256', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'routeKey', 'ownerId', 'version', 'chunkIndex', 'chunkCount',
+          'data', 'sha256', 'updatedAt'
+        ])
+        && data.routeKey is string && data.routeKey == routeKey
+        && (isValidSlug(routeKey) || isValidShareTokenKey(routeKey))
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.version is int && data.version >= 1 && data.version <= 100000
+        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 32
+        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 32
+        && data.chunkIndex < data.chunkCount
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 500000
+        && containsNoCelestialPiiMarkers(data.data)
+        && data.sha256 is string && data.sha256.matches('^[a-f0-9]{64}$')
+        && data.updatedAt is timestamp;
+    }
+
     match /shared_publications/{routeKey} {
       allow get: if (
           (isValidSlug(routeKey) || isValidShareTokenKey(routeKey)) &&
@@ -2982,6 +3009,62 @@ service cloud.firestore {
         ]);
       allow delete: if isAccountPublisher()
         && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /chunks/{chunkId} {
+        allow get: if (isValidSlug(routeKey) || isValidShareTokenKey(routeKey))
+          && isValidSharedChunkId(chunkId)
+          && exists(/databases/$(database)/documents/shared_publications/$(routeKey))
+          && (
+            (
+              get(/databases/$(database)/documents/shared_publications/$(routeKey)).data.status == 'published' && (
+                (
+                  get(/databases/$(database)/documents/shared_publications/$(routeKey)).data.routeKind == 'slug' &&
+                  get(/databases/$(database)/documents/shared_publications/$(routeKey)).data.visibility == 'public'
+                ) || (
+                  get(/databases/$(database)/documents/shared_publications/$(routeKey)).data.routeKind == 'token' && (
+                    get(/databases/$(database)/documents/shared_publications/$(routeKey)).data.visibility == 'unlisted' ||
+                    get(/databases/$(database)/documents/shared_publications/$(routeKey)).data.visibility == 'public'
+                  )
+                )
+              )
+            ) || (
+              isSignedIn() && (
+                get(/databases/$(database)/documents/shared_publications/$(routeKey)).data.ownerId == request.auth.uid ||
+                isAdmin()
+              )
+            )
+          );
+        allow list: if false;
+        allow create: if isAccountPublisher()
+          && isValidSharedChunkId(chunkId)
+          && isValidSharedPublicationChunk(incoming(), routeKey)
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/shared_publications/$(routeKey))
+          && get(/databases/$(database)/documents/shared_publications/$(routeKey)).data.ownerId == request.auth.uid;
+        allow update: if isAccountPublisher()
+          && isValidSharedChunkId(chunkId)
+          && isValidSharedPublicationChunk(incoming(), routeKey)
+          && existing().ownerId == request.auth.uid
+          && incoming().routeKey == existing().routeKey
+          && incoming().ownerId == existing().ownerId
+          && incoming().version == existing().version
+          && incoming().chunkIndex == existing().chunkIndex
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'chunkCount', 'data', 'sha256', 'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/shared_publications/$(routeKey))
+          && get(/databases/$(database)/documents/shared_publications/$(routeKey)).data.ownerId == request.auth.uid;
+        allow delete: if isAccountPublisher()
+          && (isValidSlug(routeKey) || isValidShareTokenKey(routeKey))
+          && isValidSharedChunkId(chunkId)
+          && (existing().ownerId == request.auth.uid || isAdmin())
+          && exists(/databases/$(database)/documents/shared_publications/$(routeKey))
+          && (
+            get(/databases/$(database)/documents/shared_publications/$(routeKey)).data.ownerId == request.auth.uid ||
+            isAdmin()
+          );
+      }
     }
   }
 }

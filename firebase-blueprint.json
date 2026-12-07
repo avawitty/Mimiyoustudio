@@ -3278,7 +3278,7 @@
         "allowDownloadPdf": { "type": "boolean" },
         "allowEmbed": { "type": "boolean" },
         "version": { "type": "integer" },
-        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 650000 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 900000 },
         "publishedAtMs": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -3303,6 +3303,31 @@
         "payloadJson",
         "publishedAtMs",
         "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedPublicationChunkRecord": {
+      "title": "SharedPublicationChunkRecord",
+      "description": "Versioned, SHA-256 verified manifest chunk under /shared_publications/{routeKey}/chunks/v{version}_c{index} for editions whose complete Public Aperture projection exceeds the inline 500 KB fast-path threshold. Strictly gated by the parent publication's status and visibility via Firestore Master Gate and non-enumerable via list.",
+      "type": "object",
+      "properties": {
+        "routeKey": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "version": { "type": "integer" },
+        "chunkIndex": { "type": "integer" },
+        "chunkCount": { "type": "integer" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 500000 },
+        "sha256": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "routeKey",
+        "ownerId",
+        "version",
+        "chunkIndex",
+        "chunkCount",
+        "data",
+        "sha256",
         "updatedAt"
       ]
     }
@@ -3547,6 +3572,10 @@
     "/shared_publications/{routeKey}": {
       "schema": { "$ref": "#/entities/SharedPublicationRecord" },
       "description": "Public Aperture published edition store supporting public Proscenium slugs (/z/{slug}) and high-entropy unlisted capability tokens (/s/{shareToken}). Unlisted token docs permit direct get by exact token only and are strictly blocked from anonymous list queries."
+    },
+    "/shared_publications/{routeKey}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/SharedPublicationChunkRecord" },
+      "description": "Versioned, SHA-256 verified manifest chunks for large published editions (>500 KB). Direct get is Master-Gated by the parent publication's live status and visibility; list is denied."
     }
   }
 }

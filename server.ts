@@ -1,5 +1,10 @@
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
 import { createPublicationControl, PublicationError } from "./src/services/publicationControl";
+import {
+  buildPublicationChunkId,
+  parsePublicationPayloadJson,
+  reassembleChunkedPublicationManifest,
+} from "./src/utils/publicationManifestCodec";
 import { resolveDistributedAiUsageBackend, createUnconfiguredFailClosedBackend } from "./src/services/distributedAiUsageStore";
 import { createWsTicketService, detectForbiddenWsQuerySecrets, type RealtimeWsTargetPath } from "./src/services/wsTicketService";
 import { verifyFirebaseIdToken } from "./src/services/firestoreV2AuthPoC";
@@ -9214,7 +9219,48 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
 
       const payloadJson = str("payloadJson");
       if (!payloadJson) return null;
-      const parsedZine = JSON.parse(payloadJson);
+      const parsedPayload = parsePublicationPayloadJson(payloadJson);
+      let parsedZine: any;
+      if (parsedPayload.kind === "chunked") {
+        const { envelope } = parsedPayload;
+        const chunkIndices = Array.from({ length: envelope.chunkCount }, (_, i) => i);
+        const fetchedChunks: Array<{ chunkIndex: number; data: string; sha256?: string; version?: number }> = [];
+        const REST_CHUNK_CONCURRENCY = 6;
+        for (let i = 0; i < chunkIndices.length; i += REST_CHUNK_CONCURRENCY) {
+          const batch = chunkIndices.slice(i, i + REST_CHUNK_CONCURRENCY);
+          const batchChunks = await Promise.all(
+            batch.map(async (idx) => {
+              const chunkId = buildPublicationChunkId(envelope.version, idx);
+              const chunkEndpoint = `${endpoint}/chunks/${encodeURIComponent(chunkId)}`;
+              const chunkRes = await fetch(chunkEndpoint, {
+                method: "GET",
+                headers: { Accept: "application/json" },
+                signal: controller.signal,
+              });
+              if (!chunkRes.ok) {
+                throw new Error(`Missing chunk ${chunkId} (${chunkRes.status})`);
+              }
+              const chunkJson = (await chunkRes.json()) as { fields?: Record<string, any> };
+              const cf = chunkJson?.fields || {};
+              const cNum = (fieldName: string, fb: number) => {
+                const raw = cf[fieldName]?.integerValue ?? cf[fieldName]?.doubleValue;
+                const parsed = Number(raw);
+                return Number.isFinite(parsed) ? parsed : fb;
+              };
+              return {
+                chunkIndex: cNum("chunkIndex", idx),
+                data: typeof cf.data?.stringValue === "string" ? cf.data.stringValue : "",
+                sha256: typeof cf.sha256?.stringValue === "string" ? cf.sha256.stringValue : undefined,
+                version: cNum("version", envelope.version),
+              };
+            })
+          );
+          fetchedChunks.push(...batchChunks);
+        }
+        parsedZine = await reassembleChunkedPublicationManifest(envelope, fetchedChunks);
+      } else {
+        parsedZine = parsedPayload.zine;
+      }
       const effectiveVisibility: "public" | "unlisted" =
         visibility === "unlisted" ? "unlisted" : "public";
       const slug = str("slug") || parsedZine?.slug || lookupKey;
@@ -9356,6 +9402,10 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       const key = String(req.params.slugOrToken || '').replace(/^\/?(z|s)\//, '').trim();
       const record = await readPublication(key, ['1', 'true'].includes(String(req.query.embed)));
       if (!record) return res.status(404).json({ error: "Published zine not found." });
+      if (record.publication?.visibility === "unlisted" || key.startsWith("shr_")) {
+        res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        res.setHeader("Referrer-Policy", "no-referrer");
+      }
       return res.json(record);
     } catch (error) { return publicationFailure(res, error); }
   });
@@ -9488,6 +9538,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     }
     if (meta.publicationState === "unlisted") {
       res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      res.setHeader("Referrer-Policy", "no-referrer");
     }
     return res.status(200).json(meta);
   });
@@ -9563,6 +9614,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       res.setHeader("X-Mimi-Share-Cache", rendered.cacheHit ? "hit" : "miss");
       if (isUnlisted) {
         res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        res.setHeader("Referrer-Policy", "no-referrer");
       }
 
       if (req.headers["if-none-match"] === rendered.etag) {
@@ -10556,6 +10608,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        res.setHeader("Referrer-Policy", "no-referrer");
         const enriched = await injectUnlistedPublicationHead(
           transformed,
           String(req.params.token || ""),
@@ -10646,6 +10699,7 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
         const html = fs.readFileSync(indexPath, "utf8");
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        res.setHeader("Referrer-Policy", "no-referrer");
         const enriched = await injectUnlistedPublicationHead(
           html,
           String(req.params.token || ""),
@@ -10687,6 +10741,7 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
         const html = resolveTemplateHtml();
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        res.setHeader("Referrer-Policy", "no-referrer");
         const enriched = await injectUnlistedPublicationHead(
           html,
           String(req.params.token || ""),
