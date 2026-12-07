@@ -172,6 +172,17 @@ const getDecisionsAiClient = (customKey?: string, allowPlatformFallback: boolean
   });
 };
 
+const getInteractionsBetaAiClient = (
+  customKey?: string,
+  allowPlatformFallback: boolean = true
+) => {
+  return configureServerGeminiClient(customKey, {
+    allowPlatformFallback,
+    apiVersion: "v1beta",
+    userAgent: "aistudio-build",
+  });
+};
+
 const isCloudflareWorkersAiConfigured = (): boolean =>
   Boolean(process.env.CLOUDFLARE_ACCOUNT_ID?.trim() && process.env.CLOUDFLARE_API_TOKEN?.trim());
 
@@ -988,6 +999,16 @@ export async function createMimiServer({
       fundingMode !== "byok"
     );
 
+  const resolveInteractionsBetaAiClient = (
+    customKey?: string,
+    fundingMode: AiFundingMode = "managed"
+  ) =>
+    aiClientOverride ||
+    getInteractionsBetaAiClient(
+      fundingMode === "byok" ? customKey : undefined,
+      fundingMode !== "byok"
+    );
+
   // Bounded ownership map so Deep Research polling enforces per-account isolation
   const deepResearchOwners = new Map<string, { ownerUid: string; createdAt: number }>();
   const registerDeepResearchOwner = (interactionId: string, ownerUid: string) => {
@@ -1186,6 +1207,7 @@ export async function createMimiServer({
     isAborted: () => boolean;
     markProviderDispatched: () => void;
     getAi: () => any;
+    getInteractionsBetaAi: () => any;
     recordUsage: (usage?: UsageMetadataLike | null, model?: string) => void;
     finalize: (
       status: "completed" | "failed_before_inference" | "failed_provider" | "user_cancelled",
@@ -1337,6 +1359,17 @@ export async function createMimiServer({
         endpointKey === "/api/edit/generate"
       ) {
         requestedModel = callerIsPaidTier ? "gemini-4-argon" : "gemini-4-hydrogen";
+      } else if (endpointKey === "/api/gemini/deep-research") {
+        if (req.body?.followUp === true && req.body?.previousInteractionId) {
+          requestedModel = "gemini-4-neon";
+        } else if (
+          req.body?.depth === "max" ||
+          req.body?.agent === "deep-research-max-preview-04-2026"
+        ) {
+          requestedModel = "deep-research-max-preview-04-2026";
+        } else {
+          requestedModel = "deep-research-preview-04-2026";
+        }
       }
 
       const requestedSearchGrounding = Boolean(
@@ -1529,6 +1562,10 @@ export async function createMimiServer({
         getAi: () => {
           providerDispatched = true;
           return resolveAiClient(customKey, fundingMode);
+        },
+        getInteractionsBetaAi: () => {
+          providerDispatched = true;
+          return resolveInteractionsBetaAiClient(customKey, fundingMode);
         },
         recordUsage,
         finalize,
@@ -7743,9 +7780,10 @@ Return JSON with:
     }
   });
 
-  // 15f. Autonomous Deep Research Agent (deep-research-preview-04-2026 via Interactions API)
+  // 15f. Autonomous Deep Research Agent (deep-research-preview-04-2026 / deep-research-max-preview-04-2026 via v1beta Interactions API)
   app.post("/api/gemini/deep-research", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    let selectedModel = "deep-research-preview-04-2026";
     try {
       const {
         prompt,
@@ -7753,12 +7791,21 @@ Return JSON with:
         visualization = false,
         previousInteractionId,
         attachments = [],
+        depth = "standard",
+        followUp = false,
       } = req.body || {};
+
+      const isFollowUp = Boolean(followUp) && Boolean(previousInteractionId);
+      const selectedAgent =
+        depth === "max" || req.body?.agent === "deep-research-max-preview-04-2026"
+          ? "deep-research-max-preview-04-2026"
+          : "deep-research-preview-04-2026";
+      selectedModel = isFollowUp ? "gemini-4-neon" : selectedAgent;
 
       const cleanPrompt = typeof prompt === "string" ? prompt.trim().slice(0, 8000) : "";
       if (!cleanPrompt) {
         aiCtx?.finalize("failed_before_inference", {
-          model: "deep-research-preview-04-2026",
+          model: selectedModel,
           reasonCode: "EMPTY_RESEARCH_PROMPT",
         });
         return res.status(400).json({
@@ -7801,36 +7848,88 @@ Return JSON with:
         }
       }
 
-      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
-      const agentConfig: Record<string, any> = {
-        type: "deep-research",
-        thinking_summaries: "auto",
-      };
-      if (typeof collaborativePlanning === "boolean") {
-        agentConfig.collaborative_planning = collaborativePlanning;
-      }
-      if (visualization) {
-        agentConfig.visualization = "auto";
-      }
+      // Deep Research agent_config (`type: "deep-research"`) requires apiVersion: "v1beta"
+      const ai = aiCtx
+        ? aiCtx.getInteractionsBetaAi()
+        : resolveInteractionsBetaAiClient(undefined, "managed");
 
-      const interaction = await ai.interactions.create({
-        agent: "deep-research-preview-04-2026",
-        input: inputPayload,
-        background: true,
-        agent_config: agentConfig,
-        ...(prevId ? { previous_interaction_id: prevId } : {}),
-      } as any);
+      let interaction: any;
+      if (isFollowUp && prevId) {
+        // Fetch completed parent research dossier and ground the fast model follow-up directly
+        // (v1beta rejects passing an agent interaction ID as previous_interaction_id to a model interaction).
+        const parentInteraction = await ai.interactions.get(prevId);
+        const parentSnapshot = extractDeepResearchSnapshot(parentInteraction);
+        const citationsBlock = parentSnapshot.citations.length
+          ? `\n\nVERIFIED SOURCES:\n${parentSnapshot.citations
+              .slice(0, 20)
+              .map((c, idx) => `${idx + 1}. ${c.title} (${c.uri})`)
+              .join("\n")}`
+          : "";
+        const groundedPrompt = [
+          "You are answering a follow-up question grounded in the completed Deep Research report below.",
+          "Cite relevant facts cleanly, avoid fabricating external details not supported by the report, and stay concise and editorial.",
+          parentSnapshot.fullReportText
+            ? `\nCOMPLETED RESEARCH REPORT:\n${parentSnapshot.fullReportText.slice(0, 28000)}${citationsBlock}`
+            : "",
+          `\nUSER FOLLOW-UP QUESTION:\n${cleanPrompt}`,
+        ]
+          .filter(Boolean)
+          .join("\n");
+
+        const followUpInput = Array.isArray(inputPayload)
+          ? [{ type: "text", text: groundedPrompt }, ...inputPayload.slice(1)]
+          : groundedPrompt;
+
+        interaction = await ai.interactions.create({
+          model: "gemini-4-neon",
+          input: followUpInput,
+        } as any);
+      } else {
+        const agentConfig: Record<string, any> = {
+          type: "deep-research",
+          thinking_summaries: "auto",
+        };
+        if (collaborativePlanning === true) {
+          agentConfig.collaborative_planning = true;
+        } else if (prevId) {
+          // Explicit plan approval step on an existing collaborative-planning interaction
+          agentConfig.collaborative_planning = false;
+        }
+        if (visualization) {
+          agentConfig.visualization = "auto";
+        }
+
+        interaction = await ai.interactions.create({
+          agent: selectedAgent,
+          input: inputPayload,
+          background: true,
+          agent_config: agentConfig,
+          ...(prevId ? { previous_interaction_id: prevId } : {}),
+        } as any);
+      }
 
       const snapshot = extractDeepResearchSnapshot(interaction);
       if (snapshot.id) {
         registerDeepResearchOwner(snapshot.id, callerUid);
       }
+      if (interaction?.usage) {
+        aiCtx?.recordUsage(
+          {
+            promptTokenCount: Number(interaction.usage.total_input_tokens || 0),
+            candidatesTokenCount: Number(interaction.usage.total_output_tokens || 0),
+            thoughtsTokenCount: Number(interaction.usage.total_thought_tokens || 0),
+            totalTokenCount: Number(interaction.usage.total_tokens || 0),
+          },
+          selectedModel
+        );
+      }
 
-      aiCtx?.finalize("completed", { model: "deep-research-preview-04-2026" });
+      aiCtx?.finalize("completed", { model: selectedModel });
       return res.json({
         ...snapshot,
         interactionId: snapshot.id,
-        agent: "deep-research-preview-04-2026",
+        agent: selectedModel,
+        isFollowUp,
       });
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
@@ -7838,13 +7937,20 @@ Return JSON with:
       }
       const status = Number(error?.status || error?.error?.code || 500);
       const httpStatus = status >= 400 && status < 600 ? status : 500;
+      const rawMsg = String(error?.message || error?.error?.message || "Deep Research failed to start.");
+      const isFreeTierLimit =
+        httpStatus === 429 && /free tier|limit:\s*0/i.test(rawMsg);
+      const friendlyMsg = isFreeTierLimit
+        ? "Deep Research requires a billing-enabled Gemini API key. Select a paid API key in Settings > Secrets and try again."
+        : redactSecrets(rawMsg);
+
       aiCtx?.finalize("failed_provider", {
-        model: "deep-research-preview-04-2026",
+        model: selectedModel,
         reasonCode: "DEEP_RESEARCH_START_FAILED",
       });
       return res.status(httpStatus).json({
-        error: redactSecrets(error?.message || "Deep Research failed to start."),
-        code: "DEEP_RESEARCH_START_FAILED",
+        error: friendlyMsg,
+        code: isFreeTierLimit ? "DEEP_RESEARCH_PAID_KEY_REQUIRED" : "DEEP_RESEARCH_START_FAILED",
       });
     }
   });
@@ -7869,15 +7975,21 @@ Return JSON with:
         });
       }
 
-      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const ai = aiCtx
+        ? aiCtx.getInteractionsBetaAi()
+        : resolveInteractionsBetaAiClient(undefined, "managed");
       const interaction = await ai.interactions.get(interactionId);
       const snapshot = extractDeepResearchSnapshot(interaction);
+      const resolvedAgent =
+        typeof (interaction as any)?.agent === "string" && (interaction as any).agent
+          ? (interaction as any).agent
+          : "deep-research-preview-04-2026";
 
-      aiCtx?.finalize("completed", { model: "deep-research-preview-04-2026" });
+      aiCtx?.finalize("completed", { model: resolvedAgent });
       return res.json({
         ...snapshot,
         interactionId: snapshot.id || interactionId,
-        agent: "deep-research-preview-04-2026",
+        agent: resolvedAgent,
       });
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {

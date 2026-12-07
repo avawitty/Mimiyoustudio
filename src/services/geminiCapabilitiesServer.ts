@@ -682,22 +682,25 @@ export function extractDeepResearchSnapshot(interaction: any): DeepResearchSnaps
     const stepType = String(step?.type || 'step');
 
     if (stepType === 'thought') {
-      const summaryText = Array.isArray(step.summary)
+      const summaryParts = Array.isArray(step.summary)
         ? step.summary
-            .map((part: any) => (typeof part?.text === 'string' ? part.text : ''))
+            .map((part: any) => (typeof part?.text === 'string' ? part.text.trim() : ''))
             .filter(Boolean)
-            .join('\n')
-        : typeof step.summary === 'string'
-          ? step.summary
-          : '';
-      if (summaryText.trim()) {
+        : typeof step.summary === 'string' && step.summary.trim()
+          ? [step.summary.trim()]
+          : [];
+
+      summaryParts.forEach((rawPart: string, partIdx: number) => {
+        const headingMatch = rawPart.match(/^\*{2,3}([^*\n]{2,110})\*{2,3}\s*([\s\S]*)$/);
+        const label = headingMatch ? headingMatch[1].trim() : 'Reasoning step';
+        const body = headingMatch ? headingMatch[2].trim() : rawPart;
         timelineSteps.push({
-          index,
+          index: index * 100 + partIdx,
           type: 'thought',
-          label: 'Reasoning step',
-          detail: summaryText.trim().slice(0, 500),
+          label,
+          detail: (body || label).slice(0, 420),
         });
-      }
+      });
     } else if (stepType === 'google_search_call') {
       const queries = Array.isArray(step.arguments?.queries)
         ? step.arguments.queries
@@ -734,6 +737,20 @@ export function extractDeepResearchSnapshot(interaction: any): DeepResearchSnaps
         label: 'Inspecting source URLs',
         detail: urls.slice(0, 3).join(', ').slice(0, 320) || 'Reading source page',
       });
+    } else if (stepType === 'url_context_result') {
+      const items = Array.isArray(step.result) ? step.result : [];
+      for (const item of items) {
+        registerCitation(item?.url || item?.uri, item?.title);
+      }
+      timelineSteps.push({
+        index,
+        type: 'url_context_result',
+        label: 'Source pages read',
+        detail:
+          items.length > 0
+            ? `${items.length} page${items.length === 1 ? '' : 's'} analyzed`
+            : 'Source content extracted',
+      });
     } else if (stepType === 'code_execution_call') {
       timelineSteps.push({
         index,
@@ -757,11 +774,26 @@ export function extractDeepResearchSnapshot(interaction: any): DeepResearchSnaps
         label: 'Analysis complete',
         detail: resultText.trim().slice(0, 240) || 'Computation finished',
       });
+    } else if (stepType === 'file_search_call' || stepType === 'mcp_server_tool_call') {
+      timelineSteps.push({
+        index,
+        type: stepType,
+        label: stepType === 'file_search_call' ? 'Searching documents' : 'Consulting tool',
+        detail:
+          typeof step.name === 'string' && step.name
+            ? step.name
+            : 'Gathering supporting evidence',
+      });
     } else if (stepType === 'model_output') {
       const contentArr = Array.isArray(step.content) ? step.content : [];
       for (const part of contentArr) {
         if (part?.type === 'text' && typeof part.text === 'string') {
           fullReportText += (fullReportText && !fullReportText.endsWith('\n') ? '\n\n' : '') + part.text;
+          if (Array.isArray(part.annotations)) {
+            for (const ann of part.annotations) {
+              registerCitation(ann?.url || ann?.uri, ann?.title);
+            }
+          }
         } else if (part?.type === 'image' && typeof part.data === 'string' && part.data.trim()) {
           const mimeType = String(part.mime_type || 'image/png');
           images.push({
@@ -772,6 +804,21 @@ export function extractDeepResearchSnapshot(interaction: any): DeepResearchSnaps
       }
     }
   });
+
+  // Fallback for v1beta responses exposing `outputs` array alongside or instead of `steps`
+  if (!fullReportText && Array.isArray(interaction?.outputs)) {
+    for (const out of interaction.outputs) {
+      if (out?.type === 'text' && typeof out.text === 'string' && out.text.trim()) {
+        fullReportText += (fullReportText && !fullReportText.endsWith('\n') ? '\n\n' : '') + out.text;
+      } else if (out?.type === 'image' && typeof out.data === 'string' && out.data.trim()) {
+        const mimeType = String(out.mime_type || 'image/png');
+        images.push({
+          dataUrl: `data:${mimeType};base64,${out.data}`,
+          mimeType,
+        });
+      }
+    }
+  }
 
   if (!fullReportText && typeof interaction?.output_text === 'string') {
     fullReportText = interaction.output_text;

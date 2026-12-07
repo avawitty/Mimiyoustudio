@@ -5879,6 +5879,17 @@ export interface LoomPlatformDossier {
   regeneratedCount: number;
 }
 
+export interface LoomAssetReferenceAttachment {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: 'image' | 'video' | 'audio' | 'document';
+  previewDataUrl?: string;
+  uploadedAt: number;
+  note?: string;
+}
+
 export interface LoomAssetManifestItem {
   id: string;
   masterKey: string;
@@ -5896,6 +5907,7 @@ export interface LoomAssetManifestItem {
   targetAudienceNames: string[];
   sourceProvenanceRef: string;
   dependencies: string[];
+  references?: LoomAssetReferenceAttachment[];
   specification: {
     composition: string;
     subject: string;
@@ -5933,6 +5945,8 @@ export interface LoomCampaignRevision {
   approvedApproachCount: number;
   channelCount: number;
   manifestProgressPct: number;
+  attachedReferenceCount?: number;
+  attachedReferenceSummary?: string[];
 }
 
 export interface LoomCampaignRecord {

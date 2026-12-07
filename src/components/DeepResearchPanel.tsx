@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Loader2,
   Play,
+  RefreshCw,
   Send,
   Sparkles,
   X,
@@ -20,8 +21,22 @@ import {
 export interface DeepResearchPanelProps {
   initialPrompt?: string;
   onClose?: () => void;
-  onPromoteToStudio?: (payload: { prompt: string; reportText: string; citations: Array<{ title: string; uri: string }> }) => void;
-  onSaveToPocket?: (payload: { title: string; reportText: string; citations: Array<{ title: string; uri: string }> }) => void;
+  onPromoteToStudio?: (payload: {
+    prompt: string;
+    reportText: string;
+    citations: Array<{ title: string; uri: string }>;
+  }) => void;
+  onSaveToPocket?: (payload: {
+    title: string;
+    reportText: string;
+    citations: Array<{ title: string; uri: string }>;
+  }) => void;
+}
+
+interface FollowUpTurn {
+  id: string;
+  question: string;
+  answer: string;
 }
 
 export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
@@ -31,21 +46,27 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
   onSaveToPocket,
 }) => {
   const [prompt, setPrompt] = useState(initialPrompt);
+  const [depth, setDepth] = useState<'standard' | 'max'>('standard');
   const [collaborativePlanning, setCollaborativePlanning] = useState(false);
   const [visualization, setVisualization] = useState(false);
 
   const [session, setSession] = useState<DeepResearchResponse | null>(null);
   const [activeInteractionId, setActiveInteractionId] = useState<string | null>(null);
+  const [activeIsPlanPhase, setActiveIsPlanPhase] = useState(false);
   const [awaitingPlanApproval, setAwaitingPlanApproval] = useState(false);
   const [planFeedback, setPlanFeedback] = useState('');
   const [followUpInput, setFollowUpInput] = useState('');
+  const [followUpTurns, setFollowUpTurns] = useState<FollowUpTurn[]>([]);
+  const [isFollowingUp, setIsFollowingUp] = useState(false);
 
   const [isLaunching, setIsLaunching] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
+  const [pollPaused, setPollPaused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedPocket, setSavedPocket] = useState(false);
 
   const pollTimerRef = useRef<number | null>(null);
+  const pollGenRef = useRef<number>(0);
 
   useEffect(() => {
     if (initialPrompt && !prompt) {
@@ -55,39 +76,75 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
 
   useEffect(() => {
     return () => {
+      pollGenRef.current += 1;
       if (pollTimerRef.current) {
         window.clearTimeout(pollTimerRef.current);
       }
     };
   }, []);
 
-  const schedulePoll = (interactionId: string, isPlanPhase: boolean) => {
+  const stopPolling = () => {
+    pollGenRef.current += 1;
     if (pollTimerRef.current) {
       window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
     }
+    setIsPolling(false);
+  };
+
+  const schedulePoll = (interactionId: string, isPlanPhase: boolean) => {
+    stopPolling();
+    const myGen = pollGenRef.current;
+    setActiveIsPlanPhase(isPlanPhase);
+    setPollPaused(false);
     setIsPolling(true);
+    let consecutiveFailures = 0;
+
     const pollOnce = async () => {
+      if (pollGenRef.current !== myGen) return;
       try {
         const next = await pollDeepResearchStatus(interactionId);
+        if (pollGenRef.current !== myGen) return;
+
+        consecutiveFailures = 0;
+        setError(null);
         setSession(next);
+
         if (next.status === 'completed') {
           setIsPolling(false);
+          setPollPaused(false);
           setAwaitingPlanApproval(isPlanPhase);
           return;
         }
         if (next.status === 'failed' || next.status === 'cancelled') {
           setIsPolling(false);
+          setPollPaused(false);
           setError(next.error || `Deep Research ended with status: ${next.status}.`);
           return;
         }
         pollTimerRef.current = window.setTimeout(() => {
           void pollOnce();
-        }, 4500);
+        }, 6000);
       } catch (err: any) {
+        if (pollGenRef.current !== myGen) return;
+        consecutiveFailures += 1;
+        const msg = err?.message || 'Temporary error checking research progress.';
+        const isTerminalAuth = /401|403|permission|unauthenticated|missing firebase/i.test(msg);
+
+        if (!isTerminalAuth && consecutiveFailures <= 4) {
+          const backoffMs = Math.min(20000, 4500 * Math.pow(1.6, consecutiveFailures - 1));
+          pollTimerRef.current = window.setTimeout(() => {
+            void pollOnce();
+          }, backoffMs);
+          return;
+        }
+
         setIsPolling(false);
-        setError(err?.message || 'Lost connection while checking research progress.');
+        setPollPaused(!isTerminalAuth);
+        setError(msg);
       }
     };
+
     pollTimerRef.current = window.setTimeout(() => {
       void pollOnce();
     }, 3500);
@@ -104,16 +161,23 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
     const usePlanMode =
       typeof options?.planMode === 'boolean' ? options.planMode : collaborativePlanning;
 
+    stopPolling();
     setIsLaunching(true);
     setError(null);
+    setPollPaused(false);
     setSavedPocket(false);
     setAwaitingPlanApproval(false);
+    if (!options?.previousId) {
+      setFollowUpTurns([]);
+    }
 
     try {
       const started = await startDeepResearch({
         prompt: query,
         collaborativePlanning: usePlanMode,
         visualization,
+        depth,
+        followUp: false,
         previousInteractionId: options?.previousId,
       });
 
@@ -125,7 +189,7 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
       if (started.status === 'completed') {
         setIsPolling(false);
         setAwaitingPlanApproval(usePlanMode);
-      } else if (started.status === 'failed') {
+      } else if (started.status === 'failed' || started.status === 'cancelled') {
         setIsPolling(false);
         setError(started.error || 'Deep Research failed.');
       } else if (newId) {
@@ -162,15 +226,58 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
     if (!activeInteractionId || !followUpInput.trim()) return;
     const q = followUpInput.trim();
     setFollowUpInput('');
-    await handleLaunch({
-      promptOverride: q,
-      previousId: activeInteractionId,
-      planMode: false,
-    });
+    setIsFollowingUp(true);
+    setError(null);
+
+    try {
+      const reply = await startDeepResearch({
+        prompt: q,
+        previousInteractionId: activeInteractionId,
+        followUp: true,
+        collaborativePlanning: false,
+        visualization: false,
+      });
+
+      const nextId = reply.interactionId || reply.id;
+      if (nextId) {
+        setActiveInteractionId(nextId);
+      }
+
+      if (reply.status === 'failed' || reply.status === 'cancelled') {
+        setError(reply.error || 'Follow-up request failed.');
+        return;
+      }
+
+      if (reply.fullReportText) {
+        setFollowUpTurns((prev) => [
+          ...prev,
+          { id: nextId || String(Date.now()), question: q, answer: reply.fullReportText },
+        ]);
+      } else if (nextId && reply.status === 'in_progress') {
+        schedulePoll(nextId, false);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Failed to answer follow-up question.');
+    } finally {
+      setIsFollowingUp(false);
+    }
   };
 
-  const isRunning = isLaunching || isPolling || session?.status === 'in_progress';
-  const isCompletedReport = session?.status === 'completed' && !awaitingPlanApproval && Boolean(session.fullReportText);
+  const combinedReportText = [
+    session?.fullReportText || '',
+    ...followUpTurns.map((t) => `\n\n### Follow-Up: ${t.question}\n\n${t.answer}`),
+  ]
+    .filter(Boolean)
+    .join('');
+
+  const isRunning =
+    isLaunching ||
+    isPolling ||
+    (session?.status === 'in_progress' && !pollPaused);
+  const isCompletedReport =
+    session?.status === 'completed' &&
+    !awaitingPlanApproval &&
+    Boolean(session.fullReportText);
 
   return (
     <div
@@ -213,6 +320,35 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-3">
+            <div
+              role="group"
+              aria-label="Research depth"
+              className="inline-flex border border-nous-border bg-white dark:bg-zinc-900 p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => setDepth('standard')}
+                className={`px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider cursor-pointer transition-colors ${
+                  depth === 'standard'
+                    ? 'bg-[#141413] text-white dark:bg-white dark:text-[#141413] font-semibold'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                Standard
+              </button>
+              <button
+                type="button"
+                onClick={() => setDepth('max')}
+                className={`px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider cursor-pointer transition-colors ${
+                  depth === 'max'
+                    ? 'bg-[#5C3A52] text-white font-semibold'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                Max
+              </button>
+            </div>
+
             <label className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-nous-subtle cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -229,7 +365,7 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
                 onChange={(e) => setVisualization(e.target.checked)}
                 className="accent-[#0D7A53] cursor-pointer"
               />
-              <span>Charts & Graphics</span>
+              <span>Charts &amp; Graphics</span>
             </label>
           </div>
 
@@ -238,7 +374,7 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
             data-testid="deep-research-launch-btn"
             disabled={isRunning || !prompt.trim()}
             onClick={() => void handleLaunch()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D7A53] hover:bg-[#0B6645] text-white font-mono text-[10px] uppercase tracking-wider font-semibold transition-colors disabled:opacity-40 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D7A53] hover:bg-[#0B6645] text-white font-mono text-[10px] uppercase tracking-wider font-semibold transition-colors disabled:opacity-40 cursor-pointer whitespace-nowrap"
           >
             {isRunning ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
             <span>{isRunning ? 'Researching...' : 'Run Deep Research'}</span>
@@ -249,9 +385,19 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
       {error && (
         <div
           role="alert"
-          className="px-3.5 py-2.5 rounded-xl border border-red-300/70 bg-red-50/80 dark:bg-red-950/30 text-xs font-sans text-red-700 dark:text-red-300"
+          className="px-3.5 py-2.5 rounded-xl border border-red-300/70 bg-red-50/80 dark:bg-red-950/30 text-xs font-sans text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2"
         >
-          {error}
+          <span>{error}</span>
+          {pollPaused && activeInteractionId && (
+            <button
+              type="button"
+              onClick={() => schedulePoll(activeInteractionId, activeIsPlanPhase)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-red-400/60 bg-white dark:bg-zinc-900 text-red-700 dark:text-red-300 font-mono text-[10px] uppercase tracking-wider cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw size={10} />
+              <span>Resume Checking</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -319,7 +465,7 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
                   type="button"
                   disabled={isRunning || !planFeedback.trim()}
                   onClick={() => void handleRefinePlan()}
-                  className="px-3 py-2 rounded-xl border border-nous-border font-mono text-[10px] uppercase tracking-wider text-nous-text hover:border-[#0D7A53] disabled:opacity-40 cursor-pointer"
+                  className="px-3 py-2 rounded-xl border border-nous-border font-mono text-[10px] uppercase tracking-wider text-nous-text hover:border-[#0D7A53] disabled:opacity-40 cursor-pointer whitespace-nowrap"
                 >
                   Refine Plan
                 </button>
@@ -327,10 +473,10 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
                   type="button"
                   disabled={isRunning}
                   onClick={() => void handleApprovePlan()}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D7A53] text-white font-mono text-[10px] uppercase tracking-wider font-semibold hover:bg-[#0B6645] disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D7A53] text-white font-mono text-[10px] uppercase tracking-wider font-semibold hover:bg-[#0B6645] disabled:opacity-40 cursor-pointer whitespace-nowrap"
                 >
                   <Play size={11} />
-                  <span>Approve & Execute</span>
+                  <span>Approve &amp; Execute</span>
                 </button>
               </div>
             </div>
@@ -353,12 +499,12 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
                       onClick={() => {
                         onSaveToPocket({
                           title: prompt.trim().slice(0, 90) || 'Deep Research Dossier',
-                          reportText: session.fullReportText,
+                          reportText: combinedReportText,
                           citations: session.citations,
                         });
                         setSavedPocket(true);
                       }}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-wider cursor-pointer whitespace-nowrap ${
                         savedPocket
                           ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
                           : 'border-nous-border bg-[#FAF8F5] dark:bg-zinc-800 text-nous-text hover:border-[#0D7A53]'
@@ -374,11 +520,11 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
                       onClick={() =>
                         onPromoteToStudio({
                           prompt: prompt.trim(),
-                          reportText: session.fullReportText,
+                          reportText: combinedReportText,
                           citations: session.citations,
                         })
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D7A53] text-white font-mono text-[10px] uppercase tracking-wider font-semibold hover:bg-[#0B6645] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D7A53] text-white font-mono text-[10px] uppercase tracking-wider font-semibold hover:bg-[#0B6645] cursor-pointer whitespace-nowrap"
                     >
                       <span>Compose Zine</span>
                       <ArrowUpRight size={11} />
@@ -390,6 +536,25 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
               <div className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-nous-text max-h-[420px] overflow-y-auto pr-1">
                 {session.fullReportText}
               </div>
+
+              {/* Follow-Up Responses */}
+              {followUpTurns.length > 0 && (
+                <div className="space-y-3 pt-3 border-t border-nous-border/60">
+                  {followUpTurns.map((turn) => (
+                    <div
+                      key={turn.id}
+                      className="p-3.5 rounded-xl bg-[#FAF8F5] dark:bg-zinc-950/70 border border-nous-border/70 space-y-1.5"
+                    >
+                      <div className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5C3A52] dark:text-[#D5A3C5] font-semibold">
+                        Follow-Up · {turn.question}
+                      </div>
+                      <div className="whitespace-pre-wrap font-sans text-xs sm:text-sm leading-relaxed text-nous-text">
+                        {turn.answer}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {/* Generated Charts/Visualizations */}
               {session.images.length > 0 && (
@@ -445,12 +610,12 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
                 />
                 <button
                   type="button"
-                  disabled={isRunning || !followUpInput.trim()}
+                  disabled={isRunning || isFollowingUp || !followUpInput.trim()}
                   onClick={() => void handleFollowUp()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#141413] dark:bg-white text-white dark:text-[#141413] font-mono text-[10px] uppercase tracking-wider font-semibold disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#141413] dark:bg-white text-white dark:text-[#141413] font-mono text-[10px] uppercase tracking-wider font-semibold disabled:opacity-40 cursor-pointer whitespace-nowrap"
                 >
-                  <Send size={11} />
-                  <span>Follow Up</span>
+                  {isFollowingUp ? <Loader2 size={11} className="animate-spin" /> : <Send size={11} />}
+                  <span>{isFollowingUp ? 'Replying...' : 'Follow Up'}</span>
                 </button>
               </div>
             </div>

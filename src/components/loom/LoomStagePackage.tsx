@@ -5,15 +5,21 @@ import {
   ChevronDown,
   Copy,
   Download,
+  FileText,
+  Film,
   Lock,
+  Music,
+  Paperclip,
   Plus,
   RefreshCw,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import {
   LoomAssetAction,
   LoomAssetManifestItem,
   LoomAssetProductionStatus,
+  LoomAssetReferenceAttachment,
   LoomAudienceSegment,
   LoomBrandDoctrine,
   LoomCampaignRecord,
@@ -48,6 +54,68 @@ const ASSET_STATUS_OPTIONS: Array<{ value: LoomAssetProductionStatus; label: str
   { value: 'ready', label: 'Ready' },
   { value: 'approved', label: 'Approved' },
 ];
+
+const REFERENCE_FILE_ACCEPT =
+  'image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.md,.pptx,.xlsx';
+
+function classifyReferenceKind(file: File): LoomAssetReferenceAttachment['kind'] {
+  const mime = (file.type || '').toLowerCase();
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  return 'document';
+}
+
+function formatBytesShort(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function createCompactImagePreview(file: File): Promise<string | undefined> {
+  if (!file.type.startsWith('image/')) return undefined;
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve(undefined);
+    reader.onload = () => {
+      const rawUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawUrl) {
+        resolve(undefined);
+        return;
+      }
+      if (typeof Image === 'undefined' || typeof document === 'undefined') {
+        resolve(rawUrl.length <= 160_000 ? rawUrl : undefined);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(rawUrl.length <= 160_000 ? rawUrl : undefined);
+      img.onload = () => {
+        try {
+          const maxDim = 320;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || 1) * scale));
+          const h = Math.max(1, Math.round((img.height || 1) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawUrl.length <= 160_000 ? rawUrl : undefined);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          const compressed = canvas.toDataURL('image/jpeg', 0.72);
+          resolve(compressed.length <= 180_000 ? compressed : undefined);
+        } catch {
+          resolve(rawUrl.length <= 160_000 ? rawUrl : undefined);
+        }
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 interface LoomStagePackageProps {
   campaign: LoomCampaignRecord;
@@ -87,6 +155,8 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
   const [dispatchNotice, setDispatchNotice] = useState<string | null>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const referenceInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingUploadAssetIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isExportMenuOpen) return;
@@ -179,6 +249,10 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
     (m) => m.status === 'ready' || m.status === 'approved'
   ).length;
   const sharedMasterCount = campaign.assetManifest.filter((m) => m.isSharedMaster).length;
+  const totalAttachedReferences = campaign.assetManifest.reduce(
+    (sum, item) => sum + (item.references?.length || 0),
+    0
+  );
 
   const filteredAssets =
     actionFilter === 'all'
@@ -222,6 +296,67 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
     });
   };
 
+  const handleTriggerReferenceUpload = (assetId: string) => {
+    pendingUploadAssetIdRef.current = assetId;
+    if (referenceInputRef.current) {
+      referenceInputRef.current.value = '';
+      referenceInputRef.current.click();
+    }
+  };
+
+  const handleReferenceFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const assetId = pendingUploadAssetIdRef.current;
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!assetId || files.length === 0) return;
+
+    const now = Date.now();
+    const newAttachments: LoomAssetReferenceAttachment[] = await Promise.all(
+      files.slice(0, 6).map(async (file, idx) => {
+        const kind = classifyReferenceKind(file);
+        const previewDataUrl =
+          kind === 'image' ? await createCompactImagePreview(file) : undefined;
+        return {
+          id: `asset_ref_${now.toString(36)}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+          fileName: file.name || `reference-${idx + 1}`,
+          mimeType: file.type || 'application/octet-stream',
+          sizeBytes: file.size || 0,
+          kind,
+          ...(previewDataUrl ? { previewDataUrl } : {}),
+          uploadedAt: now,
+        };
+      })
+    );
+
+    onUpdateCampaign({
+      ...campaign,
+      assetManifest: campaign.assetManifest.map((item) =>
+        item.id === assetId
+          ? {
+              ...item,
+              references: [...(item.references || []), ...newAttachments].slice(0, 12),
+            }
+          : item
+      ),
+      updatedAt: Date.now(),
+    });
+  };
+
+  const handleRemoveAssetReference = (assetId: string, refId: string) => {
+    onUpdateCampaign({
+      ...campaign,
+      assetManifest: campaign.assetManifest.map((item) =>
+        item.id === assetId
+          ? {
+              ...item,
+              references: (item.references || []).filter((ref) => ref.id !== refId),
+            }
+          : item
+      ),
+      updatedAt: Date.now(),
+    });
+  };
+
   const handleDispatchAsset = (asset: LoomAssetManifestItem) => {
     if (!dispatchGate.allowed) {
       setDispatchNotice(dispatchGate.reason);
@@ -238,6 +373,9 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
       `Subject: ${asset.specification.subject}`,
       `Format: ${asset.specification.dimensionsOrFormat}`,
       `Typography & Palette: ${asset.specification.typography} · ${asset.specification.palette}`,
+      ...(asset.references && asset.references.length > 0
+        ? [`Uploaded References: ${asset.references.map((r) => r.fileName).join(', ')}`]
+        : []),
     ].join('\n');
 
     onDispatchToChamber({
@@ -652,11 +790,30 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
             </div>
           )}
 
+          {/* Hidden shared file input for per-asset reference uploads */}
+          <input
+            ref={referenceInputRef}
+            type="file"
+            multiple
+            accept={REFERENCE_FILE_ACCEPT}
+            onChange={handleReferenceFileSelected}
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+          />
+
           {/* Progress & Action Filter */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="text-xs text-stone-600 dark:text-zinc-400 tabular-nums">
               {completedAssets} of {campaign.assetManifest.length} assets ready · {sharedMasterCount}{' '}
               shared master assets deduplicated across targets
+              {totalAttachedReferences > 0 && (
+                <span className="text-[#6B3F5E] dark:text-[#B483A4] font-medium">
+                  {' '}
+                  · {totalAttachedReferences}{' '}
+                  {totalAttachedReferences === 1 ? 'reference' : 'references'} queued for Lift
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-1 shrink-0">
               {ACTION_FILTERS.map((f) => (
@@ -680,6 +837,7 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
           <div className="divide-y divide-stone-200 dark:divide-zinc-800 border border-stone-200 dark:border-zinc-800 rounded-xl overflow-hidden bg-white dark:bg-zinc-900">
             {filteredAssets.map((asset) => {
               const isExpanded = expandedAssetId === asset.id;
+              const assetReferences = asset.references || [];
               return (
                 <div key={asset.id} className="p-4 sm:px-5 space-y-3">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -696,6 +854,12 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
                             · Shared master ({asset.derivativeChannelIds.length} targets)
                           </span>
                         )}
+                        {assetReferences.length > 0 && (
+                          <span className="text-xs text-stone-500 dark:text-zinc-400 tabular-nums">
+                            · {assetReferences.length}{' '}
+                            {assetReferences.length === 1 ? 'ref' : 'refs'}
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-stone-500 dark:text-zinc-400">
                         {asset.destinationChannelNames.join(' · ')}
@@ -703,6 +867,17 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        data-testid={`manifest-add-ref-${asset.id}`}
+                        onClick={() => handleTriggerReferenceUpload(asset.id)}
+                        title={`Upload reference file for ${asset.title} (gathered automatically by Lift)`}
+                        className="h-8 px-2.5 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 hover:text-stone-900 dark:hover:text-zinc-100 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                      >
+                        <Paperclip className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Add reference</span>
+                      </button>
+
                       <select
                         aria-label={`Status for ${asset.title}`}
                         value={asset.status}
@@ -750,6 +925,54 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {assetReferences.length > 0 && (
+                    <div
+                      aria-label={`Uploaded references for ${asset.title}`}
+                      className="flex flex-wrap items-center gap-2 pt-1"
+                    >
+                      {assetReferences.map((ref) => (
+                        <div
+                          key={ref.id}
+                          className="group inline-flex items-center gap-2 pr-1.5 pl-1.5 py-1 rounded-lg border border-stone-200 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-950/80 text-xs text-stone-700 dark:text-zinc-300 max-w-[240px]"
+                        >
+                          {ref.kind === 'image' && ref.previewDataUrl ? (
+                            <img
+                              src={ref.previewDataUrl}
+                              alt={ref.fileName}
+                              referrerPolicy="no-referrer"
+                              className="w-6 h-6 rounded object-cover shrink-0 border border-stone-200 dark:border-zinc-700"
+                            />
+                          ) : (
+                            <span className="w-6 h-6 rounded bg-stone-100 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 flex items-center justify-center shrink-0 text-stone-500 dark:text-zinc-400">
+                              {ref.kind === 'video' ? (
+                                <Film className="w-3.5 h-3.5" aria-hidden="true" />
+                              ) : ref.kind === 'audio' ? (
+                                <Music className="w-3.5 h-3.5" aria-hidden="true" />
+                              ) : (
+                                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                            </span>
+                          )}
+                          <span className="truncate font-medium text-stone-800 dark:text-zinc-200">
+                            {ref.fileName}
+                          </span>
+                          <span className="text-[11px] text-stone-400 dark:text-zinc-500 tabular-nums shrink-0">
+                            {formatBytesShort(ref.sizeBytes)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAssetReference(asset.id, ref.id)}
+                            aria-label={`Remove reference ${ref.fileName}`}
+                            title="Remove reference"
+                            className="w-5 h-5 rounded flex items-center justify-center text-stone-400 hover:text-stone-800 dark:hover:text-zinc-100 hover:bg-stone-200/70 dark:hover:bg-zinc-800 transition-colors shrink-0 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   {isExpanded && (
                     <div className="pt-3 border-t border-stone-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-stone-600 dark:text-zinc-400">
@@ -831,8 +1054,13 @@ export const LoomStagePackage: React.FC<LoomStagePackageProps> = ({
                       </p>
                     </div>
                     <div className="text-xs text-stone-400 dark:text-zinc-500 tabular-nums shrink-0">
-                      {rev.channelCount} targets · {rev.manifestProgressPct}% ready ·{' '}
-                      {new Date(rev.savedAt).toLocaleDateString()}
+                      {rev.channelCount} targets · {rev.manifestProgressPct}% ready
+                      {rev.attachedReferenceCount && rev.attachedReferenceCount > 0
+                        ? ` · ${rev.attachedReferenceCount} ${
+                            rev.attachedReferenceCount === 1 ? 'ref' : 'refs'
+                          }`
+                        : ''}{' '}
+                      · {new Date(rev.savedAt).toLocaleDateString()}
                     </div>
                   </div>
                 ))}

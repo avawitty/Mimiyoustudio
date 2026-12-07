@@ -324,6 +324,11 @@ export const MODEL_PRICING_MICROS: Record<
     outputPer1M: 12_000_000,
     perSearchQueryMicros: 35_000,
   },
+  'deep-research-max-preview-04-2026': {
+    inputPer1M: 3_000_000,
+    outputPer1M: 15_000_000,
+    perSearchQueryMicros: 35_000,
+  },
   'gemini-3.8-live': {
     inputPer1M: 500_000,
     outputPer1M: 2_000_000,
@@ -793,6 +798,9 @@ export function estimateEndpointExecutionCostMicros(params: {
   batchSize?: number;
 }): number {
   const modelKey = params.model || 'gemini-4-hydrogen';
+  if (params.endpoint === '/api/gemini/deep-research/:id') {
+    return 0;
+  }
   if (modelKey === 'infra-opengraph') {
     return 500;
   }
@@ -1588,12 +1596,16 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
           );
         }
 
+        // Read-only Deep Research status polls (`GET /api/gemini/deep-research/:id`)
+        // perform zero inference and must not exhaust inference RPM/daily caps mid-run.
+        const isStatusPollEndpoint = endpointKey === '/api/gemini/deep-research/:id';
+
         // 10. Distributed Rate Limit & Automated Burst Protection
         const effectiveRpm = input.mimiKeyValidation?.rateLimitPerMinute
           ? Math.min(tierPolicy.rateLimitPerMinute, input.mimiKeyValidation.rateLimitPerMinute)
           : tierPolicy.rateLimitPerMinute;
 
-        if (userDoc.recentTimestampsMs.length >= effectiveRpm) {
+        if (!isStatusPollEndpoint && userDoc.recentTimestampsMs.length >= effectiveRpm) {
           return reject(
             429,
             'RATE_LIMIT_EXCEEDED',
@@ -1602,7 +1614,7 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
         }
 
         const dailyReqCount = userDoc.dailyRequestsByDay[dKey] || 0;
-        if (dailyReqCount >= tierPolicy.dailyRequestCap) {
+        if (!isStatusPollEndpoint && dailyReqCount >= tierPolicy.dailyRequestCap) {
           return reject(
             429,
             'AUTOMATION_DAILY_REQUEST_CAP',
@@ -1611,7 +1623,7 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
         }
 
         // 11. Distributed Lease-Based Concurrency Gate
-        if (activeCount >= tierPolicy.maxConcurrent) {
+        if (!isStatusPollEndpoint && activeCount >= tierPolicy.maxConcurrent) {
           return reject(
             429,
             'CONCURRENCY_LIMIT_EXCEEDED',
@@ -1668,7 +1680,7 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
 
         // 14. Conservative estimated cost & atomic Managed Spend Caps check
         const estimatedCostMicros =
-          input.fundingMode === 'byok'
+          input.fundingMode === 'byok' || isStatusPollEndpoint
             ? 0
             : estimateEndpointExecutionCostMicros({
                 endpoint: endpointKey,
@@ -1679,7 +1691,7 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
                 batchSize: input.batchSize,
               });
 
-        if (input.fundingMode === 'managed') {
+        if (input.fundingMode === 'managed' && !isStatusPollEndpoint) {
           const globalCaps = resolveEffectiveGlobalCaps(controls);
           let globalDaily = globalLegacyDoc.dailyMicros[dKey] || 0;
           let globalMonthly = globalLegacyDoc.monthlyMicros[mKey] || 0;
@@ -1732,8 +1744,10 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
         const expiresAtMs = nowMs + leaseTtlMs;
         const nextSlot = activeCount + 1;
 
-        userDoc.recentTimestampsMs.push(nowMs);
-        userDoc.dailyRequestsByDay[dKey] = dailyReqCount + 1;
+        if (!isStatusPollEndpoint) {
+          userDoc.recentTimestampsMs.push(nowMs);
+          userDoc.dailyRequestsByDay[dKey] = dailyReqCount + 1;
+        }
         userDoc.activeLeases[reservationId] = {
           leaseId: reservationId,
           endpoint: endpointKey,

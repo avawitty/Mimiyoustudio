@@ -4,7 +4,11 @@ import {
   ArrowRight,
   CheckCircle2,
   CreditCard,
+  FileText,
+  Film,
   Globe,
+  Music,
+  Paperclip,
   ShieldCheck,
   Sparkles,
   X,
@@ -147,6 +151,57 @@ export const EditorialCheckpointModal: React.FC<EditorialCheckpointModalProps> =
             </div>
           ))}
         </dl>
+
+        {/* Gathered Asset References (auto-collected from Loom Asset Manifest rows) */}
+        {spec.gatheredReferences && spec.gatheredReferences.length > 0 && (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-nous-subtle">
+              <span className="inline-flex items-center gap-1.5">
+                <Paperclip size={12} aria-hidden="true" />
+                <span>Gathered Asset References</span>
+              </span>
+              <span className="tabular-nums">
+                {spec.gatheredReferences.length}{' '}
+                {spec.gatheredReferences.length === 1 ? 'file' : 'files'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-0.5">
+              {spec.gatheredReferences.map((ref) => (
+                <div
+                  key={ref.id}
+                  className="flex items-center gap-2.5 p-2 rounded-xl border border-nous-border bg-nous-surface/70 min-w-0"
+                >
+                  {ref.kind === 'image' && ref.previewDataUrl ? (
+                    <img
+                      src={ref.previewDataUrl}
+                      alt={ref.fileName}
+                      referrerPolicy="no-referrer"
+                      className="w-10 h-10 rounded-lg object-cover shrink-0 border border-nous-border"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-lg border border-nous-border bg-nous-base flex items-center justify-center shrink-0 text-nous-subtle">
+                      {ref.kind === 'video' ? (
+                        <Film size={15} aria-hidden="true" />
+                      ) : ref.kind === 'audio' ? (
+                        <Music size={15} aria-hidden="true" />
+                      ) : (
+                        <FileText size={15} aria-hidden="true" />
+                      )}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-medium text-nous-text truncate">
+                      {ref.fileName}
+                    </div>
+                    <div className="text-[11px] text-nous-subtle truncate">
+                      {ref.assetTitle}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Scoped Authorization Notice */}
         <div className="flex items-start gap-2.5 text-xs font-sans text-nous-subtle leading-relaxed">

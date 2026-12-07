@@ -356,6 +356,30 @@ test('2. Live server integration verifies Decisions API (gemini-decision-1), Doc
     assert.match(drPollJson.fullReportText, /Section 2/);
     assert.equal(drPollJson.citations[0].uri, 'https://kojima.example.org/looms');
 
+    // Follow-up grounded in the completed Deep Research interaction
+    const drFollowUp = await fetch(`${baseUrl}/api/gemini/deep-research`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer token_user_a',
+      },
+      body: JSON.stringify({
+        prompt: 'What are the key takeaways on shuttle looms?',
+        previousInteractionId: 'inter_dr_test_001',
+        followUp: true,
+      }),
+    });
+    assert.equal(drFollowUp.status, 200);
+    const drFollowUpJson: any = await drFollowUp.json();
+    assert.equal(drFollowUpJson.agent, 'gemini-4-neon');
+    assert.equal(drFollowUpJson.isFollowUp, true);
+    const followUpCreateCall = capturedCalls
+      .filter((c) => c.route === 'interactions.create')
+      .at(-1);
+    assert.equal(followUpCreateCall?.payload.model, 'gemini-4-neon');
+    assert.equal(followUpCreateCall?.payload.previous_interaction_id, undefined);
+    assert.match(String(followUpCreateCall?.payload.input || ''), /Okayama shuttle loom heritage/);
+
     // Cross-account polling must fail closed with 403
     const drCrossUser = await fetch(`${baseUrl}/api/gemini/deep-research/inter_dr_test_001`, {
       method: 'GET',

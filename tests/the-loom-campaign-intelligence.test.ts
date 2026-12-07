@@ -19,6 +19,7 @@ import {
   exportLoomCampaignJsonLd,
   exportPlatformDossierMarkdown,
   exportProductionManifestMarkdown,
+  gatherLoomManifestReferences,
   getLoomCampaignProgressSummary,
   hydrateLoomCampaignStageState,
   LOOM_CHANNEL_PRESETS,
@@ -520,5 +521,94 @@ test('Consolidation: Semantic separation cleanly partitions default channels int
   assert.equal(
     platforms.some((p) => p.category === 'cross_functional_stakeholder'),
     false
+  );
+});
+
+test('Asset Manifest: Per-asset uploaded references survive manifest recompilation and are automatically gathered by Lift review', () => {
+  const doctrine = buildDefaultMimiBrandDoctrine('author_01');
+  const audiences = buildDefaultAudienceMatrix('author_01');
+  const seed = buildDefaultSeedCampaign({
+    uid: 'author_01',
+    doctrine,
+    audiences,
+  });
+
+  const targetAsset = seed.assetManifest[0];
+  assert.ok(targetAsset);
+
+  const withUploadedRefs = {
+    ...seed,
+    assetManifest: seed.assetManifest.map((item, idx) =>
+      idx === 0
+        ? {
+            ...item,
+            references: [
+              {
+                id: 'asset_ref_01',
+                fileName: 'hero-plate-proof.jpg',
+                mimeType: 'image/jpeg',
+                sizeBytes: 48200,
+                kind: 'image' as const,
+                previewDataUrl: 'data:image/jpeg;base64,/9j/4AAQ',
+                uploadedAt: Date.now(),
+              },
+              {
+                id: 'asset_ref_02',
+                fileName: 'cut-sheet-notes.pdf',
+                mimeType: 'application/pdf',
+                sizeBytes: 120400,
+                kind: 'document' as const,
+                uploadedAt: Date.now(),
+              },
+            ],
+          }
+        : item
+    ),
+  };
+
+  // Recompiling draft package must preserve attached references by masterKey
+  const rebuiltDraft = buildLoomPackage({
+    campaign: withUploadedRefs,
+    doctrine,
+    mode: 'draft',
+  });
+  const preservedAsset = rebuiltDraft.assetManifest.find(
+    (m) => m.masterKey === targetAsset.masterKey
+  );
+  assert.ok(preservedAsset);
+  assert.equal(preservedAsset.references?.length, 2);
+
+  // Lift gathers all uploaded manifest references automatically
+  const gathered = gatherLoomManifestReferences(rebuiltDraft);
+  assert.equal(gathered.length, 2);
+  assert.equal(gathered[0].assetTitle, targetAsset.title);
+  assert.equal(gathered[0].fileName, 'hero-plate-proof.jpg');
+
+  const liftSpec = buildLoomLiftCheckpointSpec(rebuiltDraft, doctrine);
+  assert.equal(liftSpec.gatheredReferences.length, 2);
+  const refsFact = liftSpec.facts.find((f) => f.label === 'Gathered Asset References');
+  assert.ok(refsFact);
+  assert.match(refsFact.value, /2 references gathered across 1 asset/);
+  assert.match(refsFact.value, /hero-plate-proof\.jpg/);
+
+  // Sealing via Lift snapshots attached reference summary in Continuum history
+  const sealed = buildLoomPackage({
+    campaign: rebuiltDraft,
+    doctrine,
+    mode: 'approved',
+    liftScopeToken: liftSpec.scopeToken,
+  });
+  assert.equal(sealed.revisionHistory[0].attachedReferenceCount, 2);
+  assert.ok(
+    sealed.revisionHistory[0].attachedReferenceSummary?.some((line) =>
+      line.includes('hero-plate-proof.jpg')
+    )
+  );
+
+  // Markdown manifest export surfaces attached reference filenames
+  const manifestMd = exportProductionManifestMarkdown(sealed);
+  assert.match(
+    manifestMd,
+    /\*\*Attached References \(2\)\*\*: hero-plate-proof\.jpg, cut-sheet-notes\.pdf/
   );
 });

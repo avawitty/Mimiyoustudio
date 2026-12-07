@@ -3,6 +3,7 @@ import {
   LoomApproachApprovalStatus,
   LoomAssetAction,
   LoomAssetManifestItem,
+  LoomAssetReferenceAttachment,
   LoomAudienceSegment,
   LoomBrandDoctrine,
   LoomCalibrationMode,
@@ -29,6 +30,7 @@ import {
   ZineMetadata,
 } from '../types';
 import { formatCanonicalRef } from './canonicalEntityRef';
+import type { CheckpointGatheredReference } from './editorialCheckpoint';
 
 export const MIMI_INITIAL_BRAND_DOCTRINE_ID = 'doctrine_mimi_house';
 
@@ -1499,8 +1501,12 @@ export function compileDeduplicatedAssetManifest(params: {
   } = params;
 
   const prevStatusByKey = new Map<string, LoomAssetManifestItem['status']>();
+  const prevReferencesByKey = new Map<string, LoomAssetReferenceAttachment[]>();
   for (const item of previousManifest) {
     prevStatusByKey.set(item.masterKey, item.status);
+    if (Array.isArray(item.references) && item.references.length > 0) {
+      prevReferencesByKey.set(item.masterKey, item.references);
+    }
   }
 
   const grouped = new Map<
@@ -1576,6 +1582,9 @@ export function compileDeduplicatedAssetManifest(params: {
       targetAudienceNames: audienceNames,
       sourceProvenanceRef: `${campaignCanonicalRef}#${masterKey}`,
       dependencies,
+      ...(prevReferencesByKey.has(masterKey)
+        ? { references: prevReferencesByKey.get(masterKey) }
+        : {}),
       specification: {
         composition:
           action === 'write' || action === 'configure'
@@ -2216,6 +2225,13 @@ export function exportProductionManifestMarkdown(campaign: LoomCampaignRecord): 
         ? [`- **Lyria Sonic Direction**: ${item.specification.sonicDirection}`]
         : []),
       `- **Accessibility**: ${item.specification.accessibilityRequirements}`,
+      ...(Array.isArray(item.references) && item.references.length > 0
+        ? [
+            `- **Attached References (${item.references.length})**: ${item.references
+              .map((ref) => ref.fileName)
+              .join(', ')}`,
+          ]
+        : []),
       ``,
     ]),
   ].join('\n');
@@ -2304,6 +2320,29 @@ export function regenerateSinglePlatformDossier(params: {
   };
 }
 
+export function gatherLoomManifestReferences(
+  campaign: LoomCampaignRecord
+): CheckpointGatheredReference[] {
+  const gathered: CheckpointGatheredReference[] = [];
+  for (const asset of campaign.assetManifest || []) {
+    if (!Array.isArray(asset.references) || asset.references.length === 0) continue;
+    for (const ref of asset.references) {
+      gathered.push({
+        id: ref.id,
+        assetId: asset.id,
+        assetTitle: asset.title,
+        fileName: ref.fileName,
+        mimeType: ref.mimeType,
+        sizeBytes: ref.sizeBytes,
+        kind: ref.kind,
+        previewDataUrl: ref.previewDataUrl,
+        destinationChannelNames: asset.destinationChannelNames,
+      });
+    }
+  }
+  return gathered;
+}
+
 export function buildLoomLiftCheckpointSpec(
   campaign: LoomCampaignRecord,
   doctrine: LoomBrandDoctrine
@@ -2317,6 +2356,7 @@ export function buildLoomLiftCheckpointSpec(
   scopeToken: string;
   consequenceNotice: string;
   facts: Array<{ label: string; value: string; emphasis?: 'neutral' | 'positive' | 'caution' }>;
+  gatheredReferences: CheckpointGatheredReference[];
   blockers: string[];
   warnings: string[];
   canProceed: boolean;
@@ -2343,6 +2383,22 @@ export function buildLoomLiftCheckpointSpec(
   const totalAssets = campaign.assetManifest.length;
   const sharedMasters = campaign.assetManifest.filter((m) => m.isSharedMaster).length;
 
+  const gatheredReferences = gatherLoomManifestReferences(campaign);
+  const assetsWithRefsCount = new Set(gatheredReferences.map((r) => r.assetId)).size;
+  const refNamesPreview = gatheredReferences
+    .slice(0, 3)
+    .map((r) => r.fileName)
+    .join(', ');
+  const extraRefCount = Math.max(0, gatheredReferences.length - 3);
+  const gatheredReferencesValue =
+    gatheredReferences.length > 0
+      ? `${gatheredReferences.length} ${
+          gatheredReferences.length === 1 ? 'reference' : 'references'
+        } gathered across ${assetsWithRefsCount} ${
+          assetsWithRefsCount === 1 ? 'asset' : 'assets'
+        } (${refNamesPreview}${extraRefCount > 0 ? ` +${extraRefCount} more` : ''})`
+      : 'None uploaded (specs-only review)';
+
   if (completedAssets < totalAssets) {
     warnings.push(
       `${totalAssets - completedAssets} of ${totalAssets} production tasks remain in progress or queued; approving seals the strategic architecture as Revision ${campaign.revision + 1} while production continues.`
@@ -2354,7 +2410,7 @@ export function buildLoomLiftCheckpointSpec(
     kicker: 'The Loom · Lift Editorial Review Checkpoint',
     title: `Approve Campaign Revision v${campaign.revision + 1}`,
     summary:
-      'Verify Brand Doctrine alignment, canonical Source Campaign Thesis, approved Creative Approaches, and deduplicated production readiness before recording an immutable Continuum revision.',
+      'Verify Brand Doctrine alignment, canonical Source Campaign Thesis, approved Creative Approaches, gathered asset references, and deduplicated production readiness before recording an immutable Continuum revision.',
     confirmLabel: `Seal Revision v${campaign.revision + 1} via Lift`,
     cancelLabel: 'Return to Campaign',
     scopeToken: `chk_loom_lift_${campaign.id}_${Date.now()}`,
@@ -2390,11 +2446,17 @@ export function buildLoomLiftCheckpointSpec(
         emphasis: completedAssets === totalAssets && totalAssets > 0 ? 'positive' : 'neutral',
       },
       {
+        label: 'Gathered Asset References',
+        value: gatheredReferencesValue,
+        emphasis: gatheredReferences.length > 0 ? 'positive' : 'neutral',
+      },
+      {
         label: 'Distribution & Non-Goals',
         value: `${campaign.sourceCampaign.distributionMode.replace(/_/g, ' ')} · Manual editorial release only (zero auto-posting)`,
         emphasis: 'positive',
       },
     ],
+    gatheredReferences,
     blockers,
     warnings,
     canProceed: blockers.length === 0,
@@ -3221,6 +3283,10 @@ export function buildLoomPackage(params: {
 
   if (mode === 'approved') {
     const nextRevision = campaign.revision + 1;
+    const gatheredRefs = gatherLoomManifestReferences({
+      ...campaign,
+      assetManifest: nextManifest,
+    });
     const revisionEntry = {
       revisionNumber: nextRevision,
       savedAt: now,
@@ -3231,6 +3297,14 @@ export function buildLoomPackage(params: {
       approvedApproachCount: approvedApproachesCount,
       channelCount: campaign.platformDossiers.length,
       manifestProgressPct,
+      ...(gatheredRefs.length > 0
+        ? {
+            attachedReferenceCount: gatheredRefs.length,
+            attachedReferenceSummary: gatheredRefs.map(
+              (ref) => `${ref.assetTitle}: ${ref.fileName}`
+            ),
+          }
+        : {}),
     };
 
     return {

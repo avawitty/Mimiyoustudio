@@ -9,6 +9,18 @@ export interface CheckpointFactRow {
   emphasis?: 'neutral' | 'positive' | 'caution';
 }
 
+export interface CheckpointGatheredReference {
+  id: string;
+  assetId: string;
+  assetTitle: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: 'image' | 'video' | 'audio' | 'document';
+  previewDataUrl?: string;
+  destinationChannelNames?: string[];
+}
+
 export interface EditorialCheckpointSpec {
   actionType: EditorialCheckpointAction;
   kicker: string;
@@ -19,6 +31,7 @@ export interface EditorialCheckpointSpec {
   scopeToken: string;
   consequenceNotice: string;
   facts: CheckpointFactRow[];
+  gatheredReferences?: CheckpointGatheredReference[];
   blockers: string[];
   warnings: string[];
   canProceed: boolean;

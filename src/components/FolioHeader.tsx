@@ -293,10 +293,10 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
   ];
 
   const primaryShowcaseChambers: { id: ViewMode; label: string }[] = [
-    { id: 'studio', label: 'Studio' },
-    { id: 'archive', label: 'Pocket' },
-    { id: 'tailor', label: 'Tailor' },
-    { id: 'the_loom', label: 'Loom' },
+    { id: 'studio', label: 'STUDIO' },
+    { id: 'archive', label: 'POCKET' },
+    { id: 'tailor', label: 'TAILOR' },
+    { id: 'the_loom', label: 'LOOM' },
   ];
 
   const handleSelectShowcaseChamber = (view: ViewMode) => {
@@ -376,8 +376,8 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
             </button>
           </div>
 
-          {/* Center Column: Protected Mimi Wordmark & Desktop 4-Chamber Showcase */}
-          <div className="flex-none sm:flex-1 flex flex-col items-center justify-center text-center sm:gap-1.5 z-20 px-2 min-w-fit">
+          {/* Center Column: Truly Centered Mimi Wordmark on Mobile & Desktop 4-Chamber Showcase */}
+          <div className="absolute left-1/2 -translate-x-1/2 sm:static sm:translate-x-0 sm:flex-1 flex flex-col items-center justify-center text-center sm:gap-1.5 z-20 px-2 min-w-fit">
             <a
               href="#studio"
               onClick={(e) => {
@@ -396,7 +396,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               </span>
             </a>
 
-            {/* Desktop & Tablet Showcase Sub-Navigation: Studio · Pocket · Tailor · Loom */}
+            {/* Desktop & Tablet Showcase Sub-Navigation: STUDIO · POCKET · TAILOR · LOOM */}
             <nav
               aria-label="Primary Chambers"
               className="hidden sm:flex items-center gap-3.5 font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle whitespace-nowrap"
@@ -414,7 +414,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                       type="button"
                       aria-current={isActive ? 'page' : undefined}
                       onClick={() => handleSelectShowcaseChamber(chamber.id)}
-                      className={`hover:text-nous-text transition-colors cursor-pointer pb-0.5 ${
+                      className={`uppercase hover:text-nous-text transition-colors cursor-pointer pb-0.5 ${
                         isActive
                           ? 'text-nous-text font-semibold border-b border-current'
                           : 'border-b border-transparent'
@@ -429,7 +429,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
           </div>
 
           {/* Right Column: Flex-1 Clean Action Icons Group with Desktop Inline Icons & Mobile Overflow */}
-          <div className="flex-1 flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 min-w-0 relative">
+          <div className="flex-1 flex items-center justify-end gap-1 sm:gap-2 shrink-0 min-w-0 relative z-20">
             {/* Desktop & Tablet: Direct Identity Vault Access */}
             <button
               type="button"

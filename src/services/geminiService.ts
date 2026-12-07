@@ -3334,6 +3334,7 @@ export interface DeepResearchResponse {
   steps: DeepResearchStep[];
   citations: Array<{ title: string; uri: string }>;
   images: Array<{ dataUrl: string; mimeType: string }>;
+  isFollowUp?: boolean;
   error?: string;
 }
 
@@ -3341,6 +3342,8 @@ export async function startDeepResearch(params: {
   prompt: string;
   collaborativePlanning?: boolean;
   visualization?: boolean;
+  depth?: 'standard' | 'max';
+  followUp?: boolean;
   previousInteractionId?: string;
   attachments?: Array<{ type: 'image' | 'document'; data: string; mimeType: string }>;
   customApiKey?: string;
@@ -3353,6 +3356,8 @@ export async function startDeepResearch(params: {
       prompt: params.prompt,
       collaborativePlanning: Boolean(params.collaborativePlanning),
       visualization: Boolean(params.visualization),
+      depth: params.depth === 'max' ? 'max' : 'standard',
+      followUp: Boolean(params.followUp),
       ...(params.previousInteractionId
         ? { previousInteractionId: params.previousInteractionId }
         : {}),
