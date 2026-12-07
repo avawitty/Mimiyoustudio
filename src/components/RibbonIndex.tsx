@@ -21,6 +21,7 @@ import {
   PanelLeftOpen,
   Feather,
   Layers,
+  Stamp,
 } from 'lucide-react';
 import { ViewMode } from './NavigationMenu';
 import { MimiWordmark } from './MimiWordmark';
@@ -154,6 +155,14 @@ export const CHAPTERS_REGISTRY: ChapterItem[] = [
     title: 'The Loom',
     subtitle: 'Campaign Intelligence & Orchestration',
     icon: <Layers size={13} />,
+    phase: 'Create',
+  },
+  {
+    id: 'foundry',
+    code: '15',
+    title: 'The Foundry',
+    subtitle: 'Plate Architecture, Imprint & Surface Craft',
+    icon: <Stamp size={13} />,
     phase: 'Create',
   },
 ];

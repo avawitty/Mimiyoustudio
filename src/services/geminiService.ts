@@ -40,6 +40,8 @@ import {
 } from '../types';
 import { reconcileMaterialIndexWithZineOutput } from '../utils/materialReferenceResolver';
 import { reconcileConcordanceManifestWithOutput } from '../utils/universalReferenceCompiler';
+import { applyFoundryToZineContentStandInPlates } from '../utils/foundryPlateEngine';
+import { getLocalFoundryMotifs, resolveActiveFoundryPresetSync } from './foundryStore';
 import {
   ensureAccountByokHydrated,
   getActiveByokRequestHeaders,
@@ -955,6 +957,16 @@ export const createZine = async (
       }
     );
   }
+  const { preset: activeFoundryPreset, customMotifs: activeFoundryMotifs } =
+    resolveActiveFoundryPresetSync(userProfile?.uid);
+  applyFoundryToZineContentStandInPlates(finalZine, activeFoundryPreset, {
+    accountHandle: userProfile?.handle,
+    tone,
+    motifCabinet:
+      activeFoundryMotifs.length > 0
+        ? activeFoundryMotifs
+        : getLocalFoundryMotifs(userProfile?.uid),
+  });
   return finalZine;
 };
 
@@ -1178,6 +1190,16 @@ export const createExplicitFallbackDraft = (
         }
       });
   }
+  const { preset: fallbackFoundryPreset, customMotifs: fallbackFoundryMotifs } =
+    resolveActiveFoundryPresetSync(userProfile?.uid);
+  applyFoundryToZineContentStandInPlates(finalDraft, fallbackFoundryPreset, {
+    accountHandle: userProfile?.handle,
+    tone,
+    motifCabinet:
+      fallbackFoundryMotifs.length > 0
+        ? fallbackFoundryMotifs
+        : getLocalFoundryMotifs(userProfile?.uid),
+  });
   return finalDraft;
 };
 

@@ -170,7 +170,7 @@ export const COLOPHON_PRACTICE_CYCLE: ColophonPracticeStep[] = [
     verb: 'Compose & Bind',
     title: 'Transform inquiry into an original publication',
     summary:
-      'Synthesize notes, @ specimens, # anchors, Darkroom treatments, and grounded research in The Studio to bind a multi-act zine monograph.',
+      'Synthesize notes, @ specimens, # anchors, Foundry plate identities, Darkroom treatments, and Loom campaign specs in The Studio to bind a multi-act zine monograph.',
     primaryChamber: 'studio',
     primaryChamberLabel: 'The Studio',
   },
@@ -476,20 +476,43 @@ export const COLOPHON_CHAMBERS: ColophonChamberGuide[] = [
     code: '14',
     title: 'The Loom',
     phase: 'circulation',
-    phaseLabel: 'Circulation & Exhibition',
+    phaseLabel: 'Archive & Circulation',
     purpose:
-      'A campaign compiler and orchestration atelier that translates a central creative or commercial intention into independently reasoned platform strategies, cross-functional business associate dossiers, and a deduplicated production manifest.',
+      'A campaign compiler and orchestration atelier that translates a central creative or commercial intention into independently reasoned platform strategies, cross-functional business associate dossiers, and a deduplicated production manifest with per-asset reference attachments.',
     intention:
       'To do for campaign distribution and stakeholder alignment what Tailor does for aesthetic identity—preserving coherent conviction across distinct mediums without generic resized repetition.',
     howToUtilize: [
-      'Establish or synchronize a reusable Brand Doctrine from Axis 10 (Brand Likeness) with optional Personal Tailor conditioning.',
-      'Originate a Source Campaign via Ideate, Comprehend, or Translate, bind @Concordance references, and select social platforms or cross-functional business associate contexts.',
-      'Approve Creative Approach variations, inspect independently reasoned dossiers, dispatch deduplicated master assets to Studio, Pocket, or Darkroom, and seal revisions via Lift.',
+      'Establish or synchronize a reusable Brand Doctrine from Axis 10 (Brand Likeness) with optional Personal Tailor conditioning and session-scoped Aura or Chromatic Theme overrides.',
+      'Originate a Source Campaign via Ideate, Comprehend, or Translate, bind @Concordance references, and attach per-row visual or brief references directly inside the Asset Manifest—which Lift gathers automatically upon review.',
+      'Approve Creative Approach variations, pull compiled Loom specs and references straight into The Studio via Pull Spec from Loom, or export Markdown and JSON-LD packages.',
     ],
     connectedTo: [
       { view: 'tailor', label: 'The Tailor' },
       { view: 'studio', label: 'The Studio' },
+      { view: 'foundry', label: 'The Foundry' },
       { view: 'clique', label: 'The Proscenium' },
+    ],
+  },
+  {
+    id: 'foundry',
+    code: '15',
+    title: 'The Foundry',
+    phase: 'composition',
+    phaseLabel: 'Composition & Lab',
+    purpose:
+      'A dedicated visual plate identity atelier for authoring, personalizing, exporting, and persisting the grounded architectural stand-in plates that populate Mimi editions prior to optional AI image generation.',
+    intention:
+      'To make undeveloped editorial plates deliberate typographic and architectural objects carrying your house imprint, surface craft, and motif vocabulary—rather than disposable placeholders.',
+    howToUtilize: [
+      'Start from predefined Imprint, Surface, or Cinematic Zine layout templates—or compose from scratch across Repertoire (6 structural archetypes), Composition (12 editorial slots and destination-gated QR metadata), Imprint, and Surface (16 procedural stocks and custom SVG Motif Cabinet).',
+      'Optionally sync house logos or Axis 02 Chromatic Themes from The Tailor in one click while keeping Foundry values independently editable, and export any live plate directly as a high-resolution PNG, WebP, JPEG, or vector SVG.',
+      'Save an account default for every newly composed edition, switch presets per session inside Studio’s composition bar, or restyle undeveloped stand-in plates on existing editions without ever overwriting generated or uploaded photography.',
+    ],
+    connectedTo: [
+      { view: 'studio', label: 'The Studio' },
+      { view: 'tailor', label: 'The Tailor' },
+      { view: 'darkroom', label: 'The Darkroom' },
+      { view: 'the_loom', label: 'The Loom' },
     ],
   },
 ];
@@ -754,6 +777,22 @@ export const COLOPHON_GRAMMAR_AND_VOCABULARY: readonly ColophonLexiconEntry[] = 
     definition:
       'A quiet reflective chamber for symbolic synthesis, cosmic transits, and site diagnostics—distinct from active multimedia drafting.',
     distinction: 'Framed as contemplative creative provocation rather than prescription.',
+  },
+  {
+    term: 'The Loom',
+    partOfSpeech: 'noun',
+    chamber: 'The Loom',
+    definition:
+      'Mimi’s campaign intelligence and production atelier translating a central thesis into platform dossiers, business associate briefs, and a deduplicated Asset Manifest with per-row reference uploads.',
+    distinction: 'Preserves strategic conviction across channels and hands off compiled specs plus attached references directly to Studio or Lift review.',
+  },
+  {
+    term: 'The Foundry',
+    partOfSpeech: 'noun',
+    chamber: 'The Foundry',
+    definition:
+      'Mimi’s grounded plate identity chamber for crafting account-bound stand-in plate architectures, imprint marks, procedural surfaces, and high-resolution plate exports before optional AI image development.',
+    distinction: 'Restyles undeveloped stand-in plates non-destructively and never overwrites developed AI imagery or uploaded photography.',
   },
 ] as const;
 

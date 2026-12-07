@@ -96,7 +96,16 @@ import {
   ArrowDown,
   BookAudio,
   Code2,
+  Stamp,
 } from 'lucide-react';
+import {
+  countRestylableStandInPlates,
+  restyleZineStandInPlatesWithFoundry,
+} from '../utils/foundryPlateEngine';
+import {
+  getLocalFoundryMotifs,
+  resolveActiveFoundryPresetSync,
+} from '../services/foundryStore';
 import { ZineReadAloudPlayer } from './ZineReadAloudPlayer';
 import { exportZineAsPrintReadyPdf } from '../utils/exportUtils';
 import {
@@ -603,6 +612,7 @@ export const AnalysisDisplay: React.FC<{
   onBeginContinuum?: (followUpPrompt: string, tone: ToneTag) => void;
   onLaunchScry?: (seed: string) => void;
   onSendToLoom?: (zine: ZineMetadata) => void;
+  onOpenFoundry?: () => void;
   generationError?: GenerationFailureState | null;
   onRetryGeneration?: () => void;
   onCreateFallbackDraft?: () => void;
@@ -617,6 +627,7 @@ export const AnalysisDisplay: React.FC<{
   onBeginContinuum,
   onLaunchScry,
   onSendToLoom,
+  onOpenFoundry,
   generationError = null,
   onRetryGeneration,
   onCreateFallbackDraft,
@@ -1575,6 +1586,51 @@ export const AnalysisDisplay: React.FC<{
       setIsBatchGeneratingImages(false);
       setBatchActiveKeys(new Set());
     }
+  };
+
+  const restylableStandInCount = useMemo(
+    () => countRestylableStandInPlates(metadata),
+    [metadata]
+  );
+
+  const handleRestyleStandInPlatesWithFoundry = () => {
+    const { preset, customMotifs } = resolveActiveFoundryPresetSync(uid);
+    const motifCabinet = customMotifs.length > 0 ? customMotifs : getLocalFoundryMotifs(uid);
+    const { updated, restyledCount } = restyleZineStandInPlatesWithFoundry(
+      latestMetadata.current,
+      preset,
+      {
+        accountHandle: profile?.handle || metadata.userHandle,
+        motifCabinet,
+      }
+    );
+    if (restyledCount === 0) {
+      setRevisionNotice('All plates in this edition already have developed imagery.');
+      return;
+    }
+    latestMetadata.current = updated;
+    setMetadata(updated);
+    saveZineLocally(updated, uid);
+    if (user && updated.userId === uid) {
+      issuePersistence.saveNow(updated).catch(() => {});
+      saveZineToProfile(
+        uid,
+        updated.userHandle || profile?.handle || 'subject_01',
+        updated.userAvatar || profile?.photoURL,
+        updated.content,
+        updated.tone,
+        updated.coverImageUrl || undefined,
+        updated.isDeepThinking,
+        {
+          existing: updated,
+          existingId: updated.id,
+          lifecycleState: updated.lifecycleState,
+        }
+      ).catch(() => {});
+    }
+    setRevisionNotice(
+      `Restyled ${restyledCount} stand-in ${restyledCount === 1 ? 'plate' : 'plates'} with Foundry "${preset.name}".`
+    );
   };
 
   const handleBookmarkIssue = async () => {
@@ -2591,6 +2647,31 @@ export const AnalysisDisplay: React.FC<{
               </button>
             )}
 
+            {restylableStandInCount > 0 && (
+              <button
+                type="button"
+                data-testid="zine-foundry-restyle-btn"
+                onClick={handleRestyleStandInPlatesWithFoundry}
+                title="Apply your active Foundry plate identity to undeveloped stand-in plates without overwriting generated photography"
+                className="px-2.5 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#0D7A53] font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Stamp size={11} />
+                <span>Restyle Plates ({restylableStandInCount})</span>
+              </button>
+            )}
+
+            {onOpenFoundry && restylableStandInCount > 0 && (
+              <button
+                type="button"
+                data-testid="zine-open-foundry-btn"
+                onClick={onOpenFoundry}
+                title="Customize your account's Foundry plate architecture, imprint mark, and surface craft"
+                className="px-2 py-1.5 border border-nous-border/70 bg-transparent hover:border-[#0D7A53] font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Foundry
+              </button>
+            )}
+
             <button
               type="button"
               data-testid="revealed-action-refine"
@@ -3505,6 +3586,18 @@ export const AnalysisDisplay: React.FC<{
                         : 'Generate Images'}
                     </span>
                   </button>
+
+                  {restylableStandInCount > 0 && (
+                    <button
+                      type="button"
+                      data-testid="zine-masthead-foundry-restyle-btn"
+                      onClick={handleRestyleStandInPlatesWithFoundry}
+                      className="flex md:hidden px-3.5 py-2.5 rounded-full border border-nous-border bg-nous-surface text-nous-text font-sans text-[10px] font-semibold uppercase tracking-[0.16em] items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Stamp size={12} />
+                      <span>Restyle Plates</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"

@@ -233,6 +233,17 @@ export const CHAMBER_WORKBENCH_DATA: Record<
     nextAction: 'Dispatch Assets to Studio',
     nextView: 'studio',
   },
+  foundry: {
+    title: 'The Foundry Plate Atelier',
+    stageLabel: 'Stand-In Plate Identity & Imprint',
+    tasks: [
+      { id: 'fn_1', label: 'Choose architectural plate archetype & framing rhythm', required: true, done: true },
+      { id: 'fn_2', label: 'Configure editorial slots, folio metadata & imprint signature', required: false },
+      { id: 'fn_3', label: 'Save account default or restyle existing stand-in plates', required: true },
+    ],
+    nextAction: 'Return to Studio Worktable',
+    nextView: 'studio',
+  },
 };
 
 export const WorkbenchFold: React.FC<WorkbenchFoldProps> = ({ activeView, onNavigateTo }) => {

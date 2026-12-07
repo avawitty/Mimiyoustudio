@@ -1455,7 +1455,13 @@ export function describeColophonCapability(
       return {
         chamberId,
         tags: ['Available locally', 'Provider-dependent'],
-        auditedNote: 'Brand doctrines, deterministic campaign compilation, asset deduplication, Lift approval, and JSON-LD/Markdown exports work locally; optional Gemini synthesis requires a configured AI provider.',
+        auditedNote: 'Brand doctrines, deterministic campaign compilation, per-asset reference uploads, Lift review gathering, Studio spec handoff, and JSON-LD/Markdown exports work locally; optional Gemini synthesis requires a configured AI provider.',
+      };
+    case 'foundry':
+      return {
+        chamberId,
+        tags: ['Available locally'],
+        auditedNote: 'All 6 structural archetypes, 12 editorial slots, Imprint & Surface templates, Motif Cabinet, high-resolution PNG/WebP/JPEG/SVG exports, and non-destructive edition plate restyling run deterministically without AI.',
       };
     case 'clique':
       return {

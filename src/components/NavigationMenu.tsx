@@ -27,6 +27,7 @@ import {
   PinOff,
   Feather,
   Layers,
+  Stamp,
 } from 'lucide-react';
 import { PALETTES, useTheme } from '../contexts/ThemeContext';
 import { useUser } from '../contexts/UserContext';
@@ -52,7 +53,8 @@ export type ViewMode =
   | 'wardrobe'
   | 'shadow_memory'
   | 'colophon'
-  | 'the_loom';
+  | 'the_loom'
+  | 'foundry';
 
 interface NavigationMenuProps {
   isOpen: boolean;
@@ -183,6 +185,13 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
       title: 'The Darkroom',
       subtitle: 'Image Reading, Reusable Treatment Recipes & Sonic Decoupling',
       icon: <Sliders size={16} />,
+    },
+    {
+      id: 'foundry',
+      code: '08',
+      title: 'The Foundry',
+      subtitle: 'Grounded Stand-In Plate Architecture, Imprint Signatures & Surface Craft',
+      icon: <Stamp size={16} />,
     },
     {
       id: 'clique',

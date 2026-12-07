@@ -105,6 +105,7 @@ import { SonicDecouplingPlayer } from './components/SonicDecouplingPlayer';
 import { ShadowMemoryView } from './components/ShadowMemoryView';
 import { ColophonChamber } from './components/ColophonChamber';
 import { TheLoomChamber } from './components/TheLoomChamber';
+import { FoundryChamber } from './components/FoundryChamber';
 import { MembershipUpgradeModal } from './components/MembershipUpgradeModal';
 import { MimiWordmark } from './components/MimiWordmark';
 import { AudioSessionController } from './components/AudioSessionController';
@@ -133,6 +134,7 @@ import {
   Archive,
   Feather,
   Layers,
+  Stamp,
 } from 'lucide-react';
 
 const MainApp: React.FC = () => {
@@ -760,6 +762,7 @@ const MainApp: React.FC = () => {
     { id: 'darkroom', label: 'DARKROOM', description: 'Image Reading, Treatment Recipes & Sonic Decoupling' },
     { id: 'clique', label: 'PROSCENIUM', description: 'Public Exhibitions, Curated Works & Private Circles', icon: <Radio size={10} className="opacity-70" /> },
     { id: 'the_loom', label: 'THE LOOM', description: 'Campaign Intelligence, Platform Dossiers & Deduplicated Asset Manifest', icon: <Layers size={10} className="opacity-70" /> },
+    { id: 'foundry', label: 'THE FOUNDRY', description: 'Grounded Stand-In Plate Architecture, Imprint Signatures & Surface Craft', icon: <Stamp size={10} className="opacity-70" /> },
     { id: 'colophon', label: 'COLOPHON', description: 'Mimi, in Several Senses · Origin, Methodology & Chamber Guide', icon: <Feather size={10} className="opacity-70" /> },
   ];
 
@@ -1004,6 +1007,10 @@ const MainApp: React.FC = () => {
               setAppState(AppState.IDLE);
               setViewMode('the_loom');
             }}
+            onOpenFoundry={() => {
+              setAppState(AppState.IDLE);
+              setViewMode('foundry');
+            }}
             generationError={generationError}
             onRetryGeneration={handleRetryGeneration}
             onCreateFallbackDraft={handleCreateExplicitFallbackDraft}
@@ -1032,6 +1039,7 @@ const MainApp: React.FC = () => {
                 onOpenAnchors={() => setViewMode('archive')}
                 onOpenScry={(seedQuery) => handleLaunchScryWithSeed(seedQuery || '')}
                 onOpenDossier={() => setViewMode('dossier')}
+                onOpenFoundry={() => setViewMode('foundry')}
                 onOpenByokPanel={() => setPatronageModalState({ open: true, tab: 'byok' })}
                 isFocusMode={isFocusMode}
                 generationError={generationError}
@@ -1366,6 +1374,15 @@ const MainApp: React.FC = () => {
                   } else {
                     setViewMode('dossier');
                   }
+                }}
+              />
+            )}
+            {viewMode === 'foundry' && !userLoading && (
+              <FoundryChamber
+                key={uid}
+                onOpenStudio={() => {
+                  setViewMode('studio');
+                  setAppState(AppState.IDLE);
                 }}
               />
             )}

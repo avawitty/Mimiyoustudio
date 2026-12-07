@@ -81,6 +81,8 @@ import { CalibratedDecisionCard } from './CalibratedDecisionCard';
 import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
 import { DeepResearchPanel } from './DeepResearchPanel';
 import { StudioLoomSpecPicker, type PulledLoomSpecPayload } from './StudioLoomSpecPicker';
+import { StudioFoundryPicker } from './StudioFoundryPicker';
+import { resolveActiveFoundryPresetSync } from '../services/foundryStore';
 import {
   getLocalAnchors,
   saveLocalAnchor,
@@ -378,6 +380,7 @@ interface InputStudioProps {
   onOpenAnchors?: () => void;
   onOpenScry?: (seedQuery?: string) => void;
   onOpenDossier?: () => void;
+  onOpenFoundry?: () => void;
   onOpenByokPanel?: () => void;
   isFocusMode?: boolean;
   generationError?: GenerationFailureState | null;
@@ -395,6 +398,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   onOpenAnchors,
   onOpenScry,
   onOpenDossier,
+  onOpenFoundry,
   onOpenByokPanel,
   isFocusMode = false,
   generationError = null,
@@ -700,9 +704,20 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [studioDecisionLoading, setStudioDecisionLoading] = useState(false);
   const [studioDecisionError, setStudioDecisionError] = useState<string | null>(null);
   const [activeStudioWorkbench, setActiveStudioWorkbench] = useState<
-    'none' | 'document' | 'deep_research' | 'loom_spec'
+    'none' | 'document' | 'deep_research' | 'loom_spec' | 'foundry'
   >('none');
   const [pulledLoomSpecLabel, setPulledLoomSpecLabel] = useState<string | null>(null);
+  const [activeFoundryPresetName, setActiveFoundryPresetName] = useState<string>(
+    () => resolveActiveFoundryPresetSync(uid).preset.name
+  );
+  useEffect(() => {
+    setActiveFoundryPresetName(resolveActiveFoundryPresetSync(uid).preset.name);
+    const onFoundryUpdated = () => {
+      setActiveFoundryPresetName(resolveActiveFoundryPresetSync(uid).preset.name);
+    };
+    window.addEventListener('mimi:foundry-updated', onFoundryUpdated);
+    return () => window.removeEventListener('mimi:foundry-updated', onFoundryUpdated);
+  }, [uid]);
   const [protocolPresetId, setProtocolPresetId] = useState<string | null>(null);
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [protocolPresets, setProtocolPresets] = useState<StudioProtocolPreset[]>(() =>
@@ -5128,6 +5143,29 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   >
                     {pulledLoomSpecLabel ? `Loom Spec · ${pulledLoomSpecLabel.slice(0, 20)}${pulledLoomSpecLabel.length > 20 ? '…' : ''}` : 'Pull Spec from Loom'}
                   </button>
+
+                  <button
+                    type="button"
+                    data-testid="studio-foundry-plate-btn"
+                    aria-pressed={activeStudioWorkbench === 'foundry'}
+                    onClick={() =>
+                      setActiveStudioWorkbench((prev) =>
+                        prev === 'foundry' ? 'none' : 'foundry'
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+                      activeStudioWorkbench === 'foundry'
+                        ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black dark:border-white'
+                        : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border/80 text-nous-text hover:border-[#0D7A53]'
+                    }`}
+                    title="Choose the Foundry stand-in plate identity applied to newly composed editions in this session"
+                  >
+                    <Stamp size={11} />
+                    <span>
+                      Foundry · {activeFoundryPresetName.slice(0, 18)}
+                      {activeFoundryPresetName.length > 18 ? '…' : ''}
+                    </span>
+                  </button>
                 </div>
               </div>
 
@@ -5297,6 +5335,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     }
                     setPulledLoomSpecLabel(spec.sourceLabel);
                     setActiveStudioWorkbench('none');
+                  }}
+                />
+              )}
+              {activeStudioWorkbench === 'foundry' && (
+                <StudioFoundryPicker
+                  onOpenFoundryChamber={onOpenFoundry}
+                  onSelectPreset={(preset) => {
+                    if (preset) {
+                      setActiveFoundryPresetName(preset.name);
+                    }
                   }}
                 />
               )}
