@@ -18,6 +18,7 @@ import {
   buildLoomPackage,
   compileLoomStageDirection,
   compileLoomStageDossiers,
+  createLoomCampaignFromZine,
   createNewLoomCampaignDraft,
   detectAvailableCalibrationCapabilities,
   hydrateLoomCampaignStageState,
@@ -73,6 +74,8 @@ interface TheLoomChamberProps {
   zines?: ZineMetadata[];
   pocketItems?: PocketItem[];
   tailorCalibration?: TailorCalibrationInput | null;
+  incomingZineHandoff?: ZineMetadata | null;
+  onConsumeZineHandoff?: () => void;
   onDispatchToChamber?: (payload: LoomChamberDispatchPayload) => void;
 }
 
@@ -81,6 +84,8 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
   zines = [],
   pocketItems = [],
   tailorCalibration = null,
+  incomingZineHandoff = null,
+  onConsumeZineHandoff,
   onDispatchToChamber,
 }) => {
   const ownerId = uid || 'ghost_user';
@@ -252,6 +257,45 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
     },
     [ownerId]
   );
+
+  // Explicit Studio Edition -> The Loom Stage 1 Translate handoff
+  const consumedZineHandoffRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isLoading || !incomingZineHandoff) return;
+    const handoffKey = `${incomingZineHandoff.id}_${incomingZineHandoff.timestamp || incomingZineHandoff.revisionNumber || 0}`;
+    if (consumedZineHandoffRef.current === handoffKey) return;
+    consumedZineHandoffRef.current = handoffKey;
+
+    const draft = createLoomCampaignFromZine({
+      uid: ownerId,
+      zine: incomingZineHandoff,
+      doctrine: activeDoctrine,
+      audiences,
+      calibrationMode: defaultCalibrationMode,
+      tailorCalibration,
+    });
+    persistCampaign(draft);
+    lastOpenedCampaignIdRef.current = draft.id;
+    setActiveCampaignId(draft.id);
+    setView('compiler');
+    setErrorMessage(null);
+    setStatusMessage(
+      `Originated Translate campaign from "${incomingZineHandoff.title || 'Untitled Edition'}". Review Stage 1 inputs before compiling Direction.`
+    );
+    resetScrollToTop();
+    onConsumeZineHandoff?.();
+  }, [
+    isLoading,
+    incomingZineHandoff,
+    ownerId,
+    activeDoctrine,
+    audiences,
+    defaultCalibrationMode,
+    tailorCalibration,
+    persistCampaign,
+    resetScrollToTop,
+    onConsumeZineHandoff,
+  ]);
 
   // --- Overview Actions ---
   const handleOpenCampaign = useCallback(

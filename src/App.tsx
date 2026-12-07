@@ -190,6 +190,7 @@ const MainApp: React.FC = () => {
   const [scrySeed, setScrySeed] = useState<string>('');
   const [zineMetadata, setZineMetadata] = useState<ZineMetadata | null>(null);
   const [previousZineVariant, setPreviousZineVariant] = useState<ZineMetadata | null>(null);
+  const [pendingLoomZineHandoff, setPendingLoomZineHandoff] = useState<ZineMetadata | null>(null);
   const [lastStudioInvocation, setLastStudioInvocation] =
     useState<StudioInvocationRecord<MediaFile> | null>(null);
   const [generationError, setGenerationError] = useState<GenerationFailureState | null>(null);
@@ -995,6 +996,11 @@ const MainApp: React.FC = () => {
             onOpenSovereignModal={() => setPatronageModalState({ open: true, tab: 'plans' })}
             onBeginContinuum={handleBeginContinuum}
             onLaunchScry={handleLaunchScryWithSeed}
+            onSendToLoom={(zine) => {
+              setPendingLoomZineHandoff(zine);
+              setAppState(AppState.IDLE);
+              setViewMode('the_loom');
+            }}
             generationError={generationError}
             onRetryGeneration={handleRetryGeneration}
             onCreateFallbackDraft={handleCreateExplicitFallbackDraft}
@@ -1303,9 +1309,16 @@ const MainApp: React.FC = () => {
               <TheLoomChamber
                 key={uid}
                 uid={uid}
-                zines={getLocalZines(uid)}
+                zines={
+                  pendingLoomZineHandoff &&
+                  !getLocalZines(uid).some((z) => z.id === pendingLoomZineHandoff.id)
+                    ? [pendingLoomZineHandoff, ...getLocalZines(uid)]
+                    : getLocalZines(uid)
+                }
                 pocketItems={getLocalPocket(uid)}
                 tailorCalibration={(profile as any)?.tailorCalibration || null}
+                incomingZineHandoff={pendingLoomZineHandoff}
+                onConsumeZineHandoff={() => setPendingLoomZineHandoff(null)}
                 onDispatchToChamber={(dispatch) => {
                   setAppState(AppState.IDLE);
                   if (dispatch.targetChamber === 'studio' || dispatch.targetChamber === 'lyria') {

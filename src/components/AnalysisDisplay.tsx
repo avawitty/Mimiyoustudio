@@ -109,6 +109,7 @@ import { Visualizer } from './Visualizer';
 import { ZineLayoutEditor } from './ZineLayoutEditor';
 import { ZineSignalModal } from './ZineSignalModal';
 import { ExportChamber } from './ExportChamber';
+import { ZineOutputsSheet } from './ZineOutputsSheet';
 import { EmbedDistributionModal } from './EmbedDistributionModal';
 import { CalibratedDecisionCard } from './CalibratedDecisionCard';
 import {
@@ -598,6 +599,7 @@ export const AnalysisDisplay: React.FC<{
   onOpenSovereignModal?: () => void;
   onBeginContinuum?: (followUpPrompt: string, tone: ToneTag) => void;
   onLaunchScry?: (seed: string) => void;
+  onSendToLoom?: (zine: ZineMetadata) => void;
   generationError?: GenerationFailureState | null;
   onRetryGeneration?: () => void;
   onCreateFallbackDraft?: () => void;
@@ -611,6 +613,7 @@ export const AnalysisDisplay: React.FC<{
   onOpenSovereignModal,
   onBeginContinuum,
   onLaunchScry,
+  onSendToLoom,
   generationError = null,
   onRetryGeneration,
   onCreateFallbackDraft,
@@ -649,7 +652,9 @@ export const AnalysisDisplay: React.FC<{
   >('continuum');
   const [activeCarouselIdx, setActiveCarouselIdx] = useState<number>(0);
   const [fontSizeScale, setFontSizeScale] = useState<'normal' | 'large'>('normal');
-  const [isReadingMode, setIsReadingMode] = useState(false);
+  const [editionViewMode, setEditionViewMode] = useState<'edition' | 'workbench'>('edition');
+  const isReadingMode = editionViewMode === 'edition';
+  const [showOutputsSheet, setShowOutputsSheet] = useState(false);
   const zineContainerRef = useRef<HTMLDivElement | null>(null);
   const [annotations, setAnnotations] = useState<ZineAnnotation[]>(() =>
     getAnnotationsForZine(initialMetadata.id)
@@ -2061,307 +2066,332 @@ export const AnalysisDisplay: React.FC<{
         onPromoteVoiceComment={handlePromoteVoiceComment}
       />
 
-      {/* UNIFIED SLIM HEADER BAR: Compact Mobile Header (ISSUE_ID + Format/Tone) + Desktop Views */}
+      {/* SLIM EDITION / WORKBENCH HEADER BAR */}
       <div className="no-print sticky top-14 sm:top-16 z-20 px-3 sm:px-4 md:px-12 pt-2.5 pointer-events-none">
-        <div className="max-w-5xl mx-auto pointer-events-auto flex items-center justify-between gap-2 px-3 sm:px-4 py-2 rounded-2xl bg-[#F9F8F6]/95 dark:bg-nous-surface/95 backdrop-blur-xl border border-nous-border shadow-xs">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <button
-              type="button"
-              onClick={onReset}
-              aria-label="Return to Studio"
-              className="flex items-center gap-1 px-2 py-1 rounded-xl font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-nous-text hover:text-[#8B1E24] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <ChevronLeft size={14} />
-              <span>Studio</span>
-            </button>
-
-            <span className="h-4 w-px bg-nous-border mx-0.5" />
-
-            {/* Compact Mobile Issue ID + Tone/Format Pill */}
-            <div
-              data-testid="mobile-compact-issue-header"
-              className="flex md:hidden items-center gap-2 min-w-0"
-            >
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-nous-text truncate">
-                NO.{metadata.content.coverComposite?.issueNumeral || '01'}
-              </span>
-              <span className="px-2 py-0.5 rounded-full border border-nous-border bg-white/80 dark:bg-white/10 font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle whitespace-nowrap">
-                {metadata.tone} · {String(metadata.content.studioConfig?.studio?.generation?.outputType || 'ZINE').toUpperCase()}
-              </span>
-            </div>
-
-            {/* Desktop Primary View Switcher */}
-            <div className="hidden md:flex items-center gap-1">
-              {(
-                [
-                  { id: 'continuum', label: 'Full Issue' },
-                  { id: 'poster', label: 'Poster' },
-                  { id: 'atlas', label: 'Atlas' },
-                  { id: 'screenwrite', label: 'Script' },
-                  { id: 'carousel', label: 'Carousel' },
-                ] as const
-              ).map((view) => (
-                <button
-                  key={view.id}
-                  type="button"
-                  onClick={() => {
-                    setReaderTab(view.id);
-                    setShowSectionsMenu(false);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-xl font-mono text-[10px] font-semibold uppercase tracking-[0.12em] transition-all whitespace-nowrap cursor-pointer ${
-                    readerTab === view.id
-                      ? 'bg-nous-text text-nous-base'
-                      : 'text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  {view.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Sections Dropdown for Cover, Acts, Lenses & Epilogue (Desktop) */}
-            <div className="relative hidden md:block">
+        <div className="max-w-5xl mx-auto pointer-events-auto rounded-xl bg-[#F9F8F6]/95 dark:bg-nous-surface/95 backdrop-blur-xl border border-nous-border shadow-xs">
+          {/* Primary Quiet Row */}
+          <div className="flex items-center justify-between gap-2 px-2.5 sm:px-4 py-2">
+            {/* Left: Studio Return + Issue Numeral */}
+            <div className="flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
-                onClick={() => setShowSectionsMenu((prev) => !prev)}
-                aria-expanded={showSectionsMenu}
-                className={`px-2.5 py-1.5 rounded-xl font-mono text-[10px] font-semibold uppercase tracking-[0.12em] flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
-                  typeof readerTab === 'number' ||
-                  ['cover', 'semiotic', 'biosemiotics', 'mirror', 'celestial', 'conclusion'].includes(
-                    String(readerTab)
-                  )
-                    ? 'bg-[#109E6C] text-white'
+                onClick={onReset}
+                aria-label="Return to Studio"
+                className="flex items-center gap-1 px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-nous-text hover:text-[#5C3A52] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ChevronLeft size={14} />
+                <span>Studio</span>
+              </button>
+
+              <span className="hidden sm:inline-block h-3.5 w-px bg-nous-border" />
+
+              <span
+                data-testid="mobile-compact-issue-header"
+                className="hidden sm:inline-block font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle whitespace-nowrap"
+              >
+                NO.{metadata.content.coverComposite?.issueNumeral || '01'}
+              </span>
+            </div>
+
+            {/* Center: Edition vs Workbench Mode Switch */}
+            <div
+              role="tablist"
+              aria-label="Zine view mode"
+              className="inline-flex items-center border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={editionViewMode === 'edition'}
+                data-testid="zine-mode-edition"
+                onClick={() => {
+                  setEditionViewMode('edition');
+                  setShowSectionsMenu(false);
+                }}
+                className={`px-2.5 sm:px-3 py-1 font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.16em] transition-colors cursor-pointer whitespace-nowrap ${
+                  editionViewMode === 'edition'
+                    ? 'bg-[#141413] text-[#FAF8F5] dark:bg-[#F4F0E8] dark:text-[#141413] font-semibold'
                     : 'text-nous-subtle hover:text-nous-text'
                 }`}
               >
-                <span>
-                  {typeof readerTab === 'number'
-                    ? `Act ${readerTab + 1}`
-                    : readerTab === 'cover'
-                    ? 'Cover'
-                    : readerTab === 'semiotic'
-                    ? 'Semiotics'
-                    : readerTab === 'biosemiotics'
-                    ? 'Biosemiotics'
-                    : readerTab === 'mirror'
-                    ? 'Mirror'
-                    : readerTab === 'celestial'
-                    ? 'Celestial'
-                    : readerTab === 'conclusion'
-                    ? 'Conclusion'
-                    : 'Sections'}
+                Edition
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={editionViewMode === 'workbench'}
+                data-testid="zine-mode-workbench"
+                onClick={() => setEditionViewMode('workbench')}
+                className={`px-2.5 sm:px-3 py-1 font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.16em] transition-colors cursor-pointer whitespace-nowrap ${
+                  editionViewMode === 'workbench'
+                    ? 'bg-[#5C3A52] text-white font-semibold'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                Workbench
+              </button>
+            </div>
+
+            {/* Right: Save + Unified Outputs Trigger */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-testid="zine-header-save-pocket"
+                onClick={handleBookmarkIssue}
+                aria-pressed={isSavedToPocket}
+                className={`px-2.5 py-1.5 border font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  isSavedToPocket
+                    ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                    : 'border-nous-border bg-white/80 dark:bg-zinc-900/70 text-nous-text hover:border-[#0D7A53] hover:text-[#0D7A53]'
+                }`}
+              >
+                {isSavedToPocket ? <Check size={11} /> : <Bookmark size={11} />}
+                <span className="hidden sm:inline">
+                  {isSavedToPocket ? 'Saved' : 'Save'}
                 </span>
-                <ChevronDown size={11} />
               </button>
 
-              {showSectionsMenu && (
-                <div className="absolute left-0 mt-1.5 w-48 z-40 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900 shadow-lg p-1.5 space-y-0.5 max-h-96 overflow-y-auto">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReaderTab('cover');
-                      setShowSectionsMenu(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
-                      readerTab === 'cover' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
-                    }`}
-                  >
-                    Cover
-                  </button>
-                  {metadata.content.pages.map((_, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => {
-                        setReaderTab(idx);
-                        setShowSectionsMenu(false);
-                      }}
-                      className={`w-full text-left px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
-                        readerTab === idx ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
-                      }`}
-                    >
-                      Act {idx + 1}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReaderTab('semiotic');
-                      setShowSectionsMenu(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
-                      readerTab === 'semiotic' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
-                    }`}
-                  >
-                    Semiotics
-                  </button>
-                  {metadata.content.biosemioticsPlate && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReaderTab('biosemiotics');
-                        setShowSectionsMenu(false);
-                      }}
-                      className={`w-full text-left px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
-                        readerTab === 'biosemiotics' ? 'bg-[#109E6C] text-white' : 'text-nous-text hover:bg-black/5'
-                      }`}
-                    >
-                      Biosemiotics
-                    </button>
-                  )}
-                  {metadata.content.mirrorSpecimenPlate && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReaderTab('mirror');
-                        setShowSectionsMenu(false);
-                      }}
-                      className={`w-full text-left px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
-                        readerTab === 'mirror' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
-                      }`}
-                    >
-                      Mirror Specimen
-                    </button>
-                  )}
-                  {hasAuthorizedCelestial && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReaderTab('celestial');
-                        setShowSectionsMenu(false);
-                      }}
-                      className={`w-full text-left px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
-                        readerTab === 'celestial' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
-                      }`}
-                    >
-                      Celestial
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReaderTab('conclusion');
-                      setShowSectionsMenu(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
-                      readerTab === 'conclusion' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
-                    }`}
-                  >
-                    Conclusion
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                data-testid="zine-header-outputs-btn"
+                onClick={() => setShowOutputsSheet(true)}
+                className="px-2.5 sm:px-3.5 py-1.5 bg-[#141413] hover:bg-[#5C3A52] dark:bg-[#F4F0E8] dark:text-[#141413] dark:hover:bg-white text-[#FAF8F5] font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Download size={11} />
+                <span>Outputs</span>
+              </button>
             </div>
           </div>
 
-          {/* Always-visible Save to Pocket + Mobile PDF Trigger */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              data-testid="zine-header-save-pocket"
-              onClick={handleBookmarkIssue}
-              aria-pressed={isSavedToPocket}
-              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                isSavedToPocket
-                  ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
-                  : 'border-[#109E6C]/55 bg-[#E6F7F0] dark:bg-[#109E6C]/20 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#0D7A53] hover:text-white'
-              }`}
+          {/* Secondary Workbench Navigation Strip (only visible in Workbench mode) */}
+          {editionViewMode === 'workbench' && (
+            <div
+              data-testid="zine-workbench-nav-strip"
+              className="border-t border-nous-border px-2.5 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 bg-white/60 dark:bg-zinc-950/40"
             >
-              {isSavedToPocket ? <Check size={11} /> : <Bookmark size={11} />}
-              <span>{isSavedToPocket ? 'Saved in Pocket' : 'Save to Pocket'}</span>
-            </button>
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    { id: 'continuum', label: 'Full Issue' },
+                    { id: 'poster', label: 'Poster' },
+                    { id: 'atlas', label: 'Atlas' },
+                    { id: 'screenwrite', label: 'Script' },
+                    { id: 'carousel', label: 'Carousel' },
+                  ] as const
+                ).map((view) => (
+                  <button
+                    key={view.id}
+                    type="button"
+                    onClick={() => {
+                      setReaderTab(view.id);
+                      setShowSectionsMenu(false);
+                    }}
+                    className={`px-2 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] transition-colors whitespace-nowrap cursor-pointer ${
+                      readerTab === view.id
+                        ? 'bg-nous-text text-nous-base'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    {view.label}
+                  </button>
+                ))}
 
-            <button
-              type="button"
-              onClick={async () => {
-                setIsExportingPdf(true);
-                try {
-                  const outcome = await exportZineAsPrintReadyPdf({ zine: metadata });
-                  setRevisionNotice(outcome.message);
-                } finally {
-                  setIsExportingPdf(false);
-                }
-              }}
-              disabled={isExportingPdf}
-              aria-label="Export A4 PDF"
-              className="flex md:hidden px-2.5 py-1 rounded-xl border border-[#109E6C]/40 bg-[#E6F7F0]/80 text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] items-center gap-1 cursor-pointer whitespace-nowrap"
-            >
-              {isExportingPdf ? <Loader2 size={10} className="animate-spin" /> : <FileText size={10} />}
-              <span>PDF</span>
-            </button>
-          </div>
+                {/* Sections Dropdown */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowSectionsMenu((prev) => !prev)}
+                    aria-expanded={showSectionsMenu}
+                    className={`px-2 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+                      typeof readerTab === 'number' ||
+                      ['cover', 'semiotic', 'biosemiotics', 'mirror', 'celestial', 'conclusion'].includes(
+                        String(readerTab)
+                      )
+                        ? 'bg-[#5C3A52] text-white'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    <span>
+                      {typeof readerTab === 'number'
+                        ? `Act ${readerTab + 1}`
+                        : readerTab === 'cover'
+                        ? 'Cover'
+                        : readerTab === 'semiotic'
+                        ? 'Semiotics'
+                        : readerTab === 'biosemiotics'
+                        ? 'Biosemiotics'
+                        : readerTab === 'mirror'
+                        ? 'Mirror'
+                        : readerTab === 'celestial'
+                        ? 'Celestial'
+                        : readerTab === 'conclusion'
+                        ? 'Conclusion'
+                        : 'Sections'}
+                    </span>
+                    <ChevronDown size={11} />
+                  </button>
 
-          <div className="hidden md:flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() =>
-                setFontSizeScale((prev) => (prev === 'normal' ? 'large' : 'normal'))
-              }
-              title="Toggle text size"
-              className={`px-2 py-1.5 rounded-xl font-serif italic font-bold text-xs transition-colors cursor-pointer ${
-                fontSizeScale === 'large'
-                  ? 'bg-[#E6F7F0] text-[#0D7A53]'
-                  : 'text-nous-subtle hover:text-nous-text'
-              }`}
-            >
-              Aa
-            </button>
-            <button
-              type="button"
-              data-testid="analysis-reading-mode-toggle"
-              onClick={() =>
-                handleNonDestructiveRestyle({
-                  ...activePresentation,
-                  readingMode: activePresentation.readingMode === 'spread' ? 'scroll' : 'spread',
-                })
-              }
-              title={
-                activePresentation.readingMode === 'spread'
-                  ? 'Switch to vertical Scroll reading'
-                  : 'Switch to Spread / Flip reading'
-              }
-              className={`px-2.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-[0.12em] transition-colors cursor-pointer ${
-                activePresentation.readingMode === 'spread'
-                  ? 'bg-[#141413] text-[#FAF8F5]'
-                  : 'text-nous-subtle hover:text-nous-text'
-              }`}
-            >
-              {activePresentation.readingMode === 'spread' ? 'Spread' : 'Scroll'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsReadingMode((prev) => !prev)}
-              title={isReadingMode ? 'Exit reading mode' : 'Pure reading mode'}
-              className={`px-2.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-[0.12em] transition-colors cursor-pointer ${
-                isReadingMode
-                  ? 'bg-[#109E6C] text-white'
-                  : 'text-nous-subtle hover:text-nous-text'
-              }`}
-            >
-              {isReadingMode ? 'Reading' : 'Focus'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowArtifactDrawer(true)}
-              title="Open Artifact Box"
-              className="px-2.5 py-1.5 rounded-xl font-mono text-[10px] uppercase tracking-[0.12em] text-nous-subtle hover:text-nous-text flex items-center gap-1 transition-colors cursor-pointer"
-            >
-              <Box size={11} />
-              <span className="hidden sm:inline">Artifacts</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowRevisionDrawer(!showRevisionDrawer)}
-              className={`px-2.5 py-1.5 rounded-xl font-mono text-[10px] font-semibold uppercase tracking-[0.12em] flex items-center gap-1 transition-all cursor-pointer ${
-                showRevisionDrawer
-                  ? 'bg-[#109E6C] text-white'
-                  : 'text-[#0D7A53] hover:bg-[#E6F7F0]/50'
-              }`}
-            >
-              <History size={11} />
-              <span>Rev {metadata.revisionNumber || 1}</span>
-            </button>
-          </div>
+                  {showSectionsMenu && (
+                    <div className="absolute left-0 mt-1.5 w-48 z-40 border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900 shadow-lg p-1.5 space-y-0.5 max-h-96 overflow-y-auto">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReaderTab('cover');
+                          setShowSectionsMenu(false);
+                        }}
+                        className={`w-full text-left px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                          readerTab === 'cover' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
+                        }`}
+                      >
+                        Cover
+                      </button>
+                      {metadata.content.pages.map((_, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setReaderTab(idx);
+                            setShowSectionsMenu(false);
+                          }}
+                          className={`w-full text-left px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                            readerTab === idx ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
+                          }`}
+                        >
+                          Act {idx + 1}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReaderTab('semiotic');
+                          setShowSectionsMenu(false);
+                        }}
+                        className={`w-full text-left px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                          readerTab === 'semiotic' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
+                        }`}
+                      >
+                        Semiotics
+                      </button>
+                      {metadata.content.biosemioticsPlate && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReaderTab('biosemiotics');
+                            setShowSectionsMenu(false);
+                          }}
+                          className={`w-full text-left px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                            readerTab === 'biosemiotics' ? 'bg-[#109E6C] text-white' : 'text-nous-text hover:bg-black/5'
+                          }`}
+                        >
+                          Biosemiotics
+                        </button>
+                      )}
+                      {metadata.content.mirrorSpecimenPlate && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReaderTab('mirror');
+                            setShowSectionsMenu(false);
+                          }}
+                          className={`w-full text-left px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                            readerTab === 'mirror' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
+                          }`}
+                        >
+                          Mirror Specimen
+                        </button>
+                      )}
+                      {hasAuthorizedCelestial && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReaderTab('celestial');
+                            setShowSectionsMenu(false);
+                          }}
+                          className={`w-full text-left px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                            readerTab === 'celestial' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
+                          }`}
+                        >
+                          Celestial
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReaderTab('conclusion');
+                          setShowSectionsMenu(false);
+                        }}
+                        className={`w-full text-left px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                          readerTab === 'conclusion' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
+                        }`}
+                      >
+                        Conclusion
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFontSizeScale((prev) => (prev === 'normal' ? 'large' : 'normal'))
+                  }
+                  title="Toggle text size"
+                  className={`px-2 py-1 font-serif italic font-bold text-xs transition-colors cursor-pointer ${
+                    fontSizeScale === 'large'
+                      ? 'bg-[#5C3A52]/12 text-[#5C3A52]'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  Aa
+                </button>
+                <button
+                  type="button"
+                  data-testid="analysis-reading-mode-toggle"
+                  onClick={() =>
+                    handleNonDestructiveRestyle({
+                      ...activePresentation,
+                      readingMode: activePresentation.readingMode === 'spread' ? 'scroll' : 'spread',
+                    })
+                  }
+                  title={
+                    activePresentation.readingMode === 'spread'
+                      ? 'Switch to vertical Scroll reading'
+                      : 'Switch to Spread / Flip reading'
+                  }
+                  className={`px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.12em] transition-colors cursor-pointer ${
+                    activePresentation.readingMode === 'spread'
+                      ? 'bg-[#141413] text-[#FAF8F5]'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  {activePresentation.readingMode === 'spread' ? 'Spread' : 'Scroll'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowArtifactDrawer(true)}
+                  title="Open Artifact Box"
+                  className="px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.12em] text-nous-subtle hover:text-nous-text flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <Box size={11} />
+                  <span className="hidden sm:inline">Artifacts</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowRevisionDrawer(!showRevisionDrawer)}
+                  className={`px-2 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] flex items-center gap-1 transition-colors cursor-pointer ${
+                    showRevisionDrawer
+                      ? 'bg-[#5C3A52] text-white'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <History size={11} />
+                  <span>Rev {metadata.revisionNumber || 1}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -2380,10 +2410,11 @@ export const AnalysisDisplay: React.FC<{
         ref={zineContainerRef}
         className="max-w-5xl mx-auto px-4 sm:px-6 md:px-12 pt-5 sm:pt-8 pb-28 space-y-14 sm:space-y-20 bg-[#F9F8F6] dark:bg-transparent"
       >
-        {/* REVEALED OUTPUT ACTIONS BAR (Hidden on mobile where compact header + bottom floating pill govern flow) */}
+        {/* WORKBENCH AUTHORING BAR (Revealed only in Workbench mode) */}
+        {editionViewMode === 'workbench' && (
         <section
           data-testid="revealed-output-actions"
-          className="no-print hidden md:flex border border-nous-border rounded-2xl bg-white/80 dark:bg-zinc-900/60 px-4 py-2.5 flex-wrap items-center justify-between gap-3"
+          className="no-print flex border border-nous-border bg-white/85 dark:bg-zinc-900/60 px-3.5 sm:px-4 py-2.5 flex-wrap items-center justify-between gap-3"
         >
           <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
             <span className="font-semibold text-nous-text">
@@ -2675,6 +2706,7 @@ export const AnalysisDisplay: React.FC<{
             </button>
           </div>
         </section>
+        )}
 
         {rubricError && (
           <div
@@ -4678,18 +4710,6 @@ export const AnalysisDisplay: React.FC<{
         <div className="flex items-center gap-0.5 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-[#141413]/92 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border border-white/15 shadow-2xl">
           <button
             type="button"
-            onClick={handleShareZineMetadata}
-            disabled={isPublishingShare}
-            className="px-2 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            {shareFeedback !== 'idle' ? <Check size={11} className="text-emerald-400" /> : <Share2 size={11} />}
-            <span>{shareFeedback === 'copied' ? 'Copied' : 'Share'}</span>
-          </button>
-
-          <span className="h-3.5 w-px bg-white/15" />
-
-          <button
-            type="button"
             data-testid="dock-read-aloud-btn"
             onClick={() => {
               if (isPlayingVoiceover) {
@@ -4697,7 +4717,7 @@ export const AnalysisDisplay: React.FC<{
               }
               setIsReadAloudOpen((prev) => !prev);
             }}
-            className={`px-2 sm:px-3 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+            className={`px-2.5 sm:px-3 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               isReadAloudOpen
                 ? 'bg-[#0D7A53] text-white'
                 : 'hover:bg-white/12'
@@ -4707,13 +4727,13 @@ export const AnalysisDisplay: React.FC<{
             <span>{isReadAloudOpen ? 'Reading' : 'Read Aloud'}</span>
           </button>
 
-          <span className="h-3.5 w-px bg-white/15" />
+          <span className="hidden sm:inline-block h-3.5 w-px bg-white/15" />
 
           <button
             type="button"
             onClick={toggleVoiceover}
             disabled={isLoadingVoiceover}
-            className="px-2 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="hidden sm:inline-flex px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9.5px] uppercase tracking-[0.16em] items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             {isLoadingVoiceover ? (
               <Loader2 size={11} className="animate-spin" />
@@ -4729,16 +4749,27 @@ export const AnalysisDisplay: React.FC<{
 
           <button
             type="button"
-            data-testid="zine-floating-save-pocket"
-            onClick={handleBookmarkIssue}
-            className={`px-2.5 sm:px-3 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-              isSavedToPocket
-                ? 'bg-[#0D7A53] text-white'
-                : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200'
-            }`}
+            onClick={() =>
+              handleNonDestructiveRestyle({
+                ...activePresentation,
+                readingMode: activePresentation.readingMode === 'spread' ? 'scroll' : 'spread',
+              })
+            }
+            className="px-2.5 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
           >
-            {isSavedToPocket ? <Check size={11} className="text-white" /> : <Bookmark size={11} />}
-            <span>{isSavedToPocket ? 'In Pocket' : 'Save to Pocket'}</span>
+            <span>{activePresentation.readingMode === 'spread' ? 'Spread' : 'Scroll'}</span>
+          </button>
+
+          <span className="h-3.5 w-px bg-white/15" />
+
+          <button
+            type="button"
+            data-testid="dock-outputs-btn"
+            onClick={() => setShowOutputsSheet(true)}
+            className="px-2.5 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Download size={11} />
+            <span>Outputs</span>
           </button>
 
           <span className="h-3.5 w-px bg-white/15" />
@@ -4746,7 +4777,7 @@ export const AnalysisDisplay: React.FC<{
           <button
             type="button"
             onClick={handleTriggerContinuum}
-            className="px-2.5 sm:px-3.5 py-1.5 rounded-full bg-[#8B1E24] hover:bg-[#A3242B] text-white font-mono text-[9px] sm:text-[9.5px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="px-2.5 sm:px-3.5 py-1.5 rounded-full bg-[#5C3A52] hover:bg-[#724966] text-white font-mono text-[9px] sm:text-[9.5px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <GitBranch size={10} />
             <span>Continuum</span>
@@ -4763,6 +4794,27 @@ export const AnalysisDisplay: React.FC<{
         onSuccess={(snapshot) => {
           setRevisionNotice(`Circulated to ${snapshot.audience.toUpperCase()}`);
         }}
+      />
+
+      {/* Unified Destination-Based Zine Outputs Sheet */}
+      <ZineOutputsSheet
+        isOpen={showOutputsSheet}
+        onClose={() => setShowOutputsSheet(false)}
+        zine={{
+          ...metadata,
+          content: {
+            ...metadata.content,
+            semioticTouchpoints,
+            celestialCalibration: hasAuthorizedCelestial ? celestialCalibration : metadata.content.celestialCalibration,
+            screenwritePlate,
+            conclusionPlate,
+          },
+        }}
+        onOpenPressProof={() => setShowExportModal(true)}
+        onOpenShare={() => setShowSocialFallbackMenu(true)}
+        onOpenEmbed={() => setShowEmbedModal(true)}
+        onOpenPublish={() => setShowCirculateModal(true)}
+        onSendToLoom={onSendToLoom}
       />
 
       {/* Export Chamber & Press Proof Lightbox Modal */}

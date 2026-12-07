@@ -3297,4 +3297,179 @@ export function canDispatchAssetForProduction(
   return { allowed: true, reason: null };
 }
 
+/**
+ * Explicit user-initiated Zine -> The Loom handoff:
+ * Originates a Stage 1 `translate` campaign pre-bound to a specific Studio zine edition.
+ *
+ * Invariants:
+ * - Only called when the user explicitly clicks "Translate in The Loom" from a zine.
+ * - Sets `originMode: 'translate'`, binds `sourceEditionId` / `sourceEditionTitle` and
+ *   authorized Concordance tokens (`@BrandDoctrine` + edition token).
+ * - Never auto-compiles Stages 2–4; leaves Direction, Dossiers, and Build Package queued
+ *   for deliberate user review and progression.
+ */
+export function createLoomCampaignFromZine(params: {
+  uid: string;
+  zine: ZineMetadata;
+  doctrine: LoomBrandDoctrine;
+  audiences: LoomAudienceSegment[];
+  calibrationMode?: LoomCalibrationMode;
+  tailorCalibration?: TailorCalibrationInput | null;
+  now?: number;
+}): LoomCampaignRecord {
+  const {
+    uid,
+    zine,
+    doctrine,
+    audiences,
+    calibrationMode = 'unconditioned',
+    now = Date.now(),
+  } = params;
+
+  const suffix = Math.random().toString(36).slice(2, 6);
+  const id = `camp_${now.toString(36)}_${suffix}`;
+  const canonicalRef = formatCanonicalRef({
+    entityType: 'campaign',
+    id,
+    version: 1,
+  });
+
+  const cleanTitle = (zine.title || 'Untitled Edition').trim();
+  const mirror = (zine.content?.oracular_mirror || '').trim();
+  const provocation = (zine.content?.provocation || '').trim();
+  const thesis = (zine.conceptualThesis || '').trim();
+  const reflection = (zine.content?.expanded_reflection || '').trim();
+
+  const intention =
+    mirror ||
+    provocation ||
+    thesis ||
+    (reflection ? reflection.slice(0, 260) : '') ||
+    `Translate "${cleanTitle}" into platform-native cultural campaign assets.`;
+
+  const pages = Array.isArray(zine.content?.pages) ? zine.content.pages : [];
+  const plateDigest = pages
+    .slice(0, 5)
+    .map((p, idx) => {
+      const h = (p.headline || p.subhead || `Plate ${idx + 1}`).trim();
+      const body = (p.bodyCopy || '').trim().slice(0, 140);
+      return body ? `${idx + 1}. ${h} — ${body}` : `${idx + 1}. ${h}`;
+    })
+    .join('\n');
+
+  const briefParts = [
+    `Source Edition: ${cleanTitle}`,
+    provocation && provocation !== intention ? `Core Provocation: ${provocation}` : '',
+    plateDigest ? `Key Plates:\n${plateDigest}` : '',
+  ].filter(Boolean);
+
+  const visualDirection = [
+    zine.visualAnchor || '',
+    zine.tone ? `Tone: ${zine.tone}` : '',
+    zine.editorialPresentation?.preset ? `Preset: ${zine.editorialPresentation.preset}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const editionTokenSlug = cleanTitle
+    .replace(/[^a-zA-Z0-9]+/g, '')
+    .slice(0, 28);
+  const editionToken = editionTokenSlug ? `@${editionTokenSlug}` : '';
+  const concordanceTokens = ['@BrandDoctrine', ...(editionToken ? [editionToken] : [])];
+
+  const resolvedConcordanceBindings = resolveLoomConcordanceBindings({
+    tokens: concordanceTokens,
+    doctrine,
+    zines: [zine],
+  });
+
+  const primaryAudiences = audiences
+    .filter((a) => !a.id.startsWith('aud_xfn_'))
+    .slice(0, 2)
+    .map((a) => a.id);
+  const selectedAudienceIds =
+    primaryAudiences.length > 0 ? primaryAudiences : audiences.slice(0, 2).map((a) => a.id);
+  const selectedChannelIds = ['instagram', 'x_twitter', 'pinterest'];
+
+  const applyPersonalTailor =
+    calibrationMode === 'personal_tailor' || calibrationMode === 'dual_calibration';
+
+  return {
+    id,
+    ownerId: uid,
+    canonicalRef,
+    name: `${cleanTitle} — Edition Campaign`,
+    brandDoctrineId: doctrine.id,
+    brandDoctrineRef: doctrine.canonicalRef,
+    applyPersonalTailor,
+    sourceCampaign: {
+      originMode: 'translate',
+      headlineSeed: cleanTitle,
+      intention,
+      objective:
+        'Translate published Studio edition into platform-native campaign proofs and reader discovery.',
+      productEntryPoint: 'Studio · Bound Edition',
+      distributionMode: 'organic',
+      visualDirection,
+      unstructuredBrief: briefParts.join('\n\n'),
+      referenceLinks: [],
+      sourceEditionId: zine.id,
+      sourceEditionTitle: cleanTitle,
+      concordanceTokens,
+      resolvedConcordanceBindings,
+      selectedChannelIds,
+      selectedAudienceIds,
+      canonicalThesis: '',
+      thesisEditedByUser: false,
+    },
+    customChannels: [],
+    creativeApproaches: [],
+    platformDossiers: [],
+    assetManifest: [],
+    evaluationFramework: {
+      primarySuccessSignals: [
+        'Verified reader comprehension of the source edition thesis',
+        'High-intent saves, shares, or full-issue reads from campaign artifacts',
+        'Adherence to Brand Doctrine boundaries',
+      ],
+      organicNonGoalsEnforced: true,
+      crossChamberLineageNote: `Explicitly originated from Studio edition "${cleanTitle}" (${zine.id}).`,
+    },
+    observations: [],
+    revision: 1,
+    revisionHistory: [],
+    status: 'draft',
+    lastLiftApprovedAt: null,
+    isReferenceCampaign: false,
+    stageState: {
+      currentStage: 'originate',
+      directionCompiledAt: null,
+      dossiersCompiledAt: null,
+      packageBuiltAt: null,
+      directionStale: false,
+      dossiersStale: false,
+      packageStale: false,
+      staleReason: null,
+      foundationSnapshot: null,
+      contextualSeedingEnabled: false,
+      calibrationMode,
+      fieldProvenance: {
+        name: { source: 'user', label: 'From Studio Edition' },
+        intention: { source: 'user', label: 'From Studio Edition' },
+        objective: { source: 'user', label: 'From Studio Edition' },
+        productEntryPoint: { source: 'user', label: 'From Studio Edition' },
+        ...(visualDirection
+          ? { visualDirection: { source: 'user', label: 'From Studio Edition' } }
+          : {}),
+        audiences: { source: 'audience_matrix', label: 'Suggested · Audience Matrix' },
+        channels: { source: 'brand_doctrine', label: 'Suggested · Distribution' },
+      },
+      packageMode: 'none',
+    },
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+
 
