@@ -28,10 +28,12 @@ import {
   SemioticTouchpointsPlate,
   SpecimenRecord,
   StyleDNA,
+  TailorAestheticAura,
   TailorAestheticDetailing,
   TailorCalibrationInput,
   TailorStudioGuideConfig,
   CommencerAnalysisResult,
+  CommencerCompiledAuraSignals,
   CommencerGridSlot,
   CommencerSlotRole,
   TasteEdge,
@@ -626,15 +628,176 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
   };
 }
 
+function parseCommencerHexRgb(hex?: string): { r: number; g: number; b: number } | null {
+  if (!hex || !/^#?[0-9A-Fa-f]{6}$/.test(hex.trim())) return null;
+  const clean = hex.trim().replace(/^#/, '');
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
+}
+
+/**
+ * Compiles structured, analyzable aesthetic signals directly from uploaded Commencer contact-sheet frames:
+ * RGB chromatic temperature, luminance contrast spread, role intents, filenames, curatorial justifications,
+ * and evidence provenance refs so both deterministic and multimodal synthesis can derive Aesthetic Aura.
+ */
+export function compileCommencerAuraSignals(
+  slots: CommencerGridSlot[]
+): CommencerCompiledAuraSignals {
+  const populated = slots.filter((s) => Boolean(s.imageUrl || s.data || s.justification || s.roleTag));
+  const rgbSamples = populated
+    .map((s) => parseCommencerHexRgb(s.dominantHex))
+    .filter((rgb): rgb is { r: number; g: number; b: number } => Boolean(rgb));
+
+  let chromaticTemperature = 'Balanced neutral-mineral register';
+  let luminanceContrast = 'Measured editorial contrast';
+
+  if (rgbSamples.length > 0) {
+    const warmthScores = rgbSamples.map(({ r, b }) => (r - b) / 255);
+    const avgWarmth = warmthScores.reduce((acc, v) => acc + v, 0) / warmthScores.length;
+    const saturations = rgbSamples.map(({ r, g, b }) => {
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      return max === 0 ? 0 : (max - min) / max;
+    });
+    const avgSat = saturations.reduce((acc, v) => acc + v, 0) / saturations.length;
+
+    const luminances = rgbSamples.map(({ r, g, b }) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255);
+    const minLum = Math.min(...luminances);
+    const maxLum = Math.max(...luminances);
+    const avgLum = luminances.reduce((acc, v) => acc + v, 0) / luminances.length;
+    const spread = maxLum - minLum;
+
+    if (avgSat < 0.14) {
+      chromaticTemperature =
+        avgWarmth > 0.04
+          ? 'Warm archival monochrome & parchment neutrals'
+          : avgWarmth < -0.04
+          ? 'Cool silver-gelatin & slate monochrome'
+          : 'Restrained achromatic mineral neutral';
+    } else if (avgWarmth > 0.12) {
+      chromaticTemperature =
+        avgSat > 0.42
+          ? 'Warm terracotta, ochre & saturated editorial pigment'
+          : 'Sun-warmed travertine, umber & muted ochre';
+    } else if (avgWarmth < -0.08) {
+      chromaticTemperature =
+        avgSat > 0.42
+          ? 'Cool cobalt, mineral twilight & atmospheric depth'
+          : 'Overcast limestone, pewter & cool north-light';
+    } else {
+      chromaticTemperature = 'Balanced warm-stone highlights against cool shadow neutrals';
+    }
+
+    if (spread > 0.52) {
+      luminanceContrast = 'High-contrast chiaroscuro tension between deep shadows and pale surfaces';
+    } else if (avgLum < 0.35) {
+      luminanceContrast = 'Low-key nocturnal depth with quiet, compressed highlights';
+    } else if (avgLum > 0.68) {
+      luminanceContrast = 'Luminous high-key daylight with soft, airy tonal separation';
+    } else {
+      luminanceContrast = 'Measured mid-tone tonal discipline with subtle shadow reveals';
+    }
+  }
+
+  const customTags = Array.from(
+    new Set(
+      populated
+        .map((s) => (s.roleTag || '').trim())
+        .filter(Boolean)
+        .map((tag) => tag.replace(/_/g, ' '))
+    )
+  );
+
+  const curatorialNotes = populated
+    .map((s) => (s.justification || s.visionNote || '').trim())
+    .filter(Boolean);
+
+  const tactileCues = Array.from(
+    new Set(
+      [
+        ...customTags.map((t) => toEditorialTitleCase(t)),
+        ...populated
+          .map((s) =>
+            (s.fileName || '')
+              .replace(/\.[a-z0-9]+$/i, '')
+              .replace(/[-_]+/g, ' ')
+              .trim()
+          )
+          .filter((name) => name.length > 2 && name.length < 36 && !/^frame\s*\d+$/i.test(name))
+          .map((n) => toEditorialTitleCase(n)),
+      ].filter(Boolean)
+    )
+  ).slice(0, 6);
+
+  const hasArch = populated.some(
+    (s) => s.roleTag === 'space_architecture' || /arch|space|shadow|stone|plinth/i.test(`${s.roleTag} ${s.justification || ''}`)
+  );
+  const hasCinema = populated.some(
+    (s) => s.roleTag === 'cinema_reference' || /film|cinema|grain|polaroid|frame/i.test(`${s.roleTag} ${s.justification || ''}`)
+  );
+  const hasSilhouette = populated.some(
+    (s) => s.roleTag === 'self_silhouette' || /silhouette|tailor|garment|sculpt|torso/i.test(`${s.roleTag} ${s.justification || ''}`)
+  );
+  const hasTexture = populated.some(
+    (s) => s.roleTag === 'object_texture' || /texture|patina|paper|weave|metal|material/i.test(`${s.roleTag} ${s.justification || ''}`)
+  );
+
+  const compositionalCadence = hasArch && hasCinema
+    ? 'Architectural stillness punctuated by cinematic off-center observation'
+    : hasArch
+    ? 'Measured geometric structure with generous negative space and deliberate alignment'
+    : hasCinema
+    ? 'Intimate documentary framing with unhurried narrative tension'
+    : hasSilhouette
+    ? 'Sculptural figure-ground restraint with disciplined vertical poise'
+    : 'Curated specimen rhythm balancing tactile close-ups with quiet breathing room';
+
+  const emotionalTensions: string[] = [];
+  if (hasArch && hasTexture) {
+    emotionalTensions.push('Architectural precision vs. lived tactile imperfection');
+  }
+  if (hasCinema || luminanceContrast.includes('chiaroscuro')) {
+    emotionalTensions.push('Deep nocturnal gravity vs. luminous editorial clarity');
+  }
+  if (hasSilhouette) {
+    emotionalTensions.push('Composed formality vs. intimate human presence');
+  }
+  if (emotionalTensions.length < 2) {
+    emotionalTensions.push('Intellectual rigor vs. quiet atmospheric warmth');
+  }
+
+  const sourceEvidenceRefs = populated.map((s) => {
+    const cleanName = (s.fileName || `frame_${s.slotIndex + 1}`)
+      .replace(/\.[a-z0-9]+$/i, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .slice(0, 28);
+    return `commencer_slot_${s.slotIndex + 1}:${cleanName}`;
+  });
+
+  return {
+    chromaticTemperature,
+    luminanceContrast,
+    tactileCues,
+    compositionalCadence,
+    emotionalTensions: Array.from(new Set(emotionalTensions)).slice(0, 4),
+    curatorialNotes: curatorialNotes.slice(0, 6),
+    sourceEvidenceRefs,
+  };
+}
+
 /**
  * Deterministic vision synthesis fallback for the 3x3 Commencer contact-sheet grid.
- * Produces per-slot readings, extracted motifs, swatches, and a complete Tailor baseline.
+ * Produces per-slot readings, extracted motifs, swatches, Aesthetic Aura, and a complete Tailor baseline.
  */
 export function synthesizeCommencerBaselineDeterministically(
   slots: CommencerGridSlot[],
   currentCalibration?: TailorCalibrationInput
 ): CommencerAnalysisResult {
   const populated = slots.filter((s) => Boolean(s.imageUrl));
+  const compiledAuraSignals = compileCommencerAuraSignals(populated);
   const ROLE_OBSERVATIONS: Record<
     CommencerSlotRole,
     { note: string; motifs: string[]; material: string; lineage: string }
@@ -684,14 +847,17 @@ export function synthesizeCommencerBaselineDeterministically(
         ? slot.dominantHex.toUpperCase()
         : FALLBACK_HEXES[idx % FALLBACK_HEXES.length];
     const observation =
+      slot.justification?.trim() ||
       slot.visionNote?.trim() ||
       `Slot 0${slot.slotIndex + 1} (${cleanName}): ${roleMeta.note}`;
     return {
       slotIndex: slot.slotIndex,
-      roleTag: slot.roleTag,
+      roleTag: slot.roleTag || 'object_texture',
       observation,
       extractedMotifs: [
-        roleMeta.motifs[0],
+        slot.roleTag && !ROLE_OBSERVATIONS[slot.roleTag]
+          ? toEditorialTitleCase(slot.roleTag)
+          : roleMeta.motifs[0],
         cleanName.length > 3 && cleanName.length < 34
           ? `${toEditorialTitleCase(cleanName)} study`
           : roleMeta.motifs[1],
@@ -771,19 +937,65 @@ export function synthesizeCommencerBaselineDeterministically(
     esotericism: hasArch ? 76 : 64,
   };
 
+  const primaryJustificationLead = compiledAuraSignals.curatorialNotes[0]
+    ? ` Grounded in creator intent: "${compiledAuraSignals.curatorialNotes[0].slice(0, 140)}".`
+    : '';
+
+  const proposedAestheticAura: TailorAestheticAura = {
+    ambientIdentity: `${compiledAuraSignals.chromaticTemperature} paired with ${extractedMaterials
+      .slice(0, 2)
+      .join(' and ')
+      .toLowerCase()}—an unhurried, museum-grade sensibility shaped across ${populated.length} uploaded reference specimen${
+      populated.length === 1 ? '' : 's'
+    }.${primaryJustificationLead}`,
+    emotionalAtmosphere: `${compiledAuraSignals.luminanceContrast}. Quietly composed, observant, and emotionally resonant without excess sentimentality.`,
+    conceptualAssociations: Array.from(
+      new Set([
+        ...compiledAuraSignals.tactileCues,
+        ...extractedLineage,
+        ...extractedVocab.slice(0, 3),
+      ])
+    ).slice(0, 6),
+    perceptualIntention: `Felt immediately as deliberate, tactile, and inhabited—${compiledAuraSignals.compositionalCadence.toLowerCase()}.`,
+    aestheticTensions: compiledAuraSignals.emotionalTensions,
+    whatBreaksAura: Array.from(
+      new Set([
+        ...(currentCalibration?.creativeBoundaries || []).slice(0, 2),
+        'Glossy stock artificiality',
+        'Over-saturated promotional noise',
+      ])
+    ).slice(0, 4),
+  };
+
+  const proposedExpressiveWriteIns = {
+    sensoryLanguageWriteIn: `Surfaces anchored in ${extractedMaterials
+      .slice(0, 3)
+      .join(', ')
+      .toLowerCase()} with ${compiledAuraSignals.chromaticTemperature.toLowerCase()} and lived, unvarnished tactile depth.`,
+    perceptualGrammarWriteIn: `${compiledAuraSignals.compositionalCadence}; ${compiledAuraSignals.luminanceContrast.toLowerCase()} with disciplined framing and breathing room.`,
+    narrativeIntelligenceWriteIn: `Measured, intellectually observant register aligned with ${extractedLineage
+      .slice(0, 2)
+      .join(' and ')}—allowing imagery and omission to carry weight alongside crisp editorial voice.`,
+  };
+
   const collectiveSummary = `Synthesized across ${populated.length} contact-sheet specimen${
     populated.length === 1 ? '' : 's'
   }: a cohesive dialogue between ${extractedMaterials.slice(0, 2).join(' and ').toLowerCase()}, anchored in ${extractedLineage
     .slice(0, 2)
-    .join(' and ')} with ${proposedDetailing.opticalSignature.lensCharacter} optics and ${
+    .join(' and ')} with ${compiledAuraSignals.chromaticTemperature.toLowerCase()} and ${
     proposedDetailing.printFinishing.paperStock
   } tactile finishing.`;
+
+  const existingOntology = normalizeExpressiveOntology(currentCalibration?.expressiveOntology);
 
   return {
     analyzedAt: Date.now(),
     slotCount: populated.length,
     collectiveSummary,
     slotReadings,
+    proposedAestheticAura,
+    proposedExpressiveWriteIns,
+    compiledAuraSignals,
     proposedCalibration: {
       visualVocabulary: extractedVocab,
       materiality: extractedMaterials,
@@ -814,6 +1026,13 @@ export function synthesizeCommencerBaselineDeterministically(
       detailing: proposedDetailing,
       editorialFrequency: proposedFrequency,
       commencerSlots: slots,
+      expressiveOntology: {
+        ...existingOntology,
+        aestheticAura: proposedAestheticAura,
+        sensoryLanguageWriteIn: proposedExpressiveWriteIns.sensoryLanguageWriteIn,
+        perceptualGrammarWriteIn: proposedExpressiveWriteIns.perceptualGrammarWriteIn,
+        narrativeIntelligenceWriteIn: proposedExpressiveWriteIns.narrativeIntelligenceWriteIn,
+      },
     },
     proposedFrequency,
   };

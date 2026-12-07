@@ -10,14 +10,14 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db } from './firebase';
+import { auth, db, uploadMediaToStorage } from './firebase';
 import { buildZineSlug } from './localArchive';
 import { projectPublicAperture } from '../utils/publicAperture';
 import type { PublicationVisibility, ZineMetadata } from '../types';
 
 export const SHARED_PUBLICATIONS_COLLECTION = 'shared_publications';
 const STABLE_TOKENS_STORAGE_KEY = 'mimi_stable_share_tokens_v1';
-const MAX_PAYLOAD_JSON_CHARS = 600_000;
+const MAX_PAYLOAD_JSON_CHARS = 860_000;
 const SHARE_TOKEN_REGEX = /^shr_[A-Za-z0-9_-]{24,96}$/;
 const VALID_SLUG_REGEX = /^[a-z0-9][a-z0-9-]{1,95}$/;
 
@@ -185,28 +185,310 @@ function sanitizeCoverUrlForCloud(url: unknown): string {
   return trimmed.slice(0, 2000);
 }
 
-function stripUnsafeDataUrlsForPayload(projected: ZineMetadata, stripAllDataUrls: boolean): ZineMetadata {
-  const cloned = JSON.parse(JSON.stringify(projected)) as ZineMetadata;
-  const maxInlineLen = stripAllDataUrls ? 0 : 48_000;
+function hashShortDataSignature(input: string): string {
+  let hash = 2166136261;
+  const step = Math.max(1, Math.floor(input.length / 256));
+  for (let i = 0; i < input.length; i += step) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return `${input.length.toString(36)}_${hash.toString(36)}`;
+}
 
-  const cleanUrl = (val: unknown): string | undefined => {
+async function compressDataUrlImageForCloud(
+  dataUrl: string,
+  maxDimension = 1080,
+  targetMaxChars = 88_000
+): Promise<string> {
+  if (
+    typeof window === 'undefined' ||
+    typeof document === 'undefined' ||
+    typeof Image === 'undefined' ||
+    !dataUrl.startsWith('data:image/') ||
+    dataUrl.startsWith('data:image/svg+xml')
+  ) {
+    return dataUrl;
+  }
+
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const naturalW = img.naturalWidth || img.width || 800;
+        const naturalH = img.naturalHeight || img.height || 800;
+        const attempts = [
+          { dim: maxDimension, quality: 0.8 },
+          { dim: Math.min(maxDimension, 840), quality: 0.7 },
+          { dim: Math.min(maxDimension, 640), quality: 0.6 },
+          { dim: Math.min(maxDimension, 480), quality: 0.5 },
+        ];
+        let best = dataUrl;
+        for (const attempt of attempts) {
+          const scale = Math.min(1, attempt.dim / Math.max(naturalW, naturalH));
+          const w = Math.max(1, Math.round(naturalW * scale));
+          const h = Math.max(1, Math.round(naturalH * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) break;
+          ctx.drawImage(img, 0, 0, w, h);
+          const webp = canvas.toDataURL('image/webp', attempt.quality);
+          const jpeg = canvas.toDataURL('image/jpeg', attempt.quality);
+          const candidate =
+            webp.startsWith('data:image/webp') && webp.length < jpeg.length ? webp : jpeg;
+          if (candidate.length < best.length) {
+            best = candidate;
+          }
+          if (best.length <= targetMaxChars) {
+            break;
+          }
+        }
+        resolve(best);
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+function isInlineRasterOrAudioDataUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('data:')) return false;
+  if (trimmed.startsWith('data:image/svg+xml')) return false;
+  return trimmed.startsWith('data:image/') || trimmed.startsWith('data:audio/');
+}
+
+/**
+ * Hydrates inline base64 images & audio on an edition to durable Firebase Storage URLs
+ * (with automatic browser JPEG/WebP compression fallback if Storage is unavailable)
+ * so every generated or selected image stays crisp and viewable in Proscenium & unlisted shares
+ * without tripping Firestore's document size ceiling.
+ */
+export async function hydrateEditionMediaForCloudPublication(
+  zine: ZineMetadata,
+  ownerId: string,
+  cleanZineId: string
+): Promise<ZineMetadata> {
+  const cloned = JSON.parse(JSON.stringify(zine)) as ZineMetadata;
+  const dedupedUploads = new Map<string, Promise<string>>();
+
+  const resolveMediaUrl = (rawUrl: unknown, slotName: string): Promise<string | undefined> => {
+    if (typeof rawUrl !== 'string') return Promise.resolve(undefined);
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return Promise.resolve(undefined);
+    if (!isInlineRasterOrAudioDataUrl(trimmed)) return Promise.resolve(trimmed);
+
+    const existing = dedupedUploads.get(trimmed);
+    if (existing) return existing;
+
+    const task = (async () => {
+      const isAudio = trimmed.startsWith('data:audio/');
+      const sig = hashShortDataSignature(trimmed);
+      const filename = `${cleanZineId}_${slotName}_${sig}`;
+      try {
+        const uploadedUrl = await uploadMediaToStorage(
+          ownerId,
+          'exports',
+          trimmed,
+          filename
+        );
+        if (uploadedUrl && /^https?:\/\//i.test(uploadedUrl)) {
+          return uploadedUrl;
+        }
+      } catch {
+        // Fall through to compact inline compression fallback when Storage is unavailable
+      }
+      if (!isAudio) {
+        return compressDataUrlImageForCloud(trimmed, 1080, 90_000);
+      }
+      return trimmed;
+    })();
+
+    dedupedUploads.set(trimmed, task);
+    return task;
+  };
+
+  const tasks: Array<Promise<void>> = [];
+
+  if (cloned.coverImageUrl) {
+    tasks.push(
+      resolveMediaUrl(cloned.coverImageUrl, 'cover').then((u) => {
+        if (u) cloned.coverImageUrl = u;
+      })
+    );
+  }
+
+  if (cloned.content) {
+    if (cloned.content.coverMediaUrl) {
+      tasks.push(
+        resolveMediaUrl(cloned.content.coverMediaUrl, 'cover_media').then((u) => {
+          if (u) cloned.content.coverMediaUrl = u;
+        })
+      );
+    }
+    if (cloned.content.screenwritePlate?.imageUrl) {
+      tasks.push(
+        resolveMediaUrl(cloned.content.screenwritePlate.imageUrl, 'screenwrite').then((u) => {
+          if (u && cloned.content.screenwritePlate) {
+            cloned.content.screenwritePlate.imageUrl = u;
+          }
+        })
+      );
+    }
+    if (cloned.content.semioticTouchpoints?.object?.imageUrl) {
+      tasks.push(
+        resolveMediaUrl(cloned.content.semioticTouchpoints.object.imageUrl, 'semiotic_obj').then(
+          (u) => {
+            if (u && cloned.content.semioticTouchpoints?.object) {
+              cloned.content.semioticTouchpoints.object.imageUrl = u;
+            }
+          }
+        )
+      );
+    }
+    if (cloned.content.conclusionPlate?.imageUrl) {
+      tasks.push(
+        resolveMediaUrl(cloned.content.conclusionPlate.imageUrl, 'conclusion').then((u) => {
+          if (u && cloned.content.conclusionPlate) {
+            cloned.content.conclusionPlate.imageUrl = u;
+          }
+        })
+      );
+    }
+    if (cloned.content.soundtrackUrl) {
+      tasks.push(
+        resolveMediaUrl(cloned.content.soundtrackUrl, 'soundtrack').then((u) => {
+          if (u) cloned.content.soundtrackUrl = u;
+        })
+      );
+    }
+    if (cloned.content.sonicSignature?.audioAssetUrl) {
+      tasks.push(
+        resolveMediaUrl(cloned.content.sonicSignature.audioAssetUrl, 'sonic_audio').then((u) => {
+          if (u && cloned.content.sonicSignature) {
+            cloned.content.sonicSignature.audioAssetUrl = u;
+          }
+        })
+      );
+    }
+    if (Array.isArray(cloned.content.pages)) {
+      cloned.content.pages.forEach((page: any, idx: number) => {
+        if (page?.originalMediaUrl) {
+          tasks.push(
+            resolveMediaUrl(page.originalMediaUrl, `plate_${idx + 1}`).then((u) => {
+              if (u) {
+                page.originalMediaUrl = u;
+                if (page.imageUrl && page.imageUrl.startsWith('data:')) {
+                  page.imageUrl = u;
+                }
+              }
+            })
+          );
+        } else if (page?.imageUrl) {
+          tasks.push(
+            resolveMediaUrl(page.imageUrl, `plate_${idx + 1}`).then((u) => {
+              if (u) {
+                page.imageUrl = u;
+                page.originalMediaUrl = u;
+              }
+            })
+          );
+        }
+        if (page?.customLayout && Array.isArray(page.customLayout.elements)) {
+          page.customLayout.elements.forEach((el: any, elIdx: number) => {
+            if (el && typeof el.src === 'string' && isInlineRasterOrAudioDataUrl(el.src)) {
+              tasks.push(
+                resolveMediaUrl(el.src, `plate_${idx + 1}_el_${elIdx}`).then((u) => {
+                  if (u) el.src = u;
+                })
+              );
+            }
+          });
+        }
+      });
+    }
+  }
+
+  await Promise.all(tasks);
+
+  // Keep coverImageUrl and coverMediaUrl synchronized after hydration
+  if (cloned.coverImageUrl && cloned.content && !cloned.content.coverMediaUrl) {
+    cloned.content.coverMediaUrl = cloned.coverImageUrl;
+  } else if (!cloned.coverImageUrl && cloned.content?.coverMediaUrl) {
+    cloned.coverImageUrl = cloned.content.coverMediaUrl;
+  }
+
+  return cloned;
+}
+
+function stripUnsafeDataUrlsForPayload(
+  projected: ZineMetadata,
+  options: { maxInlineImageChars: number; maxInlineAudioChars: number }
+): ZineMetadata {
+  const cloned = JSON.parse(JSON.stringify(projected)) as ZineMetadata;
+
+  const cleanImageUrl = (val: unknown): string | undefined => {
     if (typeof val !== 'string') return undefined;
     const trimmed = val.trim();
     if (!trimmed) return undefined;
     if (trimmed.startsWith('blob:') || /^javascript:/i.test(trimmed)) return undefined;
-    if (trimmed.startsWith('data:') && trimmed.length > maxInlineLen) return undefined;
+    if (trimmed.startsWith('data:') && trimmed.length > options.maxInlineImageChars) {
+      return undefined;
+    }
+    return trimmed;
+  };
+
+  const cleanAudioUrl = (val: unknown): string | undefined => {
+    if (typeof val !== 'string') return undefined;
+    const trimmed = val.trim();
+    if (!trimmed) return undefined;
+    if (trimmed.startsWith('blob:') || /^javascript:/i.test(trimmed)) return undefined;
+    if (trimmed.startsWith('data:') && trimmed.length > options.maxInlineAudioChars) {
+      return undefined;
+    }
     return trimmed;
   };
 
   if (cloned.coverImageUrl) {
-    cloned.coverImageUrl = cleanUrl(cloned.coverImageUrl) || undefined;
+    cloned.coverImageUrl = cleanImageUrl(cloned.coverImageUrl) || undefined;
   }
   if (cloned.content) {
     if (cloned.content.coverMediaUrl) {
-      cloned.content.coverMediaUrl = cleanUrl(cloned.content.coverMediaUrl);
+      cloned.content.coverMediaUrl = cleanImageUrl(cloned.content.coverMediaUrl);
+    }
+    if (cloned.content.screenwritePlate?.imageUrl) {
+      cloned.content.screenwritePlate = {
+        ...cloned.content.screenwritePlate,
+        imageUrl: cleanImageUrl(cloned.content.screenwritePlate.imageUrl),
+      };
+    }
+    if (cloned.content.semioticTouchpoints?.object?.imageUrl) {
+      cloned.content.semioticTouchpoints = {
+        ...cloned.content.semioticTouchpoints,
+        object: {
+          ...cloned.content.semioticTouchpoints.object,
+          imageUrl: cleanImageUrl(cloned.content.semioticTouchpoints.object.imageUrl),
+        },
+      };
+    }
+    if (cloned.content.conclusionPlate?.imageUrl) {
+      cloned.content.conclusionPlate = {
+        ...cloned.content.conclusionPlate,
+        imageUrl: cleanImageUrl(cloned.content.conclusionPlate.imageUrl),
+      };
     }
     if (cloned.content.soundtrackUrl) {
-      cloned.content.soundtrackUrl = cleanUrl(cloned.content.soundtrackUrl);
+      cloned.content.soundtrackUrl = cleanAudioUrl(cloned.content.soundtrackUrl);
+    }
+    if (cloned.content.sonicSignature?.audioAssetUrl) {
+      cloned.content.sonicSignature = {
+        ...cloned.content.sonicSignature,
+        audioAssetUrl: cleanAudioUrl(cloned.content.sonicSignature.audioAssetUrl) || null,
+      };
     }
     delete (cloned.content as any).editorialBaton;
     delete (cloned.content as any).usedContextReceipt;
@@ -214,20 +496,29 @@ function stripUnsafeDataUrlsForPayload(projected: ZineMetadata, stripAllDataUrls
       cloned.content.pages = cloned.content.pages.map((page: any) => {
         const nextPage = { ...page };
         if (nextPage.originalMediaUrl) {
-          const cleaned = cleanUrl(nextPage.originalMediaUrl);
+          const cleaned = cleanImageUrl(nextPage.originalMediaUrl);
           if (cleaned) nextPage.originalMediaUrl = cleaned;
           else delete nextPage.originalMediaUrl;
         }
         if (nextPage.imageUrl) {
-          const cleaned = cleanUrl(nextPage.imageUrl);
-          if (cleaned) nextPage.imageUrl = cleaned;
-          else delete nextPage.imageUrl;
+          const cleaned = cleanImageUrl(nextPage.imageUrl);
+          // Avoid duplicating identical base64 data URLs across both fields
+          if (cleaned && cleaned !== nextPage.originalMediaUrl) {
+            nextPage.imageUrl = cleaned;
+          } else {
+            delete nextPage.imageUrl;
+          }
         }
         if (nextPage.customLayout && Array.isArray(nextPage.customLayout.elements)) {
           nextPage.customLayout = {
             ...nextPage.customLayout,
             elements: nextPage.customLayout.elements.map((el: any) => {
-              if (el && typeof el.src === 'string' && el.src.startsWith('data:') && el.src.length > maxInlineLen) {
+              if (
+                el &&
+                typeof el.src === 'string' &&
+                el.src.startsWith('data:') &&
+                el.src.length > options.maxInlineImageChars
+              ) {
                 const { src: _omitted, ...rest } = el;
                 return rest;
               }
@@ -270,36 +561,90 @@ function scrubCelestialPiiMarkersFromObject(value: any): any {
   return value;
 }
 
-function serializeBoundedProjection(projected: ZineMetadata): { zine: ZineMetadata; payloadJson: string } {
-  let candidate = scrubCelestialPiiMarkersFromObject(
-    stripUnsafeDataUrlsForPayload(projected, false)
-  ) as ZineMetadata;
-  let json = JSON.stringify(candidate);
-
-  if (json.length > MAX_PAYLOAD_JSON_CHARS) {
-    candidate = scrubCelestialPiiMarkersFromObject(
-      stripUnsafeDataUrlsForPayload(projected, true)
-    ) as ZineMetadata;
-    json = JSON.stringify(candidate);
-  }
-
-  if (json.length > MAX_PAYLOAD_JSON_CHARS && candidate.content) {
-    // Strip heavy optional layout metadata if still oversized
-    const trimmedContent = { ...candidate.content } as any;
+export function serializeBoundedProjection(
+  projected: ZineMetadata
+): { zine: ZineMetadata; payloadJson: string } {
+  const stripHeavyAuxiliaryMeta = (target: ZineMetadata): ZineMetadata => {
+    if (!target.content) return target;
+    const trimmedContent = { ...target.content } as any;
     delete trimmedContent.coverComposite;
     delete trimmedContent.researchIntelligence;
+    delete trimmedContent.assetProvenance;
+    delete trimmedContent.studioConfig;
+    delete trimmedContent.sessionProvenance;
     if (Array.isArray(trimmedContent.pages)) {
       trimmedContent.pages = trimmedContent.pages.map((p: any) => {
         const { customLayout: _cl, ...rest } = p;
         return rest;
       });
     }
-    candidate = { ...candidate, content: trimmedContent };
+    // Deduplicate coverMediaUrl when identical to coverImageUrl and it is a large data URL
+    if (
+      typeof target.coverImageUrl === 'string' &&
+      target.coverImageUrl.startsWith('data:') &&
+      trimmedContent.coverMediaUrl === target.coverImageUrl
+    ) {
+      delete trimmedContent.coverMediaUrl;
+    }
+    return { ...target, content: trimmedContent };
+  };
+
+  // Pass 1: Keep all hydrated remote URLs and reasonably sized inline fallback images (up to 160 KB each)
+  let candidate = scrubCelestialPiiMarkersFromObject(
+    stripUnsafeDataUrlsForPayload(projected, {
+      maxInlineImageChars: 160_000,
+      maxInlineAudioChars: 240_000,
+    })
+  ) as ZineMetadata;
+  let json = JSON.stringify(candidate);
+
+  // Pass 2: Drop oversized inline audio data URLs first while keeping all visual spread plates intact
+  if (json.length > MAX_PAYLOAD_JSON_CHARS) {
+    candidate = scrubCelestialPiiMarkersFromObject(
+      stripUnsafeDataUrlsForPayload(projected, {
+        maxInlineImageChars: 140_000,
+        maxInlineAudioChars: 0,
+      })
+    ) as ZineMetadata;
+    json = JSON.stringify(candidate);
+  }
+
+  // Pass 3: Trim non-visual auxiliary metadata before ever tightening inline images
+  if (json.length > MAX_PAYLOAD_JSON_CHARS) {
+    candidate = stripHeavyAuxiliaryMeta(candidate);
+    json = JSON.stringify(candidate);
+  }
+
+  // Pass 4: Tighter inline data URL cap if Storage was offline and many plates were inline base64
+  if (json.length > MAX_PAYLOAD_JSON_CHARS) {
+    candidate = stripHeavyAuxiliaryMeta(
+      scrubCelestialPiiMarkersFromObject(
+        stripUnsafeDataUrlsForPayload(projected, {
+          maxInlineImageChars: 65_000,
+          maxInlineAudioChars: 0,
+        })
+      ) as ZineMetadata
+    );
+    json = JSON.stringify(candidate);
+  }
+
+  // Pass 5: Final safeguard — drop inline base64 blobs only if still above the 860 KB Firestore cap
+  if (json.length > MAX_PAYLOAD_JSON_CHARS) {
+    candidate = stripHeavyAuxiliaryMeta(
+      scrubCelestialPiiMarkersFromObject(
+        stripUnsafeDataUrlsForPayload(projected, {
+          maxInlineImageChars: 0,
+          maxInlineAudioChars: 0,
+        })
+      ) as ZineMetadata
+    );
     json = JSON.stringify(candidate);
   }
 
   if (json.length > MAX_PAYLOAD_JSON_CHARS) {
-    throw new Error('This edition exceeds the 600 KB cloud publication payload limit.');
+    throw new Error(
+      'This edition is too large for a single cloud share record even after media optimization.'
+    );
   }
 
   return { zine: candidate, payloadJson: json };
@@ -489,21 +834,27 @@ export async function publishSharedEditionToCloud(
     };
   }
 
+  const hydratedZine = await hydrateEditionMediaForCloudPublication(zine, ownerId, cleanZineId);
+
   let resolvedSlug = initialSlug;
-  const authorHandle = String(zine.userHandle || currentUser.displayName || 'curator')
+  const authorHandle = String(hydratedZine.userHandle || currentUser.displayName || 'curator')
     .trim()
     .slice(0, 60) || 'curator';
   const rawCover =
-    zine.coverImageUrl ||
-    zine.content?.coverMediaUrl ||
-    zine.content?.pages?.find((p: any) => p?.originalMediaUrl && !String(p.originalMediaUrl).startsWith('data:'))
-      ?.originalMediaUrl ||
+    hydratedZine.coverImageUrl ||
+    hydratedZine.content?.coverMediaUrl ||
+    hydratedZine.content?.pages?.find(
+      (p: any) =>
+        (p?.originalMediaUrl && !String(p.originalMediaUrl).startsWith('data:')) ||
+        (p?.imageUrl && !String(p.imageUrl).startsWith('data:'))
+    )?.originalMediaUrl ||
+    hydratedZine.content?.screenwritePlate?.imageUrl ||
     '';
   const safeCoverUrl = sanitizeCoverUrlForCloud(rawCover);
 
   const buildPayloadForSlug = (slugToUse: string) => {
     const projected = projectPublicAperture(
-      { ...zine, slug: slugToUse, visibility, isPublic: visibility === 'public' },
+      { ...hydratedZine, slug: slugToUse, visibility, isPublic: visibility === 'public' },
       { visibility }
     ).zine;
     const { zine: boundedZine, payloadJson } = serializeBoundedProjection(projected);
@@ -517,9 +868,9 @@ export async function publishSharedEditionToCloud(
       slug: slugToUse,
       visibility,
       status: 'published',
-      title: String(boundedZine.title || zine.title || 'Untitled Edition').trim().slice(0, 200) || 'Untitled Edition',
-      subtitle: String(boundedZine.subtitle || zine.subtitle || '').trim().slice(0, 240),
-      tone: String(boundedZine.tone || zine.tone || 'Academic').trim().slice(0, 60) || 'Academic',
+      title: String(boundedZine.title || hydratedZine.title || 'Untitled Edition').trim().slice(0, 200) || 'Untitled Edition',
+      subtitle: String(boundedZine.subtitle || hydratedZine.subtitle || '').trim().slice(0, 240),
+      tone: String(boundedZine.tone || hydratedZine.tone || 'Academic').trim().slice(0, 60) || 'Academic',
       coverImageUrl: safeCoverUrl,
       allowComments,
       allowDownloadPdf,

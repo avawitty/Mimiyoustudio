@@ -376,6 +376,38 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     };
   }, [zine, publication, isEmbedMode]);
 
+  // Keep unlisted /s/ share links strictly non-indexable even on client-side navigation
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const isUnlistedView =
+      String(slugOrToken || '').startsWith('shr_') ||
+      window.location.pathname.startsWith('/s/') ||
+      publication?.visibility === 'unlisted' ||
+      zine?.visibility === 'unlisted';
+
+    const existingMeta = document.querySelector<HTMLMetaElement>(
+      'meta[name="robots"][data-mimi-unlisted="true"]'
+    );
+    if (isUnlistedView) {
+      if (!existingMeta) {
+        const meta = document.createElement('meta');
+        meta.name = 'robots';
+        meta.content = 'noindex, nofollow';
+        meta.setAttribute('data-mimi-unlisted', 'true');
+        document.head.appendChild(meta);
+      }
+    } else if (existingMeta) {
+      existingMeta.remove();
+    }
+
+    return () => {
+      const cleanupMeta = document.querySelector<HTMLMetaElement>(
+        'meta[name="robots"][data-mimi-unlisted="true"]'
+      );
+      if (cleanupMeta) cleanupMeta.remove();
+    };
+  }, [slugOrToken, publication?.visibility, zine?.visibility]);
+
   useEffect(() => {
     const handleScroll = () => {
       const winScroll = document.documentElement.scrollTop;

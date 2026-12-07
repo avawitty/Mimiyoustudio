@@ -1166,3 +1166,184 @@ export function exportTailorV2CanonicalProfile(
     ...(ontology.legacyPassthrough || {}),
   };
 }
+
+function mergeDistinctProse(existing: string | undefined, incoming: string | undefined): string {
+  const prev = (existing || '').trim();
+  const next = (incoming || '').trim();
+  if (!isMeaningfulCreatorValue(next)) return prev;
+  if (!isMeaningfulCreatorValue(prev)) return next;
+  if (prev.toLowerCase().includes(next.toLowerCase())) return prev;
+  if (next.toLowerCase().includes(prev.toLowerCase())) return next;
+  const sep = /[.!?]$/.test(prev) ? ' ' : '. ';
+  return `${prev}${sep}${next}`;
+}
+
+function mergeDistinctList(existing: string[] | undefined, incoming: string[] | undefined, limit: number): string[] {
+  const prev = cleanMeaningfulList(existing || []);
+  const next = cleanMeaningfulList(incoming || []);
+  const seen = new Set(prev.map((s) => s.toLowerCase()));
+  const combined = [...prev];
+  for (const item of next) {
+    const key = item.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      combined.push(item);
+    }
+  }
+  return combined.slice(0, limit);
+}
+
+/**
+ * Applies Commencer personal taste formulation onto Tailor's Expressive Ontology V2
+ * in either 'replace' (Apply as Baseline) or 'merge' (Additive Merge into Current Profile) mode.
+ * Preserves existing creative laws, influence posture, evolution controls, and legacy passthrough.
+ */
+export function mergeExpressiveOntologyFromCommencer(params: {
+  currentOntology?: TailorExpressiveOntologyV2;
+  proposedAura?: Partial<TailorAestheticAura>;
+  proposedWriteIns?: {
+    sensoryLanguageWriteIn?: string;
+    perceptualGrammarWriteIn?: string;
+    narrativeIntelligenceWriteIn?: string;
+  };
+  evidenceRefs?: string[];
+  mode: 'replace' | 'merge';
+}): TailorExpressiveOntologyV2 {
+  const { currentOntology, proposedAura, proposedWriteIns, evidenceRefs = [], mode } = params;
+  const base = normalizeExpressiveOntology(currentOntology);
+  const prevAura = base.aestheticAura || createEmptyAura();
+  const nextAuraInput = proposedAura || {};
+
+  const resolvedAura: TailorAestheticAura =
+    mode === 'replace'
+      ? {
+          ambientIdentity: isMeaningfulCreatorValue(nextAuraInput.ambientIdentity)
+            ? nextAuraInput.ambientIdentity.trim()
+            : prevAura.ambientIdentity,
+          emotionalAtmosphere: isMeaningfulCreatorValue(nextAuraInput.emotionalAtmosphere)
+            ? nextAuraInput.emotionalAtmosphere.trim()
+            : prevAura.emotionalAtmosphere,
+          perceptualIntention: isMeaningfulCreatorValue(nextAuraInput.perceptualIntention)
+            ? nextAuraInput.perceptualIntention.trim()
+            : prevAura.perceptualIntention,
+          conceptualAssociations:
+            cleanMeaningfulList(nextAuraInput.conceptualAssociations).length > 0
+              ? cleanMeaningfulList(nextAuraInput.conceptualAssociations).slice(0, 8)
+              : prevAura.conceptualAssociations,
+          aestheticTensions:
+            cleanMeaningfulList(nextAuraInput.aestheticTensions).length > 0
+              ? cleanMeaningfulList(nextAuraInput.aestheticTensions).slice(0, 6)
+              : prevAura.aestheticTensions,
+          whatBreaksAura:
+            cleanMeaningfulList(nextAuraInput.whatBreaksAura).length > 0
+              ? cleanMeaningfulList(nextAuraInput.whatBreaksAura).slice(0, 6)
+              : prevAura.whatBreaksAura,
+        }
+      : {
+          ambientIdentity: mergeDistinctProse(
+            prevAura.ambientIdentity,
+            nextAuraInput.ambientIdentity
+          ),
+          emotionalAtmosphere: mergeDistinctProse(
+            prevAura.emotionalAtmosphere,
+            nextAuraInput.emotionalAtmosphere
+          ),
+          perceptualIntention: mergeDistinctProse(
+            prevAura.perceptualIntention,
+            nextAuraInput.perceptualIntention
+          ),
+          conceptualAssociations: mergeDistinctList(
+            prevAura.conceptualAssociations,
+            nextAuraInput.conceptualAssociations,
+            10
+          ),
+          aestheticTensions: mergeDistinctList(
+            prevAura.aestheticTensions,
+            nextAuraInput.aestheticTensions,
+            8
+          ),
+          whatBreaksAura: mergeDistinctList(
+            prevAura.whatBreaksAura,
+            nextAuraInput.whatBreaksAura,
+            8
+          ),
+        };
+
+  const resolvedSensory =
+    mode === 'replace'
+      ? isMeaningfulCreatorValue(proposedWriteIns?.sensoryLanguageWriteIn)
+        ? proposedWriteIns!.sensoryLanguageWriteIn!.trim()
+        : base.sensoryLanguageWriteIn
+      : mergeDistinctProse(base.sensoryLanguageWriteIn, proposedWriteIns?.sensoryLanguageWriteIn);
+
+  const resolvedPerceptual =
+    mode === 'replace'
+      ? isMeaningfulCreatorValue(proposedWriteIns?.perceptualGrammarWriteIn)
+        ? proposedWriteIns!.perceptualGrammarWriteIn!.trim()
+        : base.perceptualGrammarWriteIn
+      : mergeDistinctProse(
+          base.perceptualGrammarWriteIn,
+          proposedWriteIns?.perceptualGrammarWriteIn
+        );
+
+  const resolvedNarrative =
+    mode === 'replace'
+      ? isMeaningfulCreatorValue(proposedWriteIns?.narrativeIntelligenceWriteIn)
+        ? proposedWriteIns!.narrativeIntelligenceWriteIn!.trim()
+        : base.narrativeIntelligenceWriteIn
+      : mergeDistinctProse(
+          base.narrativeIntelligenceWriteIn,
+          proposedWriteIns?.narrativeIntelligenceWriteIn
+        );
+
+  const now = Date.now();
+  const refs = evidenceRefs.length > 0 ? evidenceRefs : ['commencer_contact_sheet'];
+  const existingStatements = (base.statements || []).filter(
+    (s) => !(mode === 'replace' && s.id.startsWith('stmt_commencer_'))
+  );
+
+  const newStatements: ExpressiveStatement[] = [];
+  if (isMeaningfulCreatorValue(nextAuraInput.ambientIdentity)) {
+    newStatements.push({
+      id: `stmt_commencer_aura_${now.toString(36)}`,
+      domain: 'aestheticAura',
+      statement: nextAuraInput.ambientIdentity.trim(),
+      scope: 'personal',
+      evidenceRefs: refs,
+      creatorConfirmed: true,
+      updatedAt: now,
+    });
+  }
+  if (isMeaningfulCreatorValue(proposedWriteIns?.sensoryLanguageWriteIn)) {
+    newStatements.push({
+      id: `stmt_commencer_sensory_${now.toString(36)}`,
+      domain: 'sensoryLanguage',
+      statement: proposedWriteIns!.sensoryLanguageWriteIn!.trim(),
+      scope: 'personal',
+      evidenceRefs: refs,
+      creatorConfirmed: true,
+      updatedAt: now,
+    });
+  }
+  if (isMeaningfulCreatorValue(proposedWriteIns?.perceptualGrammarWriteIn)) {
+    newStatements.push({
+      id: `stmt_commencer_perceptual_${now.toString(36)}`,
+      domain: 'perceptualGrammar',
+      statement: proposedWriteIns!.perceptualGrammarWriteIn!.trim(),
+      scope: 'personal',
+      evidenceRefs: refs,
+      creatorConfirmed: true,
+      updatedAt: now,
+    });
+  }
+
+  return {
+    ...base,
+    aestheticAura: resolvedAura,
+    sensoryLanguageWriteIn: resolvedSensory || undefined,
+    perceptualGrammarWriteIn: resolvedPerceptual || undefined,
+    narrativeIntelligenceWriteIn: resolvedNarrative || undefined,
+    statements: [...existingStatements, ...newStatements],
+  };
+}
+

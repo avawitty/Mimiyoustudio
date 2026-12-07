@@ -117,7 +117,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
   return (
     <div className="space-y-5 pt-5 border-t border-nous-border">
       {/* Brand Kit Assets vs. Brand Likeness Expressive Conditioning */}
-      <div className="rounded-2xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="porcelain-card rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 font-semibold block">
             Brand Kit vs. Brand Likeness Separation
@@ -139,7 +139,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
           className={`min-h-[40px] px-4 py-2 rounded-full border font-mono text-[10px] font-semibold uppercase tracking-[0.16em] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             applyBrandKitAssets
               ? 'bg-[#109E6C] text-white border-[#109E6C]'
-              : 'bg-white dark:bg-zinc-900 border-nous-border text-nous-subtle hover:text-nous-text'
+              : 'bg-[#F7F4EE] dark:bg-zinc-800 border-nous-border text-nous-subtle hover:text-nous-text'
           }`}
         >
           {applyBrandKitAssets ? 'Kit Active' : 'Likeness Only'}
@@ -147,7 +147,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
       </div>
 
       {/* Distinct Optional Brand Likeness Sections */}
-      <div className="space-y-3">
+      <div className="space-y-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
           <div>
             <h4 className="font-serif italic text-xl text-nous-text">
@@ -162,13 +162,16 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
           </span>
         </div>
 
-        {/* 10.1 House Thesis & Cultural Positioning */}
-        <div className="rounded-2xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 overflow-hidden">
+        {/* 10.1 House Thesis */}
+        <div
+          data-testid="brand-likeness-house-thesis"
+          className="porcelain-card rounded-3xl overflow-hidden"
+        >
           <button
             type="button"
             onClick={() => toggleSection('house_thesis')}
             aria-expanded={openSections.house_thesis}
-            className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/40 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F7F4EE]/60 dark:hover:bg-zinc-800/50 transition-colors cursor-pointer"
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em]">
@@ -183,8 +186,8 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                   </>
                 )}
               </div>
-              <div className="font-serif text-base font-semibold text-nous-text mt-0.5">
-                House Thesis &amp; Cultural Positioning
+              <div className="font-serif text-lg font-semibold text-nous-text mt-0.5">
+                House Thesis
               </div>
             </div>
             {openSections.house_thesis ? (
@@ -195,17 +198,22 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
           </button>
 
           {openSections.house_thesis && (
-            <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-nous-border/70 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="px-5 sm:px-6 pb-5 pt-3 border-t border-nous-border/70 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="md:col-span-2 space-y-1.5">
-                <label className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
+                <label
+                  htmlFor="axis10-house-thesis"
+                  className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle"
+                >
                   House Thesis
                 </label>
                 <textarea
+                  id="axis10-house-thesis"
+                  aria-label="House Thesis"
                   rows={2}
                   value={brandThesis}
                   onChange={(e) => onChangeBrandThesis(e.target.value)}
                   placeholder="The governing intellectual or cultural thesis that defines what the house stands for..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
               <div className="space-y-1.5">
@@ -217,7 +225,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                   value={conditioning.culturalPositioning || ''}
                   onChange={(e) => updateField('culturalPositioning', e.target.value)}
                   placeholder="Where the house sits culturally and how it distinguishes itself from category clichés..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
               <div className="space-y-1.5">
@@ -229,7 +237,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                   value={conditioning.authorityPosture || ''}
                   onChange={(e) => updateField('authorityPosture', e.target.value)}
                   placeholder="e.g., Quiet institutional confidence without pretentiousness or hype..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
             </div>
@@ -237,12 +245,15 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
         </div>
 
         {/* 10.2 Brand Aesthetic Aura */}
-        <div className="rounded-2xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 overflow-hidden">
+        <div
+          data-testid="brand-likeness-aura"
+          className="porcelain-card rounded-3xl overflow-hidden"
+        >
           <button
             type="button"
             onClick={() => toggleSection('brand_aura')}
             aria-expanded={openSections.brand_aura}
-            className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/40 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F7F4EE]/60 dark:hover:bg-zinc-800/50 transition-colors cursor-pointer"
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em]">
@@ -257,7 +268,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                   </>
                 )}
               </div>
-              <div className="font-serif text-base font-semibold text-nous-text mt-0.5">
+              <div className="font-serif text-lg font-semibold text-nous-text mt-0.5">
                 Brand Aesthetic Aura
               </div>
             </div>
@@ -269,7 +280,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
           </button>
 
           {openSections.brand_aura && (
-            <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-nous-border/70 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="px-5 sm:px-6 pb-5 pt-3 border-t border-nous-border/70 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
                   Ambient Brand Identity
@@ -281,7 +292,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                     updateField('brandAura', { ...brandAura, ambientIdentity: e.target.value })
                   }
                   placeholder="The unmistakable mood that carries across campaigns, zines, spaces, and products..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
               <div className="space-y-1.5">
@@ -295,7 +306,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                     updateField('brandAura', { ...brandAura, emotionalAtmosphere: e.target.value })
                   }
                   placeholder="How the house should feel in the room before a single word is read..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
               <div className="space-y-1.5">
@@ -312,7 +323,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                     })
                   }
                   placeholder="e.g., Editorial precision vs. human warmth"
-                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
               <div className="space-y-1.5">
@@ -329,7 +340,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                     })
                   }
                   placeholder="e.g., Promotional urgency, glossy stock clichés"
-                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
             </div>
@@ -337,12 +348,15 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
         </div>
 
         {/* 10.3 Material & Sensory Language */}
-        <div className="rounded-2xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 overflow-hidden">
+        <div
+          data-testid="brand-likeness-material-sensory"
+          className="porcelain-card rounded-3xl overflow-hidden"
+        >
           <button
             type="button"
             onClick={() => toggleSection('material_sensory')}
             aria-expanded={openSections.material_sensory}
-            className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/40 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F7F4EE]/60 dark:hover:bg-zinc-800/50 transition-colors cursor-pointer"
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em]">
@@ -357,7 +371,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                   </>
                 )}
               </div>
-              <div className="font-serif text-base font-semibold text-nous-text mt-0.5">
+              <div className="font-serif text-lg font-semibold text-nous-text mt-0.5">
                 Material &amp; Sensory Language
               </div>
             </div>
@@ -369,28 +383,36 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
           </button>
 
           {openSections.material_sensory && (
-            <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-nous-border/70 space-y-1.5">
-              <label className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
-                Tactile Surfaces, Weight, Finishes &amp; Sensory Atmosphere
+            <div className="px-5 sm:px-6 pb-5 pt-3 border-t border-nous-border/70 space-y-1.5">
+              <label
+                htmlFor="axis10-material-sensory"
+                className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle"
+              >
+                Material &amp; Sensory Language — Tactile Surfaces, Weight &amp; Finishes
               </label>
               <textarea
+                id="axis10-material-sensory"
+                aria-label="Material & Sensory Language"
                 rows={2}
                 value={conditioning.sensoryLanguage || ''}
                 onChange={(e) => updateField('sensoryLanguage', e.target.value)}
                 placeholder="e.g., Honed travertine, matte archival paper, brushed zinc, quiet acoustic rooms, unhurried tactile weight..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
           )}
         </div>
 
         {/* 10.4 Visual & Perceptual Grammar */}
-        <div className="rounded-2xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 overflow-hidden">
+        <div
+          data-testid="brand-likeness-visual-grammar"
+          className="porcelain-card rounded-3xl overflow-hidden"
+        >
           <button
             type="button"
             onClick={() => toggleSection('visual_grammar')}
             aria-expanded={openSections.visual_grammar}
-            className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/40 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F7F4EE]/60 dark:hover:bg-zinc-800/50 transition-colors cursor-pointer"
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em]">
@@ -405,7 +427,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                   </>
                 )}
               </div>
-              <div className="font-serif text-base font-semibold text-nous-text mt-0.5">
+              <div className="font-serif text-lg font-semibold text-nous-text mt-0.5">
                 Visual &amp; Perceptual Grammar
               </div>
             </div>
@@ -417,28 +439,36 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
           </button>
 
           {openSections.visual_grammar && (
-            <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-nous-border/70 space-y-1.5">
-              <label className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
-                Framing Rhythm, Negative Space, Lighting &amp; Composition Principles
+            <div className="px-5 sm:px-6 pb-5 pt-3 border-t border-nous-border/70 space-y-1.5">
+              <label
+                htmlFor="axis10-visual-grammar"
+                className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle"
+              >
+                Visual &amp; Perceptual Grammar — Framing, Negative Space &amp; Lighting
               </label>
               <textarea
+                id="axis10-visual-grammar"
+                aria-label="Visual & Perceptual Grammar"
                 rows={2}
                 value={conditioning.perceptualGrammar || ''}
                 onChange={(e) => updateField('perceptualGrammar', e.target.value)}
                 placeholder="e.g., Generous quiet margins, asymmetric architectural framing, proof-first plates with single focal anchors..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
           )}
         </div>
 
         {/* 10.5 Language & Narrative Intelligence */}
-        <div className="rounded-2xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 overflow-hidden">
+        <div
+          data-testid="brand-likeness-language-narrative"
+          className="porcelain-card rounded-3xl overflow-hidden"
+        >
           <button
             type="button"
             onClick={() => toggleSection('language_narrative')}
             aria-expanded={openSections.language_narrative}
-            className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/40 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F7F4EE]/60 dark:hover:bg-zinc-800/50 transition-colors cursor-pointer"
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em]">
@@ -453,7 +483,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                   </>
                 )}
               </div>
-              <div className="font-serif text-base font-semibold text-nous-text mt-0.5">
+              <div className="font-serif text-lg font-semibold text-nous-text mt-0.5">
                 Language &amp; Narrative Intelligence
               </div>
             </div>
@@ -465,28 +495,36 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
           </button>
 
           {openSections.language_narrative && (
-            <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-nous-border/70 space-y-1.5">
-              <label className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
-                Editorial Voice, Rhetorical Stance &amp; Narrative Cadence
+            <div className="px-5 sm:px-6 pb-5 pt-3 border-t border-nous-border/70 space-y-1.5">
+              <label
+                htmlFor="axis10-language-narrative"
+                className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle"
+              >
+                Language &amp; Narrative Intelligence — Editorial Voice, Stance &amp; Cadence
               </label>
               <textarea
+                id="axis10-language-narrative"
+                aria-label="Language & Narrative Intelligence"
                 rows={2}
                 value={conditioning.narrativeIntelligence || ''}
                 onChange={(e) => updateField('narrativeIntelligence', e.target.value)}
                 placeholder="e.g., Intellectual without being inaccessible; demonstrate through artifacts rather than announcing claims..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
           )}
         </div>
 
         {/* 10.6 Semiotic Repertoire & Audience Perception */}
-        <div className="rounded-2xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 overflow-hidden">
+        <div
+          data-testid="brand-likeness-semiotics"
+          className="porcelain-card rounded-3xl overflow-hidden"
+        >
           <button
             type="button"
             onClick={() => toggleSection('semiotics_audience')}
             aria-expanded={openSections.semiotics_audience}
-            className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/40 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F7F4EE]/60 dark:hover:bg-zinc-800/50 transition-colors cursor-pointer"
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em]">
@@ -501,7 +539,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                   </>
                 )}
               </div>
-              <div className="font-serif text-base font-semibold text-nous-text mt-0.5">
+              <div className="font-serif text-lg font-semibold text-nous-text mt-0.5">
                 Semiotic Repertoire &amp; Audience Perception
               </div>
             </div>
@@ -513,7 +551,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
           </button>
 
           {openSections.semiotics_audience && (
-            <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-nous-border/70 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="px-5 sm:px-6 pb-5 pt-3 border-t border-nous-border/70 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
                   Recurring Motifs &amp; Objects (Comma-Separated)
@@ -528,7 +566,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                     })
                   }
                   placeholder="e.g., Contact-sheet borders, brass hairline rules, limestone plinths"
-                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
               <div className="space-y-1.5">
@@ -540,7 +578,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                   value={conditioning.audiencePerceptionIntent || ''}
                   onChange={(e) => updateField('audiencePerceptionIntent', e.target.value)}
                   placeholder="Who the house speaks to and how it should be experienced..."
-                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
             </div>
@@ -548,12 +586,15 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
         </div>
 
         {/* 10.7 Boundaries, Near Misses & Expressive Elasticity */}
-        <div className="rounded-2xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 overflow-hidden">
+        <div
+          data-testid="brand-likeness-boundaries"
+          className="porcelain-card rounded-3xl overflow-hidden"
+        >
           <button
             type="button"
             onClick={() => toggleSection('boundaries_elasticity')}
             aria-expanded={openSections.boundaries_elasticity}
-            className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/40 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F7F4EE]/60 dark:hover:bg-zinc-800/50 transition-colors cursor-pointer"
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em]">
@@ -568,7 +609,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                   </>
                 )}
               </div>
-              <div className="font-serif text-base font-semibold text-nous-text mt-0.5">
+              <div className="font-serif text-lg font-semibold text-nous-text mt-0.5">
                 Near Misses, Anti-References &amp; Expressive Elasticity
               </div>
             </div>
@@ -580,7 +621,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
           </button>
 
           {openSections.boundaries_elasticity && (
-            <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-nous-border/70 grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="px-5 sm:px-6 pb-5 pt-3 border-t border-nous-border/70 grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <label className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
                   Near Misses &amp; Anti-References
@@ -600,7 +641,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                     });
                   }}
                   placeholder="Adjacent clichés or anti-references to avoid"
-                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
               <div className="space-y-1.5">
@@ -615,7 +656,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                       preset: e.target.value as TailorInfluencePreset,
                     })
                   }
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs font-mono text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs font-mono text-nous-text focus:outline-none focus:border-[#109E6C]"
                 >
                   <option value="ambient">Ambient (Loose atmospheric echo)</option>
                   <option value="adaptive">Adaptive (Medium-responsive)</option>
@@ -637,7 +678,7 @@ export const BrandLikenessExpandedSection: React.FC<BrandLikenessExpandedSection
                     })
                   }
                   placeholder="Where the house can flex across mediums"
-                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
             </div>

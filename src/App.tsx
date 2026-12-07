@@ -76,6 +76,11 @@ import {
   shouldShowFirstVisitInvitation,
 } from './utils/firstVisitInvitation';
 import { NavigationMenu, ViewMode } from './components/NavigationMenu';
+import {
+  getCanonicalChamberPath,
+  isPublishedOrStandalonePath,
+  resolveChamberFromLocation,
+} from './utils/chamberRoutes';
 import { FolioHeader } from './components/FolioHeader';
 import { RibbonIndex } from './components/RibbonIndex';
 import { TailorChamber } from './components/TailorChamber';
@@ -151,39 +156,15 @@ const MainApp: React.FC = () => {
   }, [user?.uid]);
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     if (typeof window !== 'undefined') {
-      const p = window.location.pathname;
-      const h = window.location.hash;
-      const s = window.location.search;
-      if (
-        s.includes('stripe_success=true') ||
-        s.includes('stripe_cancel=true') ||
-        s.includes('billing_portal_return=1') ||
-        s.includes('chamber=profile')
-      ) {
-        return 'profile';
-      }
-      if (p.startsWith('/colophon') || h === '#colophon' || h === '#chamber=colophon') {
-        return 'colophon';
-      }
-      if (
-        p.startsWith('/loom') ||
-        p.startsWith('/the-loom') ||
-        h === '#loom' ||
-        h === '#the-loom' ||
-        h === '#chamber=the_loom' ||
-        s.includes('chamber=the_loom')
-      ) {
-        return 'the_loom';
-      }
-      if (p.startsWith('/field-guide') || p.startsWith('/proscenium')) {
-        return 'clique';
-      }
+      const resolved = resolveChamberFromLocation(window.location);
+      if (resolved) return resolved.viewMode;
     }
     return 'studio';
   });
   const [prosceniumTab, setProsceniumTab] = useState<ProsceniumTab>(() => {
-    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/proscenium')) {
-      return 'stage';
+    if (typeof window !== 'undefined') {
+      const resolved = resolveChamberFromLocation(window.location);
+      if (resolved?.prosceniumTab) return resolved.prosceniumTab;
     }
     return 'field-guide';
   });
@@ -258,40 +239,61 @@ const MainApp: React.FC = () => {
 
   const showPinnedRailPadding = Boolean(isRailPinned && canDockRail && !isZenMode && !isFocusMode);
 
-  // Sync /field-guide, /proscenium, and /colophon routes on browser navigation
+  // Sync every chamber URL (/studio, /tailor, /pocket, /loom, /scry, /dossier, /proscenium, etc.)
+  // bidirectionally with browser history so any chamber page can be shared directly by URL.
+  const isInitialRouteSyncRef = useRef(true);
   useEffect(() => {
-    const syncRoute = () => {
-      const p = window.location.pathname;
-      const h = window.location.hash;
-      if (p.startsWith('/colophon') || h === '#colophon' || h === '#chamber=colophon') {
-        setViewMode('colophon');
-        setAppState(AppState.IDLE);
-      } else if (
-        p.startsWith('/loom') ||
-        p.startsWith('/the-loom') ||
-        h === '#loom' ||
-        h === '#the-loom' ||
-        h === '#chamber=the_loom'
-      ) {
-        setViewMode('the_loom');
-        setAppState(AppState.IDLE);
-      } else if (p.startsWith('/field-guide')) {
-        setViewMode('clique');
-        setProsceniumTab('field-guide');
-        setAppState(AppState.IDLE);
-      } else if (p.startsWith('/proscenium')) {
-        setViewMode('clique');
-        setProsceniumTab('stage');
-        setAppState(AppState.IDLE);
+    const syncRouteFromLocation = () => {
+      const resolved = resolveChamberFromLocation(window.location);
+      if (!resolved) return;
+      setViewMode(resolved.viewMode);
+      if (resolved.prosceniumTab) {
+        setProsceniumTab(resolved.prosceniumTab);
       }
+      setAppState(AppState.IDLE);
     };
-    window.addEventListener('popstate', syncRoute);
-    window.addEventListener('hashchange', syncRoute);
+    window.addEventListener('popstate', syncRouteFromLocation);
+    window.addEventListener('hashchange', syncRouteFromLocation);
     return () => {
-      window.removeEventListener('popstate', syncRoute);
-      window.removeEventListener('hashchange', syncRoute);
+      window.removeEventListener('popstate', syncRouteFromLocation);
+      window.removeEventListener('hashchange', syncRouteFromLocation);
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isPublishedOrStandalonePath(window.location.pathname, window.location.hash)) {
+      isInitialRouteSyncRef.current = false;
+      return;
+    }
+    const { path: targetPath, title: targetTitle } = getCanonicalChamberPath(
+      viewMode,
+      prosceniumTab
+    );
+    document.title = targetTitle;
+
+    const currentPath =
+      window.location.pathname.length > 1
+        ? window.location.pathname.replace(/\/+$/, '').toLowerCase()
+        : '/';
+    const preserveSearch =
+      window.location.search.includes('stripe_success=') ||
+      window.location.search.includes('stripe_cancel=') ||
+      window.location.search.includes('billing_portal_return=') ||
+      window.location.search.includes('autostart=')
+        ? window.location.search
+        : '';
+
+    const nextUrl = `${targetPath}${preserveSearch}`;
+    if (currentPath !== targetPath) {
+      if (isInitialRouteSyncRef.current || (currentPath === '/' && targetPath === '/studio')) {
+        window.history.replaceState({}, '', nextUrl);
+      } else {
+        window.history.pushState({}, '', nextUrl);
+      }
+    }
+    isInitialRouteSyncRef.current = false;
+  }, [viewMode, prosceniumTab]);
 
   // Cross-chamber bridge listeners (e.g. Wardrobe -> The Edit, Studio, or Dossier Tabs)
   useEffect(() => {

@@ -19,16 +19,22 @@ export function isDevelopedImageUrl(url?: string | null): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
   if (trimmed.startsWith('data:image/svg+xml')) return false;
+  if (trimmed.startsWith('blob:')) return false;
+  if (/placeholder/i.test(trimmed) && !trimmed.startsWith('data:image/')) return false;
   return true;
 }
 
 /**
- * Collects all visual plates across a zine (Cover, Act spreads, Screenwrite frame)
- * so the top-of-zine "Generate Images" batch action can render all images together.
+ * Collects all visual plates across a zine (Cover, every Act spread, and Screenwrite frame)
+ * so the "Generate Images" batch action renders the entire spread rather than a single plate.
  */
 export function collectZineBatchImageTargets(
   metadata: ZineMetadata,
-  options?: { includeAlreadyDeveloped?: boolean; defaultActAspectRatios?: AspectRatio[] }
+  options?: {
+    includeAlreadyDeveloped?: boolean;
+    defaultActAspectRatios?: AspectRatio[];
+    forceFullSpread?: boolean;
+  }
 ): BatchImageTarget[] {
   const targets: BatchImageTarget[] = [];
   const creativeSuffix = hasConceptualOrFictionalStaging(metadata.content)
@@ -54,8 +60,10 @@ export function collectZineBatchImageTargets(
 
   const pages = Array.isArray(metadata.content.pages) ? metadata.content.pages : [];
   pages.forEach((page, idx) => {
+    const pageUrl = page.originalMediaUrl || (page as any).imageUrl;
     const prompt = (
       page.imagePrompt ||
+      (page as any).visualPrompt ||
       `Editorial visual plate for "${page.headline || `Plate ${idx + 1}`}" in "${metadata.title}": ${page.subhead || page.bodyCopy?.slice(0, 180) || ''}`
     ).trim();
     const aspectRatio =
@@ -68,7 +76,7 @@ export function collectZineBatchImageTargets(
       label: `Plate ${String(page.pageNumber || idx + 1).padStart(2, '0')}`,
       prompt: `${prompt}${creativeSuffix}`.trim(),
       aspectRatio,
-      hasDevelopedPhoto: isDevelopedImageUrl(page.originalMediaUrl),
+      hasDevelopedPhoto: isDevelopedImageUrl(pageUrl),
     });
   });
 
@@ -88,11 +96,11 @@ export function collectZineBatchImageTargets(
     });
   }
 
-  if (options?.includeAlreadyDeveloped) {
+  if (options?.includeAlreadyDeveloped || options?.forceFullSpread) {
     return targets;
   }
   const undeveloped = targets.filter((t) => !t.hasDevelopedPhoto);
-  // If every plate already has a developed image, allow the button to regenerate all plates fresh
+  // If every plate already has a developed image, regenerate all plates across the spread fresh
   return undeveloped.length > 0 ? undeveloped : targets;
 }
 

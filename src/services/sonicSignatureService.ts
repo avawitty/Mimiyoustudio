@@ -281,7 +281,7 @@ export function resolveEditionSonicColophon(params: {
     stylePrompt: resolvedPrompt,
     ...(resolvedNotes ? { preCompositionNotes: resolvedNotes } : {}),
     generationSettings: {
-      model: baseSpec?.generationSettings?.model || sig.generationParameters.model || 'lyria-realtime-exp',
+      model: baseSpec?.generationSettings?.model || sig.generationParameters.model || 'lyria-3-clip-preview',
       durationMode:
         baseSpec?.generationSettings?.durationMode || sig.generationParameters.durationMode || 'clip',
       ...(bpm !== undefined ? { bpm } : {}),

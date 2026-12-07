@@ -225,6 +225,7 @@ const ActSpread: React.FC<{
   treatmentExecutionMode?: TreatmentExecutionMode;
   treatmentScope?: TreatmentStudioScope;
   treatmentSelectedPlates?: number[];
+  onImageChange?: (targetIndex: number, newImageUrl: string) => void;
   onProvenanceRecorded?: (
     targetIndex: number,
     record: ProcessedAssetProvenance,
@@ -263,6 +264,7 @@ const ActSpread: React.FC<{
   treatmentExecutionMode,
   treatmentScope,
   treatmentSelectedPlates,
+  onImageChange,
   onProvenanceRecorded,
   onOpenComposer,
   onDeleteAnnotation,
@@ -331,6 +333,7 @@ const ActSpread: React.FC<{
               translationMode={page.translationMode}
               derivativeLineage={page.derivativeLineage}
               onOpenPlateTranslation={isReadingMode ? undefined : () => onEdit(index)}
+              onImageChange={(url) => onImageChange?.(index, url)}
               onProvenanceRecorded={(rec, url, imgOverride) =>
                 onProvenanceRecorded?.(index, rec, url, imgOverride)
               }
@@ -1383,27 +1386,109 @@ export const AnalysisDisplay: React.FC<{
 
   const handleGenerateAllImages = async () => {
     if (isBatchGeneratingImages) return;
-    const currentMeta = latestMetadata.current;
+    const baseMeta = latestMetadata.current;
+    const currentMeta: ZineMetadata = {
+      ...baseMeta,
+      content: {
+        ...baseMeta.content,
+        screenwritePlate: baseMeta.content.screenwritePlate || screenwritePlate,
+      },
+    };
     const defaultActAspectRatios = (currentMeta.content.pages || []).map(
       (_, idx) => activePresentationTokens.getPlateGridSpans(idx).mediaAspectRatio
     );
-    const targets = collectZineBatchImageTargets(currentMeta, {
+    let targets = collectZineBatchImageTargets(currentMeta, {
       defaultActAspectRatios,
     });
+    // If only Screenwrite looked undeveloped because Cover/Acts held uploaded refs or prefilled URLs
+    // and no AI spread generation has occurred yet, generate the full spread (Cover + all Acts + Screenwrite).
+    const hasOnlyScreenwrite =
+      targets.length === 1 &&
+      targets[0].key === 'screenwrite' &&
+      (currentMeta.content.pages || []).length > 0 &&
+      !(currentMeta.content.assetProvenance && currentMeta.content.assetProvenance.length > 0);
+    if (hasOnlyScreenwrite) {
+      targets = collectZineBatchImageTargets(currentMeta, {
+        defaultActAspectRatios,
+        forceFullSpread: true,
+      });
+    }
     if (targets.length === 0) return;
 
     batchCancelRef.current = false;
     setIsBatchGeneratingImages(true);
     setBatchImageProgress({ completed: 0, total: targets.length, failed: 0 });
-    setRevisionNotice(`Generating ${targets.length} zine images simultaneously…`);
+    setRevisionNotice(`Generating ${targets.length} spread images…`);
 
     let completedCount = 0;
     let failedCount = 0;
+    let workingMeta: ZineMetadata = currentMeta;
+
+    const applyGeneratedUrlToMeta = (
+      prev: ZineMetadata,
+      target: (typeof targets)[number]['target'],
+      generatedUrl: string
+    ): ZineMetadata => {
+      if (target === 'cover') {
+        return {
+          ...prev,
+          coverImageUrl: generatedUrl,
+          content: {
+            ...prev.content,
+            coverMediaUrl: generatedUrl,
+          },
+        };
+      }
+      if (target === 'screenwrite') {
+        const sw = prev.content.screenwritePlate || screenwritePlate;
+        return {
+          ...prev,
+          content: {
+            ...prev.content,
+            screenwritePlate: {
+              ...sw,
+              imageUrl: generatedUrl,
+            },
+          },
+        };
+      }
+      const nextPages = [...prev.content.pages];
+      if (nextPages[target]) {
+        nextPages[target] = {
+          ...nextPages[target],
+          originalMediaUrl: generatedUrl,
+          imageUrl: generatedUrl,
+        } as ZinePage;
+      }
+      return {
+        ...prev,
+        content: {
+          ...prev.content,
+          pages: nextPages,
+        },
+      };
+    };
+
+    const generateSingleTarget = async (target: (typeof targets)[number]): Promise<string> => {
+      if (zineTreatmentObject) {
+        const res = await generateAndTreatZineImage({
+          prompt: target.prompt,
+          aspectRatio: target.aspectRatio,
+          size: '1K',
+          studioQuality: false,
+          treatment: zineTreatmentObject,
+          intensity: currentMeta.content.treatmentIntensity ?? 80,
+          executionMode: currentMeta.content.treatmentExecutionMode,
+        });
+        return res.imageUrl;
+      }
+      return generateZineImage(target.prompt, target.aspectRatio, '1K', false);
+    };
 
     try {
       await runWithConcurrency(
         targets,
-        3,
+        2,
         async (target) => {
           setBatchActiveKeys((prev) => {
             const next = new Set(prev);
@@ -1412,71 +1497,40 @@ export const AnalysisDisplay: React.FC<{
           });
           try {
             let generatedUrl = '';
-            if (zineTreatmentObject) {
-              const res = await generateAndTreatZineImage({
-                prompt: target.prompt,
-                aspectRatio: target.aspectRatio,
-                size: '1K',
-                studioQuality: false,
-                treatment: zineTreatmentObject,
-                intensity: currentMeta.content.treatmentIntensity ?? 80,
-                executionMode: currentMeta.content.treatmentExecutionMode,
-              });
-              generatedUrl = res.imageUrl;
-            } else {
-              generatedUrl = await generateZineImage(target.prompt, target.aspectRatio, '1K', false);
+            try {
+              generatedUrl = await generateSingleTarget(target);
+            } catch (firstErr) {
+              if (batchCancelRef.current) throw firstErr;
+              await new Promise((resolve) => setTimeout(resolve, 850));
+              generatedUrl = await generateSingleTarget(target);
             }
 
             if (generatedUrl) {
-              setMetadata((prev) => {
-                if (target.target === 'cover') {
-                  return {
-                    ...prev,
-                    coverImageUrl: generatedUrl,
-                    content: {
-                      ...prev.content,
-                      coverMediaUrl: generatedUrl,
-                    },
-                  };
-                }
-                if (target.target === 'screenwrite') {
-                  const sw = prev.content.screenwritePlate || screenwritePlate;
-                  return {
-                    ...prev,
-                    content: {
-                      ...prev.content,
-                      screenwritePlate: {
-                        ...sw,
-                        imageUrl: generatedUrl,
-                      },
-                    },
-                  };
-                }
-                const nextPages = [...prev.content.pages];
-                if (nextPages[target.target]) {
-                  nextPages[target.target] = {
-                    ...nextPages[target.target],
-                    originalMediaUrl: generatedUrl,
-                  };
-                }
-                return {
-                  ...prev,
-                  content: {
-                    ...prev.content,
-                    pages: nextPages,
-                  },
-                };
-              });
+              workingMeta = applyGeneratedUrlToMeta(workingMeta, target.target, generatedUrl);
+              latestMetadata.current = workingMeta;
+              setMetadata((prev) => applyGeneratedUrlToMeta(prev, target.target, generatedUrl));
               completedCount += 1;
-              setBatchImageProgress({ completed: completedCount, total: targets.length, failed: failedCount });
+              setBatchImageProgress({
+                completed: completedCount,
+                total: targets.length,
+                failed: failedCount,
+              });
             } else {
               failedCount += 1;
-              setBatchImageProgress({ completed: completedCount, total: targets.length, failed: failedCount });
+              setBatchImageProgress({
+                completed: completedCount,
+                total: targets.length,
+                failed: failedCount,
+              });
             }
           } catch (err) {
             console.warn(`Batch image generation failed for ${target.label}:`, err);
             failedCount += 1;
-            setBatchImageProgress({ completed: completedCount, total: targets.length, failed: failedCount });
+            setBatchImageProgress({
+              completed: completedCount,
+              total: targets.length,
+              failed: failedCount,
+            });
           } finally {
             setBatchActiveKeys((prev) => {
               const next = new Set(prev);
@@ -1488,8 +1542,9 @@ export const AnalysisDisplay: React.FC<{
         () => batchCancelRef.current
       );
 
-      // Persist the updated images to local + cloud storage
-      const finalMeta = latestMetadata.current;
+      // Persist the complete accumulated metadata with every generated image to local + cloud storage
+      const finalMeta = workingMeta;
+      latestMetadata.current = finalMeta;
       saveZineLocally(finalMeta, uid);
       if (user && finalMeta.userId === uid) {
         issuePersistence.saveNow(finalMeta).catch(() => {});
@@ -1514,7 +1569,7 @@ export const AnalysisDisplay: React.FC<{
           ? `Stopped batch generation (${completedCount} of ${targets.length} images rendered).`
           : failedCount > 0
           ? `Generated ${completedCount} of ${targets.length} images (${failedCount} skipped).`
-          : `Generated all ${completedCount} zine images.`
+          : `Generated all ${completedCount} spread images.`
       );
     } finally {
       setIsBatchGeneratingImages(false);
@@ -1668,6 +1723,64 @@ export const AnalysisDisplay: React.FC<{
     await saveCheckpoint(note, content);
   };
 
+  const persistUpdatedPlateMetadata = (nextMeta: ZineMetadata) => {
+    latestMetadata.current = nextMeta;
+    saveZineLocally(nextMeta, uid);
+    if (user && nextMeta.userId === uid) {
+      issuePersistence.saveNow(nextMeta).catch(() => {});
+    }
+  };
+
+  const handlePlateImageUpdated = (
+    target: 'cover' | 'screenwrite' | number,
+    newImageUrl: string
+  ) => {
+    if (!newImageUrl) return;
+    setMetadata((prev) => {
+      let nextMeta: ZineMetadata;
+      if (target === 'cover') {
+        nextMeta = {
+          ...prev,
+          coverImageUrl: newImageUrl,
+          content: {
+            ...prev.content,
+            coverMediaUrl: newImageUrl,
+          },
+        };
+      } else if (target === 'screenwrite') {
+        const currentSw = prev.content.screenwritePlate || screenwritePlate;
+        nextMeta = {
+          ...prev,
+          content: {
+            ...prev.content,
+            screenwritePlate: {
+              ...currentSw,
+              imageUrl: newImageUrl,
+            },
+          },
+        };
+      } else {
+        const nextPages = [...prev.content.pages];
+        if (nextPages[target]) {
+          nextPages[target] = {
+            ...nextPages[target],
+            originalMediaUrl: newImageUrl,
+            imageUrl: newImageUrl,
+          } as ZinePage;
+        }
+        nextMeta = {
+          ...prev,
+          content: {
+            ...prev.content,
+            pages: nextPages,
+          },
+        };
+      }
+      persistUpdatedPlateMetadata(nextMeta);
+      return nextMeta;
+    });
+  };
+
   const handleRecordAssetProvenance = (
     target: 'cover' | 'screenwrite' | number,
     record: ProcessedAssetProvenance,
@@ -1680,8 +1793,9 @@ export const AnalysisDisplay: React.FC<{
         ...(prev.content.assetProvenance || []),
       ].slice(0, 30);
 
+      let nextMeta: ZineMetadata;
       if (target === 'cover') {
-        return {
+        nextMeta = {
           ...prev,
           coverImageUrl: newImageUrl,
           content: {
@@ -1690,10 +1804,9 @@ export const AnalysisDisplay: React.FC<{
             assetProvenance: nextProvenance,
           },
         };
-      }
-      if (target === 'screenwrite') {
+      } else if (target === 'screenwrite') {
         const currentSw = prev.content.screenwritePlate || screenwritePlate;
-        return {
+        nextMeta = {
           ...prev,
           content: {
             ...prev.content,
@@ -1704,24 +1817,28 @@ export const AnalysisDisplay: React.FC<{
             assetProvenance: nextProvenance,
           },
         };
-      }
-      const nextPages = [...prev.content.pages];
-      if (nextPages[target]) {
-        nextPages[target] = {
-          ...nextPages[target],
-          originalMediaUrl: newImageUrl,
-          imageTreatmentOverride: imageOverride ?? nextPages[target].imageTreatmentOverride,
-          lastProvenanceId: record.id,
+      } else {
+        const nextPages = [...prev.content.pages];
+        if (nextPages[target]) {
+          nextPages[target] = {
+            ...nextPages[target],
+            originalMediaUrl: newImageUrl,
+            imageUrl: newImageUrl,
+            imageTreatmentOverride: imageOverride ?? nextPages[target].imageTreatmentOverride,
+            lastProvenanceId: record.id,
+          } as ZinePage;
+        }
+        nextMeta = {
+          ...prev,
+          content: {
+            ...prev.content,
+            pages: nextPages,
+            assetProvenance: nextProvenance,
+          },
         };
       }
-      return {
-        ...prev,
-        content: {
-          ...prev.content,
-          pages: nextPages,
-          assetProvenance: nextProvenance,
-        },
-      };
+      persistUpdatedPlateMetadata(nextMeta);
+      return nextMeta;
     });
   };
 
@@ -3634,6 +3751,7 @@ export const AnalysisDisplay: React.FC<{
                       treatmentExecutionMode={metadata.content.treatmentExecutionMode}
                       treatmentScope={metadata.content.treatmentScope}
                       treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                      onImageChange={(url) => handlePlateImageUpdated('cover', url)}
                       onProvenanceRecorded={(rec, url, imgOverride) =>
                         handleRecordAssetProvenance('cover', rec, url, imgOverride)
                       }
@@ -4023,6 +4141,7 @@ export const AnalysisDisplay: React.FC<{
                   treatmentExecutionMode={metadata.content.treatmentExecutionMode}
                   treatmentScope={metadata.content.treatmentScope}
                   treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                  onImageChange={(url) => handlePlateImageUpdated('screenwrite', url)}
                   onProvenanceRecorded={(rec, url, imgOverride) =>
                     handleRecordAssetProvenance('screenwrite', rec, url, imgOverride)
                   }
@@ -4138,6 +4257,7 @@ export const AnalysisDisplay: React.FC<{
                 treatmentExecutionMode={metadata.content.treatmentExecutionMode}
                 treatmentScope={metadata.content.treatmentScope}
                 treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                onImageChange={(idx, url) => handlePlateImageUpdated(idx, url)}
                 onProvenanceRecorded={(idx, rec, url, imgOverride) =>
                   handleRecordAssetProvenance(idx, rec, url, imgOverride)
                 }
@@ -4178,6 +4298,7 @@ export const AnalysisDisplay: React.FC<{
                   treatmentExecutionMode={metadata.content.treatmentExecutionMode}
                   treatmentScope={metadata.content.treatmentScope}
                   treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                  onImageChange={(idx, url) => handlePlateImageUpdated(idx, url)}
                   onProvenanceRecorded={(idx, rec, url, imgOverride) =>
                     handleRecordAssetProvenance(idx, rec, url, imgOverride)
                   }

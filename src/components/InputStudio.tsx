@@ -80,6 +80,7 @@ import { addToPocket } from '../services/firebase';
 import { CalibratedDecisionCard } from './CalibratedDecisionCard';
 import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
 import { DeepResearchPanel } from './DeepResearchPanel';
+import { StudioLoomSpecPicker, type PulledLoomSpecPayload } from './StudioLoomSpecPicker';
 import {
   getLocalAnchors,
   saveLocalAnchor,
@@ -698,7 +699,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [studioDecisionResult, setStudioDecisionResult] = useState<CalibratedDecisionResult | null>(null);
   const [studioDecisionLoading, setStudioDecisionLoading] = useState(false);
   const [studioDecisionError, setStudioDecisionError] = useState<string | null>(null);
-  const [activeStudioWorkbench, setActiveStudioWorkbench] = useState<'none' | 'document' | 'deep_research'>('none');
+  const [activeStudioWorkbench, setActiveStudioWorkbench] = useState<
+    'none' | 'document' | 'deep_research' | 'loom_spec'
+  >('none');
+  const [pulledLoomSpecLabel, setPulledLoomSpecLabel] = useState<string | null>(null);
   const [protocolPresetId, setProtocolPresetId] = useState<string | null>(null);
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [protocolPresets, setProtocolPresets] = useState<StudioProtocolPreset[]>(() =>
@@ -5105,6 +5109,25 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   >
                     Deep Research
                   </button>
+
+                  <button
+                    type="button"
+                    data-testid="studio-pull-loom-spec-btn"
+                    aria-pressed={activeStudioWorkbench === 'loom_spec'}
+                    onClick={() =>
+                      setActiveStudioWorkbench((prev) =>
+                        prev === 'loom_spec' ? 'none' : 'loom_spec'
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                      activeStudioWorkbench === 'loom_spec' || pulledLoomSpecLabel
+                        ? 'bg-[#0D7A53] text-white border-[#0D7A53]'
+                        : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border/80 text-nous-text hover:border-[#0D7A53]'
+                    }`}
+                    title="Import a campaign brief or Asset Manifest deliverable (with its reference uploads) from The Loom into this Studio session"
+                  >
+                    {pulledLoomSpecLabel ? `Loom Spec · ${pulledLoomSpecLabel.slice(0, 20)}${pulledLoomSpecLabel.length > 20 ? '…' : ''}` : 'Pull Spec from Loom'}
+                  </button>
                 </div>
               </div>
 
@@ -5209,6 +5232,71 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       },
                       { folderId: 'folder_notes', source: 'user_stated', approvalState: 'approved' }
                     );
+                  }}
+                />
+              )}
+              {activeStudioWorkbench === 'loom_spec' && (
+                <StudioLoomSpecPicker
+                  uid={uid}
+                  onClose={() => setActiveStudioWorkbench('none')}
+                  onPullSpec={(spec: PulledLoomSpecPayload) => {
+                    setInput((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()}\n\n${spec.promptText}`
+                        : spec.promptText
+                    );
+                    setCustomCoverTitle((prev) => prev || spec.suggestedTitle);
+                    if (spec.sessionAuraOverride) {
+                      setSessionAuraOverride(spec.sessionAuraOverride);
+                    }
+                    if (spec.chromaticThemeId) {
+                      setSessionChromaticThemeId(spec.chromaticThemeId);
+                    }
+                    if (spec.chromaticAdherence) {
+                      setSessionChromaticAdherence(spec.chromaticAdherence);
+                    }
+                    if (spec.referenceMedia.length > 0) {
+                      const now = Date.now();
+                      const importedItems: StudioMediaItem[] = [];
+                      const importedMedia: MediaFile[] = [];
+                      spec.referenceMedia.forEach((ref, idx) => {
+                        const mediaType: 'image' | 'audio' | 'video' = ref.mimeType.startsWith('audio/')
+                          ? 'audio'
+                          : ref.mimeType.startsWith('video/')
+                          ? 'video'
+                          : 'image';
+                        const base64Body = ref.dataUrl.includes(',')
+                          ? ref.dataUrl.split(',')[1]
+                          : ref.dataUrl;
+                        const itemId = `loom_ref_${now}_${idx}`;
+                        importedItems.push({
+                          id: itemId,
+                          name: ref.name,
+                          type: mediaType,
+                          role: 'reference',
+                          data: base64Body,
+                          mimeType: ref.mimeType,
+                          subjectContext: ref.note || `Loom reference · ${spec.sourceLabel}`,
+                          permissions: { analyze: true, publish: false, transform: false },
+                          url: ref.dataUrl,
+                          timestamp: now,
+                        });
+                        importedMedia.push({
+                          type: mediaType,
+                          url: ref.dataUrl,
+                          data: base64Body,
+                          mimeType: ref.mimeType,
+                          name: ref.name,
+                          isFacade: false,
+                          accessionId: itemId,
+                          permissions: { analyze: true, publish: false, transform: false },
+                        });
+                      });
+                      setStudioMediaItems((prev) => [...prev, ...importedItems]);
+                      setMediaFiles((prev) => [...prev, ...importedMedia]);
+                    }
+                    setPulledLoomSpecLabel(spec.sourceLabel);
+                    setActiveStudioWorkbench('none');
                   }}
                 />
               )}

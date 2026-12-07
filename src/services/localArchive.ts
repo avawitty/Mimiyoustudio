@@ -2111,6 +2111,7 @@ export const buildEditionManifestFromZine = (
     const num = plates.length + 1;
     const resolvedImg =
       page.originalMediaUrl ||
+      (page as any).imageUrl ||
       createEditorialSvgDataUri(
         page.headline || `ACT 0${idx + 1}`,
         page.subhead || zine.title,

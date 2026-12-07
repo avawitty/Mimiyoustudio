@@ -90,6 +90,7 @@ interface VisualizerProps {
   isPlateSaved?: boolean;
   isBatchGenerating?: boolean;
   plateCaptionFooter?: string;
+  onImageChange?: (newImageUrl: string) => void;
   onProvenanceRecorded?: (
     record: ProcessedAssetProvenance,
     newImageUrl: string,
@@ -130,6 +131,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   isPlateSaved = false,
   isBatchGenerating = false,
   plateCaptionFooter,
+  onImageChange,
   onProvenanceRecorded,
 }) => {
   const { user } = useUser();
@@ -291,6 +293,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
       // Direct Reproduction mode places the authorized source asset without calling AI
       if (translationMode === 'reproduction' && sourceAssetRef?.mediaUrl) {
         setImageSrc(sourceAssetRef.mediaUrl);
+        onImageChange?.(sourceAssetRef.mediaUrl);
         setVideoUrl(null);
         setIsSaved(false);
         setBakedWithNanoBanana(false);
@@ -336,6 +339,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
           }
         }
         setImageSrc(finalUrl);
+        onImageChange?.(finalUrl);
         setVideoUrl(null);
         setIsSaved(false);
         setBakedWithNanoBanana(appliedTreat);
@@ -393,6 +397,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
       } else {
         const generated = await generateZineImage(prompt, aspectRatio, size, studioPro);
         setImageSrc(generated);
+        onImageChange?.(generated);
         setVideoUrl(null);
         setIsSaved(false);
         setBakedWithNanoBanana(false);
@@ -454,6 +459,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
     try {
       const refined = await editZineImage(imageSrc, editPrompt);
       setImageSrc(refined);
+      onImageChange?.(refined);
       setIsEditing(false);
       setEditPrompt('');
     } catch (e: any) {

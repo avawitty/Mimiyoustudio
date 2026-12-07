@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 
 import { DEFAULT_CALIBRATION } from '../src/utils/tailorDefaults';
 import {
+  compileCommencerAuraSignals,
   compileStyleDna,
   compileTailorGuidePromptBlocks,
+  synthesizeCommencerBaselineDeterministically,
 } from '../src/utils/zineLogic';
 import {
   buildBrandLikenessDirective,
@@ -18,6 +20,7 @@ import {
   filterApplicableCreativeLaws,
   importLegacyTailorLogic,
   isMeaningfulCreatorValue,
+  mergeExpressiveOntologyFromCommencer,
 } from '../src/utils/tailorExpressiveOntology';
 import {
   compileChromaticThemeDirective,
@@ -488,3 +491,105 @@ test('8 & 9. Studio and Loom session-specific Aura & Chromatic Theme overrides c
   assert.ok(briefMarkdown.includes('Nocturne Cobalt'));
   assert.equal(JSON.stringify(doctrine), doctrineSnapshot);
 });
+
+test('11. Commencer personal taste formulation compiles upload signals into Aesthetic Aura for both Merge and Apply as Baseline', () => {
+  const uploadedSlots = [
+    {
+      slotIndex: 0,
+      id: 'slot_0',
+      imageUrl: 'data:image/jpeg;base64,abc',
+      fileName: 'travertine-courtyard-shadow.jpg',
+      roleTag: 'space_architecture',
+      dominantHex: '#E8DFD1',
+      justification: 'Quiet Roman limestone thresholds with afternoon shadow geometry.',
+    },
+    {
+      slotIndex: 1,
+      id: 'slot_1',
+      imageUrl: 'data:image/jpeg;base64,def',
+      fileName: 'silver-gelatin-nocturne.jpg',
+      roleTag: 'cinema_reference',
+      dominantHex: '#181615',
+      justification: 'Unhurried 35mm nocturnal framing with restrained emotional gravity.',
+    },
+    {
+      slotIndex: 2,
+      id: 'slot_2',
+      imageUrl: 'data:image/jpeg;base64,ghi',
+      fileName: 'pewter-clasp-patina.jpg',
+      roleTag: 'Sculptural Patina',
+      dominantHex: '#6E5A4B',
+      justification: 'Inhabited hardware weight rather than pristine showroom gloss.',
+    },
+  ];
+
+  const signals = compileCommencerAuraSignals(uploadedSlots);
+  assert.ok(signals.chromaticTemperature.length > 0);
+  assert.ok(signals.luminanceContrast.toLowerCase().includes('chiaroscuro'));
+  assert.ok(signals.tactileCues.some((c) => /Sculptural Patina/i.test(c)));
+  assert.equal(signals.sourceEvidenceRefs.length, 3);
+
+  const analysis = synthesizeCommencerBaselineDeterministically(uploadedSlots, DEFAULT_CALIBRATION);
+  assert.ok(analysis.proposedAestheticAura?.ambientIdentity);
+  assert.ok(analysis.proposedAestheticAura?.ambientIdentity.includes('Roman limestone thresholds'));
+  assert.ok(analysis.proposedExpressiveWriteIns?.sensoryLanguageWriteIn);
+  assert.ok(analysis.proposedExpressiveWriteIns?.perceptualGrammarWriteIn);
+  assert.ok(analysis.proposedExpressiveWriteIns?.narrativeIntelligenceWriteIn);
+
+  // Existing creator Aura + Creative Law must be preserved in Merge mode
+  const existingOntology = createEmptyExpressiveOntology();
+  existingOntology.aestheticAura = {
+    ambientIdentity: 'Monastic parchment clarity',
+    emotionalAtmosphere: 'Quiet warmth',
+    conceptualAssociations: ['Japanese Washi'],
+    perceptualIntention: 'Unrushed contemplation',
+    aestheticTensions: ['Stillness vs. kinetic line'],
+    whatBreaksAura: ['Neon gradients'],
+  };
+  existingOntology.creativeLaws = [
+    {
+      id: 'law_keep',
+      interpretation: 'Preserve generous negative space.',
+      evidenceRefs: ['creator'],
+      enforcement: 'invariant',
+      applicability: { mediums: ['all'] },
+      creatorConfirmed: true,
+    },
+  ];
+
+  const merged = mergeExpressiveOntologyFromCommencer({
+    currentOntology: existingOntology,
+    proposedAura: analysis.proposedAestheticAura,
+    proposedWriteIns: analysis.proposedExpressiveWriteIns,
+    evidenceRefs: signals.sourceEvidenceRefs,
+    mode: 'merge',
+  });
+
+  assert.ok(merged.aestheticAura?.ambientIdentity.includes('Monastic parchment clarity'));
+  assert.ok(merged.aestheticAura?.ambientIdentity.includes('Roman limestone thresholds'));
+  assert.ok(merged.aestheticAura?.conceptualAssociations.includes('Japanese Washi'));
+  assert.ok((merged.aestheticAura?.conceptualAssociations.length || 0) > 1);
+  assert.equal(merged.creativeLaws?.length, 1);
+  assert.ok(merged.statements.some((s) => s.evidenceRefs.includes(signals.sourceEvidenceRefs[0])));
+
+  // Apply as Baseline ('replace') replaces Aura prose with newly extracted Commencer Aura while retaining Creative Laws
+  const replaced = mergeExpressiveOntologyFromCommencer({
+    currentOntology: existingOntology,
+    proposedAura: analysis.proposedAestheticAura,
+    proposedWriteIns: analysis.proposedExpressiveWriteIns,
+    evidenceRefs: signals.sourceEvidenceRefs,
+    mode: 'replace',
+  });
+
+  assert.equal(
+    replaced.aestheticAura?.ambientIdentity,
+    analysis.proposedAestheticAura?.ambientIdentity
+  );
+  assert.ok(!replaced.aestheticAura?.ambientIdentity.includes('Monastic parchment clarity'));
+  assert.equal(replaced.creativeLaws?.length, 1);
+  assert.equal(
+    replaced.sensoryLanguageWriteIn,
+    analysis.proposedExpressiveWriteIns?.sensoryLanguageWriteIn
+  );
+});
+

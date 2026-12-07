@@ -45,7 +45,10 @@ import { NarrativeVoiceCalibrator } from './NarrativeVoiceCalibrator';
 import { AestheticAuraAndOntologyPanel } from './tailor/AestheticAuraAndOntologyPanel';
 import { ChromaticThemeBuilder } from './tailor/ChromaticThemeBuilder';
 import { BrandLikenessExpandedSection } from './tailor/BrandLikenessExpandedSection';
-import { normalizeExpressiveOntology } from '../utils/tailorExpressiveOntology';
+import {
+  mergeExpressiveOntologyFromCommencer,
+  normalizeExpressiveOntology,
+} from '../utils/tailorExpressiveOntology';
 import { FILM_FRAME_SPECS, createDefaultContactSheetSlots } from '../utils/contactSheetPresets';
 import {
   canvasToPngBlob,
@@ -1057,8 +1060,24 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     if (!commencerResult) return;
     const p = commencerResult.proposedCalibration;
     const freq = commencerResult.proposedFrequency;
+    const proposedAura =
+      commencerResult.proposedAestheticAura || p.expressiveOntology?.aestheticAura;
+    const proposedWriteIns = commencerResult.proposedExpressiveWriteIns || {
+      sensoryLanguageWriteIn: p.expressiveOntology?.sensoryLanguageWriteIn,
+      perceptualGrammarWriteIn: p.expressiveOntology?.perceptualGrammarWriteIn,
+      narrativeIntelligenceWriteIn: p.expressiveOntology?.narrativeIntelligenceWriteIn,
+    };
+    const evidenceRefs = commencerResult.compiledAuraSignals?.sourceEvidenceRefs || [];
 
     setCalibration((prev) => {
+      const nextExpressiveOntology = mergeExpressiveOntologyFromCommencer({
+        currentOntology: prev.expressiveOntology,
+        proposedAura,
+        proposedWriteIns,
+        evidenceRefs,
+        mode,
+      });
+
       if (mode === 'replace') {
         return {
           ...prev,
@@ -1080,6 +1099,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           detailing: p.detailing || prev.detailing || DEFAULT_TAILOR_DETAILING,
           editorialFrequency: freq,
           commencerSlots,
+          expressiveOntology: nextExpressiveOntology,
         };
       }
 
@@ -1119,6 +1139,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         detailing: p.detailing || prev.detailing || DEFAULT_TAILOR_DETAILING,
         editorialFrequency: mergedFreq,
         commencerSlots,
+        expressiveOntology: nextExpressiveOntology,
       };
     });
 
@@ -1136,8 +1157,8 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     setApprovalStatus('draft');
     setStatusBanner(
       mode === 'replace'
-        ? 'Applied Contact Sheet 3×3 vision synthesis as your new Tailor baseline. Review or click Approve Style DNA below.'
-        : 'Merged Contact Sheet 3×3 vision motifs, swatches, detailing, and frequencies into your active Tailor calibration.'
+        ? 'Applied Contact Sheet 3×3 vision synthesis & Aesthetic Aura as your new Tailor baseline. Review or click Approve Style DNA below.'
+        : 'Merged Contact Sheet 3×3 vision motifs, Aesthetic Aura, swatches, detailing, and frequencies into your active Tailor calibration.'
     );
     setCommencerResult(null);
   };
@@ -2718,6 +2739,73 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Extracted Aesthetic Aura & Compiled Upload Signals Preview */}
+            {(commencerResult.proposedAestheticAura ||
+              commencerResult.proposedCalibration.expressiveOntology?.aestheticAura) && (() => {
+              const extractedAura =
+                commencerResult.proposedAestheticAura ||
+                commencerResult.proposedCalibration.expressiveOntology?.aestheticAura;
+              const signals = commencerResult.compiledAuraSignals;
+              if (!extractedAura) return null;
+              return (
+                <div className="porcelain-card rounded-3xl p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-nous-border/70 pb-2.5">
+                    <div>
+                      <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                        Synthesized Aesthetic Aura · Applied on Merge or Baseline
+                      </span>
+                      <h4 className="font-serif italic text-lg text-nous-text">
+                        Medium-Independent Aura Extracted from Uploads
+                      </h4>
+                    </div>
+                    {signals && (
+                      <span className="font-mono text-[9.5px] text-nous-subtle">
+                        {signals.chromaticTemperature}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid md:grid-cols-2 gap-3 text-xs">
+                    <div className="space-y-1">
+                      <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                        Ambient Identity
+                      </span>
+                      <p className="font-serif text-sm text-nous-text leading-relaxed">
+                        {extractedAura.ambientIdentity}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                        Emotional Atmosphere
+                      </span>
+                      <p className="font-serif text-sm text-nous-text leading-relaxed">
+                        {extractedAura.emotionalAtmosphere}
+                      </p>
+                    </div>
+                    {extractedAura.aestheticTensions.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                          Aesthetic Tensions
+                        </span>
+                        <p className="font-sans text-xs text-nous-text">
+                          {extractedAura.aestheticTensions.join(' · ')}
+                        </p>
+                      </div>
+                    )}
+                    {extractedAura.conceptualAssociations.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                          Conceptual Associations
+                        </span>
+                        <p className="font-sans text-xs text-nous-text">
+                          {extractedAura.conceptualAssociations.join(' · ')}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
       </section>

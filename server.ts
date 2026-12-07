@@ -2830,16 +2830,20 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
 
       const proseDirective =
         compositionMode === "deep"
-          ? `COMPOSITION MODE: DEEP THINK (SUBSTANTIVE ESSAY & RESEARCH FORMAT).
-You must write substantial, multi-paragraph editorial prose.
-- expanded_reflection ("THE REFRACTION"): Write 160-260 words of developed, critical cultural essay analyzing the central tension, materials, and artistic lineage.
-- pages bodyCopy: Each Act's bodyCopy MUST be 120-220 words across 2-3 substantive, articulate paragraphs. Analyze the concept with real historical, material, or semiotic references. Do NOT output a single decorative sentence.
-- Provide a rigorous, thoughtful conceptual argument.`
+          ? `COMPOSITION MODE: DEEP (RESEARCHED ESSAY & CITATION-RICH FORMAT).
+You must deliver deeply researched, citation-backed editorial outputs.
+- expanded_reflection ("THE REFRACTION"): Write 180-280 words of substantive, critical synthesis integrating named primary/secondary sources, historical dates, institutions, or cultural lineage.
+- pages bodyCopy: Each Act's bodyCopy MUST be 160-240 words across 2-3 developed paragraphs. Ground claims with explicit citations (inline named references and exact URLs from VERIFIED GROUNDING SOURCES where available, populating groundingCitations and epistemicSummary on each plate). Never fabricate URLs.
+- Provide a rigorous, thoroughly researched conceptual argument with clear documentary provenance.`
           : compositionMode === "lite"
-          ? `COMPOSITION MODE: LITE (MINIMAL EPIGRAPH FORMAT).
-Focus heavily on image prompts and succinct 1-2 sentence epigraphs.`
-          : `COMPOSITION MODE: STANDARD (BALANCED EDITORIAL PROSE).
-Write 80-140 words of balanced, articulate body copy per Act spread.`;
+          ? `COMPOSITION MODE: LITE (CONCISE 2-3 SENTENCE PLATE FORMAT).
+Keep every plate tight, punchy, and immediately scannable while keeping imagePrompt vivid and specific.
+- expanded_reflection ("THE REFRACTION"): Strictly 2-3 crisp sentences (35-65 words total).
+- pages bodyCopy: Each Act's bodyCopy MUST be strictly 2-3 concise, high-impact sentences (35-65 words per plate). Do NOT write long multi-paragraph essays in Lite mode.`
+          : `COMPOSITION MODE: NORMAL (SINGLE COHESIVE PARAGRAPH PER PLATE).
+Write one complete, articulate editorial paragraph per plate.
+- expanded_reflection ("THE REFRACTION"): One cohesive paragraph (90-140 words).
+- pages bodyCopy: Each Act's bodyCopy MUST be one well-crafted paragraph of 4-6 sentences (85-135 words per plate).`;
 
       const anchorLabels = activeAnchors
         .map((a: any) => (typeof a === "string" ? a : a?.label))
@@ -3021,7 +3025,10 @@ Write 80-140 words of balanced, articulate body copy per Act spread.`;
 
       const searchDowngraded = Boolean(aiCtx?.authRes?.downgrades?.searchGroundingDisabled);
       const effectiveUseMaps = Boolean(options.useMaps) && !searchDowngraded && !useLite;
-      const effectiveUseSearch = Boolean(options.useSearch) && !searchDowngraded && !useLite;
+      const effectiveUseSearch =
+        (Boolean(options.useSearch) || (useDeepThinking && !effectiveUseMaps)) &&
+        !searchDowngraded &&
+        !useLite;
 
       if (effectiveUseMaps) {
         try {
@@ -3975,10 +3982,11 @@ MANDATE: Analyze the user inquiry, shared Research Intelligence Packet, uploaded
         return res.json(fallbackResult);
       }
 
+      const compiledSignals = fallbackResult.compiledAuraSignals;
       const parts: any[] = [
         {
-          text: `You are Mimi's Master Tailor Vision Analyst. The user has uploaded ${slots.length} reference images into their 3x3 "Contact Sheet" to establish or refine their Tailor Style DNA profile.
-Each slot has an index (0-8), an explicit user intent or custom roleTag (e.g., 'Sculptural Torso Chiaroscuro', 'Selvedge Denim Allowance', 'Limestone Architecture', etc.), an optional user curatorial justification explaining why it informs their house aesthetic, an extracted dominantHex, and a vision note.
+          text: `You are Mimi's Master Tailor Vision Analyst. The user has uploaded ${slots.length} reference images into their 3x3 "Contact Sheet" to formulate or refine their personal Tailor Style DNA and medium-independent Aesthetic Aura.
+Each slot has an index (0-8), an explicit user intent or custom roleTag (e.g., 'Sculptural Torso Chiaroscuro', 'Selvedge Denim Allowance', 'Limestone Architecture', etc.), an optional user curatorial justification explaining why it informs their sensibility, an extracted dominantHex, and a vision note.
 
 Slot Metadata & Curatorial Justifications:
 ${slots
@@ -3987,6 +3995,12 @@ ${slots
       `- Frame #${idx + 1} -> slotIndex=${s.slotIndex}, customTag/Intent="${s.roleTag || "Specimen"}", justification="${s.justification || ""}", visionNote="${s.visionNote || ""}", fileName="${s.fileName || `Frame ${s.slotIndex + 1}`}", dominantHex="${s.dominantHex || "#1C1917"}"`
   )
   .join("\n")}
+
+Pre-Compiled Upload Signal Telemetry:
+- Chromatic Temperature: ${compiledSignals?.chromaticTemperature || "Balanced neutral"}
+- Luminance & Contrast Profile: ${compiledSignals?.luminanceContrast || "Measured contrast"}
+- Compositional Cadence: ${compiledSignals?.compositionalCadence || "Editorial restraint"}
+- Observed Tactile/Tag Cues: ${(compiledSignals?.tactileCues || []).join(", ") || "None"}
 
 Analyze all provided visual specimens and curatorial justifications, and return a JSON object matching the responseSchema:
 1. collectiveSummary: A 2-3 sentence curatorial synthesis explaining the overarching aesthetic, optical signature, materiality, and mood across the 3x3 contact sheet.
@@ -4000,7 +4014,17 @@ Analyze all provided visual specimens and curatorial justifications, and return 
 9. opticalSignature: Choose exact enum values for lensCharacter, lightingKey, filmEmulsion, apertureDepth.
 10. printFinishing: Choose exact enum values for paperStock, grainIntensity (0-100), borderRule, cornerStyle.
 11. proseMechanics: Choose exact enum values for sentenceCadence, syntaxDensity (0-100), marginaliaStyle, citationRegister.
-12. proposedFrequency: 5-axis integers (0-100) for melancholy, irony, glamour, grit, esotericism.`,
+12. proposedFrequency: 5-axis integers (0-100) for melancholy, irony, glamour, grit, esotericism.
+13. aestheticAura: A medium-independent Aesthetic Aura distilled from the uploaded specimens:
+    - ambientIdentity: 1-2 sentences capturing what makes this taste immediately recognizable across mediums.
+    - emotionalAtmosphere: 1-2 sentences describing emotional temperature, quietude/intensity, and affective mood.
+    - conceptualAssociations: 4-6 cultural, philosophical, or sensory touchstones evoked by the contact sheet.
+    - perceptualIntention: 1 sentence describing how finished work should feel to the viewer before words are read.
+    - aestheticTensions: 2-4 productive creative tensions observed across the uploaded references (e.g., "Architectural rigor vs. lived patina").
+    - whatBreaksAura: 2-4 specific tonal or visual elements that would immediately violate this sensibility.
+14. sensoryLanguageWriteIn: 1-2 sentences articulating Material & Sensory Language (tactile surfaces, density, patina, light interaction).
+15. perceptualGrammarWriteIn: 1-2 sentences articulating Visual & Perceptual Grammar (framing, spatial rhythm, negative space, visual hierarchy).
+16. narrativeIntelligenceWriteIn: 1-2 sentences articulating Language & Narrative Intelligence (voice, cadence, conceptual density, restraint).`,
         },
       ];
 
@@ -4086,6 +4110,28 @@ Analyze all provided visual specimens and curatorial justifications, and return 
                 },
                 required: ["melancholy", "irony", "glamour", "grit", "esotericism"],
               },
+              aestheticAura: {
+                type: Type.OBJECT,
+                properties: {
+                  ambientIdentity: { type: Type.STRING },
+                  emotionalAtmosphere: { type: Type.STRING },
+                  conceptualAssociations: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  perceptualIntention: { type: Type.STRING },
+                  aestheticTensions: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  whatBreaksAura: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: [
+                  "ambientIdentity",
+                  "emotionalAtmosphere",
+                  "conceptualAssociations",
+                  "perceptualIntention",
+                  "aestheticTensions",
+                  "whatBreaksAura",
+                ],
+              },
+              sensoryLanguageWriteIn: { type: Type.STRING },
+              perceptualGrammarWriteIn: { type: Type.STRING },
+              narrativeIntelligenceWriteIn: { type: Type.STRING },
             },
             required: [
               "collectiveSummary",
@@ -4100,6 +4146,10 @@ Analyze all provided visual specimens and curatorial justifications, and return 
               "printFinishing",
               "proseMechanics",
               "proposedFrequency",
+              "aestheticAura",
+              "sensoryLanguageWriteIn",
+              "perceptualGrammarWriteIn",
+              "narrativeIntelligenceWriteIn",
             ],
           },
         },
@@ -4122,6 +4172,50 @@ Analyze all provided visual specimens and curatorial justifications, and return 
       };
 
       const proposedFrequency = parsed.proposedFrequency || fallbackResult.proposedFrequency;
+      const fallbackAura = fallbackResult.proposedAestheticAura!;
+      const rawAura = parsed.aestheticAura || {};
+      const proposedAestheticAura = {
+        ambientIdentity:
+          typeof rawAura.ambientIdentity === "string" && rawAura.ambientIdentity.trim()
+            ? rawAura.ambientIdentity.trim()
+            : fallbackAura.ambientIdentity,
+        emotionalAtmosphere:
+          typeof rawAura.emotionalAtmosphere === "string" && rawAura.emotionalAtmosphere.trim()
+            ? rawAura.emotionalAtmosphere.trim()
+            : fallbackAura.emotionalAtmosphere,
+        conceptualAssociations:
+          Array.isArray(rawAura.conceptualAssociations) && rawAura.conceptualAssociations.length > 0
+            ? rawAura.conceptualAssociations
+            : fallbackAura.conceptualAssociations,
+        perceptualIntention:
+          typeof rawAura.perceptualIntention === "string" && rawAura.perceptualIntention.trim()
+            ? rawAura.perceptualIntention.trim()
+            : fallbackAura.perceptualIntention,
+        aestheticTensions:
+          Array.isArray(rawAura.aestheticTensions) && rawAura.aestheticTensions.length > 0
+            ? rawAura.aestheticTensions
+            : fallbackAura.aestheticTensions,
+        whatBreaksAura:
+          Array.isArray(rawAura.whatBreaksAura) && rawAura.whatBreaksAura.length > 0
+            ? rawAura.whatBreaksAura
+            : fallbackAura.whatBreaksAura,
+      };
+
+      const proposedExpressiveWriteIns = {
+        sensoryLanguageWriteIn:
+          typeof parsed.sensoryLanguageWriteIn === "string" && parsed.sensoryLanguageWriteIn.trim()
+            ? parsed.sensoryLanguageWriteIn.trim()
+            : fallbackResult.proposedExpressiveWriteIns?.sensoryLanguageWriteIn,
+        perceptualGrammarWriteIn:
+          typeof parsed.perceptualGrammarWriteIn === "string" && parsed.perceptualGrammarWriteIn.trim()
+            ? parsed.perceptualGrammarWriteIn.trim()
+            : fallbackResult.proposedExpressiveWriteIns?.perceptualGrammarWriteIn,
+        narrativeIntelligenceWriteIn:
+          typeof parsed.narrativeIntelligenceWriteIn === "string" && parsed.narrativeIntelligenceWriteIn.trim()
+            ? parsed.narrativeIntelligenceWriteIn.trim()
+            : fallbackResult.proposedExpressiveWriteIns?.narrativeIntelligenceWriteIn,
+      };
+
       res.json({
         analyzedAt: Date.now(),
         slotCount: slots.length,
@@ -4130,6 +4224,9 @@ Analyze all provided visual specimens and curatorial justifications, and return 
           Array.isArray(parsed.slotReadings) && parsed.slotReadings.length > 0
             ? parsed.slotReadings
             : fallbackResult.slotReadings,
+        proposedAestheticAura,
+        proposedExpressiveWriteIns,
+        compiledAuraSignals: fallbackResult.compiledAuraSignals,
         proposedCalibration: {
           ...fallbackResult.proposedCalibration,
           visualVocabulary:
@@ -4159,6 +4256,14 @@ Analyze all provided visual specimens and curatorial justifications, and return 
             parsed.editorialIntent || fallbackResult.proposedCalibration.editorialIntent,
           detailing,
           editorialFrequency: proposedFrequency,
+          expressiveOntology: {
+            schemaVersion: 2,
+            ...(fallbackResult.proposedCalibration.expressiveOntology || { statements: [] }),
+            aestheticAura: proposedAestheticAura,
+            sensoryLanguageWriteIn: proposedExpressiveWriteIns.sensoryLanguageWriteIn,
+            perceptualGrammarWriteIn: proposedExpressiveWriteIns.perceptualGrammarWriteIn,
+            narrativeIntelligenceWriteIn: proposedExpressiveWriteIns.narrativeIntelligenceWriteIn,
+          },
         },
         proposedFrequency,
       });
@@ -6088,63 +6193,99 @@ ${channelDescriptions}`;
     try {
       const { prompt, durationType = "clip", imageBase64 } = req.body;
       const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
-      const model = durationType === "full" ? "lyria-3-pro-preview" : "lyria-3-clip-preview";
+      const preferredModel = durationType === "full" ? "lyria-3-pro-preview" : "lyria-3-clip-preview";
+      const candidateModels =
+        preferredModel === "lyria-3-pro-preview"
+          ? ["lyria-3-pro-preview", "lyria-3-clip-preview"]
+          : ["lyria-3-clip-preview"];
 
-      let contents: any = `Generate an ambient, minimalist gallery soundtrack: ${prompt || "Warm analog tape loops, sparse cello harmonics, and architectural room tone"}`;
-      if (imageBase64) {
+      const promptText = `Generate an ambient, minimalist gallery soundtrack: ${
+        prompt || "Warm analog tape loops, sparse cello harmonics, and architectural room tone"
+      }`;
+      let contents: any = promptText;
+      if (typeof imageBase64 === "string" && imageBase64.trim()) {
+        const mimeMatch = imageBase64.match(/^data:([^;]+);base64,/i);
+        const imageMimeType = mimeMatch?.[1] || "image/jpeg";
         const cleanData = imageBase64.includes(",") ? imageBase64.split(",")[1] : imageBase64;
-        contents = {
-          parts: [
-            { text: contents },
-            { inlineData: { data: cleanData, mimeType: "image/jpeg" } },
-          ],
-        };
+        contents = [
+          { text: promptText },
+          { inlineData: { data: cleanData, mimeType: imageMimeType } },
+        ];
       }
 
-      const responseStream = await ai.models.generateContentStream({
-        model,
-        contents,
-        config: {
-          responseModalities: [Modality.AUDIO],
-        },
-      });
-
-      let audioBase64 = "";
+      let audioChunks: Buffer[] = [];
       let lyrics = "";
-      let mimeType = "audio/wav";
+      let mimeType = "audio/mpeg";
+      let resolvedModel = preferredModel;
+      let lastError: any = null;
 
-      for await (const chunk of responseStream) {
-        const parts = chunk.candidates?.[0]?.content?.parts;
-        if (!parts) continue;
-        for (const part of parts) {
-          if (part.inlineData?.data) {
-            if (!audioBase64 && part.inlineData.mimeType) {
-              mimeType = part.inlineData.mimeType;
+      for (const candidateModel of candidateModels) {
+        audioChunks = [];
+        lyrics = "";
+        mimeType = "audio/mpeg";
+        try {
+          // Per Lyria 3 preview SDK guidance, omit responseModalities so streamed audio + text parts arrive cleanly
+          const responseStream = await ai.models.generateContentStream({
+            model: candidateModel,
+            contents,
+          });
+
+          for await (const chunk of responseStream) {
+            const parts = chunk.candidates?.[0]?.content?.parts;
+            if (!parts) continue;
+            for (const part of parts) {
+              if (part.inlineData?.data) {
+                if (audioChunks.length === 0 && part.inlineData.mimeType) {
+                  mimeType = part.inlineData.mimeType;
+                }
+                audioChunks.push(Buffer.from(part.inlineData.data, "base64"));
+              }
+              if (part.text) {
+                lyrics += part.text;
+              }
             }
-            audioBase64 += part.inlineData.data;
           }
-          if (part.text && !lyrics) {
-            lyrics = part.text;
+
+          if (audioChunks.length > 0) {
+            resolvedModel = candidateModel;
+            lastError = null;
+            break;
           }
+          lastError = new Error(`No audio stream returned from ${candidateModel}.`);
+        } catch (modelErr: any) {
+          lastError = modelErr;
+          if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(modelErr)) {
+            throw modelErr;
+          }
+          console.warn(
+            `[Lyria] ${candidateModel} failed:`,
+            redactSecrets(String(modelErr?.message || modelErr))
+          );
         }
       }
 
-      if (!audioBase64) {
-        return res.status(500).json({ error: "No audio stream returned from Lyria." });
+      if (audioChunks.length === 0) {
+        throw lastError || new Error("No audio stream returned from Lyria.");
       }
 
-      aiCtx?.finalize("completed", { model });
+      const audioBase64 = Buffer.concat(audioChunks).toString("base64");
+      aiCtx?.finalize("completed", { model: resolvedModel });
       res.json({
         audioDataUrl: `data:${mimeType};base64,${audioBase64}`,
-        lyrics,
-        model,
+        lyrics: lyrics.trim(),
+        model: resolvedModel,
       });
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
         return sendByokFailure(res, error, aiCtx);
       }
       console.error("Music generation error:", redactSecrets(String(error?.message || error)));
-      if (error.status === 402 || (error.message && error.message.includes("402")) || (error.error?.code === 402) || /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(error.message))) {
+      if (
+        error?.status === 402 ||
+        (error?.message && error.message.includes("402")) ||
+        error?.error?.code === 402 ||
+        /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(error?.message))
+      ) {
         const silentWavBase64 = "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
         return res.json({
           audioDataUrl: `data:audio/wav;base64,${silentWavBase64}`,
@@ -6152,7 +6293,7 @@ ${channelDescriptions}`;
           model: "lyria-fallback-local",
         });
       }
-      res.status(500).json({ error: redactSecrets(error.message || "Music generation failed.") });
+      res.status(500).json({ error: redactSecrets(error?.message || "Music generation failed.") });
     }
   });
 
@@ -9204,11 +9345,9 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       const serverRecord = await publicationControl.read(key, embed);
       if (serverRecord) return serverRecord;
     }
-    // Live runtime fallback: resolve public slugs & unlisted tokens directly from Firestore /shared_publications
-    if (!publicationDistributedBackend && !publicationStorePath) {
-      const cloudRecord = await fetchPublicSharedPublicationViaFirestoreRest(key, embed);
-      if (cloudRecord) return cloudRecord;
-    }
+    // Live runtime fallback: always resolve cloud-published slugs & unlisted tokens from Firestore /shared_publications
+    const cloudRecord = await fetchPublicSharedPublicationViaFirestoreRest(key, embed);
+    if (cloudRecord) return cloudRecord;
     return null;
   };
   app.get("/api/publications/:slugOrToken", async (req, res) => {

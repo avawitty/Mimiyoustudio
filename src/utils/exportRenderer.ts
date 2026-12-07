@@ -94,19 +94,31 @@ export function resolveExportPlatesWithImages(
     safeContent?.pages?.[0]?.originalMediaUrl ||
     null;
 
+  const isSvgPlaceholder = (u?: string | null) =>
+    typeof u === 'string' && u.trim().startsWith('data:image/svg+xml');
+
   const basePlates = (manifest.plates || []).map((plate, index) => {
     let resolvedImage = plate.imageUrl || null;
-    if (!resolvedImage && index === 0 && fallbackCover) {
+    if ((!resolvedImage || isSvgPlaceholder(resolvedImage)) && index === 0 && fallbackCover) {
       resolvedImage = fallbackCover;
     }
-    if (!resolvedImage && safeContent?.pages) {
+    if (
+      (!resolvedImage || isSvgPlaceholder(resolvedImage)) &&
+      plate.plateCode?.includes('SCREENWRITE') &&
+      safeContent?.screenwritePlate?.imageUrl
+    ) {
+      resolvedImage = safeContent.screenwritePlate.imageUrl;
+    }
+    if ((!resolvedImage || isSvgPlaceholder(resolvedImage)) && safeContent?.pages) {
       const matchedPage = safeContent.pages.find(
         (pg, pIdx) =>
           (pg.headline && pg.headline === plate.headline) ||
-          plate.plateCode?.includes(`ACT 0${pIdx + 1}`)
+          plate.plateCode?.includes(`ACT 0${pIdx + 1}`) ||
+          plate.plateCode?.includes(`ACT ${pIdx + 1}`)
       );
-      if (matchedPage?.originalMediaUrl) {
-        resolvedImage = matchedPage.originalMediaUrl;
+      const matchedUrl = matchedPage?.originalMediaUrl || (matchedPage as any)?.imageUrl;
+      if (matchedUrl && (!isSvgPlaceholder(matchedUrl) || !resolvedImage)) {
+        resolvedImage = matchedUrl;
       }
     }
     return {

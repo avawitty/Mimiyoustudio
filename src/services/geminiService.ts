@@ -1359,14 +1359,18 @@ export const analyzeCommencerGrid = async (
   currentCalibration?: TailorCalibrationInput
 ): Promise<CommencerAnalysisResult> => {
   const populated = slots.filter((s) => Boolean(s.imageUrl));
+  const deterministicBaseline = synthesizeCommencerBaselineDeterministically(
+    slots,
+    currentCalibration
+  );
   if (populated.length === 0) {
-    return synthesizeCommencerBaselineDeterministically(slots, currentCalibration);
+    return deterministicBaseline;
   }
 
   try {
     const customApiKey = readIsolatedGeminiByokKey();
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 14000);
+    const timeoutId = setTimeout(() => controller.abort(), 16000);
     let response: Response;
     try {
       response = await fetch('/api/gemini/tailor-commencer', {
@@ -1380,6 +1384,7 @@ export const analyzeCommencerGrid = async (
             fileName: s.fileName,
             dominantHex: s.dominantHex,
             visionNote: s.visionNote,
+            justification: s.justification,
             data: s.data,
             mimeType: s.mimeType,
           })),
@@ -1399,18 +1404,61 @@ export const analyzeCommencerGrid = async (
     if (!result.collectiveSummary || !result.proposedCalibration) {
       throw new Error('Incomplete Commencer analysis payload');
     }
+    const mergedAura = {
+      ...deterministicBaseline.proposedAestheticAura!,
+      ...(result.proposedAestheticAura || {}),
+      conceptualAssociations:
+        result.proposedAestheticAura?.conceptualAssociations?.length
+          ? result.proposedAestheticAura.conceptualAssociations
+          : deterministicBaseline.proposedAestheticAura!.conceptualAssociations,
+      aestheticTensions:
+        result.proposedAestheticAura?.aestheticTensions?.length
+          ? result.proposedAestheticAura.aestheticTensions
+          : deterministicBaseline.proposedAestheticAura!.aestheticTensions,
+      whatBreaksAura:
+        result.proposedAestheticAura?.whatBreaksAura?.length
+          ? result.proposedAestheticAura.whatBreaksAura
+          : deterministicBaseline.proposedAestheticAura!.whatBreaksAura,
+    };
+    const mergedWriteIns = {
+      ...deterministicBaseline.proposedExpressiveWriteIns,
+      ...(result.proposedExpressiveWriteIns || {}),
+    };
+    const compiledAuraSignals =
+      result.compiledAuraSignals || deterministicBaseline.compiledAuraSignals;
+
     return {
       ...result,
       analyzedAt: Date.now(),
       slotCount: populated.length,
+      proposedAestheticAura: mergedAura,
+      proposedExpressiveWriteIns: mergedWriteIns,
+      compiledAuraSignals,
       proposedCalibration: {
         ...result.proposedCalibration,
         commencerSlots: slots,
+        expressiveOntology: {
+          schemaVersion: 2,
+          ...(result.proposedCalibration.expressiveOntology ||
+            deterministicBaseline.proposedCalibration.expressiveOntology || {
+              statements: [],
+            }),
+          aestheticAura: mergedAura,
+          sensoryLanguageWriteIn:
+            mergedWriteIns.sensoryLanguageWriteIn ||
+            result.proposedCalibration.expressiveOntology?.sensoryLanguageWriteIn,
+          perceptualGrammarWriteIn:
+            mergedWriteIns.perceptualGrammarWriteIn ||
+            result.proposedCalibration.expressiveOntology?.perceptualGrammarWriteIn,
+          narrativeIntelligenceWriteIn:
+            mergedWriteIns.narrativeIntelligenceWriteIn ||
+            result.proposedCalibration.expressiveOntology?.narrativeIntelligenceWriteIn,
+        },
       },
     };
   } catch (err) {
     console.warn('Using deterministic Commencer vision synthesis fallback:', err);
-    return synthesizeCommencerBaselineDeterministically(slots, currentCalibration);
+    return deterministicBaseline;
   }
 };
 

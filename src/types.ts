@@ -2074,6 +2074,16 @@ export interface TailorAestheticDetailing {
   };
 }
 
+export interface CommencerCompiledAuraSignals {
+  chromaticTemperature: string;
+  luminanceContrast: string;
+  tactileCues: string[];
+  compositionalCadence: string;
+  emotionalTensions: string[];
+  curatorialNotes: string[];
+  sourceEvidenceRefs: string[];
+}
+
 export interface CommencerAnalysisResult {
   analyzedAt: number;
   slotCount: number;
@@ -2093,6 +2103,16 @@ export interface CommencerAnalysisResult {
     grit: number;
     esotericism: number;
   };
+  /** Medium-independent Aesthetic Aura synthesized from the uploaded Commencer frames */
+  proposedAestheticAura?: TailorAestheticAura;
+  /** Expanded Material, Visual Grammar, and Language write-ins derived from uploaded references */
+  proposedExpressiveWriteIns?: {
+    sensoryLanguageWriteIn?: string;
+    perceptualGrammarWriteIn?: string;
+    narrativeIntelligenceWriteIn?: string;
+  };
+  /** Transparent data signals compiled from uploaded Commencer frames (colors, tags, justifications, notes) */
+  compiledAuraSignals?: CommencerCompiledAuraSignals;
 }
 
 export type ExpressiveDomain =

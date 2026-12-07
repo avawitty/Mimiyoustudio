@@ -2936,7 +2936,7 @@ service cloud.firestore {
         && data.allowDownloadPdf is bool
         && data.allowEmbed is bool
         && data.version is int && data.version >= 1 && data.version <= 100000
-        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 650000
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 900000
         && containsNoCelestialPiiMarkers(data.payloadJson)
         && data.publishedAtMs is int && data.publishedAtMs >= 0
         && data.createdAt is timestamp
