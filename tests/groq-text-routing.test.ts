@@ -13,7 +13,7 @@ import { GROQ_TEXT_MODEL } from '../src/server/managedTextProvider';
 function fixtureValue(schema: any, key = ''): any {
   switch (String(schema.type).toLowerCase()) {
     case 'object': return Object.fromEntries(Object.entries(schema.properties || {}).map(([name, child]) => [name, fixtureValue(child, name)]));
-    case 'array': return [fixtureValue(schema.items, key)];
+    case 'array': return Array.from({ length: schema.minItems || 1 }, () => fixtureValue(schema.items, key));
     case 'number': case 'integer': return 1;
     case 'boolean': return false;
     default: return key === 'title' ? 'Wool and Stone' : 'Material proportion holds the editorial argument.';
@@ -45,7 +45,7 @@ test('Managed baseline text uses Groq; premium keeps Gemini with 402 backup; BYO
     if (!String(input).startsWith('https://api.groq.com/')) return originalFetch(input, init);
     const body = JSON.parse(String(init?.body));
     groqCalls.push(body);
-    if (groqStatus !== 200) return new Response('private provider detail', { status: groqStatus });
+    if (groqStatus !== 200) return Response.json({ error: { code: 'rate_limit_exceeded', message: 'private provider detail' } }, { status: groqStatus });
     const content = body.response_format?.json_schema ? JSON.stringify(fixtureValue(body.response_format.json_schema.schema)) : 'A measured editorial reply.';
     return Response.json({ choices: [{ finish_reason: 'stop', message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 } });
   });
@@ -88,6 +88,10 @@ test('Managed baseline text uses Groq; premium keeps Gemini with 402 backup; BYO
   assert.equal(baseline.headers.get('x-mimi-text-provider'), 'groq');
   assert.equal(geminiCalls.length, 0, 'Baseline composition must not dispatch Gemini research or final text');
   assert.equal(groqCalls.length, 1, 'Do not consume Groq quota on auxiliary research');
+  assert.ok(Buffer.byteLength(JSON.stringify(groqCalls[0]), 'utf8') <= 10_000, 'Actual assembled baseline payload fits the compact route guard');
+  assert.equal(groqCalls[0].max_completion_tokens, 2400);
+  assert.equal(baselineBody.textRouting.edition, 'compact');
+
   assert.ok(groqCalls[0].messages.some((m: any) => m.content.includes('Wool and stone')));
 
   const beforeDenied = groqCalls.length;
@@ -147,6 +151,15 @@ test('Managed baseline text uses Groq; premium keeps Gemini with 402 backup; BYO
   assert.equal(premiumQuota.status, 429);
   assert.equal(((await premiumQuota.json()) as any).code, 'GROQ_RATE_LIMITED');
   assert.equal(groqCalls.length, beforePremiumQuota + 1, 'Do not loop across Gemini models after Groq quota is exhausted');
+
+  groqStatus = 413;
+  const beforeProviderLimit = groqCalls.length;
+  const providerLimit = await post('/api/gemini/zine', 'baseline', { text: 'Wool and stone', options: { compositionMode: 'standard' } });
+  assert.equal(providerLimit.status, 502, 'Provider 413 must not activate the browser upload retry');
+  const providerLimitBody = await providerLimit.json() as any;
+  assert.equal(providerLimitBody.code, 'GROQ_TOKEN_LIMIT');
+  assert.doesNotMatch(JSON.stringify(providerLimitBody), /private provider detail/);
+  assert.equal(groqCalls.length, beforeProviderLimit + 1);
 
   const ledger = await usageBackend.listCollection(DISTRIBUTED_AI_COLLECTIONS.ledger);
   assert.ok(ledger.some((row: any) => row.data?.model === GROQ_TEXT_MODEL || row.model === GROQ_TEXT_MODEL), 'Ledger records the actual backup model');

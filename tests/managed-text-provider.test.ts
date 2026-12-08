@@ -133,3 +133,57 @@ test('Provider errors expose only fixed classifications, not upstream messages o
   assert.equal(plain.code, 'GROQ_UNAVAILABLE');
   assert.doesNotMatch(plain.message, /private-/);
 });
+
+test('Groq 413 token allowance is not returned as an upload-size error', async t => {
+  const { classifyGroqFailure } = await import('../src/server/managedTextProvider');
+  t.mock.method(console, 'warn', () => {});
+  const error = await classifyGroqFailure(Response.json({ error: { code: 'rate_limit_exceeded' } }, { status: 413 }));
+  assert.equal(error.status, 502);
+  assert.equal(error.code, 'GROQ_TOKEN_LIMIT');
+});
+
+test('Compact Groq prompt never changes healthy Gemini prompt; oversized context is rejected without dispatch', async () => {
+  const alternate = { contents: 'compact inquiry', config: { systemInstruction: 'Compact editorial contract', maxOutputTokens: 2400 } };
+  let calls = 0;
+  const client = createManagedTextClient({ baseline: false, apiKey: 'fixture-only',
+    getGemini: () => ({ models: { generateContent: async (actual: any) => {
+      assert.deepEqual(actual, request);
+      return { text: 'Original Gemini answer' };
+    } } }), fetchFn: async () => { calls++; return completed(); },
+  });
+  await client.models.generateContent({ ...request, mimiGroqRequest: alternate });
+  assert.equal(calls, 0);
+  const baseline = createManagedTextClient({ baseline: true, apiKey: 'fixture-only', getGemini: () => assert.fail(),
+    fetchFn: async (_url, init) => {
+      calls++;
+      const payload = JSON.parse(String(init?.body));
+      assert.equal(payload.messages[1].content, 'compact inquiry');
+      assert.equal(payload.max_completion_tokens, 2400);
+      return completed();
+    },
+  });
+  const output = await baseline.models.generateContent({ ...request, mimiGroqRequest: alternate });
+  assert.equal(output.mimiRouting.edition, 'compact');
+  await assert.rejects(baseline.models.generateContent({ ...request, contents: '私'.repeat(10_000) }), error => (error as GroqTextError).code === 'GROQ_CONTEXT_TOO_LARGE');
+  assert.equal(calls, 1, 'Oversized Unicode context must not be silently truncated or dispatched');
+});
+
+test('Compact zine compiler preserves explicit context and enabled lenses, not duplicated optional schema', async () => {
+  const { buildGroqZineRequest } = await import('../src/server/groqZinePrompt');
+  const schema = { type: 'OBJECT', properties: {
+    title: { type: 'STRING' }, pages: { type: 'ARRAY', items: { type: 'STRING' } },
+    biosemioticsPlate: { type: 'OBJECT', properties: { concept: { type: 'STRING' } }, required: ['concept'] },
+    mirrorSpecimenPlate: { type: 'OBJECT', properties: { motifTitle: { type: 'STRING' } }, required: ['motifTitle'] },
+  }, required: ['title', 'pages'] };
+  const compact = buildGroqZineRequest({ inquiry: '石と布 — full inquiry', tone: 'Chic', language: 'jp', mode: 'deep', outputType: 'zine', schema,
+    context: ['Exact selected reference', 'Required palette #123456'], biosemiotics: true, obsidianMirror: false });
+  const contents = JSON.parse(compact.contents);
+  assert.equal(contents.inquiry, '石と布 — full inquiry');
+  assert.deepEqual(contents.context, ['Exact selected reference', 'Required palette #123456']);
+  assert.equal(contents.requestedMode, 'deep');
+  assert.equal(compact.config.maxOutputTokens, 2400);
+  assert.ok(compact.config.responseSchema.properties.biosemioticsPlate);
+  assert.equal(compact.config.responseSchema.properties.mirrorSpecimenPlate, undefined);
+  assert.ok(compact.config.responseSchema.required.includes('biosemioticsPlate'));
+  assert.match(compact.config.systemInstruction, /not full Gemini Deep research/);
+});

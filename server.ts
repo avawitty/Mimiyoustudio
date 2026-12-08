@@ -1,3 +1,4 @@
+import { buildGroqZineRequest } from './src/server/groqZinePrompt';
 import { createManagedTextClient, GROQ_TEXT_ENDPOINTS, GroqTextError, type TextRoutingReceipt } from './src/server/managedTextProvider';
 import { resolveCloudflareCredentials } from './src/server/cloudflareCredentials';
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
@@ -3378,6 +3379,18 @@ ${obsidianMirrorBlock}
         ...sanitizedMedia.inlineParts,
       ];
 
+      // Separate compact Groq contract; Gemini receives its original full prompt unchanged.
+      const mimiGroqRequest = buildGroqZineRequest({
+        inquiry: String(text || ''), tone, language: preferredLanguage, mode: compositionMode,
+        outputType, schema: zineResponseSchema, biosemiotics: biosemioticsEnabled,
+        obsidianMirror: obsidianMirrorEnabled,
+        context: [calibrationDirective, anchorContext, continuumContext, bindingsContext,
+          tailorBlock, lensesDirective, treatmentDirective, suppliedMediaDescriptorsBlock,
+          JSON.stringify({ creativeMode, compositionalIntent: resolvedCompositionalIntent,
+            gatewayPacket: resolvedGatewayPacket, analyticalLatitude: driftLevel }),
+          groundedSummaryText,
+          groundingSources.length ? JSON.stringify(groundingSources) : ''],
+      });
       const candidateModels = Array.from(
         new Set([primaryModel, "gemini-4-hydrogen", "gemini-3.1-flash-lite"])
       );
@@ -3413,6 +3426,7 @@ ${obsidianMirrorBlock}
               model: candidateModel,
               contents: [{ parts }],
               config: callConfig,
+              ...(aiCtx?.fundingMode === 'managed' && process.env.GROQ_API_KEY?.trim() ? { mimiGroqRequest } : {}),
             });
             if (response?.usageMetadata) {
               aiCtx?.recordUsage(response.usageMetadata, response.mimiRouting?.model || candidateModel);
