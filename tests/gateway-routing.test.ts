@@ -40,11 +40,18 @@ test('Managed baseline text uses Gateway; premium keeps Gemini with 402 backup; 
   let gatewayStatus = 200;
   const geminiCalls: any[] = [];
   const gatewayCalls: any[] = [];
+  let speechCalls = 0;
   const originalFetch = globalThis.fetch;
   t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     assert.ok(!String(input).startsWith('https://api.groq.com/'), 'Groq must never be contacted');
     if (!String(input).startsWith('https://ai-gateway.vercel.sh/')) return originalFetch(input, init);
     const body = JSON.parse(String(init?.body));
+    if (String(input).endsWith('/v4/ai/speech-model')) {
+      speechCalls++;
+      const audio = Buffer.alloc(46); audio.write('RIFF', 0); audio.write('WAVE', 8);
+      return Response.json({ audio: audio.toString('base64') });
+    }
+
     gatewayCalls.push(body);
     if (gatewayStatus !== 200) return Response.json({ error: { code: 'rate_limit_exceeded', message: 'private provider detail' } }, { status: gatewayStatus });
     if (body.modalities?.includes('image')) return Response.json({ choices: [{ finish_reason: 'stop', message: { images: [{ image_url: { url: 'data:image/png;base64,aGVsbG8=' } }] } }], usage: { prompt_tokens: 100, completion_tokens: 200 } });
@@ -201,6 +208,24 @@ test('Managed baseline text uses Gateway; premium keeps Gemini with 402 backup; 
   assert.equal(missingOidc.status, 503);
   assert.equal(((await missingOidc.json()) as any).code, 'GATEWAY_AUTH_MISSING');
   assert.equal(gatewayCalls.length, callsBeforeMissingOidc);
+
+  const anonymousSpeech = await post('/api/read-aloud/tts', '', { text: 'Read this issue.' });
+  assert.equal(anonymousSpeech.status, 401, 'Anonymous visitors use browser speech, never paid Gateway');
+  assert.equal(speechCalls, 0);
+  const speech = await post('/api/read-aloud/tts', 'patron', { text: 'Read this issue.', voiceName: 'Aoede', languageCode: 'en' });
+  assert.equal(speech.status, 200);
+  const speechBody = await speech.json() as any;
+  assert.equal(speechBody.model, 'google/gemini-3.8-flash-lite-tts');
+  assert.equal(speechBody.cached, false);
+  assert.equal(speechCalls, 1);
+  const speechAgain = await post('/api/read-aloud/tts', 'patron', { text: 'Read this issue.', voiceName: 'Aoede', languageCode: 'en' });
+  assert.equal(speechAgain.status, 200);
+  assert.equal(((await speechAgain.json()) as any).cached, true);
+  assert.equal(speechCalls, 1);
+  const beforeSpeechByok = speechCalls;
+  const speechByok = await post('/api/read-aloud/tts', 'patron', { text: 'Read this issue.', fundingMode: 'byok' }, { 'x-gemini-api-key': 'fixture-byok-key-long-enough' });
+  assert.ok(speechByok.status >= 400);
+  assert.equal(speechCalls, beforeSpeechByok);
 
   const ledger = await usageBackend.listCollection(DISTRIBUTED_AI_COLLECTIONS.ledger);
   assert.ok(ledger.some((row: any) => row.data?.model === GATEWAY_BASELINE_MODEL || row.model === GATEWAY_BASELINE_MODEL), 'Ledger records the actual backup model');
