@@ -244,6 +244,8 @@ export const MODEL_PRICING_MICROS: Record<
   'groq/openai/gpt-oss-20b': { inputPer1M: 170_000, outputPer1M: 360_000 },
   // Conservative per-image floors; actual provider charges depend on resolution/token usage.
   'google/gemini-3.1-flash-image-preview': { inputPer1M: 500_000, outputPer1M: 3_000_000, perImageMicros: 150_000 },
+  'google/gemini-nano-banana-2.1': { inputPer1M: 1_500_000, outputPer1M: 7_500_000, perImageMicros: 150_000 },
+  'google/gemini-2.5-flash-image': { inputPer1M: 500_000, outputPer1M: 3_000_000, perImageMicros: 150_000 },
   'google/gemini-3-pro-image': { inputPer1M: 2_000_000, outputPer1M: 12_000_000, perImageMicros: 300_000 },
   'google/gemini-3.8-flash-lite-tts': { inputPer1M: 500_000, outputPer1M: 6_000_000, perAudioReqMicros: 3_000 },
   'google/gemini-3.8-flash': { inputPer1M: 750_000, outputPer1M: 3_750_000 },

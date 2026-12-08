@@ -1623,21 +1623,18 @@ export const generateZineImage = async (
       if (hasActiveByok && (response.status === 400 || response.status === 401 || response.status === 402 || response.status === 403 || response.status === 429)) {
         throw new Error(redactGeminiSecrets(errPayload?.error || `BYOK image generation rejected (${response.status})`));
       }
-      throw new Error('Image generation failed');
+      throw new Error(redactGeminiSecrets(errPayload?.error || 'Image generation failed'));
     }
     const data = await response.json();
+    if (typeof data.imageUrl !== 'string' || !/^data:image\/(png|jpeg|webp|gif);base64,/.test(data.imageUrl)) {
+      throw new Error('Image generation returned no usable raster image.');
+    }
     return data.imageUrl;
   } catch (err) {
     if (hasActiveByok) {
       throw err;
     }
-    return createEditorialSvgDataUri(
-      prompt.slice(0, 32),
-      `${aspectRatio} // ${size} · ${prompt.slice(32, 64)}`,
-      '#18181B',
-      '#FAF8F5',
-      '#109E6C'
-    );
+    throw err; // A failed generation is not an editable image; never fabricate SVG success.
   }
 };
 
