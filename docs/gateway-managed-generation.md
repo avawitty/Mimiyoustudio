@@ -87,6 +87,35 @@ Translation and semantic-query endpoints now require sign-in and the managed-AI 
 - Specialized search/Maps grounding, Scry discovery, external seasonal research, autonomous research agents, calibrated Decisions, embeddings/semantic-match, transcription, realtime voice/translation, music and video remain out of this phase. No generic text result is substituted for those capabilities. Image editing/doll paths also remain outside this allowlist; image generation/regeneration and zine TTS have their separate adapters.
 - Source extraction fidelity, exact Office file handling, and research/tool equivalence must be verified before broadening those capabilities. This phase is not comprehensive app-wide fallback completion.
 
+## Phase two increment: text embeddings and text-only semantic matching
+
+`/api/gemini/embeddings` and `/api/gemini/semantic-match` now have a managed Gateway embedding route. Baseline uses Gateway directly; premium attempts the original native Gemini `embedContent` call first and switches on credit depletion, quota or transient availability errors. BYOK stays direct. Requests share project OIDC and the existing $15 monthly Gateway project budget; no budget change/purchase/auto-recharge is part of this increment.
+
+Use only `google/gemini-embedding-2`, with its default native dimension count explicitly set to 3,072. Do not substitute another embedding model, concatenate different items into one vector, or shrink native dimensions to the app's stored 64 dimensions at the Gateway call. The existing client continues its same fold/pool/normalize projection to 64 dimensions and canonical `gemini-embedding-2` cache identity. Native response space IDs now reflect actual dimensions (`gemini-embedding-2:3072d` for Gateway), fixing the previous 64d label on native vectors. No index migration or re-embedding of saved archives is done automatically. Actual numeric parity and ranking with native API vectors require live validation before rollout; mock tests verify the model/configuration/shape contract, not vector equality.
+
+Require one finite, nonzero 3,072-dimensional vector for each input and reconstruct input order from unique response indices. Reject wrong model IDs, duplicate/out-of-range indices, incomplete batches and malformed vectors. Gateway routing/cost provenance is separate from canonical semantic-model identity. Never compare neural vectors to deterministic fallback hashes.
+
+The Gateway Embeddings REST mapping in this increment is **text only**. Mixed image/audio input cannot be dropped or converted into a caption. Premium native multimodal matching still works while direct Gemini is available; if its fallback cannot preserve those inputs, return `GATEWAY_EMBEDDING_UNSUPPORTED` rather than a fabricated score. On plain text-embedding provider failure, retain the pre-existing explicitly labelled deterministic-local fallback, add a safe reason code, keep its separate `deterministic-local-hash:64d` space and record failed provider execution rather than claiming neural success.
+
+## Capability work still pending (not implemented by the embedding increment)
+
+| Capability | What a safe Gateway backup still needs |
+| --- | --- |
+| Scry and external seasonal research / Google Search / Maps | A verified tool adapter and source/title/URL/grounding receipt translation. Server search returning final text without raw sources cannot simply be presented as verified evidence. |
+| Autonomous Deep Research and follow-up polling | Equivalent durable/background agent IDs, owner isolation, status, continuation and citation contracts; not a generic chat response. |
+| Multimodal embeddings / Smart Match | A documented Gateway multimodal embedding wire format plus parity/compatibility tests; text REST examples alone are insufficient. |
+| Realtime Salon voice and live translation | Gateway token minting, normalized event codec and upstream session lifecycle mapping to the app's ticket-gated WebSocket protocol. Reconnects must not imply session resume; Gateway realtime docs also list input limitations. |
+| Calibrated Decisions | Equivalent confidence/calibration semantics; don't replace zero-output-token Decisions with uncalibrated prose. |
+| Transcription, music, video and image-editing/doll routes | Separate modality-specific adapters, output validation, funding/usage policies and real sample checks. Silent audio/placeholder output is not equivalent to generated media. |
+| Office files / large documents | Complete extraction, file transport and provenance, not filename-only descriptions or partial truncation. |
+| Anonymous guest previews | Explicit abuse control and funding policy before broadening paid Gateway access. |
+
+References:
+- https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions/embeddings
+- https://vercel.com/ai-gateway/models/google/gemini-embedding-2
+- https://vercel.com/docs/ai-gateway/models-and-providers/web-search
+- https://vercel.com/docs/ai-gateway/modalities/realtime
+
 ## Image model-not-found correction
 
 Production image calls returned `404 / model_not_found`. Before Gateway image generation, query `/v1/models` using the same invocation-scoped project credential. Normal images choose only a catalog-listed member of the compatible allowlist, preferring `google/gemini-nano-banana-2.1`, then `google/gemini-3.1-flash-image-preview`, then `google/gemini-2.5-flash-image`. Studio/Pro requests require `google/gemini-3-pro-image`; no automatic quality downgrade. Record the selected ID in server logs. Listing a model is not proof of account eligibility or successful inference; a subsequent provider 404 is exposed as `GATEWAY_MODEL_UNAVAILABLE`, not a generic outage. No model loop follows failed generation.

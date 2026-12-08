@@ -1,3 +1,4 @@
+import { createGatewayEmbeddingClient, GATEWAY_EMBEDDING_ENDPOINTS } from './src/server/gatewayEmbeddings';
 import { createZineSpeechService, ZINE_SPEECH_MODEL } from './src/server/zineSpeech';
 import { createGatewayManagedClient, GATEWAY_ENDPOINTS, GATEWAY_PHASE_ONE_ENDPOINTS, GATEWAY_IMAGE_ENDPOINTS, GatewayManagedError, type GatewayRoutingReceipt } from './src/server/gatewayManagedProvider';
 import { resolveCloudflareCredentials } from './src/server/cloudflareCredentials';
@@ -1434,10 +1435,13 @@ export async function createMimiServer({
       const gatewayCredential = process.env.VERCEL
         ? (typeof req.headers['x-vercel-oidc-token'] === 'string' ? req.headers['x-vercel-oidc-token'] : '')
         : (process.env.VERCEL_OIDC_TOKEN || '');
-      const gatewayEnabled = fundingMode === "managed" && Boolean(process.env.VERCEL || gatewayCredential) && (GATEWAY_PHASE_ONE_ENDPOINTS.has(endpointKey) || GATEWAY_ENDPOINTS.has(endpointKey) || GATEWAY_IMAGE_ENDPOINTS.has(endpointKey) || endpointKey === '/api/read-aloud/tts');
+      const gatewayEnabled = fundingMode === "managed" && Boolean(process.env.VERCEL || gatewayCredential) && (GATEWAY_EMBEDDING_ENDPOINTS.has(endpointKey) || GATEWAY_PHASE_ONE_ENDPOINTS.has(endpointKey) || GATEWAY_ENDPOINTS.has(endpointKey) || GATEWAY_IMAGE_ENDPOINTS.has(endpointKey) || endpointKey === '/api/read-aloud/tts');
       const usesGatewayPrimary = gatewayEnabled && callerContext.entitlement.activeTier === "free_reader";
       let textRouting: GatewayRoutingReceipt | undefined;
       let gatewayError: GatewayManagedError | undefined;
+      let embeddingRouting: { provider: 'vercel-ai-gateway'; model: string; fallback: boolean; dimensions: number } | undefined;
+      let embeddingClient: ReturnType<typeof createGatewayEmbeddingClient> | undefined;
+      let embeddingModelUsed: string | undefined;
       let managedTextClient: ReturnType<typeof createGatewayManagedClient> | undefined;
       const phaseOneRouting = gatewayEnabled && GATEWAY_PHASE_ONE_ENDPOINTS.has(endpointKey);
       const phaseOneUsage: Array<{ model: string; usageMetadata: UsageMetadataLike }> = [];
@@ -1468,7 +1472,7 @@ export async function createMimiServer({
           usageMetadata: phaseOneRouting && latestUsage ? latestUsage : opts.usageMetadata ?? latestUsage,
           ...(phaseOneRouting && phaseOneUsage.length ? { usageByModel: phaseOneUsage } : {}),
           ...(!phaseOneRouting && gatewayEnabled && textUsageByModel.length ? { usageByModel: textUsageByModel } : {}),
-          modelUsed: phaseOneLastModel || (opts.model ?? latestModel),
+          modelUsed: embeddingModelUsed || phaseOneLastModel || (opts.model ?? latestModel),
           retries: opts.retries,
           reasonCode: phaseOneRouting && gatewayError ? gatewayError.code : opts.reasonCode,
           providerDispatched: opts.providerDispatched ?? providerDispatched,
@@ -1540,6 +1544,10 @@ export async function createMimiServer({
           res.status(gatewayError.status);
           body = { error: gatewayError.message, code: gatewayError.code, retryable: gatewayError.status === 429 || gatewayError.status >= 500 };
         }
+        if (embeddingRouting && res.statusCode < 400 && body && typeof body === 'object') {
+          body.embeddingRouting = embeddingRouting;
+          res.setHeader('X-Mimi-Embedding-Provider', 'vercel-ai-gateway');
+        }
         if (textRouting && res.statusCode < 400 && body && typeof body === 'object') {
           if (phaseOneRouting && typeof body.model === 'string') body.model = phaseOneLastModel || body.model;
           if (phaseOneRouting && typeof body.modelVersion === 'string') body.modelVersion = phaseOneLastModel || body.modelVersion;
@@ -1609,6 +1617,22 @@ export async function createMimiServer({
         getAi: () => {
           providerDispatched = true;
           if (!gatewayEnabled) return resolveAiClient(customKey, fundingMode);
+          if (GATEWAY_EMBEDDING_ENDPOINTS.has(endpointKey)) {
+            if (!embeddingClient) embeddingClient = createGatewayEmbeddingClient({
+              getGemini: () => {
+                if (!aiClientOverride && !isGeminiConfigured()) throw Object.assign(new Error('Managed Gemini is not configured.'), { status: 503 });
+                return resolveAiClient(customKey, fundingMode);
+              },
+              baseline: usesGatewayPrimary, credential: gatewayCredential,
+              isAborted: () => clientAborted || Boolean(res.destroyed),
+              onRouting: receipt => { embeddingRouting = receipt; },
+            });
+            return { models: { embedContent: async (request: any) => {
+              const result = await embeddingClient!(request);
+              embeddingModelUsed = result.mimiEmbeddingModel || request.model;
+              return result;
+            } } };
+          }
           if (!managedTextClient) {
             const client = createGatewayManagedClient({
               getGemini: () => {
@@ -7575,7 +7599,7 @@ Return JSON with:
             text,
             values: neuralValues,
             source: "gemini_neural" as const,
-            embeddingSpaceId: NEURAL_EMBEDDING_SPACE_ID,
+            embeddingSpaceId: `gemini-embedding-2:${neuralValues.length}d`,
             isDeterministicFallback: false,
           };
         }
@@ -7599,7 +7623,7 @@ Return JSON with:
         source: usedFallback ? "deterministic_local" : "gemini_neural",
         embeddingSpaceId: usedFallback
           ? DETERMINISTIC_FALLBACK_EMBEDDING_SPACE_ID
-          : NEURAL_EMBEDDING_SPACE_ID,
+          : `gemini-embedding-2:${nativeDimensions}d`,
         isDeterministicFallback: usedFallback,
         fallback: usedFallback,
         nativeDimensions: usedFallback ? 64 : nativeDimensions,
@@ -7616,7 +7640,9 @@ Return JSON with:
         embeddingSpaceId: DETERMINISTIC_FALLBACK_EMBEDDING_SPACE_ID,
         isDeterministicFallback: true,
       }));
+      aiCtx?.finalize('failed_provider', { model: 'deterministic-local-64d', reasonCode: error instanceof GatewayManagedError ? error.code : 'EMBEDDING_PROVIDER_UNAVAILABLE' });
       return res.json({
+        fallbackReason: error instanceof GatewayManagedError ? error.code : 'EMBEDDING_PROVIDER_UNAVAILABLE',
         embeddings: fallbackMapped,
         model: "deterministic-local-64d",
         source: "deterministic_local",
@@ -7729,6 +7755,7 @@ Return JSON with:
       if (aiCtx?.fundingMode === "byok") {
         return sendByokFailure(res, error, aiCtx);
       }
+      if (error instanceof GatewayManagedError) return res.status(error.status).json({ error: error.message, code: error.code });
       const status = Number(error?.status || error?.error?.code || 500);
       const httpStatus = status >= 400 && status < 600 ? status : 500;
       aiCtx?.finalize("failed_provider", { model: "gemini-embedding-2", reasonCode: "SEMANTIC_MATCH_FAILED" });
