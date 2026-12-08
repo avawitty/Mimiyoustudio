@@ -1,4 +1,4 @@
-import { createGatewayManagedClient, GATEWAY_ENDPOINTS, GatewayManagedError, type GatewayRoutingReceipt } from './src/server/gatewayManagedProvider';
+import { createGatewayManagedClient, GATEWAY_ENDPOINTS, GATEWAY_IMAGE_ENDPOINTS, GatewayManagedError, type GatewayRoutingReceipt } from './src/server/gatewayManagedProvider';
 import { resolveCloudflareCredentials } from './src/server/cloudflareCredentials';
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
 import { createPublicationControl, PublicationError } from "./src/services/publicationControl";
@@ -1215,6 +1215,7 @@ export async function createMimiServer({
     markProviderDispatched: () => void;
     getAi: () => any;
     usesGatewayPrimary: boolean;
+    gatewayImageEnabled: boolean;
     getInteractionsBetaAi: () => any;
     recordUsage: (usage?: UsageMetadataLike | null, model?: string) => void;
     finalize: (
@@ -1430,7 +1431,7 @@ export async function createMimiServer({
       const gatewayCredential = process.env.VERCEL
         ? (typeof req.headers['x-vercel-oidc-token'] === 'string' ? req.headers['x-vercel-oidc-token'] : '')
         : (process.env.VERCEL_OIDC_TOKEN || '');
-      const gatewayEnabled = fundingMode === "managed" && Boolean(process.env.VERCEL || gatewayCredential) && GATEWAY_ENDPOINTS.has(endpointKey);
+      const gatewayEnabled = fundingMode === "managed" && Boolean(process.env.VERCEL || gatewayCredential) && (GATEWAY_ENDPOINTS.has(endpointKey) || GATEWAY_IMAGE_ENDPOINTS.has(endpointKey));
       const usesGatewayPrimary = gatewayEnabled && callerContext.entitlement.activeTier === "free_reader";
       let textRouting: GatewayRoutingReceipt | undefined;
       let gatewayError: GatewayManagedError | undefined;
@@ -1531,8 +1532,13 @@ export async function createMimiServer({
           body = { error: gatewayError.message, code: gatewayError.code, retryable: gatewayError.status === 429 || gatewayError.status >= 500 };
         }
         if (textRouting && res.statusCode < 400 && body && typeof body === 'object') {
-          body.textRouting = textRouting;
-          res.setHeader('X-Mimi-Text-Provider', 'vercel-ai-gateway');
+          if (textRouting.modality === 'image') {
+            body.imageRouting = textRouting;
+            res.setHeader('X-Mimi-Image-Provider', 'vercel-ai-gateway');
+          } else {
+            body.textRouting = textRouting;
+            res.setHeader('X-Mimi-Text-Provider', 'vercel-ai-gateway');
+          }
         }
         const pending = finalized
           ? reconcilePromise
@@ -1600,7 +1606,7 @@ export async function createMimiServer({
                 }
                 return resolveAiClient(customKey, fundingMode);
               },
-              baseline: usesGatewayPrimary, credential: gatewayCredential,
+              baseline: usesGatewayPrimary, credential: gatewayCredential, imageRoute: GATEWAY_IMAGE_ENDPOINTS.has(endpointKey),
               isAborted: () => clientAborted || Boolean(res.destroyed),
               onRouting: receipt => { textRouting = receipt; },
             });
@@ -1616,6 +1622,7 @@ export async function createMimiServer({
           return managedTextClient;
         },
         usesGatewayPrimary,
+        gatewayImageEnabled: gatewayEnabled && GATEWAY_IMAGE_ENDPOINTS.has(endpointKey),
         getInteractionsBetaAi: () => {
           providerDispatched = true;
           return resolveInteractionsBetaAiClient(customKey, fundingMode);
@@ -5474,6 +5481,7 @@ ${channelDescriptions}`;
     const isPaidTier = isPaidTierContext(params.aiCtx);
     const isHighResUpgrade = Boolean(studioQuality || size === "2K" || size === "4K");
     const canUseCloudflarePrimary =
+      !params.aiCtx?.gatewayImageEnabled &&
       !isPaidTier &&
       !hasRefs &&
       !isHighResUpgrade &&
@@ -5545,18 +5553,19 @@ ${channelDescriptions}`;
             const mime = part.inlineData.mimeType || "image/png";
             params.aiCtx?.finalize("completed", {
               usageMetadata: (response as any).usageMetadata,
-              model,
+              model: (response as any).mimiRouting?.model || model,
             });
             return {
               ok: true as const,
               imageUrl: `data:${mime};base64,${part.inlineData.data}`,
-              model,
+              model: (response as any).mimiRouting?.model || model,
               prepared,
             };
           }
         }
       } catch (imgErr: any) {
         lastErr = imgErr;
+        if (imgErr instanceof GatewayManagedError) throw imgErr;
         if (params.aiCtx?.fundingMode === "byok" && isHardByokAuthError(imgErr)) {
           throw imgErr;
         }
@@ -5567,7 +5576,7 @@ ${channelDescriptions}`;
       }
     }
 
-    if (!cfAttempted && !hasRefs && params.aiCtx?.fundingMode !== "byok" && isCloudflareWorkersAiConfigured()) {
+    if (!params.aiCtx?.gatewayImageEnabled && !cfAttempted && !hasRefs && params.aiCtx?.fundingMode !== "byok" && isCloudflareWorkersAiConfigured()) {
       try {
         const cfResult = await runCloudflareFreeImageGeneration({
           prompt: params.prompt,

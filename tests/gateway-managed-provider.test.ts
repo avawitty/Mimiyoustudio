@@ -113,3 +113,38 @@ test('Incomplete, refused and malformed structured Gateway output is not accepte
   const truncated = createGatewayManagedClient({ baseline: true, credential: 'fixture', getGemini: () => assert.fail(), fetchFn: async () => Response.json({ choices: [{ finish_reason: 'length', message: { content: '{"title":"ok"}' } }] }) });
   await assert.rejects(truncated.models.generateContent(structured), GatewayManagedError);
 });
+
+test('Gateway image fallback preserves references, aspect ratio and resolution with image output decoding', async () => {
+  const imageRequest = { model: 'gemini-3-pro-image', contents: { parts: [
+    { text: 'Create a faithful editorial plate' }, { inlineData: { mimeType: 'image/png', data: 'aGVsbG8=' } },
+  ] }, config: { imageConfig: { aspectRatio: '3:4', imageSize: '2K' } } };
+  let directCalls = 0;
+  const client = createGatewayManagedClient({ baseline: false, imageRoute: true, credential: 'fixture-project-oidc',
+    getGemini: () => ({ models: { generateContent: async (actual: any) => { directCalls++; assert.equal(actual, imageRequest); throw { status: 402 }; } } }),
+    fetchFn: async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.model, 'google/gemini-3-pro-image');
+      assert.deepEqual(body.modalities, ['text', 'image']);
+      assert.deepEqual(body.providerOptions.google.imageConfig, imageRequest.config.imageConfig);
+      assert.equal(body.messages[0].content[1].image_url.url, 'data:image/png;base64,aGVsbG8=');
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { images: [{ image_url: { url: 'data:image/png;base64,aGVsbG8=' } }] } }], usage: { prompt_tokens: 100, completion_tokens: 200 } });
+    },
+  });
+  const result = await client.models.generateContent(imageRequest);
+  assert.equal(directCalls, 1);
+  assert.equal(result.mimiRouting.modality, 'image');
+  assert.equal(result.mimiRouting.model, 'google/gemini-3-pro-image');
+  assert.equal((result.candidates[0].content.parts[0] as any).inlineData.data, 'aGVsbG8=');
+});
+
+test('Baseline images use Gateway directly; no-image results are errors, not fabricated images', async () => {
+  let calls = 0;
+  const request = { model: 'gemini-3.1-flash-lite-image', contents: { parts: [{ text: 'Wool coat image' }] }, config: { imageConfig: { aspectRatio: '1:1' } } };
+  const client = createGatewayManagedClient({ baseline: true, imageRoute: true, credential: 'fixture', getGemini: () => assert.fail(), fetchFn: async (_url, init) => {
+    calls++;
+    assert.equal(JSON.parse(String(init?.body)).model, 'google/gemini-3.1-flash-image-preview');
+    return completed('I cannot generate that image.');
+  } });
+  await assert.rejects(client.models.generateContent(request), error => (error as GatewayManagedError).code === 'GATEWAY_IMAGE_MISSING');
+  assert.equal(calls, 1);
+});
