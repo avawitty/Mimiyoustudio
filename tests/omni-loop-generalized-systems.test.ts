@@ -355,9 +355,9 @@ describe('Generalized Mimi Capabilities & Omni Loop v1 Editorial Drafts', () => 
     assert.equal(ep2.content.episodeCode, 'EPISODE 002 · MIMI-AUTE');
     assert.equal(ep3.content.episodeCode, 'EPISODE 003 · MIMI-MENT');
 
-    assert.equal(ep1.coverImageUrl, '/assets/aistudio/37058787-38B2-4403-A9D3-CFE796797C6B_94aa71c2.png');
-    assert.equal(ep2.coverImageUrl, '/assets/aistudio/249F6EE0-E378-4EA5-865A-1A313BBA534D_3df69d66.png');
-    assert.equal(ep3.coverImageUrl, '/assets/aistudio/E4C1B766-141B-4A07-B276-019C04A1D380_57c8a4cc.png');
+    assert.equal(ep1.coverImageUrl, '/assets/omni-loop/shell-001-origin.jpg');
+    assert.equal(ep2.coverImageUrl, '/assets/omni-loop/shell-002-ensemble.jpg');
+    assert.equal(ep3.coverImageUrl, '/assets/omni-loop/shell-003-interior.jpg');
 
     // Studio Field Guides + contextual actions
     assert.equal(ep1.content.studioFieldGuide?.actionKind, 'open_doll_passport');

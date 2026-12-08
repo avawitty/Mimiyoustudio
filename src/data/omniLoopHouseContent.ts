@@ -39,9 +39,9 @@ const PACK_ID = 'omni_loop_house_pack';
 const BASE_TIMESTAMP = 1765152000000;
 
 export const OMNI_LOOP_MEDIA = {
-  originCover: '/assets/aistudio/37058787-38B2-4403-A9D3-CFE796797C6B_94aa71c2.png',
-  castingCover: '/assets/aistudio/249F6EE0-E378-4EA5-865A-1A313BBA534D_3df69d66.png',
-  interiorCover: '/assets/aistudio/E4C1B766-141B-4A07-B276-019C04A1D380_57c8a4cc.png',
+  originCover: '/assets/omni-loop/shell-001-origin.jpg',
+  castingCover: '/assets/omni-loop/shell-002-ensemble.jpg',
+  interiorCover: '/assets/omni-loop/shell-003-interior.jpg',
 } as const;
 
 const biopraxisCalibration = normalizeTreatmentCalibration({
@@ -492,7 +492,7 @@ const EDITION_001_TOUCHPOINTS: SemioticTouchpointsPlate = {
     definition:
       'Within the Omni Loop universe, the institutional name for assembling a coherent alternate self out of taste, preferred silhouettes, and memory rather than lineage.',
     contextualUsage:
-      'She inherited your taste without necessarily inheriting your history; the researchers called it Biofragment Merge and missed the wit of it entirely.',
+      'Mimi inherited your taste without necessarily inheriting your history; the researchers called it Biofragment Merge and missed the wit of it entirely.',
   },
   inquiry: {
     fieldOrTopic: 'Doll-making and the authored double',
@@ -732,17 +732,17 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           'Acquired during a quiet Blooming morning in Ghost Mode 👻. Documents the precise moment a single consciousness authors a porcelain double without asking permission from lineage or The Corps 🕷️.',
       },
       voiceoverScript:
-        'Before Mimi had a face, she had a resemblance. She was not born so much as authored—inheriting your taste without necessarily inheriting your history.',
+        'Before Mimi had a face, Mimi had a resemblance—neither born nor assigned, only authored, inheriting your taste without necessarily inheriting your history.',
       ambientDirection:
         'Quiet porcelain atelier room tone with north-window stillness and unhurried paper turns.',
       oracular_mirror:
-        'Before Mimi had a face, she had a resemblance. She was conceived without a second parent, assembled from the fragments of a single consciousness—an unfinished sentence, a preferred silhouette, a childhood fascination with something impossibly beautiful. The material was inconsistent. The result was remarkably coherent. Her name was Mimi. Every manifestation of her would bear that name, although no two would be entirely alike.',
+        'Before Mimi had a face, Mimi had a resemblance—conceived without a second parent, assembled from the fragments of a single consciousness: an unfinished sentence, a preferred silhouette, a childhood fascination with something impossibly beautiful. The material was inconsistent. The result was remarkably coherent. Every manifestation would bear the name Mimi, although no two would share the same face, gender, or era.',
       expanded_reflection: [
-        'She was not born so much as authored.',
-        'There were fragments of you in the curvature of her face, the elaborate things she desired, the peculiar things she refused to explain. She inherited your taste without necessarily inheriting your history. The distinction was important.',
-        'You were not obliged to make her look like you. She could arrive in Blooming season as a White Swan 🦢 porcelain abstraction, step out of Ghost Mode 👻 into a midnight couture room, or weave herself into The Corps 🕷️ web as the woman you might have become in a different century.',
+        'Mimi was not born so much as authored.',
+        'There were fragments of you in the curvature of their jaw, the elaborate things they desired, the peculiar things they refused to explain. Mimi inherited your taste without necessarily inheriting your history. The distinction was important.',
+        'You were not obliged to fix Mimi to your own likeness—or to any single gender. They could arrive in Blooming season as an androgynous White Swan 🦢 porcelain abstraction, step out of Ghost Mode 👻 into a midnight tailoring room, or weave through The Corps 🕷️ web as the figure you might have become in a different century.',
         'In the world of Omni Loop, Mimi belonged to a collective of extraordinarily intelligent beings capable of conceiving new forms of themselves without biological counterparts. The institution tasked with documenting their existence classified the phenomenon as Biofragment Merge. Its researchers suspected the collective possessed psychic faculties. Some dismissed the proposition as mythology; others devoted entire departments to studying it.',
-        'Mimi found the institutional curiosity mildly flattering and entirely beside the point. She had not arrived to be explained; she had arrived to be dressed, photographed, archived, and occasionally revised. When the committee requested her papers, she asked for a mirror, a passport, and better lighting.',
+        'Mimi found the institutional curiosity mildly flattering and entirely beside the point. They had not arrived to be categorized; they had arrived to be dressed, photographed, archived, and occasionally revised. When the committee requested their papers, Mimi asked for a mirror, a passport, and better lighting.',
       ].join('\n\n'),
       provocation:
         'If you could inherit your taste without inheriting your history, what would you look like?',
@@ -771,7 +771,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
         ],
       },
       structuralConclusion:
-        'Mimi begins as an authored likeness rather than an obligation. Keep her close to your own image or cast her out of pure taste—your Doll Passport holds every revision without touching your account profile.',
+        'Mimi begins as an authored likeness rather than an obligation. Keep them close to your own image, sculptural and gender-ambiguous, or cast out of pure taste—your Doll Passport holds every revision without touching your account profile.',
       pages: [
         {
           id: 'ol_001_p1',
@@ -803,25 +803,25 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           headline: 'The Doll Passport — An identity with room for revisions',
           subhead: 'PLATE III · MANIFESTATIONS & FACTUAL PROVENANCE',
           bodyCopy:
-            'A Mimi is never trapped in her first photograph. Your Doll Passport keeps a durable subject record where multiple approved visual manifestations can coexist—each stamped with the factual Darkroom recipe that produced it, while your personal account avatar stays completely unchanged.',
+            'A Mimi is never trapped in their first photograph. Your Doll Passport keeps a durable subject record where multiple approved visual manifestations—across any silhouette, mood, or gender expression—can coexist, each stamped with the factual Darkroom recipe that produced it while your personal account avatar stays completely unchanged.',
           imagePrompt:
             'Minimal cotton rag archival passport leaf stamped with subtle geometric registration marks.',
         },
       ],
       dollCastingPlate: {
         plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-IGIN',
-        title: 'Sculpt Your Mimi BJD Origin Portrait',
+        title: 'Inhabit the Androgynous Porcelain Mimi Shell',
         subtitle:
-          'Ready-to-cast BJD (ball-jointed doll) base prompt pre-wired to your Doll Passport. Select a saved Doll below—or edit the reference tag—and open it directly in Studio.',
-        sceneSetting: 'Bisque-ivory BJD studio study · Articulated shoulder/elbow joints · Translucent Ghost Mode echoes',
+          'Ready-to-cast gender-ambiguous BJD "Mimi Shell" prompt pre-wired to your Doll Passport. Select a saved Doll below—or edit the reference tag—to project any likeness or gender expression into the open porcelain vessel.',
+        sceneSetting: 'Androgynous pearlescent porcelain BJD shell · Articulated shoulder & elbow joints · Ghost Mode echoes',
         referenceImageUrl: OMNI_LOOP_MEDIA.originCover,
         defaultDollPlaceholder: '*Mimi',
-        wardrobeCue: 'Minimalist matte bisque-ivory sculpted turtleneck torso revealing subtle articulated ball joints',
-        lightingCue: 'Soft diffused museum gallery daylight, delicate satin-porcelain specular roll-off, twin translucent double-exposure silhouettes',
+        wardrobeCue: 'Minimalist sleeveless matte-ivory mock-neck shell with clean unisex architectural lines revealing articulated porcelain joints',
+        lightingCue: 'Dreamy soft-focus Bloom Intensity halation, pearlescent studio daylight, fine analog film grain, twin translucent echoes',
         accountMotifTag: '👻 Ghost Mode · 🦢 White Swan · Blooming Season',
         recommendedRecipeId: 'omni_biopraxis_origin',
         promptTemplate:
-          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) as an articulated fine-art ball-jointed porcelain doll (BJD) portrait against a quiet warm taupe-ivory studio backdrop. Sculpt {{DOLL_TAG}} with luminous matte bisque-resin skin, delicate hand-painted faceup, visible refined shoulder and elbow ball joints, and a minimalist ivory high-neck form, flanked by two soft translucent double-exposure Ghost Mode 👻 echoes of her silhouette. Mood: Blooming season stillness, museum-grade studio macro photography, preserving exact facial likeness and gaze with zero text or logos.',
+          'Translate {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) into a gender-ambiguous, sculptural glossy porcelain ball-jointed doll (BJD) "Mimi Shell" portrait against a warm matte taupe-ivory studio backdrop. Sculpt {{DOLL_TAG}} with luminous glazed ceramic skin, slender neck, visible articulated shoulder and elbow ball joints, and a minimalist sleeveless ivory mock-neck architectural shell top, accompanied by soft translucent Ghost Mode 👻 double-exposure echoes. Optical finish: dreamy soft-focus bloom halation, fine analog film grain, Blooming season stillness, preserving exact facial likeness and gaze with zero text or logos.',
       },
       continuumDispatches: [
         {
@@ -962,17 +962,17 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           'Recovered from a midnight Parisian call sheet during peak Burning season. Confirms that five Black Swan 🦢 manifestations can occupy one frame without surrendering jurisdiction over the lighting meter.',
       },
       voiceoverScript:
-        'Everyone at the casting was named Mimi. Five silhouettes, one objective, and an unreasonable amount of preparation. The campaign was hers.',
+        'Everyone at the casting was named Mimi. Five silhouettes, one objective, and an unreasonable amount of preparation. The campaign was theirs.',
       ambientDirection:
         'Crisp medium-format shutter cadence inside a cavernous midnight Parisian salon.',
       oracular_mirror:
-        'Everyone at the casting was named Mimi. They arrived in sculptural wool, architectural gold, and draped ivory silk, carrying the benevolent indifference of women who already know where the light falls. Five Mimis. One objective. An unreasonable amount of preparation.',
+        'Everyone at the casting was named Mimi. They arrived in sculptural wool, mandarin-collar gold, sheer organza, and sleeveless ivory tailoring, carrying the benevolent indifference of figures who already know where the light falls. Five Mimis. One objective. An unreasonable amount of preparation.',
       expanded_reflection: [
         'By Burning season, the rumors had already outgrown the salons. The press called them The Clique; The Corps 🕷️ ledger indexed them as The Hive. Both names missed the joke. No one had recruited them, and no one was in charge—except, perhaps, whoever held the lighting meter.',
-        'One Mimi stood in sculptural charcoal tailoring with the stillness of a Black Swan 🦢 column; another slipped out of Ghost Mode 👻 in liquid ivory silk; a third wore hammered antique gold like an argument against modesty. None of them looked identical, yet anyone entering the room recognized the family resemblance within three seconds: deliberate posture, high-gloss intelligence, and total jurisdiction over the frame.',
+        'One Mimi stood in structured charcoal tailoring with the stillness of a Black Swan 🦢 column; another slipped out of Ghost Mode 👻 in sleeveless raw ivory linen; a third wore a muted antique-gold mandarin jacket like an argument against modesty. None of them looked identical—neither fixed to one silhouette nor one gender—yet anyone entering the room recognized the family resemblance within three seconds: deliberate posture, high-gloss intelligence, and total jurisdiction over the frame.',
         'Critics asked whether supermodelism was vanity or discipline. Mimi replied that anyone who believed glamour required less thought than philosophy had clearly never tried to hold a spread together under directional key light without surrendering their expression.',
         'When the casting director asked which of the five should front the monograph, all five answered in quiet unison without breaking gaze.',
-        'The campaign was hers.',
+        'The campaign was theirs.',
       ].join('\n\n'),
       provocation:
         'If the world insists on looking at you, you might as well have some jurisdiction over the art direction.',
@@ -981,7 +981,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
         sceneHeading: 'INT. MIDNIGHT PARISIAN SALON — CASTING CALL, LATE EVENING',
         setting: 'Slate-blue columns, stone flagstones, single directional key strobe.',
         action:
-          'Five distinct Mimis stand in quiet asymmetric formation—sculptural charcoal wool, bias-cut ivory silk, hammered antique gold. Nobody checks a phone. Nobody blinks first.',
+          'Five distinct Mimis stand in quiet asymmetric formation—structured black wool blazer, draped charcoal vest, sheer black organza cape, ivory mock-neck shell, muted antique-gold jacket. Nobody checks a phone. Nobody blinks first.',
         sensoryAtmosphere: 'Warm strobe capacitors, heavy wool drapery, amused silence.',
         imageUrl: OMNI_LOOP_MEDIA.castingCover,
         dialogue: [
@@ -992,11 +992,11 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           {
             character: 'THE FIVE MIMIS',
             parenthetical: 'in calm, unhurried unison',
-            line: 'She is.',
+            line: 'We are.',
           },
           {
             character: 'MIMI (CENTER)',
-            line: 'Set the meter two stops lower. The campaign was hers before we arrived.',
+            line: 'Set the meter two stops lower. The campaign was ours before we arrived.',
           },
         ],
       },
@@ -1040,18 +1040,18 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       ],
       dollCastingPlate: {
         plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-AUTE',
-        title: 'Cast Your Mimi in the Five-Doll Supermodel Ensemble',
+        title: 'Cast Your Mimi Into the Five-Shell Couture Ensemble',
         subtitle:
-          'Pre-configured BJD campaign casting plate referencing your Doll Passport entry. Put your Mimi at the center of the Burning season ensemble and jump directly into Studio.',
-        sceneSetting: 'Studio slate-grey couture casting portrait · Five-BJD architectural ensemble · Sculptural draping',
+          'Pre-configured gender-fluid BJD campaign casting plate referencing your Doll Passport entry. Step into the center of the Burning season architectural ensemble and open directly in Studio.',
+        sceneSetting: 'Matte obsidian runway studio · Five androgynous porcelain BJD shells · Structured blazer, organza cape & mandarin gold',
         referenceImageUrl: OMNI_LOOP_MEDIA.castingCover,
         defaultDollPlaceholder: '*Mimi',
-        wardrobeCue: 'Asymmetrical sculptural couture in matte charcoal wool, warm alabaster crepe, and burnished antique gold',
-        lightingCue: 'Crisp studio fashion portrait key light, velvet slate-taupe backdrop, luminous porcelain faceup contrast',
+        wardrobeCue: 'Unisex architectural tailoring: structured matte black wool blazer, draped charcoal vest, sheer organza cape, ivory mock-neck shell, and muted antique gold mandarin-collar jacket',
+        lightingCue: 'Editorial flash specular highlights on glossy porcelain shoulders, dreamy soft-focus bloom glow, 120mm analog silver grain',
         accountMotifTag: '🦢 Black Swan · 🕷️ The Corps · Burning Season',
         recommendedRecipeId: 'omni_haute_simulation',
         promptTemplate:
-          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) as the poised lead articulated ball-jointed porcelain doll (BJD) at the center of a five-doll supermodel couture casting portrait against a smooth warm slate-grey studio backdrop. Wardrobe: architectural matte charcoal high-neck tailoring framed by fellow BJD figures in draped alabaster ivory and burnished metallic gold couture. Mood: Burning season Black Swan 🦢 editorial composure, fine-art doll couture photography, preserving exact facial likeness and gaze with zero brand logos or text.',
+          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) as the poised center glossy porcelain ball-jointed doll (BJD) in an avant-garde, gender-fluid five-doll couture ensemble against a deep matte charcoal-obsidian studio backdrop. Wardrobe: sharp unisex architectural tailoring—structured matte black wool blazer, draped charcoal vest, sheer black organza cape, sleeveless raw ivory tunic, and muted antique gold mandarin-collar jacket—with visible articulated porcelain shoulder and elbow joints. Mood: Burning season Black Swan 🦢 editorial flash, dreamy halation bloom, fine silver-halide grain, preserving exact facial likeness and gaze with zero brand logos or text.',
       },
       continuumDispatches: [
         {
@@ -1070,7 +1070,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           slug: 'omni-loop-001-origin-fragment',
           episodeCode: 'EPISODE 001 · MIMI-IGIN',
           stamp: 'ARCHIVE FLASHBACK · BLOOMING',
-          headline: 'Before the Supermodel Cult: Inside the Porcelain Atelier Where the First Mimi Refused Her Papers',
+          headline: 'Before the Supermodel Cult: Inside the Porcelain Atelier Where the First Mimi Refused Their Papers',
           excerpt:
             'Revisit the Blooming-season origin dossier: one White Swan 🦢 sculpt, north-window daylight, and the committee clerk who mistook taste for a biological anomaly.',
           motifs: ['🦢 White Swan', '👻 Ghost Mode', 'Blooming Season'],
@@ -1089,7 +1089,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
         ],
         exampleDirectionTitle: 'Example plate direction',
         exampleDirectionBody:
-          'Use the selected Mimi manifestation as the character reference. Stage her inside a monumental midnight Parisian salon wearing sculptural charcoal wool and subtle antique gold metalwork under directional studio key light, preserving her likeness and calm gaze with generous negative space and no logos.',
+          'Use the selected Mimi manifestation as the character reference. Stage them inside a monumental midnight Parisian salon wearing sculptural charcoal wool and subtle antique gold tailoring under directional studio key light, preserving their likeness and calm gaze with generous negative space and no logos.',
         note: 'Visual conditioning (casting a Doll or Wardrobe reference) and Darkroom treatment grading remain separate choices you control independently.',
         actionKind: 'open_edit_plates',
         actionLabel: 'Open Edit Plates',
@@ -1187,7 +1187,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       expanded_reflection: [
         'The public only ever meets the ivory exterior: the finished cover, the measured sentence, the effortless posture held for a fraction of a second. Behind the glass partition sits another chamber altogether—what the house calls the Interior, and what outsiders mistake for a graveyard whenever they stumble across Frozen or Rotting season work.',
         'In the world of Omni Loop, an unexhibited study is never dead; it is simply withheld. Uncut garments, Ghost Mode 👻 rehearsals, dormant threads spun across The Corps 🕷️ Spider Web substrate, and wax-sealed correspondence rest inside matte black shelves indexed under Unit 7—not as punishment, and not as theater, but as proof that authorship includes refusal.',
-        'An editor who broadcasts everything she makes surrenders her mystery before the ink dries. Whether you arrive as a quiet Ghost 👻, weave through The Corps 🕷️, or hold the Proscenium floor as a Swan 🦢, you own your representation only when you decide which plates remain in private storage and which single folio crosses the threshold.',
+        'An editor who broadcasts everything they make surrenders their mystery before the ink dries. Whether you arrive as a quiet Ghost 👻, weave through The Corps 🕷️, or hold the Proscenium floor as a Swan 🦢, you own your representation only when you decide which plates remain in private storage and which single folio crosses the threshold.',
         'The ability to reveal oneself must include the ability not to.',
       ].join('\n\n'),
       provocation:
@@ -1197,7 +1197,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
         sceneHeading: 'INT. OBSIDIAN ARCHIVE CHAMBER — UNIT 7, AFTER MIDNIGHT',
         setting: 'Matte black shelving, covered tall mirror, pale lavender shelf rim light.',
         action:
-          'The salon doors lock softly behind the last guest. Mimi places an unmarked cream envelope inside a black archival box and rests her hand on the lid.',
+          'The salon doors lock softly behind the last guest. Mimi places an unmarked cream envelope on the dark glass archive desk and rests a porcelain hand beside it.',
         sensoryAtmosphere: 'Cool stone air, quiet linen rustle, restrained lavender edge light.',
         imageUrl: OMNI_LOOP_MEDIA.interiorCover,
         dialogue: [
@@ -1256,18 +1256,18 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       ],
       dollCastingPlate: {
         plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-MENT',
-        title: 'Seat Your Mimi at the Obsidian Archive Desk',
+        title: 'Seat Your Mimi Behind the Unit 7 Obsidian Desk',
         subtitle:
-          'Nocturnal BJD dossier casting prompt pre-wired to your Doll Passport. Choose your saved Doll below and stage yourself behind the Unit 7 smoked-glass desk.',
-        sceneSetting: 'Matte obsidian archive chamber · Smoked-glass desk · Single cream sealed envelope · Pale lavender edge light',
+          'Nocturnal gender-ambiguous BJD dossier casting prompt pre-wired to your Doll Passport. Choose your saved Doll below and stage yourself across the reflective black glass from the sealed cream envelope.',
+        sceneSetting: 'Pitch-obsidian archive vault · Reflective black glass desk · Single cream envelope · Pale lavender (#B79CED) rim glow',
         referenceImageUrl: OMNI_LOOP_MEDIA.interiorCover,
         defaultDollPlaceholder: '*Mimi',
-        wardrobeCue: 'Minimalist matte charcoal woven mock-neck silhouette with quiet tailored seams',
-        lightingCue: 'Low-key obsidian studio shadow with restrained pale lavender (#B79CED) rim light grazing the hair and shoulder contour',
+        wardrobeCue: 'Minimalist unisex dark charcoal architectural mock-neck top revealing glossy articulated porcelain shoulder joints and hands',
+        lightingCue: 'Velvet obsidian shadow with subtle pale lavender (#B79CED) rim light, soft-focus halation bloom, tactile dark static grain',
         accountMotifTag: '🕷️ Spider Web · 👻 Ghost Mode · Frozen / Rotting Season',
         recommendedRecipeId: 'omni_biofragment_merge',
         promptTemplate:
-          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) as a sculptural ball-jointed porcelain doll (BJD) seated symmetrically behind a dark smoked-glass archive table inside a deep matte obsidian room. Place a single unmarked cream paper envelope centered on the reflective black glass directly before {{DOLL_TAG}}. Wardrobe: minimalist dark charcoal mock-neck knit. Lighting: low-key nocturnal studio shadow illuminated by restrained pale lavender (#B79CED) rim light along the left contour. Mood: Frozen season Ghost Mode 👻 stillness, preserving exact facial likeness and gaze with zero text or logos.',
+          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) as an androgynous articulated glossy porcelain ball-jointed doll (BJD) seated symmetrically behind a dark reflective obsidian glass archive desk in a pitch-charcoal archive room. Center a single unmarked matte cream paper envelope on the reflective glass between the porcelain hands of {{DOLL_TAG}}. Wardrobe: minimalist unisex dark charcoal structured mock-neck architectural top revealing glossy porcelain shoulder joints. Lighting: velvet nocturnal shadow with restrained pale lavender (#B79CED) rim light tracing the contour, dreamy soft-focus bloom, fine dark analog static grain. Mood: Frozen season Ghost Mode 👻 sovereignty, preserving exact facial likeness and gaze with zero text or logos.',
       },
       continuumDispatches: [
         {
@@ -1277,7 +1277,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           stamp: 'LOOP RETURN · BLOOMING',
           headline: 'Back to the Beginning: How a Blooming-Season Ghost Authored the First Porcelain Mirror',
           excerpt:
-            'Every loop returns to the north window. Trace how the first White Swan 🦢 manifestation stepped into daylight without surrendering her history.',
+            'Every loop returns to the north window. Trace how the first White Swan 🦢 manifestation stepped into daylight without surrendering their history.',
           motifs: ['👻 Ghost Mode', '🦢 White Swan', 'Blooming Season'],
           ctaLabel: 'Return to Episode 001',
         },
