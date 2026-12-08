@@ -63,6 +63,7 @@ import { SovereignEscapeModal } from './components/SovereignEscapeModal';
 import { IdentityShareModal } from './components/IdentityShareModal';
 import { SystemManualModal } from './components/SystemManualModal';
 import { AddToHomeScreenModal } from './components/AddToHomeScreenModal';
+import { MimiSocialLinks } from './components/MimiSocialLinks';
 import { PocketEditionInstallStrip } from './components/PocketEditionInstallStrip';
 import { PngExportSheet } from './components/PngExportSheet';
 import { PdfExportSheet } from './components/PdfExportSheet';
@@ -461,12 +462,18 @@ const MainApp: React.FC = () => {
         options,
         fallbackUseSearch: useSearchGrounding,
       });
-      const resolvedOptions = invocationRecord.options;
-      setLastStudioInvocation(invocationRecord);
+      const ownerId = user?.uid || 'ghost_user';
+      const resolvedOptions: Record<string, any> = {
+        ...(invocationRecord.options || {}),
+        foundryUid: ownerId,
+      };
+      setLastStudioInvocation({
+        ...invocationRecord,
+        options: resolvedOptions,
+      });
       try {
         setPreviousZineVariant(null);
         const rawContent = await createZine(text, mediaFiles, tone, profile, resolvedOptions);
-        const ownerId = user?.uid || 'ghost_user';
         const resolvedPresentation = normalizeEditorialPresentation(
           options.editorialPresentation ||
             rawContent.editorialPresentation ||
@@ -537,6 +544,7 @@ const MainApp: React.FC = () => {
             : {}),
         };
         setZineMetadata(savedZineMeta);
+        setLastStudioInvocation((prev) => (prev ? { ...prev, sourceZineId: id } : prev));
         if (isCloudUser(ownerId)) {
           const semanticDoc = extractZineSemanticSignals(savedZineMeta).semanticDocument;
           if (semanticDoc) {
@@ -590,14 +598,20 @@ const MainApp: React.FC = () => {
         currentZine,
         entropySeed: Date.now(),
       });
+      const ownerId = user?.uid || 'ghost_user';
       const promptText = regenInvocation.text;
       const files = regenInvocation.mediaFiles;
       const tone = regenInvocation.tone;
-      const resolvedOptions = regenInvocation.options;
-      setLastStudioInvocation(regenInvocation);
+      const resolvedOptions: Record<string, any> = {
+        ...(regenInvocation.options || {}),
+        foundryUid: ownerId,
+      };
+      setLastStudioInvocation({
+        ...regenInvocation,
+        options: resolvedOptions,
+      });
       try {
         const rawContent = await createZine(promptText, files, tone, profile, resolvedOptions);
-        const ownerId = user?.uid || 'ghost_user';
         const preservedPresentation = normalizeEditorialPresentation(
           currentZine.editorialPresentation ||
             currentZine.content.editorialPresentation ||
@@ -637,6 +651,7 @@ const MainApp: React.FC = () => {
           isPublic: false,
         };
         setZineMetadata(regeneratedZineMeta);
+        setLastStudioInvocation((prev) => (prev ? { ...prev, sourceZineId: id } : prev));
         if (isCloudUser(ownerId)) {
           const semanticDoc = extractZineSemanticSignals(regeneratedZineMeta).semanticDocument;
           if (semanticDoc) {
@@ -900,6 +915,7 @@ const MainApp: React.FC = () => {
           canDockRail={canDockRail}
           onTogglePinRail={handleToggleRailPin}
           onOpenPatronageModal={() => setPatronageModalState({ open: true, tab: 'plans' })}
+          onOpenByokModal={() => setPatronageModalState({ open: true, tab: 'byok' })}
         />
       </div>
 
@@ -1463,103 +1479,136 @@ const MainApp: React.FC = () => {
               </button>
               <button
                 type="button"
+                data-testid="footer-byok-mobile"
+                onClick={() => setPatronageModalState({ open: true, tab: 'byok' })}
+                className="py-2 text-left text-[#0D7A53] dark:text-emerald-300 font-semibold hover:underline underline-offset-4 transition-colors cursor-pointer"
+              >
+                BYOK API Key
+              </button>
+              <button
+                type="button"
                 onClick={() => setIsAddToHomeScreenOpen(true)}
                 className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
               >
                 Home Screen
               </button>
             </nav>
+
+            <div className="pt-3 border-t border-nous-border/40 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                Social
+              </span>
+              <MimiSocialLinks variant="footer" />
+            </div>
           </div>
 
           {/* Desktop Editorial Footer */}
-          <div className="hidden md:flex items-center justify-between gap-6 px-8 lg:px-12 py-5 text-[10px] font-mono uppercase tracking-[0.15em]">
-            <div className="flex items-center gap-3 shrink-0">
-              <MimiWordmark height={18} title="Mimi::you" className="text-nous-text opacity-85 shrink-0" />
-              <span className="h-3.5 w-px bg-nous-border/80 shrink-0" aria-hidden="true" />
-              <span className="text-nous-subtle/90 whitespace-nowrap">
-                Taste Intelligence &amp; Editorial Desk · v1.0
-              </span>
+          <div className="hidden md:flex flex-col gap-3 px-8 lg:px-12 py-5 text-[10px] font-mono uppercase tracking-[0.15em]">
+            <div className="flex items-center justify-between gap-6">
+              <div className="flex items-center gap-3 shrink-0">
+                <MimiWordmark height={18} title="Mimi::you" className="text-nous-text opacity-85 shrink-0" />
+                <span className="h-3.5 w-px bg-nous-border/80 shrink-0" aria-hidden="true" />
+                <span className="text-nous-subtle/90 whitespace-nowrap">
+                  Taste Intelligence &amp; Editorial Desk · v1.0
+                </span>
+              </div>
+
+              <nav aria-label="Footer navigation" className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2">
+                <button
+                  type="button"
+                  onClick={() => setIsMenuOpen(true)}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Directory
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('colophon');
+                    setAppState(AppState.IDLE);
+                  }}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Colophon
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('dossier')}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Dossier
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('tailor')}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Tailor
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('scry')}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Scry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsIdentityShareOpen(true)}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Share
+                </button>
+                <button
+                  type="button"
+                  data-testid="footer-curator-note-desktop"
+                  onClick={() => setIsNoteOpen(true)}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Curator’s Note
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsFirstVisitOpen(true)}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  How Mimi Works
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPatronageModalState({ open: true, tab: 'plans' })}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Patronage
+                </button>
+                <button
+                  type="button"
+                  data-testid="footer-byok-desktop"
+                  onClick={() => setPatronageModalState({ open: true, tab: 'byok' })}
+                  className="text-[#0D7A53] dark:text-emerald-300 font-semibold hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  BYOK Key
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAddToHomeScreenOpen(true)}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Home Screen
+                </button>
+                <span className="text-[#109E6C] font-semibold whitespace-nowrap">
+                  Zen (⌘⇧Z)
+                </span>
+              </nav>
             </div>
 
-            <nav aria-label="Footer navigation" className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2">
-              <button
-                type="button"
-                onClick={() => setIsMenuOpen(true)}
-                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Directory
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setViewMode('colophon');
-                  setAppState(AppState.IDLE);
-                }}
-                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Colophon
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('dossier')}
-                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Dossier
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('tailor')}
-                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Tailor
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('scry')}
-                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Scry
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsIdentityShareOpen(true)}
-                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Share
-              </button>
-              <button
-                type="button"
-                data-testid="footer-curator-note-desktop"
-                onClick={() => setIsNoteOpen(true)}
-                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Curator’s Note
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsFirstVisitOpen(true)}
-                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                How Mimi Works
-              </button>
-              <button
-                type="button"
-                onClick={() => setPatronageModalState({ open: true, tab: 'plans' })}
-                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Patronage
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsAddToHomeScreenOpen(true)}
-                className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Home Screen
-              </button>
-              <span className="text-[#109E6C] font-semibold whitespace-nowrap">
-                Zen (⌘⇧Z)
+            <div className="pt-2.5 border-t border-nous-border/40 flex flex-wrap items-center justify-start gap-x-5 gap-y-2 pr-44">
+              <span className="text-[9.5px] tracking-[0.16em] text-nous-subtle/80">
+                @themimizine · @mimiyoustudio
               </span>
-            </nav>
+              <span className="h-3 w-px bg-nous-border/70" aria-hidden="true" />
+              <MimiSocialLinks variant="footer" />
+            </div>
           </div>
         </footer>
       </div>

@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
   X,
   Edit3,
+  Upload,
 } from 'lucide-react';
 import {
   AspectRatio,
@@ -520,7 +521,77 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   }, [zineId, plateNumber, plateHeadline, prompt]);
 
   const [isExportingPng, setIsExportingPng] = useState(false);
+  const [isUploadingPlate, setIsUploadingPlate] = useState(false);
   const plateImgRef = useRef<HTMLImageElement | null>(null);
+  const plateFileUploadRef = useRef<HTMLInputElement | null>(null);
+
+  const handleUploadPlateImage = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+    setIsUploadingPlate(true);
+    setTreatmentPassError(null);
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawDataUrl) {
+        setIsUploadingPlate(false);
+        return;
+      }
+
+      const commitImage = (finalUrl: string) => {
+        setImageSrc(finalUrl);
+        setVideoUrl(null);
+        setBakedWithNanoBanana(false);
+        onImageChange?.(finalUrl);
+        setStatusMsg('Uploaded image placed on plate.');
+        setTimeout(() => setStatusMsg(null), 2600);
+        setIsUploadingPlate(false);
+      };
+
+      // Downscale oversized photos smoothly so zine saves stay lightweight & crisp
+      if (typeof Image !== 'undefined' && typeof document !== 'undefined') {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const maxDim = 1600;
+            const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+            if (scale >= 1 && rawDataUrl.length < 480_000) {
+              commitImage(rawDataUrl);
+              return;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              commitImage(rawDataUrl);
+              return;
+            }
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const outputMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+            const compactUrl =
+              outputMime === 'image/png'
+                ? canvas.toDataURL('image/png')
+                : canvas.toDataURL('image/jpeg', 0.86);
+            commitImage(compactUrl.length < rawDataUrl.length ? compactUrl : rawDataUrl);
+          } catch {
+            commitImage(rawDataUrl);
+          }
+        };
+        img.onerror = () => commitImage(rawDataUrl);
+        img.src = rawDataUrl;
+      } else {
+        commitImage(rawDataUrl);
+      }
+    };
+    reader.onerror = () => {
+      setTreatmentPassError('Could not read the selected image file.');
+      setIsUploadingPlate(false);
+    };
+    reader.readAsDataURL(file);
+  };
 
   const showCssOverlay = !bakedWithNanoBanana && !forceUntreated && treatmentPresentation;
 
@@ -568,6 +639,14 @@ export const Visualizer: React.FC<VisualizerProps> = ({
 
   return (
     <div className={`w-full space-y-4 ${className}`}>
+      <input
+        ref={plateFileUploadRef}
+        type="file"
+        accept="image/*"
+        onChange={handleUploadPlateImage}
+        data-testid={`visualizer-upload-input-${plateNumber || 'cover'}`}
+        className="hidden"
+      />
       {/* State 1: Un-developed Prompt Card OR Developing Spinner */}
       {!imageSrc && !videoUrl ? (
         <div className="bg-white dark:bg-zinc-900 border border-black/10 dark:border-white/10 shadow-xl p-10 md:p-14 flex flex-col items-center justify-center text-center min-h-[360px] space-y-8">
@@ -581,22 +660,36 @@ export const Visualizer: React.FC<VisualizerProps> = ({
             </span>
           )}
 
-          {isLoading || isBatchGenerating ? (
+          {isLoading || isBatchGenerating || isUploadingPlate ? (
             <div className="flex flex-col items-center gap-3 pt-2">
               <Loader2 size={22} className="animate-spin text-zinc-500" />
               <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400">
-                {isBatchGenerating ? 'Generating image...' : 'Developing plate...'}
+                {isUploadingPlate
+                  ? 'Placing uploaded image...'
+                  : isBatchGenerating
+                  ? 'Generating image...'
+                  : 'Developing plate...'}
               </span>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={handleDevelop}
-              className="px-6 py-2.5 rounded-lg border border-zinc-400 dark:border-zinc-600 hover:border-black dark:hover:border-white text-zinc-900 dark:text-white font-sans text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              <Sparkles size={13} />
-              <span>Generate Plate</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleDevelop}
+                className="px-6 py-2.5 rounded-lg border border-zinc-400 dark:border-zinc-600 hover:border-black dark:hover:border-white text-zinc-900 dark:text-white font-sans text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <Sparkles size={13} />
+                <span>Generate Plate</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => plateFileUploadRef.current?.click()}
+                className="px-5 py-2.5 rounded-lg border border-[#109E6C]/50 bg-[#E6F7F0] dark:bg-emerald-950/50 hover:border-[#109E6C] text-[#0D7A53] dark:text-emerald-300 font-sans text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <Upload size={13} />
+                <span>Upload Image</span>
+              </button>
+            </div>
           )}
         </div>
       ) : (
@@ -807,6 +900,17 @@ export const Visualizer: React.FC<VisualizerProps> = ({
 
               <button
                 type="button"
+                onClick={() => plateFileUploadRef.current?.click()}
+                disabled={isUploadingPlate}
+                title="Upload Image to Plate"
+                aria-label="Upload Image to Plate"
+                className="hover:text-emerald-300 transition-colors cursor-pointer"
+              >
+                <Upload size={13} />
+              </button>
+
+              <button
+                type="button"
                 onClick={handleDevelop}
                 disabled={isLoading}
                 title="Re-synthesize Plate"
@@ -821,7 +925,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
         </div>
       )}
 
-      {/* Always-visible Plate Caption & Save Plate Bar */}
+      {/* Always-visible Plate Caption & Save / Upload Plate Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-nous-border/60 bg-nous-surface/40">
         <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle truncate min-w-0">
           {plateCaptionFooter ||
@@ -830,6 +934,21 @@ export const Visualizer: React.FC<VisualizerProps> = ({
               : 'Visual Plate')}
         </span>
         <div className="no-print flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid={`visualizer-upload-plate-${plateNumber || 'cover'}`}
+            onClick={() => plateFileUploadRef.current?.click()}
+            disabled={isUploadingPlate}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#0D7A53] text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer disabled:opacity-45"
+            title="Upload your own photo onto this plate"
+          >
+            {isUploadingPlate ? (
+              <Loader2 size={11} className="animate-spin" />
+            ) : (
+              <Upload size={11} />
+            )}
+            <span>Upload Image</span>
+          </button>
           <button
             type="button"
             data-testid={`visualizer-save-plate-${plateNumber || 'cover'}`}

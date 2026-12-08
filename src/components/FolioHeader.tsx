@@ -55,6 +55,7 @@ import {
 } from '../utils/soundscapeEngine';
 import { SonicDecouplingPlayer } from './SonicDecouplingPlayer';
 import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
+import { useByokStatus } from '../utils/byokVault';
 
 interface FolioHeaderProps {
   activeView: ViewMode;
@@ -74,6 +75,7 @@ interface FolioHeaderProps {
   canDockRail?: boolean;
   onTogglePinRail?: () => void;
   onOpenPatronageModal?: () => void;
+  onOpenByokModal?: () => void;
 }
 
 export const FolioHeader: React.FC<FolioHeaderProps> = ({
@@ -93,8 +95,10 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
   canDockRail = false,
   onTogglePinRail,
   onOpenPatronageModal,
+  onOpenByokModal,
 }) => {
   const { theme, toggleTheme, currentPalette, applyPalette } = useTheme();
+  const byokStatus = useByokStatus();
   const {
     user,
     profile,
@@ -525,6 +529,36 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               <span>{targetLanguage.toUpperCase()}</span>
             </button>
 
+            {/* Visible BYOK Trigger — Bring Your Own Gemini API Key */}
+            {onOpenByokModal && (
+              <button
+                type="button"
+                data-testid="header-byok-btn"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onOpenByokModal();
+                }}
+                aria-label={
+                  byokStatus.active
+                    ? 'Bring Your Own Key Active — Manage Gemini API Key'
+                    : 'Bring Your Own Gemini API Key (BYOK)'
+                }
+                title={
+                  byokStatus.active
+                    ? 'Your Gemini API Key is active — click to manage'
+                    : 'Bring Your Own Gemini API Key (Free or Billing-Enabled)'
+                }
+                className={`hidden sm:inline-flex items-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                  byokStatus.active
+                    ? 'border-[#109E6C] bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                    : 'border-nous-border bg-nous-panel text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53]'
+                }`}
+              >
+                <Key size={11.5} className={byokStatus.active ? 'text-[#109E6C]' : 'text-[#109E6C]'} />
+                <span>{byokStatus.active ? 'BYOK ON' : 'BYOK'}</span>
+              </button>
+            )}
+
             {/* Desktop Only: ⌘K Quick Jump Trigger */}
             <button
               type="button"
@@ -727,6 +761,28 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                       <span className="flex items-center gap-2.5">
                         <Maximize2 size={14} />
                         <span>{isZenMode ? 'Exit Zen Mode' : 'Zen Mode'}</span>
+                      </span>
+                    </button>
+                  )}
+
+                  {/* Mobile BYOK Key Shortcut */}
+                  {onOpenByokModal && (
+                    <button
+                      type="button"
+                      data-testid="mobile-overflow-byok-btn"
+                      onClick={() => {
+                        setIsMobileOverflowOpen(false);
+                        onOpenByokModal();
+                      }}
+                      className={`w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-xs font-mono uppercase tracking-wider text-left cursor-pointer transition-colors ${
+                        byokStatus.active
+                          ? 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                          : 'hover:bg-nous-panel text-nous-text'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Key size={14} className="text-[#109E6C] shrink-0" />
+                        <span>{byokStatus.active ? 'BYOK Key · Active' : 'Bring Your Own Key (BYOK)'}</span>
                       </span>
                     </button>
                   )}
@@ -1381,7 +1437,25 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                         className="p-2.5 rounded-xl border border-nous-border bg-nous-panel text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
                       >
                         <Key size={12} className="text-[#109E6C]" />
-                        <span>PATRONAGE & MIMI KEY</span>
+                        <span>PATRONAGE &amp; MIMI KEY</span>
+                      </button>
+                    )}
+
+                    {onOpenByokModal && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsDrawerOpen(false);
+                          onOpenByokModal();
+                        }}
+                        className={`p-2.5 rounded-xl border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          byokStatus.active
+                            ? 'border-[#109E6C] bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                            : 'border-[#109E6C]/40 bg-nous-panel text-nous-text hover:border-[#109E6C]'
+                        }`}
+                      >
+                        <Key size={12} className="text-[#109E6C]" />
+                        <span>{byokStatus.active ? 'BYOK KEY · ACTIVE' : 'BRING YOUR OWN KEY (BYOK)'}</span>
                       </button>
                     )}
                   </div>

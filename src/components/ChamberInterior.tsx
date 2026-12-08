@@ -23,30 +23,42 @@ export function ChamberInstruments({
   label,
   subtitle,
   meta,
+  compact = false,
   children,
   className = '',
 }: {
   label: React.ReactNode;
   subtitle?: string;
   meta?: string;
+  compact?: boolean;
   children: React.ReactNode;
   className?: string;
 }) {
   return (
     <details className={`chamber-instruments ${className}`}>
-      <summary>
+      <summary className={compact ? '!py-2.5 !px-3.5 sm:!py-3 sm:!px-4' : undefined}>
         {subtitle || meta ? (
-          <span className="inline-flex flex-col gap-0.5 align-middle ml-1.5">
-            <span className="font-serif text-sm font-medium text-nous-text leading-snug">
-              {label}
-            </span>
-            {subtitle && (
-              <span className="font-sans text-xs text-nous-subtle leading-snug">
-                {subtitle}
+          <span className="inline-flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3 align-middle ml-1.5 flex-1 min-w-0">
+            <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+              <span className="font-serif text-sm font-medium text-nous-text leading-snug">
+                {label}
               </span>
-            )}
+              {subtitle && (
+                <span
+                  className={`${
+                    compact ? 'hidden sm:inline' : 'inline'
+                  } font-sans text-xs text-nous-subtle leading-snug truncate`}
+                >
+                  {subtitle}
+                </span>
+              )}
+            </span>
             {meta && (
-              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle/80 pt-0.5">
+              <span
+                className={`${
+                  compact ? 'hidden sm:inline' : 'inline'
+                } font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle/75 shrink-0`}
+              >
                 {meta}
               </span>
             )}

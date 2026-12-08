@@ -72,6 +72,7 @@ import {
   createEditorialSvgDataUri,
   SEED_ZINES,
   compileTailorGuidePromptBlocks,
+  compileCulturallyCurrentSemioticDirective,
   synthesizeCommencerBaselineDeterministically,
   DEFAULT_TAILOR_DETAILING,
   buildFallbackZine,
@@ -2422,7 +2423,7 @@ Requirements:
 - Provide a vivid, specific "coverImagePrompt" depicting the zine's cover composition.
 - Produce 3 rich, distinct acts in "pages" (pageNumber 1, 2, 3) with original headlines, subheads, substantive bodyCopy, and concrete, query-faithful art-direction imagePrompts.
 - Provide a unique, Continuum-ready "provocation" tied directly to THIS edition's specific subject and tension so a reader can launch a sequel piece from it.
-- For semioticTouchpoints, always provide: (1) object: 1 concrete item to buy or observe, (2) lexicon: 1 word to learn, (3) inquiry: 1 concept to learn.
+- For semioticTouchpoints, always provide culturally current (2020s–2026) living or emerging references: (1) object: 1 concrete contemporary item/edition to buy or observe, (2) lexicon: 1 precise word to learn, (3) inquiry: 1 current concept or living design/art discourse to explore.
 ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a descriptive living-sign reading.\n` : ""}${guestObsidianEnabled ? `- Populate mirrorSpecimenPlate with an Obsidian Mirror reflective specimen reading.\n` : ""}- Provide cohesive analysis, semioticTouchpoints, screenwritePlate (with visualPrompt), conclusionPlate, voiceoverScript, and ambientDirection.`,
         {
           systemInstruction: BASE_MIMI_PERSONA,
@@ -3015,6 +3016,19 @@ Write one complete, articulate editorial paragraph per plate.
           }
         : options.tailorGuide;
 
+      const semioticCurrencyPlan = compileCulturallyCurrentSemioticDirective({
+        guide: effectiveTailorGuideForPrompt,
+        culturalCurrency:
+          options.semioticCulturalCurrency ||
+          studioConfig?.studio?.intelligence?.semioticCulturalCurrency ||
+          effectiveTailorGuideForPrompt?.semioticCulturalCurrency ||
+          "contemporary",
+        guidanceCue:
+          options.semioticGuidanceCue ||
+          studioConfig?.studio?.intelligence?.semioticGuidanceCue ||
+          effectiveTailorGuideForPrompt?.semioticGuidanceCue ||
+          "",
+      });
       const compiledTailorBlocks = isRawMode
         ? { combinedBlock: "", brandLikenessDirective: "" }
         : compileTailorGuidePromptBlocks(effectiveTailorGuideForPrompt);
@@ -3027,6 +3041,9 @@ Write one complete, articulate editorial paragraph per plate.
       const tailorBlock = [
         compiledTailorBlocks.combinedBlock,
         standaloneBrandLikenessDirective,
+        !(compiledTailorBlocks as any).semioticCurrencyDirective
+          ? semioticCurrencyPlan.directive
+          : "",
       ]
         .filter(Boolean)
         .join("\n");
@@ -3190,11 +3207,16 @@ Write one complete, articulate editorial paragraph per plate.
         try {
           const searchResp = await ai.models.generateContent({
             model: "gemini-4-hydrogen",
-            contents: `Execute targeted scholarly, historical, and empirical research for: "${preAgenda.cleanInquiry}".
+            contents: `Execute targeted scholarly, historical, contemporary cultural, and empirical research for: "${preAgenda.cleanInquiry}".
 Relevant knowledge domains: ${preAgenda.knowledgeDomains.join("; ")}.
 Targeted retrieval questions:
-- ${preAgenda.retrievalQueries.join("\n- ")}
+- ${preAgenda.retrievalQueries.join("\n- ")}${
+              semioticCurrencyPlan.searchQueryHint
+                ? `\n- Contemporary semiotic & artist/designer lineage touchpoints: ${semioticCurrencyPlan.searchQueryHint}`
+                : ""
+            }
 Grounding scope: ${groundingSourcesCfg}; depth: ${researchDepthCfg}${requireCitationsCfg ? "; prioritize authoritative primary and secondary sources" : ""}.
+Include at least 1–2 verifiable contemporary (${new Date().getFullYear() - 3}–${new Date().getFullYear()}) living artists, independent designers, recent exhibitions, or design objects relevant to the inquiry when appropriate.
 Summarize documented facts, dates, named actors/institutions, and points of scholarly or empirical contention in 4-6 concise sentences.`,
             config: {
               tools: [{ googleSearch: {} }],
@@ -3424,7 +3446,7 @@ COMPOSITIONAL MANDATES:
     ? "FICTIONAL & CONCEPTUAL DEPTH: Embrace imaginative storytelling, invented settings, speculative objects, surreal visual art direction, and poetic prose across both text and image prompts while never fabricating fake academic URLs."
     : "EVIDENCE vs. INTERPRETATION: Treat supplied materials, media files, bound specimens, and Stage 1 Information Stacks as your shared evidentiary foundation. Clearly distinguish documented facts from analytical inference and never fabricate citations."
 }
-- INSTRUMENT SEPARATION: Compose ${targetActCount} substantive Acts in pages (NEVER padded artificially), Semiotic Touchpoints with 3 concrete touchpoints tied directly to this zine: (1) object = 1 item to buy or observe, (2) lexicon = 1 precise word to learn with etymology and contextual usage, (3) inquiry = 1 concept to learn with guiding question and scry query. Screenwriter dramatizes the core tension with a concrete visualPrompt, and Conclusion revisits the central inquiry alongside open questions.
+- INSTRUMENT SEPARATION: Compose ${targetActCount} substantive Acts in pages (NEVER padded artificially), Semiotic Touchpoints with 3 concrete, culturally current touchpoints tied directly to this zine: (1) object = 1 concrete item to buy or observe (favoring living designers, independent studios, or recent editions when aligned with the semiotic currency directive), (2) lexicon = 1 precise word to learn with etymology and contextual usage, (3) inquiry = 1 living or contemporary concept/exhibition/discourse to explore with guiding question and scry query. Screenwriter dramatizes the core tension with a concrete visualPrompt, and Conclusion revisits the central inquiry alongside open questions.
 - UNIQUE CONTINUUM PROVOCATION: Write a bespoke "provocation" tailored exclusively to this zine's exact thesis, world, or unresolved tension—explicitly crafted to inspire writing a brand-new Continuum sequel piece.
 ${biosemioticsBlock}
 ${obsidianMirrorBlock}
@@ -3900,7 +3922,7 @@ ${anchorContext}
 ${tailorBlock}
 ${specializedIntelBlock}${descriptorsNote}
 
-MANDATE: Analyze the user inquiry, shared Research Intelligence Packet, uploaded media files, and Studio calibration. Generate enriched specialized plates (expanded_reflection, oracular_mirror, screenwritePlate, conclusionPlate, semioticTouchpoints, biosemioticsPlate) grounded in the shared thematic clusters and epistemic boundaries. Distinguish documented evidence from analytical inference, avoid stock architectural or fashion clichés, and write 3-5 substantive sentences per plate.`,
+MANDATE: Analyze the user inquiry, shared Research Intelligence Packet, uploaded media files, and Studio calibration. Generate enriched specialized plates (expanded_reflection, oracular_mirror, screenwritePlate, conclusionPlate, semioticTouchpoints, biosemioticsPlate) grounded in the shared thematic clusters and epistemic boundaries. For semioticTouchpoints, prioritize culturally current (2020s–2026) living designers, artists, exhibitions, or object makers adjacent to any figures named in the user's Tailor profile. Distinguish documented evidence from analytical inference, avoid stock architectural or fashion clichés, and write 3-5 substantive sentences per plate.`,
         },
         ...sanitizedPlatesMedia.inlineParts,
       ];

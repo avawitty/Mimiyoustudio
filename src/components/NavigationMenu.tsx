@@ -33,6 +33,7 @@ import { PALETTES, useTheme } from '../contexts/ThemeContext';
 import { useUser } from '../contexts/UserContext';
 import { PalettePicker } from '../design-system/components/PalettePicker';
 import { generateSpeechAudioUrl } from '../services/geminiService';
+import { MimiSocialLinks } from './MimiSocialLinks';
 import { MimiWordmark } from './MimiWordmark';
 import { soundscapeEngine } from '../utils/soundscapeEngine';
 
@@ -574,8 +575,16 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
           </div>
         </div>
 
+        {/* Official Mimi Social Channels */}
+        <div className="py-3 border-t border-nous-border/70 flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle">
+            Follow Mimi
+          </span>
+          <MimiSocialLinks variant="menu" />
+        </div>
+
         {/* Footer */}
-        <div className="pt-4 border-t border-nous-border flex items-center justify-between text-[9px] font-mono uppercase tracking-[0.2em] text-nous-subtle">
+        <div className="pt-3 border-t border-nous-border flex items-center justify-between text-[9px] font-mono uppercase tracking-[0.2em] text-nous-subtle">
           <div className="flex items-center gap-2">
             <MimiWordmark height={14} title={null} className="text-nous-text opacity-75" />
             <span>MIMI::YOU // KORE VOICE ACTIVE</span>

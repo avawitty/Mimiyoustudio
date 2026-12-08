@@ -54,6 +54,139 @@ import {
   getLocalSemioticSlips,
   saveSemioticSlip,
 } from '../services/semioticSlips';
+import {
+  scrapeOpenGraphLink,
+  type OpenGraphScrapedResult,
+} from '../services/geminiService';
+
+const linkPreviewCache = new Map<string, OpenGraphScrapedResult>();
+
+interface SemioticLinkPreviewCardProps {
+  url: string;
+  fallbackLabel?: string;
+  variant: 'yellow' | 'pink' | 'white';
+  testId?: string;
+  compact?: boolean;
+}
+
+const SemioticLinkPreviewCard: React.FC<SemioticLinkPreviewCardProps> = ({
+  url,
+  fallbackLabel,
+  variant,
+  testId,
+  compact = false,
+}) => {
+  const cleanUrl = sanitizeExternalGroundingUrl(url) || '';
+  const host = extractDisplayHost(cleanUrl) || fallbackLabel || cleanUrl;
+  const [preview, setPreview] = useState<OpenGraphScrapedResult | null>(() =>
+    cleanUrl ? linkPreviewCache.get(cleanUrl) || null : null
+  );
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!cleanUrl) {
+      setPreview(null);
+      setLoading(false);
+      return;
+    }
+    const cached = linkPreviewCache.get(cleanUrl);
+    if (cached) {
+      setPreview(cached);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setPreview(null);
+    setLoading(true);
+    const timer = window.setTimeout(() => {
+      void scrapeOpenGraphLink(cleanUrl)
+        .then((res) => {
+          if (cancelled) return;
+          if (res && (res.title || res.description || res.imageUrl || res.base64Data || res.domain)) {
+            linkPreviewCache.set(cleanUrl, res);
+            setPreview(res);
+          }
+        })
+        .catch(() => {
+          // Non-fatal: keep clean host & URL preview card even for guests or blocked domains
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, compact ? 350 : 60);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [cleanUrl, compact]);
+
+  if (!cleanUrl) return null;
+
+  const borderTheme =
+    variant === 'yellow'
+      ? 'border-amber-900/20 dark:border-amber-600/40 bg-white/90 dark:bg-amber-950/50 text-amber-950 dark:text-amber-100 hover:border-amber-900/55'
+      : variant === 'pink'
+      ? 'border-rose-900/20 dark:border-rose-700/45 bg-white/90 dark:bg-rose-950/50 text-rose-950 dark:text-rose-100 hover:border-rose-900/55'
+      : 'border-nous-border bg-[#FAF8F5] dark:bg-zinc-800/80 text-nous-text hover:border-[#0D7A53]';
+
+  const accentText =
+    variant === 'yellow'
+      ? 'text-amber-900/80 dark:text-amber-300'
+      : variant === 'pink'
+      ? 'text-rose-900/80 dark:text-rose-300'
+      : 'text-[#0D7A53] dark:text-emerald-300';
+
+  const displayTitle = (preview?.title || '').trim() || fallbackLabel || host;
+  const displaySite = (preview?.domain || '').trim() || host;
+  const displayDesc = (preview?.description || '').trim();
+  const displayImage =
+    preview?.imageUrl && /^https?:\/\//i.test(preview.imageUrl)
+      ? preview.imageUrl
+      : preview?.base64Data
+      ? `data:${preview.mimeType || 'image/jpeg'};base64,${preview.base64Data}`
+      : '';
+
+  return (
+    <a
+      href={cleanUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-testid={testId}
+      data-preview-url={cleanUrl}
+      className={`group flex items-start gap-2.5 w-full min-w-0 rounded-xl border transition-colors ${
+        compact ? 'p-2' : 'p-2.5'
+      } ${borderTheme}`}
+    >
+      {displayImage && !compact && (
+        <img
+          src={displayImage}
+          alt={displayTitle}
+          referrerPolicy="no-referrer"
+          className="w-12 h-12 rounded-lg object-cover shrink-0 border border-black/10 bg-black/5"
+        />
+      )}
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className={`flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-wider ${accentText}`}>
+          <ExternalLink size={10} className="shrink-0" />
+          <span className="truncate min-w-0">{displaySite}</span>
+          {loading && <span className="opacity-60 shrink-0">· syncing…</span>}
+        </div>
+        <p className="font-serif text-[13px] leading-snug font-medium truncate group-hover:underline">
+          {displayTitle}
+        </p>
+        {!compact && displayDesc && (
+          <p className="font-sans text-[11px] opacity-75 line-clamp-2 leading-snug">
+            {displayDesc}
+          </p>
+        )}
+        <p className="font-mono text-[9px] opacity-60 truncate">
+          {cleanUrl.replace(/^https?:\/\//i, '')}
+        </p>
+      </div>
+    </a>
+  );
+};
 
 interface SemioticTouchpointsPlateProps {
   plate: SemioticPlateType;
@@ -231,7 +364,10 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   const [draftObjectProv, setDraftObjectProv] = useState(enrichedPlate.object.provenanceOrPrice || '');
   const [draftObjectDesc, setDraftObjectDesc] = useState(enrichedPlate.object.description || '');
   const [draftObjectUrl, setDraftObjectUrl] = useState(
-    (enrichedPlate.object as any).shoppableUrl || enrichedPlate.object.sourceUri || ''
+    (enrichedPlate.object as any).shoppableUrl ||
+      (enrichedPlate.object as any).sourceUrl ||
+      enrichedPlate.object.sourceUri ||
+      ''
   );
   const [draftLexTerm, setDraftLexTerm] = useState(enrichedPlate.lexicon.term || '');
   const [draftLexPos, setDraftLexPos] = useState(enrichedPlate.lexicon.partOfSpeech || '');
@@ -241,6 +377,27 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   const [draftInquiryQuestion, setDraftInquiryQuestion] = useState(enrichedPlate.inquiry.guidingQuestion || '');
   const [draftInquiryQuery, setDraftInquiryQuery] = useState(enrichedPlate.inquiry.suggestedScryQuery || '');
   const [draftInquiryUrl, setDraftInquiryUrl] = useState(enrichedPlate.inquiry.sourceUri || '');
+
+  // Keep editor draft fields synchronized whenever the underlying plate changes
+  useEffect(() => {
+    setDraftObjectTitle(enrichedPlate.object.title || '');
+    setDraftObjectProv(enrichedPlate.object.provenanceOrPrice || '');
+    setDraftObjectDesc(enrichedPlate.object.description || '');
+    setDraftObjectUrl(
+      (enrichedPlate.object as any).shoppableUrl ||
+        (enrichedPlate.object as any).sourceUrl ||
+        enrichedPlate.object.sourceUri ||
+        ''
+    );
+    setDraftLexTerm(enrichedPlate.lexicon.term || '');
+    setDraftLexPos(enrichedPlate.lexicon.partOfSpeech || '');
+    setDraftLexDef(enrichedPlate.lexicon.definition || '');
+    setDraftLexUrl(enrichedPlate.lexicon.sourceUri || '');
+    setDraftInquiryTopic(enrichedPlate.inquiry.fieldOrTopic || '');
+    setDraftInquiryQuestion(enrichedPlate.inquiry.guidingQuestion || '');
+    setDraftInquiryQuery(enrichedPlate.inquiry.suggestedScryQuery || '');
+    setDraftInquiryUrl(enrichedPlate.inquiry.sourceUri || '');
+  }, [enrichedPlate]);
 
   const wardrobeItems = React.useMemo(() => {
     try {
@@ -259,44 +416,72 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
     setDraftObjectTitle(generated.object.title || '');
     setDraftObjectProv(generated.object.provenanceOrPrice || '');
     setDraftObjectDesc(generated.object.description || '');
+    setDraftObjectUrl(generated.object.sourceUri || '');
     setDraftLexTerm(generated.lexicon.term || '');
     setDraftLexPos(generated.lexicon.partOfSpeech || '');
     setDraftLexDef(generated.lexicon.definition || '');
+    setDraftLexUrl(generated.lexicon.sourceUri || '');
     setDraftInquiryTopic(generated.inquiry.fieldOrTopic || '');
     setDraftInquiryQuestion(generated.inquiry.guidingQuestion || '');
     setDraftInquiryQuery(generated.inquiry.suggestedScryQuery || '');
+    setDraftInquiryUrl(generated.inquiry.sourceUri || '');
     if (onUpdatePlate) {
       onUpdatePlate(generated);
     }
   };
 
   const handleSaveInlineEdit = () => {
-    const cleanObjUrl = sanitizeExternalGroundingUrl(draftObjectUrl);
-    const cleanLexUrl = sanitizeExternalGroundingUrl(draftLexUrl);
-    const cleanInqUrl = sanitizeExternalGroundingUrl(draftInquiryUrl);
+    const normalizeUrlInput = (raw: string): string => {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) return '';
+      const withProto = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      return sanitizeExternalGroundingUrl(withProto) || '';
+    };
+
+    const cleanObjUrl = normalizeUrlInput(draftObjectUrl);
+    const cleanLexUrl = normalizeUrlInput(draftLexUrl);
+    const cleanInqUrl = normalizeUrlInput(draftInquiryUrl);
+
+    const nextObject: any = {
+      ...plate.object,
+      title: (draftObjectTitle || '').trim() || plate.object.title,
+      provenanceOrPrice: (draftObjectProv || '').trim() || plate.object.provenanceOrPrice,
+      description: (draftObjectDesc || '').trim() || plate.object.description,
+      sourceUri: cleanObjUrl || undefined,
+      sourceLabel: cleanObjUrl ? extractDisplayHost(cleanObjUrl) : undefined,
+      shoppableUrl: cleanObjUrl || undefined,
+      sourceUrl: cleanObjUrl || undefined,
+    };
+
+    const nextLexicon: any = {
+      ...plate.lexicon,
+      term: (draftLexTerm || '').trim() || plate.lexicon.term,
+      partOfSpeech: (draftLexPos || '').trim() || plate.lexicon.partOfSpeech,
+      definition: (draftLexDef || '').trim() || plate.lexicon.definition,
+      sourceUri: cleanLexUrl || undefined,
+      sourceLabel: cleanLexUrl ? extractDisplayHost(cleanLexUrl) : undefined,
+    };
+
+    const existingInquirySources = (plate.inquiry.searchGroundingSources || []).filter(
+      (s) => s?.uri && s.uri !== plate.inquiry.sourceUri && s.uri !== cleanInqUrl
+    );
+    const nextInquiry: any = {
+      ...plate.inquiry,
+      fieldOrTopic: (draftInquiryTopic || '').trim() || plate.inquiry.fieldOrTopic,
+      guidingQuestion: (draftInquiryQuestion || '').trim() || plate.inquiry.guidingQuestion,
+      suggestedScryQuery: (draftInquiryQuery || '').trim() || plate.inquiry.suggestedScryQuery,
+      sourceUri: cleanInqUrl || undefined,
+      sourceLabel: cleanInqUrl ? extractDisplayHost(cleanInqUrl) : undefined,
+      searchGroundingSources: cleanInqUrl
+        ? [{ title: extractDisplayHost(cleanInqUrl), uri: cleanInqUrl }, ...existingInquirySources]
+        : existingInquirySources,
+    };
+
     const nextPlate: SemioticPlateType = enrichSemioticTouchpointsWithGroundingLinks({
       ...plate,
-      object: {
-        ...plate.object,
-        title: (draftObjectTitle || '').trim() || plate.object.title,
-        provenanceOrPrice: (draftObjectProv || '').trim() || plate.object.provenanceOrPrice,
-        description: (draftObjectDesc || '').trim() || plate.object.description,
-        ...(cleanObjUrl ? { sourceUri: cleanObjUrl } : {}),
-      },
-      lexicon: {
-        ...plate.lexicon,
-        term: (draftLexTerm || '').trim() || plate.lexicon.term,
-        partOfSpeech: (draftLexPos || '').trim() || plate.lexicon.partOfSpeech,
-        definition: (draftLexDef || '').trim() || plate.lexicon.definition,
-        ...(cleanLexUrl ? { sourceUri: cleanLexUrl } : {}),
-      },
-      inquiry: {
-        ...plate.inquiry,
-        fieldOrTopic: (draftInquiryTopic || '').trim() || plate.inquiry.fieldOrTopic,
-        guidingQuestion: (draftInquiryQuestion || '').trim() || plate.inquiry.guidingQuestion,
-        suggestedScryQuery: (draftInquiryQuery || '').trim() || plate.inquiry.suggestedScryQuery,
-        ...(cleanInqUrl ? { sourceUri: cleanInqUrl } : {}),
-      },
+      object: nextObject,
+      lexicon: nextLexicon,
+      inquiry: nextInquiry,
     });
     if (onUpdatePlate) {
       onUpdatePlate(nextPlate);
@@ -437,12 +622,19 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
     imageUrl?: string;
     url?: string;
   }) => {
+    const cleanWardrobeUrl = item.url?.trim()
+      ? sanitizeExternalGroundingUrl(
+          /^[a-z][a-z0-9+.-]*:/i.test(item.url.trim()) ? item.url.trim() : `https://${item.url.trim()}`
+        )
+      : undefined;
     const updatedObject = {
       ...plate.object,
       title: item.title.trim() || plate.object.title,
       provenanceOrPrice: (item.materialNote || '').trim() || plate.object.provenanceOrPrice,
       imageUrl: item.imageUrl || plate.object.imageUrl,
-      shoppableUrl: item.url?.trim() || (plate.object as any).shoppableUrl,
+      shoppableUrl: cleanWardrobeUrl || (plate.object as any).shoppableUrl,
+      sourceUri: cleanWardrobeUrl || plate.object.sourceUri,
+      sourceLabel: cleanWardrobeUrl ? extractDisplayHost(cleanWardrobeUrl) : plate.object.sourceLabel,
       linkedWardrobeItemId: item.id || (plate.object as any).linkedWardrobeItemId,
       linkedWardrobeItemLabel: item.title.trim(),
       isSavedToPocket: true,
@@ -450,6 +642,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
 
     setDraftObjectTitle(updatedObject.title);
     setDraftObjectProv(updatedObject.provenanceOrPrice || '');
+    if (cleanWardrobeUrl) setDraftObjectUrl(cleanWardrobeUrl);
     setAttachedWardrobeLabel(item.title.trim());
     setSavedObj(true);
     setTriplicateSlip((prev) => executeTriplicateSlipPathway(prev, 'to_acquire'));
@@ -649,11 +842,19 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               />
               <input
                 type="url"
+                data-testid="edit-touchpoint-object-url"
                 value={draftObjectUrl}
                 onChange={(e) => setDraftObjectUrl(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-lg bg-nous-base border border-nous-border font-mono text-[11px] text-[#0D7A53]"
                 placeholder="https://... (item link)"
               />
+              {draftObjectUrl.trim() && (
+                <SemioticLinkPreviewCard
+                  url={/^[a-z][a-z0-9+.-]*:/i.test(draftObjectUrl.trim()) ? draftObjectUrl.trim() : `https://${draftObjectUrl.trim()}`}
+                  variant="yellow"
+                  compact
+                />
+              )}
             </div>
 
             <div className="space-y-2.5">
@@ -683,11 +884,19 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               />
               <input
                 type="url"
+                data-testid="edit-touchpoint-lexicon-url"
                 value={draftLexUrl}
                 onChange={(e) => setDraftLexUrl(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-lg bg-nous-base border border-nous-border font-mono text-[11px] text-[#0D7A53]"
                 placeholder="https://... (dictionary / etymology link)"
               />
+              {draftLexUrl.trim() && (
+                <SemioticLinkPreviewCard
+                  url={/^[a-z][a-z0-9+.-]*:/i.test(draftLexUrl.trim()) ? draftLexUrl.trim() : `https://${draftLexUrl.trim()}`}
+                  variant="pink"
+                  compact
+                />
+              )}
             </div>
 
             <div className="space-y-2.5">
@@ -717,11 +926,19 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               />
               <input
                 type="url"
+                data-testid="edit-touchpoint-inquiry-url"
                 value={draftInquiryUrl}
                 onChange={(e) => setDraftInquiryUrl(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-lg bg-nous-base border border-nous-border font-mono text-[11px] text-[#0D7A53]"
                 placeholder="https://... (concept reference link)"
               />
+              {draftInquiryUrl.trim() && (
+                <SemioticLinkPreviewCard
+                  url={/^[a-z][a-z0-9+.-]*:/i.test(draftInquiryUrl.trim()) ? draftInquiryUrl.trim() : `https://${draftInquiryUrl.trim()}`}
+                  variant="white"
+                  compact
+                />
+              )}
             </div>
           </div>
         </div>
@@ -794,16 +1011,12 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
             )}
 
             {objectExternalUrl && (
-              <a
-                href={objectExternalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="touchpoint-object-link"
-                className="flex items-center gap-1.5 w-full min-w-0 px-3 py-2 rounded-lg border border-amber-900/20 dark:border-amber-600/40 bg-white/80 dark:bg-amber-950/50 font-mono text-[10px] text-amber-950 dark:text-amber-100 hover:border-amber-900/50 transition-colors"
-              >
-                <ExternalLink size={11} className="shrink-0" />
-                <span className="truncate min-w-0">{objectExternalLabel}</span>
-              </a>
+              <SemioticLinkPreviewCard
+                url={objectExternalUrl}
+                fallbackLabel={objectExternalLabel}
+                variant="yellow"
+                testId="touchpoint-object-link"
+              />
             )}
 
             {attachedWardrobeLabel && (
@@ -1000,16 +1213,12 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
             )}
 
             {lexiconExternalUrl && (
-              <a
-                href={lexiconExternalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="touchpoint-lexicon-link"
-                className="flex items-center gap-1.5 w-full min-w-0 px-3 py-2 rounded-lg border border-rose-900/20 dark:border-rose-700/45 bg-white/80 dark:bg-rose-950/50 font-mono text-[10px] text-rose-950 dark:text-rose-100 hover:border-rose-900/50 transition-colors"
-              >
-                <ExternalLink size={11} className="shrink-0" />
-                <span className="truncate min-w-0">{lexiconExternalLabel}</span>
-              </a>
+              <SemioticLinkPreviewCard
+                url={lexiconExternalUrl}
+                fallbackLabel={lexiconExternalLabel}
+                variant="pink"
+                testId="touchpoint-lexicon-link"
+              />
             )}
 
             {actionResults.TO_LEXICON && (
@@ -1103,16 +1312,12 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
             {(inquiryExternalUrl || inquiryExtraSources.length > 0) && (
               <div className="space-y-2 min-w-0">
                 {inquiryExternalUrl && (
-                  <a
-                    href={inquiryExternalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-testid="touchpoint-inquiry-link"
-                    className="flex items-center gap-1.5 w-full min-w-0 px-3 py-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-zinc-800/70 font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 hover:border-[#0D7A53] transition-colors"
-                  >
-                    <ExternalLink size={11} className="shrink-0" />
-                    <span className="truncate min-w-0">{inquiryExternalLabel}</span>
-                  </a>
+                  <SemioticLinkPreviewCard
+                    url={inquiryExternalUrl}
+                    fallbackLabel={inquiryExternalLabel}
+                    variant="white"
+                    testId="touchpoint-inquiry-link"
+                  />
                 )}
                 {inquiryExtraSources.length > 0 && (
                   <div className="flex flex-wrap gap-x-3 gap-y-1">

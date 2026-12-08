@@ -1144,6 +1144,8 @@ export const AnalysisDisplay: React.FC<{
         zineTone: metadata.tone,
         seedPrompt: metadata.content.seedPrompt,
         activeScryTags: savedPlate?.activeScryTags || metadata.content.analysis?.recurringThemes?.slice(0, 3),
+        visualPalette: metadata.content.analysis?.visualPalette,
+        entropySeed: metadata.id || metadata.timestamp,
       });
     }
 
@@ -1157,13 +1159,17 @@ export const AnalysisDisplay: React.FC<{
       zineTone: metadata.tone,
       seedPrompt: metadata.content.seedPrompt,
       activeScryTags: savedPlate?.activeScryTags || metadata.content.analysis?.recurringThemes?.slice(0, 3),
+      visualPalette: metadata.content.analysis?.visualPalette,
+      entropySeed: metadata.id || metadata.timestamp,
       includedInPublication: true,
     });
   }, [
+    metadata.id,
     metadata.content.celestialCalibration,
     metadata.content.archetype_identity,
     metadata.content.seedPrompt,
     metadata.content.analysis?.recurringThemes,
+    metadata.content.analysis?.visualPalette,
     metadata.title,
     metadata.tone,
     metadata.timestamp,
@@ -1801,6 +1807,19 @@ export const AnalysisDisplay: React.FC<{
           content: {
             ...prev.content,
             coverMediaUrl: newImageUrl,
+            ...(prev.content.editorialDocument
+              ? {
+                  editorialDocument: {
+                    ...prev.content.editorialDocument,
+                    cover: {
+                      ...prev.content.editorialDocument.cover,
+                      sourceAssetUrl: newImageUrl,
+                      isUserSelectedFacade:
+                        prev.content.editorialDocument.cover?.isUserSelectedFacade ?? true,
+                    },
+                  },
+                }
+              : {}),
           },
         };
       } else if (target === 'screenwrite') {
@@ -1824,11 +1843,24 @@ export const AnalysisDisplay: React.FC<{
             imageUrl: newImageUrl,
           } as ZinePage;
         }
+        const nextEditorialPlates = prev.content.editorialDocument?.plates
+          ? prev.content.editorialDocument.plates.map((pl, idx) =>
+              idx === target ? { ...pl, imageUrl: newImageUrl } : pl
+            )
+          : undefined;
         nextMeta = {
           ...prev,
           content: {
             ...prev.content,
             pages: nextPages,
+            ...(prev.content.editorialDocument && nextEditorialPlates
+              ? {
+                  editorialDocument: {
+                    ...prev.content.editorialDocument,
+                    plates: nextEditorialPlates,
+                  },
+                }
+              : {}),
           },
         };
       }

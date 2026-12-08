@@ -436,26 +436,126 @@ export function compileStyleDna(calibration: TailorCalibrationInput): StyleDNA {
 }
 
 /**
- * Compiles granular Studio prompt directives gated by the TailorStudioGuideConfig master toggle and 3 sub-toggles.
+ * Extracts mentioned artists, designers, filmmakers, houses, and cultural lineages
+ * from a Tailor profile and compiles a contemporary semiotic guidance directive
+ * so touchpoints draw culturally current (2020s–2026) references adjacent to the user's canon.
+ */
+export function compileCulturallyCurrentSemioticDirective(params: {
+  guide?: TailorStudioGuideConfig | null;
+  culturalCurrency?: 'contemporary' | 'balanced' | 'archival';
+  guidanceCue?: string;
+  currentYear?: number;
+}): {
+  referencedFigures: string[];
+  directive: string;
+  searchQueryHint: string;
+} {
+  const { guide, currentYear = new Date().getFullYear() } = params;
+  const currency =
+    params.culturalCurrency || guide?.semioticCulturalCurrency || 'contemporary';
+  const guidanceCue = String(
+    params.guidanceCue ?? guide?.semioticGuidanceCue ?? ''
+  ).trim();
+  const cal = guide?.calibration;
+
+  const rawPools = [
+    ...(cal?.culturalLineage || []),
+    ...(cal?.visualVocabulary || []),
+    ...(cal?.brandIdentity?.likenessConditioning?.semioticRepertoire?.culturalLineages || []),
+    cal?.editorialIntent || '',
+    cal?.expressiveOntology?.narrativeIntelligenceWriteIn || '',
+    cal?.expressiveOntology?.sensoryLanguageWriteIn || '',
+    cal?.expressiveOntology?.perceptualGrammarWriteIn || '',
+    guidanceCue,
+  ]
+    .map((s) => String(s || '').trim())
+    .filter(Boolean);
+
+  const referencedFigures = Array.from(
+    new Set(
+      rawPools
+        .flatMap((entry) => entry.split(/[,;/|·]+/))
+        .map((token) => token.trim())
+        .filter((token) => token.length >= 3 && token.length <= 64)
+    )
+  ).slice(0, 8);
+
+  const figurePhrase =
+    referencedFigures.length > 0
+      ? `anchored in and evolving forward from the user's cited artists, designers, and lineages (${referencedFigures.join(', ')})`
+      : 'anchored in the current visual, material, and design landscape';
+
+  const cuePhrase = guidanceCue
+    ? ` Explicit Curatorial Steer: "${guidanceCue}".`
+    : '';
+
+  const yearWindow = `${Math.max(2020, currentYear - 4)}–${currentYear}`;
+
+  let directive = '';
+  if (currency === 'contemporary') {
+    directive = `[SEMIOTIC CULTURAL CURRENCY — CONTEMPORARY (${yearWindow})]: Prioritize culturally current, living, and emerging references (${yearWindow})—active independent designers, recent gallery exhibitions, contemporary object studios, current publications, living theorists, and newly coined or resurgent critical vocabulary—${figurePhrase}. Avoid defaulting to tired 20th-century textbook staples unless explicitly pairing them with a specific ${yearWindow} descendant, collaborator, or living practitioner.${cuePhrase}`;
+  } else if (currency === 'balanced') {
+    directive = `[SEMIOTIC CULTURAL CURRENCY — BALANCED DIALOGUE]: Pair canonical craft or theory with a living ${yearWindow} practitioner, current object maker, or recent exhibition ${figurePhrase}.${cuePhrase}`;
+  } else {
+    directive = `[SEMIOTIC CULTURAL CURRENCY — ARCHIVAL]: Favor deep historical, archival, and out-of-print lineage references ${figurePhrase}.${cuePhrase}`;
+  }
+
+  const searchQueryHint = [
+    currency === 'contemporary' ? `${yearWindow} contemporary design art exhibition object` : '',
+    referencedFigures.slice(0, 3).join(' '),
+    guidanceCue,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+
+  return {
+    referencedFigures,
+    directive,
+    searchQueryHint,
+  };
+}
+
+/**
+ * Compiles granular Studio prompt directives gated by the TailorStudioGuideConfig master toggle,
+ * lens-style weight (0.1–1.0, default 0.5), and 3 sub-toggles.
  */
 export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig | null): {
   isActive: boolean;
+  weight: number;
+  weightBand: 'subtle' | 'balanced' | 'strong';
   textDirective: string;
   suggestionsDirective: string;
   imagesDirective: string;
   brandLikenessDirective: string;
   auraDirective?: string;
   chromaticThemeDirective?: string;
+  semioticCurrencyDirective?: string;
   combinedBlock: string;
 } {
+  const rawWeight =
+    typeof guide?.weight === 'number' && Number.isFinite(guide.weight)
+      ? guide.weight
+      : 0.5;
+  const clampedWeight = Math.max(0.1, Math.min(1, Number(rawWeight.toFixed(2))));
+  const weightPct = Math.round(clampedWeight * 100);
+  const weightBand: 'subtle' | 'balanced' | 'strong' =
+    clampedWeight <= 0.35 ? 'subtle' : clampedWeight < 0.7 ? 'balanced' : 'strong';
+
   const hasSessionOverride = Boolean(
     guide?.sessionOverrides?.sessionAura?.trim() ||
       guide?.sessionOverrides?.resolvedSessionTheme
   );
+  const hasExplicitSemioticGuidance = Boolean(
+    guide?.semioticGuidanceCue?.trim() ||
+      (guide?.semioticCulturalCurrency && guide.semioticCulturalCurrency !== 'balanced')
+  );
 
-  if (!guide || (!guide.enabled && !guide.applyBrandLikeness && !hasSessionOverride)) {
+  if (!guide || (!guide.enabled && !guide.applyBrandLikeness && !hasSessionOverride && !hasExplicitSemioticGuidance)) {
     return {
       isActive: false,
+      weight: clampedWeight,
+      weightBand,
       textDirective: '',
       suggestionsDirective: '',
       imagesDirective: '',
@@ -466,14 +566,23 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
 
   const cal = guide.calibration;
   const dna = guide.styleDna || (cal ? compileStyleDna(cal) : null);
+  const semioticCurrency = compileCulturallyCurrentSemioticDirective({
+    guide,
+    culturalCurrency: guide.semioticCulturalCurrency || 'contemporary',
+    guidanceCue: guide.semioticGuidanceCue,
+  });
+
   if (!dna && !cal && !hasSessionOverride) {
     return {
-      isActive: false,
+      isActive: Boolean(semioticCurrency.directive),
+      weight: clampedWeight,
+      weightBand,
       textDirective: '',
-      suggestionsDirective: '',
+      suggestionsDirective: semioticCurrency.directive,
       imagesDirective: '',
       brandLikenessDirective: '',
-      combinedBlock: '',
+      semioticCurrencyDirective: semioticCurrency.directive,
+      combinedBlock: semioticCurrency.directive,
     };
   }
 
@@ -481,16 +590,29 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
   const detailing = cal?.detailing || DEFAULT_TAILOR_DETAILING;
   const freq = cal?.editorialFrequency || DEFAULT_TAILOR_FREQUENCY;
   const registers = cal?.narrativeRegister?.join(' / ') || 'Chic / Cryptic';
-  const lineage = cal?.culturalLineage?.join(', ') || 'Late-modern editorial design';
+  const lineage = cal?.culturalLineage?.join(', ') || 'Contemporary editorial design';
   const vocab = cal?.visualVocabulary?.join(', ') || resolvedDna?.summaryStatement || '';
   const materials = (cal?.materiality || resolvedDna?.materialDirectives || []).join(', ');
   const exclusions =
     resolvedDna && resolvedDna.negativeConstraints.length > 0
-      ? `STRICT EXCLUSIONS (NEVER USE): ${resolvedDna.negativeConstraints.join('; ')}.`
+      ? weightBand === 'subtle'
+        ? `GENTLE TASTE PREFERENCES (avoid when natural, never restrict the user's prompt): ${resolvedDna.negativeConstraints.join('; ')}.`
+        : weightBand === 'balanced'
+        ? `TASTE GUARDRAILS (avoid clichés unless user prompt asks for them): ${resolvedDna.negativeConstraints.join('; ')}.`
+        : `STRICT EXCLUSIONS (NEVER USE): ${resolvedDna.negativeConstraints.join('; ')}.`
       : '';
 
+  const lensWeightFraming =
+    weightBand === 'subtle'
+      ? `[TAILOR LENS WEIGHT: ${weightPct}% — SUBTLE WHISPER]: Let the user's immediate prompt, subject, and fresh invention lead ~80% of the output. Treat Tailor preferences purely as a faint atmospheric undertone—never constrict vocabulary, subject matter, or visual worlds.`
+      : weightBand === 'balanced'
+      ? `[TAILOR LENS WEIGHT: ${weightPct}% — BALANCED LENS]: Let the user's immediate prompt drive the subject and freshness, while filtering cadence, taste, and visual curation smoothly through Tailor sensibilities without becoming repetitive or rigid.`
+      : `[TAILOR LENS WEIGHT: ${weightPct}% — STRONG SIGNATURE]: Apply Tailor sensibility with high stylistic fidelity across cadence, curation, and art direction while honoring the user's literal inquiry.`;
+
   const ontology = normalizeExpressiveOntology(cal?.expressiveOntology);
-  const includeTechMechanics = ontology.applyTechnicalMechanics !== false;
+  // At subtle lens weight, omit rigid technical mechanics so outputs feel open and fresh
+  const includeTechMechanics =
+    weightBand !== 'subtle' && ontology.applyTechnicalMechanics !== false;
   const adaptiveContract = compileAdaptiveTailorContract({
     calibration: cal,
     guide,
@@ -509,7 +631,11 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
 
   const auraDirective =
     personalActive || hasSessionOverride
-      ? [adaptiveContract.auraDirective, adaptiveContract.sessionOverrideDirective]
+      ? [
+          personalActive ? lensWeightFraming : '',
+          adaptiveContract.auraDirective,
+          adaptiveContract.sessionOverrideDirective,
+        ]
           .filter(Boolean)
           .join('\n')
       : '';
@@ -518,45 +644,56 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
 
   const textDirective =
     personalActive && guide.applyToText && resolvedDna
-      ? [
-          `[TAILOR PROFILE GUIDE — TEXT & PROSE ACTIVE]: Write in a ${registers} narrative register${
-            includeTechMechanics
-              ? ` with ${detailing.proseMechanics.sentenceCadence} sentence cadence (${detailing.proseMechanics.syntaxDensity}% syntax density)`
-              : ''
-          }. ${voiceDirective}${
-            ontology.narrativeIntelligenceWriteIn
-              ? ` Language & Narrative Intelligence: ${ontology.narrativeIntelligenceWriteIn}.`
-              : ''
-          }${
-            includeTechMechanics
-              ? ` Marginalia & framing style: ${detailing.proseMechanics.marginaliaStyle} in a ${detailing.proseMechanics.citationRegister} register.`
-              : ''
-          } 5-Axis Frequency: Melancholy ${freq.melancholy}%, Irony ${freq.irony}%, Glamour ${freq.glamour}%, Grit ${freq.grit}%, Esotericism ${freq.esotericism}%. Editorial Intent: "${
-            cal?.editorialIntent || resolvedDna.summaryStatement
-          }". ${exclusions}`,
-          adaptiveContract.influenceDirective,
-          adaptiveContract.creativeLawsDirective,
-          adaptiveContract.negativeNuanceDirective,
-        ]
-          .filter(Boolean)
-          .join(' ')
+      ? weightBand === 'subtle'
+        ? [
+            `[TAILOR PROFILE LENS (${weightPct}%) — LIGHT PROSE UNDERTONE]: Lightly tint the prose with a ${registers} sensibility (${cal?.editorialIntent || resolvedDna.summaryStatement}) while letting the user's prompt determine pacing and tone freely. ${exclusions}`,
+          ]
+            .filter(Boolean)
+            .join(' ')
+        : [
+            `[TAILOR PROFILE GUIDE — TEXT & PROSE ACTIVE | LENS ${weightPct}%]: Write in a ${registers} narrative register${
+              includeTechMechanics
+                ? ` with ${detailing.proseMechanics.sentenceCadence} sentence cadence (${detailing.proseMechanics.syntaxDensity}% syntax density)`
+                : ''
+            }. ${voiceDirective}${
+              ontology.narrativeIntelligenceWriteIn
+                ? ` Language & Narrative Intelligence: ${ontology.narrativeIntelligenceWriteIn}.`
+                : ''
+            }${
+              includeTechMechanics && weightBand === 'strong'
+                ? ` Marginalia & framing style: ${detailing.proseMechanics.marginaliaStyle} in a ${detailing.proseMechanics.citationRegister} register.`
+                : ''
+            }${
+              weightBand === 'strong'
+                ? ` 5-Axis Frequency: Melancholy ${freq.melancholy}%, Irony ${freq.irony}%, Glamour ${freq.glamour}%, Grit ${freq.grit}%, Esotericism ${freq.esotericism}%.`
+                : ''
+            } Editorial Intent: "${
+              cal?.editorialIntent || resolvedDna.summaryStatement
+            }". ${exclusions}`,
+            adaptiveContract.influenceDirective,
+            weightBand === 'strong' ? adaptiveContract.creativeLawsDirective : '',
+            adaptiveContract.negativeNuanceDirective,
+          ]
+            .filter(Boolean)
+            .join(' ')
       : '';
 
   const suggestionsDirective =
     personalActive && guide.applyToSuggestions
       ? [
-          `[TAILOR PROFILE GUIDE — SUGGESTIONS & TOUCHPOINTS ACTIVE]: Anchor all semiotic touchpoints, lexicon terms, objects, and editorial sparks in Cultural Lineage (${lineage}) and Visual & Perceptual Grammar (${vocab}). Favor ${registers} curatorial framing. ${exclusions}`,
+          `[TAILOR PROFILE LENS (${weightPct}%) — SUGGESTIONS & TOUCHPOINTS]: Draw inspiration from Cultural Lineage (${lineage}) and Visual & Perceptual Grammar (${vocab}) at ${weightPct}% lens influence. Favor ${registers} curatorial framing. ${exclusions}`,
           adaptiveContract.expressiveDomainsDirective,
+          semioticCurrency.directive,
         ]
           .filter(Boolean)
-          .join(' ')
+          .join('\n')
       : '';
 
   const imagesDirective =
     personalActive && guide.applyToImages && resolvedDna
       ? [
-          includeTechMechanics
-            ? `[TAILOR PROFILE GUIDE — IMAGES & PLATES ACTIVE]: Direct all visual plates and imagePrompts with Optical Signature (${
+          includeTechMechanics && weightBand === 'strong'
+            ? `[TAILOR PROFILE GUIDE — IMAGES & PLATES ACTIVE | LENS ${weightPct}%]: Direct all visual plates and imagePrompts with Optical Signature (${
                 resolvedDna.opticalDirective ||
                 `${detailing.opticalSignature.lensCharacter}, ${detailing.opticalSignature.lightingKey}, ${detailing.opticalSignature.filmEmulsion}`
               }), Print Finishing (${
@@ -564,7 +701,7 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
               }), Material & Sensory Language (${materials}), and Approved Palette (${resolvedDna.paletteHexes.join(
                 ', '
               )}). ${exclusions}`
-            : `[TAILOR PROFILE GUIDE — IMAGES & PLATES ACTIVE (AMBIENT/NON-PRESCRIPTIVE)]: Guide visual plates through Material & Sensory Language (${materials}) and Visual & Perceptual Grammar (${vocab}) without enforcing rigid lens or paper prescriptions. ${exclusions}`,
+            : `[TAILOR PROFILE GUIDE — IMAGES & PLATES ACTIVE | OPEN LENS ${weightPct}%]: Gently inflect visual plates with Material & Sensory Language (${materials}) and Visual & Perceptual Grammar (${vocab}) without constraining the subject, palette, or medium of the user's prompt. ${exclusions}`,
           ontology.sensoryLanguageWriteIn
             ? `Material & Sensory Note: ${ontology.sensoryLanguageWriteIn}.`
             : '',
@@ -618,12 +755,15 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
         imagesDirective ||
         brandLikenessDirective
     ),
+    weight: clampedWeight,
+    weightBand,
     textDirective,
     suggestionsDirective,
     imagesDirective,
     brandLikenessDirective,
     auraDirective: auraDirective || undefined,
     chromaticThemeDirective: chromaticThemeDirective || undefined,
+    semioticCurrencyDirective: semioticCurrency.directive || undefined,
     combinedBlock,
   };
 }

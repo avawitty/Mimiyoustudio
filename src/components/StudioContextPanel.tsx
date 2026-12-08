@@ -57,7 +57,14 @@ interface StudioContextPanelProps {
   selectedSpecimenIds: string[];
   onToggleSpecimen: (id: string) => void;
   // DNA & Aesthetic Intelligence
-  tailorScope: { prose: boolean; spark: boolean; plates: boolean };
+  tailorScope: {
+    prose: boolean;
+    spark: boolean;
+    plates: boolean;
+    weight?: number;
+    semioticCulturalCurrency?: 'contemporary' | 'balanced' | 'archival';
+    semioticGuidanceCue?: string;
+  };
   brandLikeness?: {
     enabled: boolean;
     brandName: string;
@@ -69,6 +76,9 @@ interface StudioContextPanelProps {
       prose: boolean;
       spark: boolean;
       plates: boolean;
+      weight: number;
+      semioticCulturalCurrency: 'contemporary' | 'balanced' | 'archival';
+      semioticGuidanceCue: string;
       brandLikeness: boolean;
       linguisticSignature: boolean;
       tasteGraph: boolean;
@@ -668,34 +678,123 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
                   </div>
 
                   {s.intelligence.tailorDna && !s.governance.rawMode && (
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-nous-border/50">
-                      <span className="font-mono text-[10px] uppercase text-nous-subtle">
-                        Applies To:
-                      </span>
-                      {(
-                        [
-                          { key: 'prose', label: 'Prose' },
-                          { key: 'spark', label: 'Spark' },
-                          { key: 'plates', label: 'Visual Plates' },
-                        ] as const
-                      ).map((item) => (
-                        <button
-                          key={item.key}
-                          type="button"
-                          onClick={() =>
-                            onUpdateTailorScope({ [item.key]: !tailorScope[item.key] })
+                    <div className="space-y-3 pt-2 border-t border-nous-border/50">
+                      {/* Tailor Lens Weight Slider */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="studio-panel-tailor-weight-slider"
+                            className="font-mono text-[10px] uppercase tracking-wider text-nous-text font-semibold"
+                          >
+                            Tailor Lens Weight
+                          </label>
+                          <span className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 font-semibold tabular-nums">
+                            {Math.round((tailorScope.weight ?? 0.5) * 100)}% ·{' '}
+                            {(tailorScope.weight ?? 0.5) <= 0.35
+                              ? 'Subtle Whisper'
+                              : (tailorScope.weight ?? 0.5) < 0.7
+                              ? 'Balanced Lens'
+                              : 'Strong Signature'}
+                          </span>
+                        </div>
+                        <input
+                          id="studio-panel-tailor-weight-slider"
+                          data-testid="studio-panel-tailor-weight-slider"
+                          type="range"
+                          min={10}
+                          max={100}
+                          step={5}
+                          value={Math.round((tailorScope.weight ?? 0.5) * 100)}
+                          onChange={(e) =>
+                            onUpdateTailorScope({ weight: Number(e.target.value) / 100 })
                           }
-                          className={`px-2.5 py-1 rounded-lg border font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
-                            tailorScope[item.key]
-                              ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black'
-                              : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-subtle'
-                          }`}
-                        >
-                          {item.label}
-                        </button>
-                      ))}
+                          className="w-full accent-[#109E6C] cursor-pointer"
+                        />
+                        <p className="font-sans text-[11px] text-nous-subtle leading-snug">
+                          Dial down to 20–50% so Tailor tints cadence and taste like an open lens without constraining your prompt.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-nous-border/40">
+                        <span className="font-mono text-[10px] uppercase text-nous-subtle">
+                          Applies To:
+                        </span>
+                        {(
+                          [
+                            { key: 'prose', label: 'Prose' },
+                            { key: 'spark', label: 'Spark' },
+                            { key: 'plates', label: 'Visual Plates' },
+                          ] as const
+                        ).map((item) => (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() =>
+                              onUpdateTailorScope({ [item.key]: !tailorScope[item.key] })
+                            }
+                            className={`px-2.5 py-1 rounded-lg border font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                              tailorScope[item.key]
+                                ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black'
+                                : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-subtle'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
+                </div>
+
+                {/* Semiotic Reference Currency & Contemporary Guidance */}
+                <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-nous-border space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-serif text-base font-semibold text-nous-text">
+                      Semiotic Reference Currency
+                    </span>
+                    <span className="font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300">
+                      Tailor-Guided
+                    </span>
+                  </div>
+                  <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                    Guide Semiotic Touchpoints toward living designers, recent exhibitions, and current makers adjacent to artists in your Tailor profile.
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'contemporary', label: 'Contemporary (2020s)' },
+                        { id: 'balanced', label: 'Balanced' },
+                        { id: 'archival', label: 'Archival' },
+                      ] as const
+                    ).map((mode) => {
+                      const active = (tailorScope.semioticCulturalCurrency || 'contemporary') === mode.id;
+                      return (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateTailorScope({ semioticCulturalCurrency: mode.id })
+                          }
+                          className={`px-2.5 py-1 rounded-lg border font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                            active
+                              ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                              : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-subtle hover:text-nous-text'
+                          }`}
+                        >
+                          {mode.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    value={tailorScope.semioticGuidanceCue || ''}
+                    onChange={(e) =>
+                      onUpdateTailorScope({ semioticGuidanceCue: e.target.value })
+                    }
+                    placeholder="Optional steer (e.g. adjacent to Rei Kawakubo, Tokyo craft 2025)"
+                    className="w-full px-3 py-1.5 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800 font-sans text-xs text-nous-text placeholder:text-nous-subtle/70"
+                  />
                 </div>
 
                 {/* Master Toggle 2: Brand Likeness */}

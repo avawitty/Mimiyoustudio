@@ -51,7 +51,7 @@ export const CompositionalIntentTrigger: React.FC<CompositionalIntentTriggerProp
           ? 'Intent & Form — Adaptive composition (click to articulate purpose, narrative logic, or combine approaches)'
           : `Intent & Form — ${summaryLabel}`
       }
-      className={`h-[38px] sm:h-8 px-2.5 sm:px-3 rounded-xl sm:rounded-lg border font-mono text-[10px] font-medium tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] ${
+      className={`h-[40px] sm:h-8 w-full sm:w-auto px-3 sm:px-3 rounded-xl sm:rounded-lg border font-mono text-[10px] font-medium tracking-wider inline-flex items-center justify-between sm:justify-start gap-1.5 transition-colors cursor-pointer whitespace-nowrap min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] ${
         conflictCount > 0
           ? 'border-amber-600/60 bg-amber-500/10 text-amber-900 dark:text-amber-200 font-semibold'
           : isOpen
@@ -61,13 +61,15 @@ export const CompositionalIntentTrigger: React.FC<CompositionalIntentTriggerProp
           : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 text-nous-text hover:border-[#109E6C]'
       }`}
     >
-      {conflictCount > 0 ? (
-        <AlertTriangle size={11} className="shrink-0" aria-hidden="true" />
-      ) : (
-        <SlidersHorizontal size={11} className="shrink-0 opacity-80" aria-hidden="true" />
-      )}
-      <span className="max-w-[132px] sm:max-w-[176px] truncate">
-        {isEmpty ? 'Intent & Form' : `Intent · ${summaryLabel}`}
+      <span className="inline-flex items-center gap-1.5 min-w-0">
+        {conflictCount > 0 ? (
+          <AlertTriangle size={11} className="shrink-0" aria-hidden="true" />
+        ) : (
+          <SlidersHorizontal size={11} className="shrink-0 opacity-80" aria-hidden="true" />
+        )}
+        <span className="truncate">
+          {isEmpty ? 'Intent & Form' : `Intent · ${summaryLabel}`}
+        </span>
       </span>
       <ChevronDown
         size={11}

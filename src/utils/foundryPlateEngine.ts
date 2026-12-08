@@ -1680,7 +1680,6 @@ export function isStandInPlateUrl(url?: string | null): boolean {
   const trimmed = url.trim();
   if (!trimmed) return true;
   if (trimmed.startsWith('data:image/svg+xml')) return true;
-  if (trimmed.startsWith('blob:')) return true;
   if (/placeholder|default-cover/i.test(trimmed)) return true;
   return false;
 }
@@ -1755,7 +1754,12 @@ export function restyleZineStandInPlatesWithFoundry(
       motifCabinet: options.motifCabinet,
     });
     cloned.coverImageUrl = coverUri;
-    if (cloned.content) cloned.content.coverMediaUrl = coverUri;
+    if (cloned.content) {
+      cloned.content.coverMediaUrl = coverUri;
+      if (cloned.content.editorialDocument?.cover && isStandInPlateUrl(cloned.content.editorialDocument.cover.sourceAssetUrl)) {
+        cloned.content.editorialDocument.cover.sourceAssetUrl = coverUri;
+      }
+    }
     restyledCount += 1;
   }
 
@@ -1789,6 +1793,9 @@ export function restyleZineStandInPlatesWithFoundry(
         motifCabinet: options.motifCabinet,
       });
       restyledCount += 1;
+      if (cloned.content?.editorialDocument?.plates?.[idx] && isStandInPlateUrl(cloned.content.editorialDocument.plates[idx].imageUrl)) {
+        cloned.content.editorialDocument.plates[idx].imageUrl = plateUri;
+      }
       return {
         ...page,
         originalMediaUrl: plateUri,
@@ -1858,7 +1865,7 @@ export function applyFoundryToZineContentStandInPlates(
     : [];
 
   if (isStandInPlateUrl(content.coverMediaUrl)) {
-    content.coverMediaUrl = renderFoundryPlateDataUri(preset, {
+    const coverUri = renderFoundryPlateDataUri(preset, {
       role: 'cover',
       title: content.title || 'Untitled Edition',
       subtitle: content.oracular_mirror || `${options.tone || 'Editorial'} · Cover Plate`,
@@ -1873,6 +1880,10 @@ export function applyFoundryToZineContentStandInPlates(
       dateIso: new Date().toISOString(),
       motifCabinet: options.motifCabinet,
     });
+    content.coverMediaUrl = coverUri;
+    if (content.editorialDocument?.cover && isStandInPlateUrl(content.editorialDocument.cover.sourceAssetUrl)) {
+      content.editorialDocument.cover.sourceAssetUrl = coverUri;
+    }
   }
 
   if (Array.isArray(content.pages)) {
@@ -1900,10 +1911,47 @@ export function applyFoundryToZineContentStandInPlates(
         dateIso: new Date().toISOString(),
         motifCabinet: options.motifCabinet,
       });
+      if (content.editorialDocument?.plates?.[idx] && isStandInPlateUrl(content.editorialDocument.plates[idx].imageUrl)) {
+        content.editorialDocument.plates[idx].imageUrl = plateUri;
+      }
       return {
         ...page,
         originalMediaUrl: plateUri,
+        imageUrl: plateUri,
       };
+    });
+  }
+
+  // Ensure any remaining stand-in carousel plates in editorialDocument also receive Foundry styling
+  if (Array.isArray(content.editorialDocument?.plates)) {
+    content.editorialDocument.plates = content.editorialDocument.plates.map((plate: any, idx: number) => {
+      if (!isStandInPlateUrl(plate?.imageUrl)) return plate;
+      const matchingPage = content.pages?.[idx] as any;
+      if (matchingPage?.originalMediaUrl && !isStandInPlateUrl(matchingPage.originalMediaUrl)) {
+        return plate;
+      }
+      if (matchingPage?.originalMediaUrl && matchingPage.originalMediaUrl.startsWith('data:image/svg+xml')) {
+        return { ...plate, imageUrl: matchingPage.originalMediaUrl };
+      }
+      const plateUri = renderFoundryPlateDataUri(preset, {
+        role: idx === content.editorialDocument!.plates.length - 1 ? 'closing' : 'interior',
+        title: plate?.headline || content.title || `Plate ${idx + 1}`,
+        subtitle: plate?.subhead || '',
+        actMarker: `PLATE ${String(idx + 1).padStart(2, '0')}`,
+        caption: plate?.caption || '',
+        marginalia: content.title || '',
+        figureLabel: `FIG. ${String(idx + 1).padStart(2, '0')}`,
+        plateNumber: idx + 1,
+        totalPlates: content.editorialDocument!.plates.length,
+        editionNumber: preset.metadata.editionLabel,
+        folio: `PLATE ${String(idx + 1).padStart(2, '0')} OF ${String(content.editorialDocument!.plates.length).padStart(2, '0')}`,
+        keywords,
+        accountHandle: options.accountHandle,
+        authorName: options.accountHandle,
+        dateIso: new Date().toISOString(),
+        motifCabinet: options.motifCabinet,
+      });
+      return { ...plate, imageUrl: plateUri };
     });
   }
 
@@ -1926,6 +1974,32 @@ export function applyFoundryToZineContentStandInPlates(
         figureLabel: 'SCENE 01',
         plateNumber: totalPlates + 1,
         totalPlates: totalPlates + 1,
+        accountHandle: options.accountHandle,
+        authorName: options.accountHandle,
+        dateIso: new Date().toISOString(),
+        motifCabinet: options.motifCabinet,
+      }),
+    };
+  }
+
+  if (content.conclusionPlate && isStandInPlateUrl(content.conclusionPlate.imageUrl)) {
+    content.conclusionPlate = {
+      ...content.conclusionPlate,
+      imageUrl: renderFoundryPlateDataUri(preset, {
+        role: 'closing',
+        title: content.conclusionPlate.title || content.title || 'Closing Plate',
+        subtitle:
+          content.conclusionPlate.finalEditorialObservation?.slice(0, 96) ||
+          content.conclusionPlate.centralQuestionRevisited?.slice(0, 96) ||
+          '',
+        actMarker: 'CLOSING',
+        caption: content.conclusionPlate.imagePrompt?.slice(0, 72) || 'COLOPHON STUDY',
+        figureLabel: 'FINIS',
+        plateNumber: totalPlates + 1,
+        totalPlates: totalPlates + 1,
+        editionNumber: preset.metadata.editionLabel,
+        folio: 'CLOSING PLATE',
+        keywords,
         accountHandle: options.accountHandle,
         authorName: options.accountHandle,
         dateIso: new Date().toISOString(),

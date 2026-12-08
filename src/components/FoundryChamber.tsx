@@ -298,13 +298,18 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
       const updated = await saveFoundryPresetForAccount(uid, draft, { makeDefault });
       setPresets(updated);
       const saved = updated.find((p) => p.id === draft.id) || updated[0];
-      if (saved) setDraft(saved);
+      if (saved) {
+        setDraft(saved);
+        // Ensure newly saved or defaulted Foundry plate immediately takes precedence
+        // for upcoming zine generations (clearing any stale session override).
+        setStudioSessionFoundryPresetId(saved.id);
+      }
       setHasUnsavedEdits(false);
       showTempNotice(
         'ok',
         makeDefault
-          ? `"${draft.name}" saved as your account default plate identity.`
-          : `"${draft.name}" saved to your Foundry repertoire.`
+          ? `"${draft.name}" saved as your default plate identity and activated for new editions.`
+          : `"${draft.name}" saved and activated for upcoming editions.`
       );
     } catch (err: any) {
       showTempNotice('err', err?.message || 'Could not save Foundry preset.');

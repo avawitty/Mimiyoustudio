@@ -3,8 +3,10 @@ import {
   AlertCircle,
   Check,
   Cloud,
+  ExternalLink,
   Eye,
   EyeOff,
+  HelpCircle,
   KeyRound,
   Loader2,
   Lock,
@@ -358,7 +360,7 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
           <p className="font-sans text-xs text-nous-subtle leading-relaxed">
             Connect your own Google AI Studio Gemini key to fund personal Studio monographs, Deep
             Think (Argon), 2K/4K plates, Lyria soundtracks, and Darkroom reads directly on your own
-            Google billing. Distinct from account Mimi Keys (<code>mimi_sov_…</code>), which handle
+            Google account. Distinct from account Mimi Keys (<code>mimi_sov_…</code>), which handle
             authorship and provenance.
           </p>
         </div>
@@ -403,6 +405,84 @@ export const ByokVaultPanel: React.FC<ByokVaultPanelProps> = ({
             </button>
           </div>
         )}
+      </div>
+
+      {/* How to Get a Key + Free vs Billing-Enabled Compatibility Guide */}
+      <div
+        data-testid="byok-setup-guide"
+        className="rounded-xl border border-nous-border/80 bg-nous-surface/90 p-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <HelpCircle size={14} className="text-[#109E6C] shrink-0" />
+            <h4 className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-text font-semibold">
+              How to Get a Gemini API Key (2 Minutes)
+            </h4>
+          </div>
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="byok-get-key-link"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#109E6C]/45 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] uppercase tracking-[0.14em] hover:border-[#109E6C] transition-colors"
+          >
+            <span>Open Google AI Studio</span>
+            <ExternalLink size={11} />
+          </a>
+        </div>
+
+        <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-sans text-xs text-nous-subtle leading-relaxed">
+          <li className="p-2.5 rounded-lg bg-nous-bg/60 border border-nous-border/50">
+            <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-text font-semibold block mb-0.5">
+              1. Sign In
+            </span>
+            Open{' '}
+            <a
+              href="https://aistudio.google.com/apikey"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline text-nous-text hover:text-[#109E6C]"
+            >
+              aistudio.google.com/apikey
+            </a>{' '}
+            with any Google account.
+          </li>
+          <li className="p-2.5 rounded-lg bg-nous-bg/60 border border-nous-border/50">
+            <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-text font-semibold block mb-0.5">
+              2. Create Key
+            </span>
+            Click <strong className="text-nous-text font-medium">Create API key</strong> and copy the string starting with{' '}
+            <code className="font-mono text-[11px] text-nous-text">AIza...</code>.
+          </li>
+          <li className="p-2.5 rounded-lg bg-nous-bg/60 border border-nous-border/50">
+            <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-text font-semibold block mb-0.5">
+              3. Paste &amp; Verify
+            </span>
+            Paste it below. Mimi validates it directly with Google and keeps it in your browser session (or encrypted vault).
+          </li>
+        </ol>
+
+        <div
+          data-testid="byok-free-key-faq"
+          className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-nous-border/50"
+        >
+          <div className="p-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 space-y-1">
+            <div className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-300 font-semibold">
+              Free AI Studio Key — Yes, Usable
+            </div>
+            <p className="font-sans text-[11.5px] text-nous-subtle leading-relaxed">
+              A <strong className="text-nous-text font-medium">free Gemini API key</strong> works right away for standard zine authoring, editorial copy, chat, and analysis within Google’s free-tier rate limits.
+            </p>
+          </div>
+          <div className="p-2.5 rounded-lg border border-nous-border/70 bg-nous-bg/50 space-y-1">
+            <div className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text font-semibold">
+              Billing-Enabled Key — Full Suite
+            </div>
+            <p className="font-sans text-[11.5px] text-nous-subtle leading-relaxed">
+              Enabling pay-as-you-go billing in Google AI Studio removes free rate caps and unlocks paid-only models: <strong className="text-nous-text font-medium">Deep Think (Argon)</strong>, <strong className="text-nous-text font-medium">AI image plate synthesis</strong>, <strong className="text-nous-text font-medium">Omni video</strong>, and <strong className="text-nous-text font-medium">Lyria audio</strong>.
+            </p>
+          </div>
+        </div>
       </div>
 
       {/* Connected Session / Account Vault Summary */}

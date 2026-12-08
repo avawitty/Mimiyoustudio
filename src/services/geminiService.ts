@@ -70,6 +70,7 @@ import {
   resolveEditionProvocation,
 } from '../utils/zineCompositionDirectives';
 import {
+  buildIssueCreationCelestialPlate,
   buildZinePlateFromPersonalProfile,
   hasConfiguredCelestialProfile,
 } from '../utils/celestialReadingEngine';
@@ -341,6 +342,9 @@ export const createZine = async (
     editorialThesis?: EditorialThesis;
     entropySeed?: number;
     facadeUrl?: string | null;
+    foundryUid?: string;
+    semioticCulturalCurrency?: 'contemporary' | 'balanced' | 'archival';
+    semioticGuidanceCue?: string;
     accessions?: Accession[];
     touchpoints?: SemioticTouchpoint[];
     commentary?: CommentaryBlock[];
@@ -658,6 +662,38 @@ export const createZine = async (
       });
       fallbackDraft.generationMode = 'local-template';
       fallbackDraft.fallbackReason = 'AI Studio prepayment credits depleted (402 Resource Exhausted). Local synthesis engaged.';
+      const foundryUid402 = options.foundryUid || userProfile?.uid;
+      const { preset: fallback402Preset, customMotifs: fallback402Motifs } =
+        resolveActiveFoundryPresetSync(foundryUid402);
+      applyFoundryToZineContentStandInPlates(fallbackDraft, fallback402Preset, {
+        accountHandle: userProfile?.handle,
+        tone,
+        motifCabinet:
+          fallback402Motifs.length > 0
+            ? fallback402Motifs
+            : getLocalFoundryMotifs(foundryUid402),
+      });
+      fallbackDraft.celestialCalibration = hasConfiguredCelestialProfile(userProfile?.celestialProfile)
+        ? buildZinePlateFromPersonalProfile(userProfile!.celestialProfile!, {
+            zineTitle: fallbackDraft.title,
+            zineArchetype: fallbackDraft.archetype_identity,
+            zineTone: tone,
+            seedPrompt: fallbackDraft.seedPrompt || cleanInputThought,
+            activeScryTags: fallbackDraft.analysis?.recurringThemes?.slice(0, 3),
+            visualPalette: fallbackDraft.analysis?.visualPalette,
+            entropySeed,
+          })
+        : buildIssueCreationCelestialPlate({
+            createdAtMs: Date.now(),
+            zineTitle: fallbackDraft.title,
+            zineArchetype: fallbackDraft.archetype_identity,
+            zineTone: tone,
+            seedPrompt: fallbackDraft.seedPrompt || cleanInputThought,
+            activeScryTags: fallbackDraft.analysis?.recurringThemes?.slice(0, 3),
+            visualPalette: fallbackDraft.analysis?.visualPalette,
+            entropySeed,
+            includedInPublication: true,
+          });
       return fallbackDraft;
     }
 
@@ -958,18 +994,33 @@ export const createZine = async (
         zineTone: tone,
         seedPrompt: finalZine.seedPrompt || cleanInputThought,
         activeScryTags: finalZine.analysis?.recurringThemes?.slice(0, 3),
+        visualPalette: finalZine.analysis?.visualPalette,
+        entropySeed,
       }
     );
+  } else if (!finalZine.celestialCalibration) {
+    finalZine.celestialCalibration = buildIssueCreationCelestialPlate({
+      createdAtMs: Date.now(),
+      zineTitle: finalZine.title,
+      zineArchetype: finalZine.archetype_identity,
+      zineTone: tone,
+      seedPrompt: finalZine.seedPrompt || cleanInputThought,
+      activeScryTags: finalZine.analysis?.recurringThemes?.slice(0, 3),
+      visualPalette: finalZine.analysis?.visualPalette,
+      entropySeed,
+      includedInPublication: true,
+    });
   }
+  const resolvedFoundryUid = options.foundryUid || userProfile?.uid;
   const { preset: activeFoundryPreset, customMotifs: activeFoundryMotifs } =
-    resolveActiveFoundryPresetSync(userProfile?.uid);
+    resolveActiveFoundryPresetSync(resolvedFoundryUid);
   applyFoundryToZineContentStandInPlates(finalZine, activeFoundryPreset, {
     accountHandle: userProfile?.handle,
     tone,
     motifCabinet:
       activeFoundryMotifs.length > 0
         ? activeFoundryMotifs
-        : getLocalFoundryMotifs(userProfile?.uid),
+        : getLocalFoundryMotifs(resolvedFoundryUid),
   });
   return finalZine;
 };
@@ -1194,15 +1245,38 @@ export const createExplicitFallbackDraft = (
         }
       });
   }
+  const fallbackEntropy = options.entropySeed ?? Date.now();
+  finalDraft.celestialCalibration = hasConfiguredCelestialProfile(userProfile?.celestialProfile)
+    ? buildZinePlateFromPersonalProfile(userProfile!.celestialProfile!, {
+        zineTitle: finalDraft.title,
+        zineArchetype: finalDraft.archetype_identity,
+        zineTone: tone,
+        seedPrompt: finalDraft.seedPrompt || text,
+        activeScryTags: finalDraft.analysis?.recurringThemes?.slice(0, 3),
+        visualPalette: finalDraft.analysis?.visualPalette,
+        entropySeed: fallbackEntropy,
+      })
+    : buildIssueCreationCelestialPlate({
+        createdAtMs: Date.now(),
+        zineTitle: finalDraft.title,
+        zineArchetype: finalDraft.archetype_identity,
+        zineTone: tone,
+        seedPrompt: finalDraft.seedPrompt || text,
+        activeScryTags: finalDraft.analysis?.recurringThemes?.slice(0, 3),
+        visualPalette: finalDraft.analysis?.visualPalette,
+        entropySeed: fallbackEntropy,
+        includedInPublication: true,
+      });
+  const fallbackFoundryUid = options.foundryUid || userProfile?.uid;
   const { preset: fallbackFoundryPreset, customMotifs: fallbackFoundryMotifs } =
-    resolveActiveFoundryPresetSync(userProfile?.uid);
+    resolveActiveFoundryPresetSync(fallbackFoundryUid);
   applyFoundryToZineContentStandInPlates(finalDraft, fallbackFoundryPreset, {
     accountHandle: userProfile?.handle,
     tone,
     motifCabinet:
       fallbackFoundryMotifs.length > 0
         ? fallbackFoundryMotifs
-        : getLocalFoundryMotifs(userProfile?.uid),
+        : getLocalFoundryMotifs(fallbackFoundryUid),
   });
   return finalDraft;
 };

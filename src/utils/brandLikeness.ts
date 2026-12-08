@@ -217,9 +217,90 @@ export function createStudioInvocationRecord<TMedia = any>(params: {
   };
 }
 
+function normalizePromptForComparison(raw?: string | null): string {
+  return String(raw || '')
+    .replace(/\[EDITORIAL CONTEXT BUNDLE[\s\S]*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function isRealAttachedAssetUrl(url?: string | null): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('data:image/svg+xml')) return false;
+  if (/placeholder|default-cover/i.test(trimmed)) return false;
+  return true;
+}
+
+function reconstructMediaFromZine<TMedia = any>(currentZine: ZineMetadata): TMedia[] {
+  const rebuilt: any[] = [];
+  const seenUrls = new Set<string>();
+  const pushMedia = (entry: any) => {
+    const url = typeof entry?.url === 'string' ? entry.url.trim() : '';
+    if (!isRealAttachedAssetUrl(url) || seenUrls.has(url)) return;
+    seenUrls.add(url);
+    rebuilt.push(entry);
+  };
+
+  const accessions = currentZine.content?.editorialDocument?.accessions || [];
+  for (const acc of accessions) {
+    if (acc?.mediaUrl && isRealAttachedAssetUrl(acc.mediaUrl)) {
+      pushMedia({
+        type: acc.mediaType || 'image',
+        url: acc.mediaUrl,
+        data: acc.mediaData || acc.mediaUrl,
+        mimeType: acc.mimeType || 'image/jpeg',
+        name: acc.title || acc.accessionCode || 'Accession',
+        isFacade: acc.role === 'cover_candidate' || acc.targetSection === 'cover',
+        accessionId: acc.id,
+        accessionCode: acc.accessionCode,
+        targetSection: acc.targetSection,
+        targetPlateNumber: acc.targetPlateNumber,
+        permissions: acc.permissions,
+      });
+    }
+  }
+
+  const coverUrl = currentZine.coverImageUrl || currentZine.content?.coverMediaUrl;
+  if (isRealAttachedAssetUrl(coverUrl)) {
+    pushMedia({
+      type: 'image',
+      url: coverUrl,
+      data: coverUrl,
+      mimeType: 'image/jpeg',
+      name: `${currentZine.title || 'Cover'} Facade`,
+      isFacade: true,
+      targetSection: 'cover',
+      permissions: { analyze: true, publish: true, transform: false },
+    });
+  }
+
+  const pages = Array.isArray(currentZine.content?.pages) ? currentZine.content.pages : [];
+  pages.forEach((p: any, idx: number) => {
+    const pageUrl = p?.originalMediaUrl || p?.imageUrl;
+    if (isRealAttachedAssetUrl(pageUrl)) {
+      pushMedia({
+        type: 'image',
+        url: pageUrl,
+        data: pageUrl,
+        mimeType: 'image/jpeg',
+        name: p?.headline || `Plate ${idx + 1}`,
+        targetSection: 'act',
+        targetPlateNumber: idx + 1,
+        permissions: { analyze: true, publish: true, transform: false },
+      });
+    }
+  });
+
+  return rebuilt as TMedia[];
+}
+
 /**
  * Reconciles regeneration options and updates `StudioInvocationRecord` consistently
- * from `lastStudioInvocation` and the active `ZineMetadata`.
+ * from the active `ZineMetadata` (only merging `baseInvocation` when it belongs to
+ * the exact same zine, preventing unrelated recent Studio flows from hijacking regeneration).
  */
 export function buildRegenerateInvocationRecord<TMedia = any>(params: {
   baseInvocation: StudioInvocationRecord<TMedia> | null;
@@ -227,56 +308,129 @@ export function buildRegenerateInvocationRecord<TMedia = any>(params: {
   entropySeed?: number;
 }): StudioInvocationRecord<TMedia> {
   const { baseInvocation, currentZine } = params;
+  const currentSeed = String(currentZine.content?.seedPrompt || '').trim();
+  const currentTitle = String(currentZine.title || currentZine.content?.title || '').trim();
+  const currentMirror = String(currentZine.content?.oracular_mirror || '').trim();
+
+  // Determine whether `baseInvocation` actually belongs to `currentZine`
+  const matchesById =
+    Boolean(baseInvocation?.sourceZineId) &&
+    baseInvocation?.sourceZineId === currentZine.id;
+  const basePromptNorm = normalizePromptForComparison(baseInvocation?.text);
+  const currentSeedNorm = normalizePromptForComparison(currentSeed || currentTitle);
+  const matchesByPrompt =
+    !baseInvocation?.sourceZineId &&
+    Boolean(basePromptNorm) &&
+    Boolean(currentSeedNorm) &&
+    (basePromptNorm === currentSeedNorm ||
+      basePromptNorm.startsWith(currentSeedNorm.slice(0, 64)) ||
+      currentSeedNorm.startsWith(basePromptNorm.slice(0, 64)));
+  const isMatchingBase = Boolean(baseInvocation && (matchesById || matchesByPrompt));
+
   const promptText =
-    baseInvocation?.text || currentZine.content.seedPrompt || currentZine.title;
-  const files = baseInvocation?.mediaFiles || [];
-  const tone = baseInvocation?.tone || currentZine.tone;
-  const studioCfg = currentZine.content.studioConfig || baseInvocation?.options?.studioConfig;
+    currentSeed ||
+    (isMatchingBase ? baseInvocation?.text : '') ||
+    (currentTitle && currentMirror ? `${currentTitle} — ${currentMirror}` : currentTitle) ||
+    'Editorial Study';
+
+  const zineReconstructedMedia = reconstructMediaFromZine<TMedia>(currentZine);
+  const files: TMedia[] =
+    isMatchingBase && Array.isArray(baseInvocation?.mediaFiles) && baseInvocation.mediaFiles.length > 0
+      ? baseInvocation.mediaFiles
+      : zineReconstructedMedia;
+
+  const tone = currentZine.tone || (isMatchingBase ? baseInvocation?.tone : undefined) || 'Chic';
+  const studioCfg =
+    currentZine.content?.studioConfig ||
+    (isMatchingBase ? baseInvocation?.options?.studioConfig : undefined);
+
+  const matchingOptions = isMatchingBase ? baseInvocation?.options || {} : {};
+  const zineEditorialDoc = currentZine.content?.editorialDocument;
+  const zineCoverUrl =
+    currentZine.coverImageUrl || currentZine.content?.coverMediaUrl || undefined;
 
   const resolvedBrand = resolveBrandLikenessOverlay({
     rawModeActive: Boolean(
-      studioCfg?.studio?.governance?.rawMode ?? baseInvocation?.options?.rawModeActive
+      studioCfg?.studio?.governance?.rawMode ?? matchingOptions?.rawModeActive
     ),
     brandLikeness:
       typeof studioCfg?.studio?.intelligence?.brandLikeness === 'boolean'
         ? studioCfg.studio.intelligence.brandLikeness
-        : typeof baseInvocation?.brandLikeness === 'boolean'
+        : isMatchingBase && typeof baseInvocation?.brandLikeness === 'boolean'
         ? baseInvocation.brandLikeness
         : undefined,
-    brandLikenessOverlay:
-      baseInvocation?.brandLikenessOverlay ??
-      baseInvocation?.options?.brandLikenessOverlay ??
-      null,
-    tailorGuide: baseInvocation?.options?.tailorGuide ?? null,
+    brandLikenessOverlay: isMatchingBase
+      ? baseInvocation?.brandLikenessOverlay ??
+        matchingOptions?.brandLikenessOverlay ??
+        null
+      : null,
+    tailorGuide: isMatchingBase ? matchingOptions?.tailorGuide ?? null : null,
     studioConfig: studioCfg ?? null,
   });
 
-  const mergedOptions = {
-    ...(baseInvocation?.options || {}),
+  const mergedOptions: Record<string, any> = {
+    ...matchingOptions,
     studioConfig: studioCfg,
     sessionProvenance:
-      currentZine.content.sessionProvenance || baseInvocation?.options?.sessionProvenance,
+      currentZine.content?.sessionProvenance || matchingOptions?.sessionProvenance,
     outputType:
-      studioCfg?.studio?.generation?.outputType || baseInvocation?.options?.outputType,
+      studioCfg?.studio?.generation?.outputType || matchingOptions?.outputType,
     useSearch:
-      studioCfg?.studio?.grounding?.enabled ?? baseInvocation?.options?.useSearch ?? false,
+      studioCfg?.studio?.grounding?.enabled ?? matchingOptions?.useSearch ?? false,
     deepThinking:
       studioCfg?.studio?.mode === 'deep'
         ? true
-        : baseInvocation?.options?.deepThinking ?? false,
+        : typeof currentZine.isDeepThinking === 'boolean'
+        ? currentZine.isDeepThinking
+        : matchingOptions?.deepThinking ?? false,
     liteMode:
       studioCfg?.studio?.mode === 'lite'
         ? true
-        : baseInvocation?.options?.liteMode ?? false,
+        : matchingOptions?.liteMode ?? false,
+    creativeDirectionMode:
+      currentZine.content?.creativeDirectionMode ||
+      studioCfg?.studio?.generation?.creativeMode ||
+      matchingOptions?.creativeDirectionMode,
+    compositionalIntent:
+      currentZine.content?.compositionalIntent ||
+      studioCfg?.studio?.generation?.compositionalIntent ||
+      matchingOptions?.compositionalIntent,
+    gatewayPacket:
+      currentZine.content?.gatewayPacket ||
+      studioCfg?.studio?.generation?.gatewayPacket ||
+      matchingOptions?.gatewayPacket,
+    activeTreatment:
+      currentZine.content?.activeTreatment || matchingOptions?.activeTreatment,
+    treatmentIntensity:
+      currentZine.content?.treatmentIntensity ?? matchingOptions?.treatmentIntensity,
+    materialReferences:
+      currentZine.content?.materialReferences || matchingOptions?.materialReferences,
+    concordanceReferences:
+      currentZine.content?.concordanceReferences || matchingOptions?.concordanceReferences,
+    ...(zineEditorialDoc?.accessions?.length
+      ? { accessions: zineEditorialDoc.accessions }
+      : {}),
+    ...(zineEditorialDoc?.touchpoints?.length
+      ? { touchpoints: zineEditorialDoc.touchpoints }
+      : {}),
+    ...(zineEditorialDoc?.commentary?.length
+      ? { commentary: zineEditorialDoc.commentary }
+      : {}),
+    ...(zineEditorialDoc?.position ? { position: zineEditorialDoc.position } : {}),
+    ...(isRealAttachedAssetUrl(zineCoverUrl) ? { facadeUrl: zineCoverUrl } : {}),
     brandLikeness: resolvedBrand.enabled,
     brandLikenessOverlay: resolvedBrand.overlay,
     entropySeed: params.entropySeed ?? Date.now(),
   };
 
-  return createStudioInvocationRecord({
+  const record = createStudioInvocationRecord({
     text: promptText,
     mediaFiles: files,
     tone,
     options: mergedOptions,
   });
+  return {
+    ...record,
+    sourceZineId: currentZine.id,
+  };
 }

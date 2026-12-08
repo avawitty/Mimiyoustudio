@@ -364,6 +364,8 @@ interface InputStudioProps {
         enabled: boolean;
       };
       tailorGuide?: TailorStudioGuideConfig | null;
+      semioticCulturalCurrency?: 'contemporary' | 'balanced' | 'archival';
+      semioticGuidanceCue?: string;
       brandLikeness?: boolean;
       brandLikenessOverlay?: BrandLikenessOverlayConfig | null;
       rawModeActive?: boolean;
@@ -1048,13 +1050,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     };
   }, []);
 
-  // Studio Tailor Profile Guide (Personal Taste + Electable Brand Likeness ON/OFF)
+  // Studio Tailor Profile Guide (Personal Taste + Lens Weight + Semiotic Currency + Electable Brand Likeness)
   const [tailorGuideState, setTailorGuideState] = useState<{
     enabled: boolean;
     applyToText: boolean;
     applyToSuggestions: boolean;
     applyToImages: boolean;
     applyBrandLikeness: boolean;
+    weight: number;
+    semioticCulturalCurrency: 'contemporary' | 'balanced' | 'archival';
+    semioticGuidanceCue: string;
   }>(() => {
     try {
       const raw = localStorage.getItem('mimi_studio_tailor_guide_v1');
@@ -1066,6 +1071,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           applyToSuggestions: parsed.applyToSuggestions ?? true,
           applyToImages: parsed.applyToImages ?? true,
           applyBrandLikeness: parsed.applyBrandLikeness ?? false,
+          weight: typeof parsed.weight === 'number' ? Math.max(0.1, Math.min(1, parsed.weight)) : 0.5,
+          semioticCulturalCurrency:
+            parsed.semioticCulturalCurrency === 'archival' || parsed.semioticCulturalCurrency === 'balanced'
+              ? parsed.semioticCulturalCurrency
+              : 'contemporary',
+          semioticGuidanceCue: typeof parsed.semioticGuidanceCue === 'string' ? parsed.semioticGuidanceCue : '',
         };
       }
     } catch {}
@@ -1075,6 +1086,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       applyToSuggestions: true,
       applyToImages: true,
       applyBrandLikeness: false,
+      weight: 0.5,
+      semioticCulturalCurrency: 'contemporary',
+      semioticGuidanceCue: '',
     };
   });
   const [isTailorGuideExpanded, setIsTailorGuideExpanded] = useState(false);
@@ -1188,6 +1202,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         applyToImages: rawModeActive ? false : tailorGuideState.applyToImages,
         applyBrandLikeness: rawModeActive ? false : tailorGuideState.applyBrandLikeness,
         applyBrandKitAssets: rawModeActive ? false : sessionApplyBrandKitAssets,
+        weight: tailorGuideState.weight,
+        semioticCulturalCurrency: tailorGuideState.semioticCulturalCurrency,
+        semioticGuidanceCue: tailorGuideState.semioticGuidanceCue,
         activeVersionNumber: activeTasteVersion.versionNumber,
         styleDna:
           activeTasteVersion.styleDna || compileStyleDna(activeTasteVersion.calibration),
@@ -1200,7 +1217,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         resolvedBrandChromaticTheme,
         sessionOverrides: activeSessionOverrides,
       }
-    : (tailorGuideState.applyBrandLikeness || Boolean(activeSessionOverrides)) && !rawModeActive
+    : (tailorGuideState.applyBrandLikeness ||
+        Boolean(activeSessionOverrides) ||
+        Boolean(tailorGuideState.semioticGuidanceCue.trim()) ||
+        tailorGuideState.semioticCulturalCurrency !== 'balanced') &&
+      !rawModeActive
     ? {
         enabled: false,
         applyToText: false,
@@ -1208,6 +1229,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         applyToImages: false,
         applyBrandLikeness: tailorGuideState.applyBrandLikeness,
         applyBrandKitAssets: sessionApplyBrandKitAssets,
+        weight: tailorGuideState.weight,
+        semioticCulturalCurrency: tailorGuideState.semioticCulturalCurrency,
+        semioticGuidanceCue: tailorGuideState.semioticGuidanceCue,
         calibration: {
           visualVocabulary: [],
           materiality: [],
@@ -1248,6 +1272,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [isTasksLoading, setIsTasksLoading] = useState(false);
   const [tasks, setTasks] = useState<TaskIntelligenceItem[]>([]);
   const [showToolbarGuide, setShowToolbarGuide] = useState(false);
+  const [isStudioToolsExpanded, setIsStudioToolsExpanded] = useState(false);
   const [analyzingIndex, setAnalyzingIndex] = useState<number | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [pendingLiftCheckpoint, setPendingLiftCheckpoint] =
@@ -1778,6 +1803,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         applyToSuggestions: draft.tailorGuideConfig.applyToSuggestions ?? true,
         applyToImages: draft.tailorGuideConfig.applyToImages ?? true,
         applyBrandLikeness: draft.tailorGuideConfig.applyBrandLikeness ?? false,
+        weight:
+          typeof draft.tailorGuideConfig.weight === 'number'
+            ? draft.tailorGuideConfig.weight
+            : 0.5,
+        semioticCulturalCurrency:
+          draft.tailorGuideConfig.semioticCulturalCurrency || 'contemporary',
+        semioticGuidanceCue: draft.tailorGuideConfig.semioticGuidanceCue || '',
       });
     }
     if (draft.templateId !== undefined) setTemplateId(draft.templateId);
@@ -3034,15 +3066,25 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     ];
 
     const facadeFromModal = studioMediaItems.find(
-      (m) => m.mimeType !== 'text/uri-list' && (m.role === 'facade' || m.editorialRoles?.includes('facade'))
+      (m) =>
+        m.mimeType !== 'text/uri-list' &&
+        (m.targetSection === 'cover' ||
+          m.role === 'facade' ||
+          m.editorialRoles?.includes('facade'))
     );
-    const resolvedFacadeUrl = (facadeFile?.mimeType !== 'text/uri-list' && facadeFile?.url) || facadeFromModal?.url || null;
+    const resolvedFacadeUrl =
+      (facadeFromModal?.url) ||
+      (facadeFile?.mimeType !== 'text/uri-list' && facadeFile?.url) ||
+      null;
 
     const nonFacadeMedia: MediaFile[] = studioMediaItems
       .filter((m) => m.mimeType !== 'text/uri-list')
-      .filter((m) => m.url !== resolvedFacadeUrl)
+      .filter((m) => m.url !== resolvedFacadeUrl || Boolean(m.targetSection && m.targetSection !== 'cover'))
       .map((m) => {
         const extracted = extractPureBase64AndMime(m.data || m.url, m.mimeType, m.url);
+        const explicitlyMappedToPlate = Boolean(
+          m.targetSection || typeof m.targetPlateNumber === 'number'
+        );
         return {
           type: m.type,
           url: m.url,
@@ -3051,11 +3093,20 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           name: m.name,
           accessionId: m.id,
           accessionCode: m.accessionCode,
-          permissions: m.permissions || {
-            analyze: true,
-            publish: m.type !== 'audio',
-            transform: Boolean(activeTreatment),
-          },
+          ...(m.targetSection ? { targetSection: m.targetSection } : {}),
+          ...(typeof m.targetPlateNumber === 'number'
+            ? { targetPlateNumber: m.targetPlateNumber }
+            : {}),
+          permissions: m.permissions
+            ? {
+                ...m.permissions,
+                publish: explicitlyMappedToPlate ? true : m.permissions.publish,
+              }
+            : {
+                analyze: true,
+                publish: m.type !== 'audio',
+                transform: Boolean(activeTreatment),
+              },
         };
       });
 
@@ -3236,6 +3287,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           enabled: activeLenses.some((l) => l.id === 'obsidian_mirror'),
         },
         tailorGuide: resolvedTailorGuide,
+        semioticCulturalCurrency: tailorGuideState.semioticCulturalCurrency,
+        semioticGuidanceCue: tailorGuideState.semioticGuidanceCue.trim() || undefined,
         brandLikeness: brandLikenessState.enabled,
         brandLikenessOverlay: brandLikenessState.overlay,
         rawModeActive,
@@ -3310,14 +3363,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         </div>
       )}
       <fieldset disabled={!sessionPersistence.ready} className="contents">
-      <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-6xl'} mx-auto space-y-5 sm:space-y-6`}>
-        {/* Optional Daily Transmission (Elevated top card with clean white surface) */}
+      <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-6xl'} mx-auto space-y-3.5 sm:space-y-5`}>
+        {/* Optional Daily Transmission (Compact single-line disclosure on mobile, clean strip on desktop) */}
         {!isFocusMode && (
           <ChamberInstruments
+            compact
             label="⟡ Daily Transmission"
             subtitle="A daily dispatch of signals, discoveries & inspiration."
-            meta="OPTIONAL · CURATED DAILY EDITION"
-            className="!bg-white dark:!bg-[#121110] rounded-2xl border border-nous-border/80 shadow-xs"
+            meta="OPTIONAL"
+            className="!bg-white dark:!bg-[#121110] rounded-2xl border border-nous-border/75 shadow-2xs"
           >
             <DailyTransmission />
           </ChamberInstruments>
@@ -3442,42 +3496,31 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             })()}
             <section
               data-testid="studio-journal-container"
-              className={`bg-white dark:bg-[#121110] paper-container paper-card p-5 sm:p-7 rounded-3xl border shadow-md backdrop-blur-xs relative transition-all duration-300 ${
+              className={`bg-white dark:bg-[#121110] paper-container paper-card p-4 sm:p-7 rounded-2xl sm:rounded-3xl border shadow-sm sm:shadow-md backdrop-blur-xs relative transition-all duration-300 ${
                 isPromptHighlighted
                   ? 'border-[#141413] dark:border-white ring-2 ring-[#141413]/20 dark:ring-white/25'
                   : 'border-nous-border/80'
               }`}
             >
-          {/* Top Row: Calm Editorial Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/50 pb-3 mb-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-serif italic text-lg text-nous-text">
+          {/* Top Row: Calm Single-Line Editorial Header */}
+          <div className="flex items-center justify-between gap-2 border-b border-nous-border/50 pb-2.5 mb-2.5 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 overflow-x-auto no-scrollbar">
+              <span className="font-serif italic text-lg text-nous-text shrink-0">
                 Studio
               </span>
-              <span className="h-3.5 w-px bg-nous-border" />
+              <span aria-hidden="true" className="text-nous-border text-xs shrink-0">·</span>
               <button
                 type="button"
                 onClick={() => setActiveContextPanel('generation')}
                 title="Change output format or apply a preset"
-                className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap"
+                className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                Format: <span className="text-nous-text font-semibold">{outputType}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="studio-scribe-drawer-btn"
-                onClick={() => {
-                  fetchCompleteDrafts(uid).then(drafts => setSavedDrafts(drafts.filter(draft => draft.id !== 'worktable_active'))).catch(error => setSaveDraftFeedback(error.message));
-                  setIsDraftsModalOpen(true);
-                }}
-                title="Open Scribe drafts & templates"
-                className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Scribe{savedDrafts.length > 0 ? ` (${savedDrafts.length})` : ''}
+                <span className="hidden sm:inline">Format: </span>
+                <span className="text-nous-text font-semibold">{outputType}</span>
               </button>
               {onOpenByokPanel && (
                 <>
-                  <span className="h-3.5 w-px bg-nous-border" />
+                  <span aria-hidden="true" className="text-nous-border text-xs shrink-0">·</span>
                   <button
                     type="button"
                     data-testid="studio-byok-funding-btn"
@@ -3489,23 +3532,35 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                         ? 'BYOK key paused — click to resume or manage'
                         : 'Configure Bring Your Own Key (Gemini API) funding mode'
                     }
-                    className={`font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       byokStatus.active
                         ? 'text-[#0D7A53] dark:text-emerald-400 font-semibold hover:opacity-80'
                         : 'text-nous-subtle hover:text-nous-text'
                     }`}
                   >
                     {byokStatus.active
-                      ? `BYOK · ${byokStatus.maskedKey}`
+                      ? 'BYOK On'
                       : byokStatus.hasKey
-                      ? 'BYOK · Paused'
-                      : 'Funding: Managed'}
+                      ? 'BYOK Paused'
+                      : 'Managed'}
                   </button>
                 </>
               )}
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+              <button
+                type="button"
+                data-testid="studio-scribe-drawer-btn"
+                onClick={() => {
+                  fetchCompleteDrafts(uid).then(drafts => setSavedDrafts(drafts.filter(draft => draft.id !== 'worktable_active'))).catch(error => setSaveDraftFeedback(error.message));
+                  setIsDraftsModalOpen(true);
+                }}
+                title="Open Scribe drafts & templates"
+                className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Drafts{savedDrafts.length > 0 ? ` (${savedDrafts.length})` : ''}
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveContextPanel('governance')}
@@ -3513,7 +3568,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <Lock size={11} />
-                <span className="capitalize">{privacyLevel}</span>
+                <span className="hidden sm:inline capitalize">{privacyLevel}</span>
               </button>
               <button
                 type="button"
@@ -3875,6 +3930,100 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {/* Tailor Lens Weight & Culturally Current Semiotic Guidance */}
+                {!rawModeActive && (
+                  <div className="pt-2.5 border-t border-nous-border/60 grid sm:grid-cols-2 gap-2.5 text-left">
+                    {/* Tailor Lens Weight Slider */}
+                    <div className="p-3 rounded-xl bg-white/90 dark:bg-stone-900/90 border border-nous-border space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="studio-inline-tailor-weight"
+                          className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] text-nous-text"
+                        >
+                          Tailor Lens Weight
+                        </label>
+                        <span className="font-mono text-[10px] font-semibold text-[#0D7A53] dark:text-emerald-300 tabular-nums">
+                          {Math.round(tailorGuideState.weight * 100)}% ·{' '}
+                          {tailorGuideState.weight <= 0.35
+                            ? 'Subtle'
+                            : tailorGuideState.weight < 0.7
+                            ? 'Balanced'
+                            : 'Strong'}
+                        </span>
+                      </div>
+                      <input
+                        id="studio-inline-tailor-weight"
+                        data-testid="studio-inline-tailor-weight-slider"
+                        type="range"
+                        min={10}
+                        max={100}
+                        step={5}
+                        disabled={!tailorGuideState.enabled}
+                        value={Math.round(tailorGuideState.weight * 100)}
+                        onChange={(e) =>
+                          updateTailorGuideState((prev) => ({
+                            ...prev,
+                            weight: Number(e.target.value) / 100,
+                          }))
+                        }
+                        className="w-full accent-[#109E6C] cursor-pointer disabled:opacity-40"
+                      />
+                      <p className="font-sans text-[10.5px] text-nous-subtle leading-snug">
+                        Keep around 35–55% so Tailor acts as a lens without constricting fresh ideas.
+                      </p>
+                    </div>
+
+                    {/* Culturally Current Semiotic Guidance */}
+                    <div className="p-3 rounded-xl bg-white/90 dark:bg-stone-900/90 border border-nous-border space-y-1.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] text-nous-text">
+                          Semiotic Currency
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {(
+                            [
+                              { id: 'contemporary', label: '2020s' },
+                              { id: 'balanced', label: 'Mix' },
+                              { id: 'archival', label: 'Archive' },
+                            ] as const
+                          ).map((mode) => (
+                            <button
+                              key={mode.id}
+                              type="button"
+                              onClick={() =>
+                                updateTailorGuideState((prev) => ({
+                                  ...prev,
+                                  semioticCulturalCurrency: mode.id,
+                                }))
+                              }
+                              className={`px-1.5 py-0.5 rounded border font-mono text-[9px] uppercase tracking-wider cursor-pointer ${
+                                tailorGuideState.semioticCulturalCurrency === mode.id
+                                  ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                                  : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-subtle hover:text-nous-text'
+                              }`}
+                            >
+                              {mode.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        data-testid="studio-semiotic-guidance-input"
+                        value={tailorGuideState.semioticGuidanceCue}
+                        onChange={(e) =>
+                          updateTailorGuideState((prev) => ({
+                            ...prev,
+                            semioticGuidanceCue: e.target.value,
+                          }))
+                        }
+                        placeholder="Steer living artists / designers (e.g. Tokyo craft 2025)"
+                        className="w-full px-2.5 py-1 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800 font-sans text-[11px] text-nous-text placeholder:text-nous-subtle/70"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {/* Precedence & Conditioning Guidance */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-left">
@@ -4569,16 +4718,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               )}
             </div>
 
-            {/* Effort Mode + Tone + Scribe + Compose */}
-            <div className="flex flex-col gap-2.5 w-full sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 min-w-0 max-w-full">
-              {/* Mobile Row 2: Effort Mode & Tone Register side-by-side */}
-              <div className="flex items-center justify-between gap-2 w-full sm:w-auto">
-                {/* Effort Mode Selector: Lite | Normal | Deep (Strictly decoupled from Search Grounding) */}
+            {/* Effort Mode + Intent & Tone + Compose / Secondary Actions */}
+            <div className="flex flex-col gap-2.5 w-full sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 min-w-0 max-w-full">
+              {/* Effort Mode + Intent & Form + Tone: clean stacked rhythm on mobile, inline on desktop */}
+              <div className="flex flex-col gap-2 w-full sm:flex-row sm:flex-wrap sm:items-center sm:w-auto sm:gap-2">
+                {/* Effort Mode Selector: Full-width spacious 3-part control on mobile */}
                 <div
                   role="group"
                   aria-label="Composition Effort Mode"
                   data-testid="studio-effort-mode-selector"
-                  className="grid grid-cols-3 sm:inline-flex items-center flex-1 sm:flex-none rounded-xl sm:rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 p-0.5 shrink-0"
+                  className="grid grid-cols-3 sm:inline-flex items-center w-full sm:w-auto rounded-xl sm:rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 p-0.5 shrink-0"
                 >
                   {(['lite', 'normal', 'deep'] as const).map((modeKey) => (
                     <button
@@ -4586,7 +4735,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       type="button"
                       aria-pressed={effortMode === modeKey}
                       onClick={() => setEffortMode(modeKey)}
-                      className={`min-h-[34px] sm:min-h-0 px-2 sm:px-2.5 py-1 rounded-lg sm:rounded-md font-mono text-[10px] font-medium uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap text-center ${
+                      className={`min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1 rounded-lg sm:rounded-md font-mono text-[10px] font-medium uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap text-center ${
                         effortMode === modeKey
                           ? 'bg-[#141413] text-white dark:bg-white dark:text-black font-semibold'
                           : 'text-nous-subtle hover:text-nous-text'
@@ -4597,71 +4746,36 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   ))}
                 </div>
 
-                {/* Compositional Intent Instrument Trigger: Intent & Form */}
-                <CompositionalIntentTrigger
-                  value={compositionalIntent}
-                  gatewayPacket={compiledSession.gatewayPacket}
-                  isOpen={isIntentPanelOpen}
-                  onToggle={() => setIsIntentPanelOpen((prev) => !prev)}
-                />
+                {/* Intent & Form + Tone Register side-by-side with full room */}
+                <div className="grid grid-cols-[1fr_auto] gap-2 w-full sm:flex sm:items-center sm:w-auto">
+                  <CompositionalIntentTrigger
+                    value={compositionalIntent}
+                    gatewayPacket={compiledSession.gatewayPacket}
+                    isOpen={isIntentPanelOpen}
+                    onToggle={() => setIsIntentPanelOpen((prev) => !prev)}
+                  />
 
-                {/* Narrative Tone Vibe */}
-                <div className="relative shrink-0" title="Tone tag sets the writing mood and visual vibe without overriding your query">
-                  <select
-                    value={selectedTone}
-                    onChange={(e) => setSelectedTone(e.target.value as ToneTag)}
-                    aria-label="Select Tone Vibe"
-                    className="h-[38px] sm:h-8 px-3 sm:px-2.5 pr-7 sm:pr-6 rounded-xl sm:rounded-lg bg-[#FAF8F5] dark:bg-stone-800 border border-nous-border/80 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text appearance-none cursor-pointer hover:border-[#109E6C] whitespace-nowrap"
-                  >
-                    {availableToneTags.map((t) => (
-                      <option key={t} value={t} className="bg-stone-900 text-white font-mono text-xs">
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={11} className="absolute right-2.5 sm:right-2 top-1/2 -translate-y-1/2 text-nous-subtle pointer-events-none" />
+                  <div className="relative shrink-0" title="Tone tag sets the writing mood and visual vibe without overriding your query">
+                    <select
+                      value={selectedTone}
+                      onChange={(e) => setSelectedTone(e.target.value as ToneTag)}
+                      aria-label="Select Tone Vibe"
+                      className="h-[40px] sm:h-8 px-3 sm:px-2.5 pr-8 sm:pr-6 rounded-xl sm:rounded-lg bg-[#FAF8F5] dark:bg-stone-800 border border-nous-border/80 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text appearance-none cursor-pointer hover:border-[#109E6C] whitespace-nowrap"
+                    >
+                      {availableToneTags.map((t) => (
+                        <option key={t} value={t} className="bg-stone-900 text-white font-mono text-xs">
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={11} className="absolute right-2.5 sm:right-2 top-1/2 -translate-y-1/2 text-nous-subtle pointer-events-none" />
+                  </div>
                 </div>
               </div>
 
-              {/* Mobile Row 3: Assess Inquiry, Scribe & Compose Actions */}
-              <div className="grid grid-cols-3 gap-2 w-full sm:flex sm:w-auto sm:items-center">
-                {/* Assess Inquiry — 8-Stage Inquiry-to-Knowledge Workbench */}
-                <button
-                  type="button"
-                  data-testid="studio-assess-inquiry-btn"
-                  onClick={() => setIsInquiryWorkbenchOpen(true)}
-                  disabled={isThinking}
-                  title="Assess Inquiry — Structure thought, attach archive context, review, and validate into reusable knowledge"
-                  aria-label="Assess Inquiry — Open Inquiry-to-Knowledge Workbench"
-                  className={`min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-3.5 rounded-xl border font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
-                    activeValidatedInquiry
-                      ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
-                      : 'border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text'
-                  }`}
-                >
-                  <Compass size={13} className="shrink-0" />
-                  <span>
-                    {validatedInquiriesCount > 0
-                      ? `Assess Inquiry (${validatedInquiriesCount})`
-                      : 'Assess Inquiry'}
-                  </span>
-                </button>
-
-                {/* Scribe — Save Note, Images, Video & Audio to Drafts (No Generation) */}
-                <button
-                  type="button"
-                  data-testid="studio-scribe-btn"
-                  onClick={() => handleSaveCurrentDraft()}
-                  disabled={isThinking}
-                  title="Scribe — Save current note and attachments as a private draft without generating"
-                  aria-label="Scribe — Save current work to drafts"
-                  className="min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-3.5 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-                >
-                  <Feather size={13} className="shrink-0" />
-                  <span>Scribe</span>
-                </button>
-
-                {/* Compose — Editorial Review Checkpoint Button */}
+              {/* Primary CTA + Secondary Actions: Unmistakable full-width Compose on mobile, crisp inline row on desktop */}
+              <div className="flex flex-col gap-2 w-full sm:flex-row sm:w-auto sm:items-center">
+                {/* Compose — Primary Editorial Action (Top thumb target on mobile, rightmost on desktop) */}
                 <button
                   type="button"
                   data-testid="studio-generate-submit-btn"
@@ -4669,7 +4783,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   disabled={isThinking}
                   title="Compose — Review assembled composition context before generating"
                   aria-label="Compose — Editorial Review Checkpoint"
-                  className="min-h-[44px] sm:min-h-[40px] px-3 sm:px-5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
+                  className="order-1 sm:order-3 w-full sm:w-auto min-h-[46px] sm:min-h-[40px] px-4 sm:px-5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-sm sm:text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
                 >
                   {isThinking ? (
                     <>
@@ -4680,6 +4794,45 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     <span>Compose</span>
                   )}
                 </button>
+
+                {/* Secondary Actions: Balanced 2-column row on mobile, inline on desktop */}
+                <div className="order-2 sm:order-1 grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:items-center">
+                  {/* Assess Inquiry — 8-Stage Inquiry-to-Knowledge Workbench */}
+                  <button
+                    type="button"
+                    data-testid="studio-assess-inquiry-btn"
+                    onClick={() => setIsInquiryWorkbenchOpen(true)}
+                    disabled={isThinking}
+                    title="Assess Inquiry — Structure thought, attach archive context, review, and validate into reusable knowledge"
+                    aria-label="Assess Inquiry — Open Inquiry-to-Knowledge Workbench"
+                    className={`min-h-[42px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl border font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                      activeValidatedInquiry
+                        ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
+                        : 'border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text'
+                    }`}
+                  >
+                    <Compass size={13} className="shrink-0" />
+                    <span>
+                      {validatedInquiriesCount > 0
+                        ? `Assess Inquiry (${validatedInquiriesCount})`
+                        : 'Assess Inquiry'}
+                    </span>
+                  </button>
+
+                  {/* Scribe — Save Note, Images, Video & Audio to Drafts (No Generation) */}
+                  <button
+                    type="button"
+                    data-testid="studio-scribe-btn"
+                    onClick={() => handleSaveCurrentDraft()}
+                    disabled={isThinking}
+                    title="Scribe — Save current note and attachments as a private draft without generating"
+                    aria-label="Scribe — Save current work to drafts"
+                    className="min-h-[42px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <Feather size={13} className="shrink-0" />
+                    <span>Scribe</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -4744,218 +4897,266 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </div>
           )}
 
-          {/* ORGANIZED INSTRUMENT STRIP: REFERENCE · DIRECTION · COMPOSITION */}
-          <div
-            data-testid="studio-quick-access-strip"
-            className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4 sm:gap-y-2.5 pt-3.5 border-t border-nous-border/40"
-          >
-            {/* Group 1: Reference (Single-line horizontal rail on mobile, inline on desktop) */}
-            <div className="flex items-center gap-2 min-w-0 sm:w-auto">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle/80 shrink-0">
-                Reference:
-              </span>
-              <div className="flex items-center gap-1.5 sm:gap-3 overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1 sm:flex-none sm:flex-wrap sm:overflow-visible">
-                <button
-                  type="button"
-                  data-testid="quick-access-pocket"
-                  onClick={() => {
-                    setReferencePickerInitialTab('pocket');
-                    setIsPocketPickerOpen(true);
-                  }}
-                  title="Pocket (♡) — Retrieve saved personal references"
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
-                    activeReferenceBindings.length > 0 || canonicalPocketRecords.length > 0
-                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
-                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  <DestinationGlyph
-                    kind="pocket"
-                    active={activeReferenceBindings.length > 0 || canonicalPocketRecords.length > 0}
-                    className="text-xs"
-                  />
-                  <span>
-                    Pocket
-                    {activeReferenceBindings.length > 0
-                      ? ` (${activeReferenceBindings.length})`
-                      : canonicalPocketRecords.length > 0
-                      ? ` (${canonicalPocketRecords.length})`
-                      : ''}
-                  </span>
-                </button>
+          {/* COLLAPSIBLE STUDIO INSTRUMENTS, READINGS & INTELLIGENCE DRAWER */}
+          {(() => {
+            const bioLensActive =
+              enableBiosemiotics || activeLenses.some((l) => l.id === 'biosemiotic');
+            const obsidianMirrorActive = activeLenses.some(
+              (l) => l.id === 'obsidian_mirror'
+            );
+            const showToolsDrawer =
+              isStudioToolsExpanded ||
+              activeStudioWorkbench !== 'none' ||
+              Boolean(studioDecisionResult) ||
+              Boolean(studioDecisionError);
+            const activeSummaryItems = [
+              !rawModeActive && aestheticCalibrationSummary.mode !== 'neither'
+                ? `Tailor ${Math.round((tailorGuideState.weight ?? 0.5) * 100)}%`
+                : null,
+              activeTreatment ? activeTreatment.name : null,
+              useSearch ? 'Search On' : null,
+              bioLensActive ? 'Biosemiotic' : null,
+              obsidianMirrorActive ? 'Obsidian Mirror' : null,
+              pulledLoomSpecLabel ? 'Loom Spec' : null,
+              `Foundry · ${activeFoundryPresetName.slice(0, 16)}`,
+            ].filter(Boolean) as string[];
 
-                <button
-                  type="button"
-                  data-testid="quick-access-open-desk"
-                  onClick={() => {
-                    setReferencePickerInitialTab('open_desk');
-                    setIsPocketPickerOpen(true);
-                  }}
-                  title="Open Desk (♧) — Activate curated working references for Studio"
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
-                    canonicalOpenDeskRecords.length > 0
-                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
-                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  <DestinationGlyph
-                    kind="open_desk"
-                    active={canonicalOpenDeskRecords.length > 0}
-                    className="text-xs"
-                  />
-                  <span>
-                    Open Desk
-                    {canonicalOpenDeskRecords.length > 0 ? ` (${canonicalOpenDeskRecords.length})` : ''}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="quick-access-material-refs"
-                  onClick={() => setIsMaterialRefDrawerOpen(true)}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
-                    compiledMaterialContext.resolved.length > 0
-                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
-                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  <span>
-                    Wardrobe / Edit
-                    {compiledMaterialContext.resolved.length > 0
-                      ? ` (${compiledMaterialContext.resolved.length})`
-                      : ''}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="quick-access-anchors"
-                  onClick={() => setIsAnchorsDrawerOpen(true)}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
-                    activeAnchorIds.length > 0
-                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
-                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  <span>Anchors{activeAnchorIds.length > 0 ? ` (${activeAnchorIds.length})` : ''}</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="quick-access-continuum"
-                  onClick={() => setIsContinuumDrawerOpen(true)}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
-                    selectedContinuumIds.length > 0
-                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
-                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  <span>Continuum{selectedContinuumIds.length > 0 ? ` (${selectedContinuumIds.length})` : ''}</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="quick-access-grounding"
-                  onClick={() => setActiveContextPanel('grounding')}
-                  className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
-                    useSearch
-                      ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
-                      : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  <Globe size={11} aria-hidden="true" />
-                  <span>Search{useSearch ? ' · On' : ''}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Group 2 & 3: Direction + All Tools aligned on one clean row */}
-            <div className="flex items-center justify-between gap-2 min-w-0 sm:flex-1 sm:gap-4">
-              <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-none">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle/80 shrink-0">
-                  Direction:
-                </span>
-                <div className="flex items-center gap-1.5 sm:gap-3 overflow-x-auto no-scrollbar py-0.5 min-w-0 sm:flex-wrap sm:overflow-visible">
+            return (
+              <div
+                data-testid="studio-quick-access-strip"
+                className="pt-3 border-t border-nous-border/45 space-y-3"
+              >
+                {/* Single Calm Toggle Bar — Zero pill soup, zero horizontal clipping */}
+                <div className="flex items-center justify-between gap-3 min-w-0">
                   <button
                     type="button"
-                    data-testid="quick-access-treatments"
-                    onClick={() => setIsTreatmentsDrawerOpen(true)}
-                    className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
-                      activeTreatment || accountDefaultTreatment
-                        ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
-                        : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
-                    }`}
+                    data-testid="studio-tools-toggle"
+                    aria-expanded={showToolsDrawer}
+                    onClick={() => setIsStudioToolsExpanded((prev) => !prev)}
+                    className="flex items-center gap-2 min-w-0 text-left group cursor-pointer py-1"
                   >
-                    <span>
-                      {activeTreatment
-                        ? activeTreatment.name
-                        : accountDefaultTreatment
-                        ? `Look · ${accountDefaultTreatment.name}`
-                        : 'Look'}
+                    <ChevronDown
+                      size={13}
+                      className={`text-nous-subtle group-hover:text-nous-text transition-transform duration-150 shrink-0 ${
+                        showToolsDrawer ? 'rotate-180' : '-rotate-90'
+                      }`}
+                    />
+                    <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-nous-text group-hover:text-[#0D7A53] transition-colors whitespace-nowrap shrink-0">
+                      Tools &amp; Readings
+                    </span>
+                    <span className="hidden sm:inline font-mono text-[10px] text-nous-subtle truncate min-w-0">
+                      {activeSummaryItems.slice(0, 2).join(' · ')}
+                      {activeSummaryItems.length > 2 ? ` +${activeSummaryItems.length - 2}` : ''}
                     </span>
                   </button>
 
                   <button
                     type="button"
-                    data-testid="quick-access-dna"
-                    onClick={() => setActiveContextPanel('dna')}
-                    className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
-                      rawModeActive
-                        ? 'border-nous-border/50 bg-[#FAF8F5]/60 dark:bg-stone-900/40 sm:bg-transparent text-nous-subtle/60 line-through'
-                        : aestheticCalibrationSummary.mode === 'dual' ||
-                          aestheticCalibrationSummary.mode === 'brand_only' ||
-                          aestheticCalibrationSummary.mode === 'personal_only'
-                        ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
-                        : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
-                    }`}
+                    data-testid="studio-open-instruments-drawer-btn"
+                    onClick={() => setIsInstrumentDrawerOpen(true)}
+                    className="font-mono text-[10.5px] font-semibold text-nous-subtle hover:text-[#0D7A53] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 py-1"
                   >
-                    <span>
-                      Tailor
-                      {aestheticCalibrationSummary.mode === 'dual'
-                        ? ' · Dual'
-                        : aestheticCalibrationSummary.mode === 'brand_only'
-                        ? ' · Brand'
-                        : activeApprovedProofCode
-                        ? ` · ${activeApprovedProofCode}`
-                        : aestheticCalibrationSummary.mode === 'neither'
-                        ? ' · Off'
-                        : ''}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid="quick-access-lens"
-                    onClick={() => setActiveContextPanel('lens')}
-                    className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-0 px-2.5 sm:px-0 py-1 sm:py-0.5 rounded-lg sm:rounded-none border sm:border-0 ${
-                      activeLenses.some((l) => l.id !== 'editorial') || activeLenses.length > 1
-                        ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 sm:bg-transparent text-[#0D7A53] dark:text-emerald-300 font-semibold sm:underline sm:underline-offset-4'
-                        : 'border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/70 sm:bg-transparent text-nous-subtle hover:text-nous-text'
-                    }`}
-                  >
-                    <span>
-                      Lenses
-                      {activeLenses.length > 1 || activeLenses.some((l) => l.id !== 'editorial')
-                        ? ` (${activeLenses.length})`
-                        : ''}
-                    </span>
+                    <Sliders size={11.5} aria-hidden="true" />
+                    <span>All Tools →</span>
                   </button>
                 </div>
-              </div>
 
-              {/* Group 3: Composition (Full Instrument Drawer) */}
-              <button
-                type="button"
-                data-testid="studio-open-instruments-drawer-btn"
-                onClick={() => setIsInstrumentDrawerOpen(true)}
-                className="min-h-[32px] sm:min-h-[34px] px-2.5 sm:px-0 rounded-lg sm:rounded-none bg-black/[0.04] dark:bg-white/[0.06] sm:bg-transparent font-mono text-[11px] font-semibold text-nous-text hover:text-[#0D7A53] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Sliders size={12} aria-hidden="true" />
-                <span>All Tools →</span>
-              </button>
-            </div>
+                {showToolsDrawer && (
+                  <div className="pt-3 border-t border-nous-border/40 space-y-3.5">
+                    {/* Group 1: References — Clean wrapped rail, zero edge clipping */}
+                    <div className="space-y-1.5">
+                      <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle/80">
+                        References
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid="quick-access-pocket"
+                          onClick={() => {
+                            setReferencePickerInitialTab('pocket');
+                            setIsPocketPickerOpen(true);
+                          }}
+                          title="Pocket (♡) — Retrieve saved personal references"
+                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
+                            activeReferenceBindings.length > 0 || canonicalPocketRecords.length > 0
+                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
+                          }`}
+                        >
+                          <DestinationGlyph
+                            kind="pocket"
+                            active={activeReferenceBindings.length > 0 || canonicalPocketRecords.length > 0}
+                            className="text-xs"
+                          />
+                          <span>
+                            Pocket
+                            {activeReferenceBindings.length > 0
+                              ? ` (${activeReferenceBindings.length})`
+                              : canonicalPocketRecords.length > 0
+                              ? ` (${canonicalPocketRecords.length})`
+                              : ''}
+                          </span>
+                        </button>
 
-            {/* Optional Zine Readings Selector (Biosemiotic + Obsidian Mirror opt-in; Celestial Calibration automatic) */}
+                        <button
+                          type="button"
+                          data-testid="quick-access-open-desk"
+                          onClick={() => {
+                            setReferencePickerInitialTab('open_desk');
+                            setIsPocketPickerOpen(true);
+                          }}
+                          title="Open Desk (♧) — Activate curated working references for Studio"
+                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
+                            canonicalOpenDeskRecords.length > 0
+                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
+                          }`}
+                        >
+                          <DestinationGlyph
+                            kind="open_desk"
+                            active={canonicalOpenDeskRecords.length > 0}
+                            className="text-xs"
+                          />
+                          <span>
+                            Open Desk
+                            {canonicalOpenDeskRecords.length > 0 ? ` (${canonicalOpenDeskRecords.length})` : ''}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="quick-access-material-refs"
+                          onClick={() => setIsMaterialRefDrawerOpen(true)}
+                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
+                            compiledMaterialContext.resolved.length > 0
+                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
+                          }`}
+                        >
+                          <span>
+                            Wardrobe / Edit
+                            {compiledMaterialContext.resolved.length > 0
+                              ? ` (${compiledMaterialContext.resolved.length})`
+                              : ''}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="quick-access-anchors"
+                          onClick={() => setIsAnchorsDrawerOpen(true)}
+                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
+                            activeAnchorIds.length > 0
+                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
+                          }`}
+                        >
+                          <span>Anchors{activeAnchorIds.length > 0 ? ` (${activeAnchorIds.length})` : ''}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="quick-access-continuum"
+                          onClick={() => setIsContinuumDrawerOpen(true)}
+                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
+                            selectedContinuumIds.length > 0
+                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
+                          }`}
+                        >
+                          <span>Continuum{selectedContinuumIds.length > 0 ? ` (${selectedContinuumIds.length})` : ''}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="quick-access-grounding"
+                          onClick={() => setActiveContextPanel('grounding')}
+                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
+                            useSearch
+                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
+                          }`}
+                        >
+                          <Globe size={11} aria-hidden="true" />
+                          <span>Search{useSearch ? ' · On' : ''}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Group 2: Direction */}
+                    <div className="space-y-1.5">
+                      <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle/80">
+                        Direction
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid="quick-access-treatments"
+                          onClick={() => setIsTreatmentsDrawerOpen(true)}
+                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
+                            activeTreatment || accountDefaultTreatment
+                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
+                          }`}
+                        >
+                          <span>
+                            {activeTreatment
+                              ? activeTreatment.name
+                              : accountDefaultTreatment
+                              ? `Look · ${accountDefaultTreatment.name}`
+                              : 'Look'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="quick-access-dna"
+                          onClick={() => setActiveContextPanel('dna')}
+                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
+                            rawModeActive
+                              ? 'border-nous-border/50 bg-[#FAF8F5]/60 dark:bg-stone-900/40 text-nous-subtle/60 line-through'
+                              : aestheticCalibrationSummary.mode === 'dual' ||
+                                aestheticCalibrationSummary.mode === 'brand_only' ||
+                                aestheticCalibrationSummary.mode === 'personal_only'
+                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
+                          }`}
+                        >
+                          <span>
+                            Tailor
+                            {aestheticCalibrationSummary.mode === 'dual'
+                              ? ' · Dual'
+                              : aestheticCalibrationSummary.mode === 'brand_only'
+                              ? ' · Brand'
+                              : activeApprovedProofCode
+                              ? ` · ${activeApprovedProofCode}`
+                              : aestheticCalibrationSummary.mode === 'neither'
+                              ? ' · Off'
+                              : ''}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="quick-access-lens"
+                          onClick={() => setActiveContextPanel('lens')}
+                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
+                            activeLenses.some((l) => l.id !== 'editorial') || activeLenses.length > 1
+                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
+                          }`}
+                        >
+                          <span>
+                            Lenses
+                            {activeLenses.length > 1 || activeLenses.some((l) => l.id !== 'editorial')
+                              ? ` (${activeLenses.length})`
+                              : ''}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Optional Zine Readings Selector (Biosemiotic + Obsidian Mirror opt-in; Celestial Calibration automatic) */}
             {(() => {
               const bioLensActive =
                 enableBiosemiotics || activeLenses.some((l) => l.id === 'biosemiotic');
@@ -4985,18 +5186,26 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               return (
                 <div
                   data-testid="studio-readings-selector"
-                  className="pt-2.5 border-t border-nous-border/45 flex flex-wrap items-center justify-between gap-2"
+                  className="pt-3 border-t border-nous-border/40 space-y-1.5"
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle/80">
                       Add Readings
                     </span>
+                    <span
+                      data-testid="studio-celestial-auto-note"
+                      className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle/75"
+                    >
+                      Celestial · Auto
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       data-testid="studio-toggle-biosemiotic"
                       aria-pressed={bioLensActive}
                       onClick={toggleBiosemioticReading}
-                      className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                         bioLensActive
                           ? 'bg-[#0D7A53] text-white border-[#0D7A53]'
                           : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border/70 text-nous-subtle hover:text-nous-text hover:border-[#0D7A53]/50'
@@ -5019,7 +5228,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                             )
                           );
                         }}
-                        className="px-2 py-1 rounded-lg border border-[#0D7A53]/40 bg-white dark:bg-stone-900 font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 focus:outline-none cursor-pointer"
+                        className="min-h-[34px] px-2 py-1 rounded-lg border border-[#0D7A53]/40 bg-white dark:bg-stone-900 font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 focus:outline-none cursor-pointer"
                       >
                         <option value="morphological">Morphological</option>
                         <option value="systems_analogy">Systems Analogy</option>
@@ -5032,7 +5241,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       data-testid="studio-toggle-obsidian-mirror"
                       aria-pressed={obsidianMirrorActive}
                       onClick={toggleObsidianMirrorReading}
-                      className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                         obsidianMirrorActive
                           ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black dark:border-white'
                           : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border/70 text-nous-subtle hover:text-nous-text hover:border-nous-text/40'
@@ -5043,13 +5252,6 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       </span>
                     </button>
                   </div>
-
-                  <span
-                    data-testid="studio-celestial-auto-note"
-                    className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle"
-                  >
-                    Celestial Calibration · Automatic
-                  </span>
                 </div>
               );
             })()}
@@ -5057,13 +5259,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             {/* Studio Intelligence Workbench: Score & Route (gemini-decision-1), Analyze Docs (gemini-4-hydrogen), Deep Research */}
             <div
               data-testid="studio-intelligence-bar"
-              className="pt-2.5 border-t border-nous-border/45 space-y-2.5"
+              className="pt-3 border-t border-nous-border/40 space-y-2"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
-                    Intelligence
-                  </span>
+              <div className="space-y-1.5">
+                <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle/80">
+                  Intelligence
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
 
                   <button
                     type="button"
@@ -5349,7 +5551,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 />
               )}
             </div>
-          </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* CROSS-CHAMBER CONTINUITY & PERMISSION LEDGER */}
           {studioContinuityEntries.length > 0 && (
@@ -5502,29 +5708,48 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </section>
           </div>
 
-          {/* MOBILE CONTEXTUAL MATERIAL DESK SUMMARY (<1024px) */}
+          {/* UNIFIED MOBILE EDITION DESK STRIP (<1024px) — Replaces dual stacked cards & sticky duplicate CTA */}
           {!isFocusMode && (
             <div
               data-testid="studio-mobile-desk-summary"
-              className="lg:hidden rounded-2xl bg-nous-surface paper-card border border-nous-border p-3.5 sm:p-4 space-y-2.5"
+              className="lg:hidden rounded-2xl bg-white dark:bg-[#121110] paper-card border border-nous-border/80 p-3.5 space-y-2.5"
             >
               <div className="flex items-center justify-between gap-2 min-w-0">
-                <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-nous-subtle shrink-0">
-                  Cover &amp; Material Desk
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle shrink-0">
+                  Cover, Media &amp; Brief
                 </span>
-                <p className="font-mono text-[11px] text-nous-text truncate">
+                <p className="font-mono text-[10.5px] text-nous-text truncate">
                   {customCoverTitle.trim() ? `“${customCoverTitle.trim()}” · ` : ''}
                   {studioMediaItems.length} media · {studioContinuityEntries.length} refs
                 </p>
               </div>
-              <div className="grid grid-cols-3 gap-2 w-full">
+              <div className="grid grid-cols-2 gap-2 w-full">
+                <button
+                  type="button"
+                  data-testid="studio-desk-open-desk-icon-btn"
+                  aria-expanded={isMobileDeskOpen}
+                  aria-controls="studio-material-desk-panel"
+                  onClick={() => setIsMobileDeskOpen((prev) => !prev)}
+                  className={`min-h-[42px] px-3 py-1.5 rounded-xl border font-sans text-xs font-medium cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 transition-colors ${
+                    isMobileDeskOpen
+                      ? 'border-[#141413] bg-[#141413] text-white dark:border-white dark:bg-white dark:text-black'
+                      : 'border-nous-border bg-[#FAF8F5] dark:bg-stone-900/80 text-nous-text hover:border-[#109E6C]'
+                  }`}
+                >
+                  <DestinationGlyph
+                    kind="open_desk"
+                    active={isMobileDeskOpen || canonicalOpenDeskRecords.length > 0}
+                    className="text-sm leading-none"
+                  />
+                  <span>{isMobileDeskOpen ? 'Hide Desk' : 'Cover & Media'}</span>
+                </button>
                 <button
                   type="button"
                   data-testid="studio-mobile-preview-trigger"
                   onClick={() => setIsMobilePreviewOpen(true)}
-                  className="min-h-[42px] px-2.5 py-1.5 rounded-xl border border-[#109E6C]/45 bg-[#E6F7F0] dark:bg-emerald-950/40 font-sans text-xs font-semibold text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] cursor-pointer whitespace-nowrap flex items-center justify-center"
+                  className="min-h-[42px] px-3 py-1.5 rounded-xl border border-[#109E6C]/45 bg-[#E6F7F0]/70 dark:bg-emerald-950/40 font-sans text-xs font-semibold text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] cursor-pointer whitespace-nowrap flex items-center justify-center"
                 >
-                  Preview
+                  Preview Proof
                 </button>
                 <button
                   type="button"
@@ -5533,54 +5758,27 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     setReferencePickerInitialTab('pocket');
                     setIsPocketPickerOpen(true);
                   }}
-                  title="Pocket (♡) — Browse collected references"
-                  aria-label="Pocket — Browse collected references"
                   aria-pressed={canonicalPocketRecords.length > 0}
-                  className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border font-sans text-xs font-medium cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 transition-colors ${
-                    canonicalPocketRecords.length > 0 || activeReferenceBindings.length > 0
-                      ? 'border-nous-text/50 bg-nous-panel text-nous-text'
-                      : 'border-nous-border bg-nous-panel text-nous-text hover:border-[#109E6C]'
-                  }`}
+                  className="min-h-[42px] px-3 py-1.5 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-stone-900/80 text-nous-text hover:border-[#109E6C] font-sans text-xs font-medium cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <DestinationGlyph
                     kind="pocket"
                     active={canonicalPocketRecords.length > 0 || activeReferenceBindings.length > 0}
-                    className="text-base leading-none"
+                    className="text-sm leading-none"
                   />
-                  {(canonicalPocketRecords.length > 0 || activeReferenceBindings.length > 0) && (
-                    <span className="font-mono text-[10px] tabular-nums opacity-80">
-                      {canonicalPocketRecords.length || activeReferenceBindings.length}
-                    </span>
-                  )}
+                  <span>
+                    Pocket
+                    {canonicalPocketRecords.length > 0 || activeReferenceBindings.length > 0
+                      ? ` (${canonicalPocketRecords.length || activeReferenceBindings.length})`
+                      : ''}
+                  </span>
                 </button>
                 <button
                   type="button"
-                  data-testid="studio-desk-open-desk-icon-btn"
-                  aria-expanded={isMobileDeskOpen}
-                  aria-controls="studio-material-desk-panel"
-                  aria-label={
-                    isMobileDeskOpen
-                      ? 'Hide Material Desk'
-                      : 'Open Desk — Active references and material desk'
-                  }
-                  title={isMobileDeskOpen ? 'Hide Desk (♣)' : 'Open Desk (♧)'}
-                  onClick={() => setIsMobileDeskOpen((prev) => !prev)}
-                  className={`min-h-[42px] px-2.5 py-1.5 rounded-xl font-sans text-xs font-medium cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 transition-colors ${
-                    isMobileDeskOpen || canonicalOpenDeskRecords.length > 0
-                      ? 'bg-nous-text text-nous-base'
-                      : 'bg-nous-text text-nous-base hover:opacity-90'
-                  }`}
+                  onClick={() => setIsReceiptOpen(true)}
+                  className="min-h-[42px] px-3 py-1.5 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-stone-900/80 text-nous-text hover:border-[#109E6C] font-sans text-xs font-medium cursor-pointer whitespace-nowrap flex items-center justify-center transition-colors"
                 >
-                  <DestinationGlyph
-                    kind="open_desk"
-                    active={isMobileDeskOpen || canonicalOpenDeskRecords.length > 0}
-                    className="text-base leading-none"
-                  />
-                  {canonicalOpenDeskRecords.length > 0 && (
-                    <span className="font-mono text-[10px] tabular-nums opacity-85">
-                      {canonicalOpenDeskRecords.length}
-                    </span>
-                  )}
+                  Inspect Brief
                 </button>
               </div>
             </div>
@@ -5957,6 +6155,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
                   {studioMediaItems.length > 0 && (
                     <div className="pt-2 border-t border-nous-border/40 space-y-1.5">
+                      <div className="flex items-center justify-between px-0.5">
+                        <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                          Pre-Map Media to Zine Plates
+                        </span>
+                        <span className="font-mono text-[8.5px] text-nous-subtle">
+                          Appears in generated plates
+                        </span>
+                      </div>
                       {studioMediaItems.slice(0, 6).map((item) => {
                         const hasPreviewImage =
                           item.type === 'image' &&
@@ -5966,58 +6172,161 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                             item.url!.startsWith('blob:') ||
                             item.url!.startsWith('https://') ||
                             item.url!.startsWith('http://'));
+                        const currentPlateMapping =
+                          item.targetSection === 'cover' ||
+                          item.role === 'facade' ||
+                          item.editorialRoles?.includes('facade')
+                            ? 'cover'
+                            : item.targetSection === 'semiotic'
+                            ? 'semiotic'
+                            : item.targetSection === 'conclusion'
+                            ? 'conclusion'
+                            : typeof item.targetPlateNumber === 'number'
+                            ? `act:${item.targetPlateNumber}`
+                            : 'auto';
+
+                        const handleQuickPlateMapChange = (val: string) => {
+                          setStudioMediaItems((prev) =>
+                            prev.map((m) => {
+                              if (m.id !== item.id) return m;
+                              if (val === 'auto') {
+                                return {
+                                  ...m,
+                                  role: m.role === 'facade' ? 'plate' : m.role,
+                                  editorialRoles: (m.editorialRoles || ['plate']).filter((r) => r !== 'facade'),
+                                  targetSection: undefined,
+                                  targetPlateNumber: undefined,
+                                };
+                              }
+                              if (val === 'cover') {
+                                setFacadeFile({
+                                  type: m.type,
+                                  url: m.url,
+                                  data: m.data,
+                                  mimeType: m.mimeType,
+                                  name: m.name,
+                                  isFacade: true,
+                                  targetSection: 'cover',
+                                  accessionId: m.id,
+                                  accessionCode: m.accessionCode,
+                                  permissions: { ...(m.permissions || { analyze: true, transform: false }), publish: true },
+                                });
+                                return {
+                                  ...m,
+                                  role: 'facade',
+                                  editorialRoles: Array.from(
+                                    new Set([...(m.editorialRoles || []), 'facade'])
+                                  ) as ('facade' | 'plate' | 'reference')[],
+                                  targetSection: 'cover',
+                                  targetPlateNumber: undefined,
+                                  permissions: { ...(m.permissions || { analyze: true, transform: false }), publish: true },
+                                };
+                              }
+                              if (val === 'semiotic' || val === 'conclusion') {
+                                return {
+                                  ...m,
+                                  role: 'plate',
+                                  editorialRoles: ['plate'],
+                                  targetSection: val,
+                                  targetPlateNumber: undefined,
+                                  permissions: { ...(m.permissions || { analyze: true, transform: false }), publish: true },
+                                };
+                              }
+                              const plateNum = Number(val.replace('act:', ''));
+                              return {
+                                ...m,
+                                role: 'plate',
+                                editorialRoles: ['plate'],
+                                targetSection: 'act',
+                                targetPlateNumber: Number.isFinite(plateNum) ? plateNum : 1,
+                                permissions: { ...(m.permissions || { analyze: true, transform: false }), publish: true },
+                              };
+                            })
+                          );
+                        };
+
                         return (
                           <div
                             key={item.id}
-                            className="flex items-center gap-2 p-1.5 rounded-xl bg-[#FAF8F5] dark:bg-stone-800/80 border border-nous-border/70 hover:border-[#109E6C] transition-colors"
+                            data-testid={`studio-media-ref-row-${item.id}`}
+                            className="p-2 rounded-xl bg-[#FAF8F5] dark:bg-stone-800/80 border border-nous-border/70 hover:border-[#109E6C] transition-colors space-y-1.5"
                           >
-                            <button
-                              type="button"
-                              onClick={() => setIsMediaDrawerOpen(true)}
-                              className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                            >
-                              {hasPreviewImage ? (
-                                <img
-                                  src={item.url}
-                                  alt={item.name}
-                                  className="w-9 h-9 rounded-lg object-cover border border-nous-border/60 shrink-0 bg-stone-200 dark:bg-stone-700"
-                                />
-                              ) : (
-                                <div className="w-9 h-9 rounded-lg bg-stone-100 dark:bg-stone-700 border border-nous-border/60 flex items-center justify-center shrink-0 text-nous-subtle font-mono text-xs">
-                                  {item.type === 'audio' ? '♪' : item.type === 'video' ? '▶' : <Globe size={13} />}
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setIsMediaDrawerOpen(true)}
+                                className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                              >
+                                {hasPreviewImage ? (
+                                  <img
+                                    src={item.url}
+                                    alt={item.name}
+                                    className="w-9 h-9 rounded-lg object-cover border border-nous-border/60 shrink-0 bg-stone-200 dark:bg-stone-700"
+                                  />
+                                ) : (
+                                  <div className="w-9 h-9 rounded-lg bg-stone-100 dark:bg-stone-700 border border-nous-border/60 flex items-center justify-center shrink-0 text-nous-subtle font-mono text-xs">
+                                    {item.type === 'audio' ? '♪' : item.type === 'video' ? '▶' : <Globe size={13} />}
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-sans text-xs font-medium text-nous-text truncate">
+                                    {item.name}
+                                  </p>
+                                  <p className="font-mono text-[9px] text-nous-subtle truncate">
+                                    {item.subjectContext || item.role}
+                                  </p>
                                 </div>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <p className="font-sans text-xs font-medium text-nous-text truncate">
-                                  {item.name}
-                                </p>
-                                <p className="font-mono text-[9px] text-nous-subtle truncate">
-                                  {item.subjectContext || item.role}
-                                </p>
+                              </button>
+                              <DestinationControls
+                                canonicalObjectId={item.id}
+                                sourceType="pocket_item"
+                                sourceChamber="studio"
+                                title={item.name || 'Studio Reference'}
+                                subtitle={item.subjectContext || item.role}
+                                imageUrl={hasPreviewImage ? item.url : undefined}
+                                tags={[item.role, item.type].filter(Boolean) as string[]}
+                                visibility="private"
+                                publicationAuthorized={false}
+                                variant="inline"
+                                size="sm"
+                                uid={uid}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => removeReferenceItem(item.id)}
+                                aria-label={`Remove ${item.name}`}
+                                className="p-1 text-nous-subtle hover:text-rose-600 transition-colors shrink-0 cursor-pointer"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                            {item.type === 'image' && item.mimeType !== 'text/uri-list' && (
+                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-nous-border/40">
+                                <span className="font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                                  Plate Slot
+                                </span>
+                                <select
+                                  aria-label={`Map ${item.name} to zine plate`}
+                                  data-testid={`studio-plate-map-select-${item.id}`}
+                                  value={currentPlateMapping}
+                                  onChange={(e) => handleQuickPlateMapChange(e.target.value)}
+                                  className={`px-2 py-0.5 rounded-md border font-mono text-[9.5px] cursor-pointer focus:outline-none focus:border-[#109E6C] ${
+                                    currentPlateMapping !== 'auto'
+                                      ? 'border-[#109E6C] bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                                      : 'border-nous-border bg-white dark:bg-stone-900 text-nous-text'
+                                  }`}
+                                >
+                                  <option value="auto">Auto-assign</option>
+                                  <option value="cover">Cover / Façade</option>
+                                  <option value="act:1">Act I · Plate 01</option>
+                                  <option value="act:2">Act II · Plate 02</option>
+                                  <option value="act:3">Act III · Plate 03</option>
+                                  <option value="act:4">Act IV · Plate 04</option>
+                                  <option value="semiotic">Semiotic Object</option>
+                                  <option value="conclusion">Conclusion Plate</option>
+                                </select>
                               </div>
-                            </button>
-                            <DestinationControls
-                              canonicalObjectId={item.id}
-                              sourceType="pocket_item"
-                              sourceChamber="studio"
-                              title={item.name || 'Studio Reference'}
-                              subtitle={item.subjectContext || item.role}
-                              imageUrl={hasPreviewImage ? item.url : undefined}
-                              tags={[item.role, item.type].filter(Boolean) as string[]}
-                              visibility="private"
-                              publicationAuthorized={false}
-                              variant="inline"
-                              size="sm"
-                              uid={uid}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => removeReferenceItem(item.id)}
-                              aria-label={`Remove ${item.name}`}
-                              className="p-1 text-nous-subtle hover:text-rose-600 transition-colors shrink-0 cursor-pointer"
-                            >
-                              <X size={12} />
-                            </button>
+                            )}
                           </div>
                         );
                       })}
@@ -6043,12 +6352,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           )}
         </div>
 
-        {/* 3. FULL-WIDTH BOTTOM REFERENCES & CONTINUITY TRAY (Sticky mobile thumb bar + Desktop full-width tray) */}
+        {/* 3. FULL-WIDTH BOTTOM REFERENCES & CONTINUITY TRAY (Desktop only; mobile unified into Cover, Media & Brief above) */}
         {!isFocusMode && (
           <div
             data-testid="studio-bottom-references-tray"
             aria-label="Staged references and edition continuity bar"
-            className="sticky bottom-3 z-30 backdrop-blur-md shadow-lg lg:static lg:z-auto lg:backdrop-blur-none lg:shadow-2xs rounded-2xl border border-nous-border/80 bg-nous-surface/95 paper-card px-3.5 sm:px-4 py-3 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3"
+            className="hidden lg:flex items-center justify-between gap-3 rounded-2xl border border-nous-border/80 bg-nous-surface/95 paper-card px-4 py-3 shadow-2xs"
           >
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 w-full lg:flex-1">
               <span className="font-mono text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-[0.18em] text-nous-text shrink-0">
@@ -6183,9 +6492,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             data: item.data,
             mimeType: item.mimeType,
             name: item.name,
-            isFacade: item.role === 'facade' || item.editorialRoles?.includes('facade'),
+            isFacade:
+              item.targetSection === 'cover' ||
+              item.role === 'facade' ||
+              item.editorialRoles?.includes('facade'),
             accessionId: item.id,
             accessionCode: item.accessionCode,
+            ...(item.targetSection ? { targetSection: item.targetSection } : {}),
+            ...(typeof item.targetPlateNumber === 'number'
+              ? { targetPlateNumber: item.targetPlateNumber }
+              : {}),
             permissions: item.permissions,
           };
           if (media.isFacade) {
@@ -6208,9 +6524,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             prev.map((m) => {
               if (m.id !== id) return m;
               const updated = { ...m, ...patch };
-              if (updated.mimeType !== 'text/uri-list' && (
-                updated.role === 'facade' || updated.editorialRoles?.includes('facade')
-              )) {
+              if (
+                updated.mimeType !== 'text/uri-list' &&
+                (updated.targetSection === 'cover' ||
+                  updated.role === 'facade' ||
+                  updated.editorialRoles?.includes('facade'))
+              ) {
                 setFacadeFile({
                   type: updated.type,
                   url: updated.url,
@@ -6218,6 +6537,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   mimeType: updated.mimeType,
                   name: updated.name,
                   isFacade: true,
+                  targetSection: 'cover',
+                  accessionId: updated.id,
                 });
               }
               return updated;
@@ -6542,6 +6863,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           prose: tailorGuideState.applyToText,
           spark: tailorGuideState.applyToSuggestions,
           plates: tailorGuideState.applyToImages,
+          weight: tailorGuideState.weight,
+          semioticCulturalCurrency: tailorGuideState.semioticCulturalCurrency,
+          semioticGuidanceCue: tailorGuideState.semioticGuidanceCue,
         }}
         brandLikeness={{
           enabled: !rawModeActive && tailorGuideState.applyBrandLikeness,
@@ -6560,6 +6884,24 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           }
           if (patch.plates !== undefined) {
             updateTailorGuideState((prev) => ({ ...prev, applyToImages: Boolean(patch.plates) }));
+          }
+          if (patch.weight !== undefined) {
+            updateTailorGuideState((prev) => ({
+              ...prev,
+              weight: Math.max(0.1, Math.min(1, Number(patch.weight) || 0.5)),
+            }));
+          }
+          if (patch.semioticCulturalCurrency !== undefined) {
+            updateTailorGuideState((prev) => ({
+              ...prev,
+              semioticCulturalCurrency: patch.semioticCulturalCurrency!,
+            }));
+          }
+          if (patch.semioticGuidanceCue !== undefined) {
+            updateTailorGuideState((prev) => ({
+              ...prev,
+              semioticGuidanceCue: String(patch.semioticGuidanceCue),
+            }));
           }
           if (patch.brandLikeness !== undefined) {
             updateTailorGuideState((prev) => ({

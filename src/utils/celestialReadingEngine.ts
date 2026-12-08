@@ -679,10 +679,154 @@ export function synthesizeInformedCosmicReading(params: {
   };
 }
 
+export interface CelestialPaletteContext {
+  zineTitle?: string;
+  zineArchetype?: string;
+  zineTone?: string;
+  seedPrompt?: string;
+  activeScryTags?: string[];
+  visualPalette?: string[];
+  entropySeed?: number | string;
+}
+
+function hashPaletteSeed(input: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function parseHexToRgb(hex: string): [number, number, number] | null {
+  const clean = String(hex || '').trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case rn:
+        h = (gn - bn) / d + (gn < bn ? 6 : 0);
+        break;
+      case gn:
+        h = (bn - rn) / d + 2;
+        break;
+      default:
+        h = (rn - gn) / d + 4;
+        break;
+    }
+    h *= 60;
+  }
+  return [h, s * 100, l * 100];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hn = ((h % 360) + 360) % 360;
+  const sn = Math.max(0, Math.min(100, s)) / 100;
+  const ln = Math.max(0, Math.min(100, l)) / 100;
+  const c = (1 - Math.abs(2 * ln - 1)) * sn;
+  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+  const m = ln - c / 2;
+  let rp = 0;
+  let gp = 0;
+  let bp = 0;
+  if (hn < 60) {
+    rp = c; gp = x; bp = 0;
+  } else if (hn < 120) {
+    rp = x; gp = c; bp = 0;
+  } else if (hn < 180) {
+    rp = 0; gp = c; bp = x;
+  } else if (hn < 240) {
+    rp = 0; gp = x; bp = c;
+  } else if (hn < 300) {
+    rp = x; gp = 0; bp = c;
+  } else {
+    rp = c; gp = 0; bp = x;
+  }
+  const toHex = (v: number) =>
+    Math.max(0, Math.min(255, Math.round((v + m) * 255)))
+      .toString(16)
+      .padStart(2, '0')
+      .toUpperCase();
+  return `#${toHex(rp)}${toHex(gp)}${toHex(bp)}`;
+}
+
+function blendHexInHsl(
+  baseHex: string,
+  targetHex: string | null,
+  blendRatio: number,
+  hueShiftDeg: number,
+  satDelta: number,
+  lightDelta: number,
+  lightBounds: [number, number],
+  satBounds: [number, number]
+): string {
+  const baseRgb = parseHexToRgb(baseHex) || [42, 42, 42];
+  const [bh, bs, bl] = rgbToHsl(baseRgb[0], baseRgb[1], baseRgb[2]);
+  let h = bh;
+  let s = bs;
+  let l = bl;
+
+  if (targetHex) {
+    const targetRgb = parseHexToRgb(targetHex);
+    if (targetRgb) {
+      const [th, ts, tl] = rgbToHsl(targetRgb[0], targetRgb[1], targetRgb[2]);
+      let diff = ((th - bh + 540) % 360) - 180;
+      h = (bh + diff * blendRatio + 360) % 360;
+      s = bs * (1 - blendRatio) + ts * blendRatio;
+      l = bl * (1 - blendRatio * 0.5) + tl * (blendRatio * 0.5);
+    }
+  }
+
+  const nextH = (h + hueShiftDeg + 360) % 360;
+  const nextS = Math.max(satBounds[0], Math.min(satBounds[1], s + satDelta));
+  const nextL = Math.max(lightBounds[0], Math.min(lightBounds[1], l + lightDelta));
+  return hslToHex(nextH, nextS, nextL);
+}
+
+const SWATCH_ROLE_MODIFIERS = {
+  ground: ['Chalk', 'Gesso', 'Ochre', 'Silt', 'Linen', 'Flint', 'Plaster', 'Vellum', 'Clay', 'Ash', 'Stone', 'Basalt'],
+  paper: ['Alabaster', 'Bone', 'Mist', 'Parchment', 'Ivory', 'Quartz', 'Silk', 'Salt', 'Frost', 'Oat', 'Cloud', 'Pearl'],
+  ink: ['Obsidian', 'Graphite', 'Espresso', 'Indigo', 'Charcoal', 'Oxblood', 'Pine', 'Slate', 'Nocturne', 'Umber', 'Iron', 'Soot'],
+  accent: ['Vermilion', 'Verdigris', 'Saffron', 'Cobalt', 'Cinnabar', 'Chartreuse', 'Amaranth', 'Cerulean', 'Amber', 'Malachite', 'Copper', 'Ultramarine'],
+};
+
+function extractFocalThemeToken(context?: CelestialPaletteContext): string {
+  const raw =
+    context?.activeScryTags?.[0] ||
+    context?.zineTitle ||
+    context?.seedPrompt ||
+    '';
+  const cleaned = String(raw)
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !/^(this|that|with|from|into|about|their|there|where|which|editorial|study|edition|zine)$/i.test(w));
+  if (cleaned.length === 0) return '';
+  const pick = cleaned[0];
+  return pick.charAt(0).toUpperCase() + pick.slice(1).toLowerCase();
+}
+
 export function buildChromaticSwatchesForBigThree(
   sunSign?: string | null,
   moonSign?: string | null,
-  risingSign?: string | null
+  risingSign?: string | null,
+  context?: CelestialPaletteContext
 ): {
   paletteBias: string[];
   materialAffinity: string[];
@@ -696,35 +840,176 @@ export function buildChromaticSwatchesForBigThree(
   const rising = getZodiacMeta(risingSign);
   const primary = sun || moon || rising || ZODIAC_SIGN_CATALOG.Capricorn;
 
-  const paletteBias = [
+  const basePalette = [
     primary.palette[0],
     (moon || primary).palette[1],
     (rising || primary).palette[2],
     primary.palette[3],
   ];
 
-  const chromaticCalibration: ChromaticSwatch[] = [
-    {
-      name: primary.swatchNames[0],
-      hex: paletteBias[0],
-      astrologicalRationale: sun ? `${sun.sign} Sun primary ground` : 'Primary editorial ground',
-    },
-    {
-      name: (moon || primary).swatchNames[1],
-      hex: paletteBias[1],
-      astrologicalRationale: moon ? `${moon.sign} Moon highlight paper` : 'Highlight paper tone',
-    },
-    {
-      name: (rising || primary).swatchNames[2],
-      hex: paletteBias[2],
-      astrologicalRationale: rising ? `${rising.sign} Rising structural ink` : 'Structural ink',
-    },
-    {
-      name: primary.swatchNames[3],
-      hex: paletteBias[3],
-      astrologicalRationale: `${primary.element} accent signal`,
-    },
-  ];
+  const hasContext = Boolean(
+    context &&
+      (context.zineTitle ||
+        context.seedPrompt ||
+        context.zineTone ||
+        context.entropySeed !== undefined ||
+        (context.visualPalette && context.visualPalette.length > 0) ||
+        (context.activeScryTags && context.activeScryTags.length > 0))
+  );
+
+  let paletteBias = [...basePalette];
+  let chromaticCalibration: ChromaticSwatch[];
+
+  if (hasContext && context) {
+    const validZineHexes = (context.visualPalette || [])
+      .map((c) => String(c || '').trim())
+      .filter((c) => /^#[0-9a-fA-F]{6}$/.test(c));
+
+    const seedString = [
+      sun?.sign || '',
+      moon?.sign || '',
+      rising?.sign || '',
+      context.zineTitle || '',
+      context.seedPrompt || '',
+      context.zineTone || '',
+      context.zineArchetype || '',
+      (context.activeScryTags || []).join('|'),
+      validZineHexes.join('|'),
+      context.entropySeed !== undefined ? String(context.entropySeed) : '',
+    ].join('::');
+
+    const h1 = hashPaletteSeed(seedString);
+    const h2 = hashPaletteSeed(`${seedString}::accent`);
+    const h3 = hashPaletteSeed(`${seedString}::ink`);
+    const h4 = hashPaletteSeed(`${seedString}::paper`);
+
+    // Tone bias adjusts saturation & warmth subtly so the palette feels faithful to the zine's mood
+    const toneLower = String(context.zineTone || '').toLowerCase();
+    const toneHueBias =
+      toneLower.includes('noir') || toneLower.includes('cryptic')
+        ? -14
+        : toneLower.includes('warm') || toneLower.includes('velvet') || toneLower.includes('romantic')
+        ? 16
+        : toneLower.includes('clinical') || toneLower.includes('archival')
+        ? -6
+        : 0;
+    const toneSatBias =
+      toneLower.includes('noir') || toneLower.includes('minimal')
+        ? -12
+        : toneLower.includes('vivid') || toneLower.includes('lush') || toneLower.includes('camp')
+        ? 14
+        : 0;
+
+    // Distinct, harmonious shifts per generation (-38..+38 deg on ground/accent, controlled paper/ink)
+    const groundHueShift = ((h1 % 77) - 38) + toneHueBias;
+    const paperHueShift = ((h4 % 49) - 24) + toneHueBias * 0.5;
+    const inkHueShift = ((h3 % 61) - 30) + toneHueBias * 0.5;
+    const accentHueShift = ((h2 % 145) - 72) + toneHueBias;
+
+    const groundHex = blendHexInHsl(
+      basePalette[0],
+      validZineHexes[0] || null,
+      validZineHexes[0] ? 0.52 : 0,
+      groundHueShift,
+      ((h1 >>> 8) % 21) - 10 + toneSatBias,
+      ((h1 >>> 16) % 15) - 7,
+      [18, 52],
+      [12, 62]
+    );
+    const paperHex = blendHexInHsl(
+      basePalette[1],
+      validZineHexes[1] || validZineHexes[0] || null,
+      validZineHexes[1] ? 0.36 : 0,
+      paperHueShift,
+      ((h4 >>> 8) % 15) - 7,
+      ((h4 >>> 16) % 9) - 4,
+      [84, 96],
+      [6, 30]
+    );
+    const inkHex = blendHexInHsl(
+      basePalette[2],
+      validZineHexes[2] || validZineHexes[0] || null,
+      validZineHexes[2] ? 0.42 : 0,
+      inkHueShift,
+      ((h3 >>> 8) % 17) - 8 + toneSatBias * 0.5,
+      ((h3 >>> 16) % 11) - 5,
+      [10, 26],
+      [10, 44]
+    );
+    const accentHex = blendHexInHsl(
+      basePalette[3],
+      validZineHexes[3] || validZineHexes[validZineHexes.length - 1] || null,
+      validZineHexes.length > 0 ? 0.55 : 0,
+      accentHueShift,
+      ((h2 >>> 8) % 25) - 10 + toneSatBias,
+      ((h2 >>> 16) % 17) - 8,
+      [36, 62],
+      [34, 78]
+    );
+
+    // Guarantee 4 distinct hexes even in rare collisions
+    paletteBias = [groundHex, paperHex, inkHex, accentHex];
+
+    const focalToken = extractFocalThemeToken(context);
+    const toneTag = context.zineTone ? String(context.zineTone).trim() : '';
+    const contextDescriptor = [focalToken, toneTag].filter(Boolean).join(' · ');
+
+    const groundMod = SWATCH_ROLE_MODIFIERS.ground[h1 % SWATCH_ROLE_MODIFIERS.ground.length];
+    const paperMod = SWATCH_ROLE_MODIFIERS.paper[h4 % SWATCH_ROLE_MODIFIERS.paper.length];
+    const inkMod = SWATCH_ROLE_MODIFIERS.ink[h3 % SWATCH_ROLE_MODIFIERS.ink.length];
+    const accentMod = SWATCH_ROLE_MODIFIERS.accent[h2 % SWATCH_ROLE_MODIFIERS.accent.length];
+
+    const pickBaseNoun = (rawName: string) => {
+      const parts = rawName.trim().split(/\s+/);
+      return parts[parts.length - 1] || rawName;
+    };
+
+    chromaticCalibration = [
+      {
+        name: `${groundMod} ${pickBaseNoun(primary.swatchNames[0])}`,
+        hex: paletteBias[0],
+        astrologicalRationale: `${sun ? `${sun.sign} Sun` : primary.element} ground tuned${contextDescriptor ? ` to ${contextDescriptor}` : ' for this edition'}`,
+      },
+      {
+        name: `${paperMod} ${pickBaseNoun((moon || primary).swatchNames[1])}`,
+        hex: paletteBias[1],
+        astrologicalRationale: `${moon ? `${moon.sign} Moon` : 'Lunar'} paper stock${toneTag ? ` · ${toneTag} luminosity` : ''}`,
+      },
+      {
+        name: `${inkMod} ${pickBaseNoun((rising || primary).swatchNames[2])}`,
+        hex: paletteBias[2],
+        astrologicalRationale: `${rising ? `${rising.sign} Rising` : 'Structural'} ink anchor${focalToken ? ` for ${focalToken}` : ''}`,
+      },
+      {
+        name: `${accentMod} ${pickBaseNoun(primary.swatchNames[3])}`,
+        hex: paletteBias[3],
+        astrologicalRationale: `${primary.element} edition signal${contextDescriptor ? ` (${contextDescriptor})` : ''}`,
+      },
+    ];
+  } else {
+    chromaticCalibration = [
+      {
+        name: primary.swatchNames[0],
+        hex: paletteBias[0],
+        astrologicalRationale: sun ? `${sun.sign} Sun primary ground` : 'Primary editorial ground',
+      },
+      {
+        name: (moon || primary).swatchNames[1],
+        hex: paletteBias[1],
+        astrologicalRationale: moon ? `${moon.sign} Moon highlight paper` : 'Highlight paper tone',
+      },
+      {
+        name: (rising || primary).swatchNames[2],
+        hex: paletteBias[2],
+        astrologicalRationale: rising ? `${rising.sign} Rising structural ink` : 'Structural ink',
+      },
+      {
+        name: primary.swatchNames[3],
+        hex: paletteBias[3],
+        astrologicalRationale: `${primary.element} accent signal`,
+      },
+    ];
+  }
 
   const materialAffinity = Array.from(
     new Set([
@@ -846,6 +1131,8 @@ export function buildIssueCreationCelestialPlate(params: {
   zineTone?: string;
   seedPrompt?: string;
   activeScryTags?: string[];
+  visualPalette?: string[];
+  entropySeed?: number | string;
   includedInPublication?: boolean;
   userExplicitOverride?: boolean;
   latitude?: number | null;
@@ -871,7 +1158,15 @@ export function buildIssueCreationCelestialPlate(params: {
   const moonSign = ephemeris?.moonSign || null;
   const risingSign = ephemeris?.risingSign || null;
 
-  const swatches = buildChromaticSwatchesForBigThree(sunSign, moonSign, risingSign);
+  const swatches = buildChromaticSwatchesForBigThree(sunSign, moonSign, risingSign, {
+    zineTitle: params.zineTitle,
+    zineArchetype: params.zineArchetype,
+    zineTone: params.zineTone,
+    seedPrompt: params.seedPrompt,
+    activeScryTags: params.activeScryTags,
+    visualPalette: params.visualPalette,
+    entropySeed: params.entropySeed ?? ts,
+  });
   const synthesis = synthesizeInformedCosmicReading({
     sunSign,
     moonSign,
@@ -921,7 +1216,8 @@ export function buildIssueCreationCelestialPlate(params: {
 
 /**
  * Converts a user's saved personal CelestialProfile (birth chart or manual Big Three)
- * into a zine-ready CelestialCalibrationPlate with rich contextual synthesis.
+ * into a zine-ready CelestialCalibrationPlate with rich contextual synthesis and a
+ * generation-unique chromatic palette.
  */
 export function buildZinePlateFromPersonalProfile(
   celestialProfile: CelestialProfile,
@@ -931,6 +1227,8 @@ export function buildZinePlateFromPersonalProfile(
     zineTone?: string;
     seedPrompt?: string;
     activeScryTags?: string[];
+    visualPalette?: string[];
+    entropySeed?: number | string;
     includedInPublication?: boolean;
   }
 ): CelestialCalibrationPlate {
@@ -940,7 +1238,15 @@ export function buildZinePlateFromPersonalProfile(
   const moonSign = celestialProfile.moonSign || null;
   const risingSign = celestialProfile.risingSign || null;
 
-  const swatches = buildChromaticSwatchesForBigThree(sunSign, moonSign, risingSign);
+  const swatches = buildChromaticSwatchesForBigThree(sunSign, moonSign, risingSign, {
+    zineTitle: context?.zineTitle,
+    zineArchetype: context?.zineArchetype,
+    zineTone: context?.zineTone,
+    seedPrompt: context?.seedPrompt,
+    activeScryTags: context?.activeScryTags,
+    visualPalette: context?.visualPalette,
+    entropySeed: context?.entropySeed ?? Date.now(),
+  });
   const synthesis = synthesizeInformedCosmicReading({
     sunSign,
     moonSign,

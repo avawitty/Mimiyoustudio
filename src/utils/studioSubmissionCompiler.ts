@@ -643,11 +643,22 @@ export function mergeStudioAccessions(
       mimeType: extracted.normalizedMimeType || m.mimeType,
       mediaType: m.type,
       role:
-        m.role === 'facade' || m.editorialRoles?.includes('facade')
+        m.targetSection === 'cover' ||
+        m.role === 'facade' ||
+        m.editorialRoles?.includes('facade')
           ? 'cover_candidate'
+          : m.targetSection === 'act' ||
+            m.targetSection === 'semiotic' ||
+            m.targetSection === 'conclusion' ||
+            typeof m.targetPlateNumber === 'number'
+          ? 'evidence'
           : m.role === 'reference'
           ? 'inspiration'
           : 'evidence',
+      ...(m.targetSection ? { targetSection: m.targetSection } : {}),
+      ...(typeof m.targetPlateNumber === 'number'
+        ? { targetPlateNumber: m.targetPlateNumber }
+        : {}),
       commentaryIds: m.userCommentary ? [`comm_${m.id}`] : [],
       touchpointIds: m.touchpoint?.label ? [`tp_${m.id}`] : [],
       permissions: isPageLink ? {

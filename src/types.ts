@@ -1741,6 +1741,10 @@ export interface StudioMediaItem {
     transform: boolean; // Allow image treatments
   };
   coverCovenant?: CoverCovenantConfig;
+  /** Optional upfront plate mapping target selected in Studio before generation */
+  targetSection?: 'cover' | 'act' | 'carousel' | 'semiotic' | 'conclusion';
+  /** Optional 1-indexed plate slot (1..4) when targetSection is 'act' or 'carousel' */
+  targetPlateNumber?: number;
   data: string;
   mimeType: string;
   url: string;
@@ -2295,6 +2299,12 @@ export interface TailorStudioGuideConfig {
   resolvedBrandChromaticTheme?: CustomChromaticTheme | null;
   /** Temporary per-session overrides (Studio / Loom) that never mutate persistent profiles */
   sessionOverrides?: TailorSessionOverrides | null;
+  /** Lens-style influence weight (0.1 to 1.0, default 0.5) so Tailor informs without constricting outputs */
+  weight?: number;
+  /** Controls cultural currency of semiotic touchpoint references */
+  semioticCulturalCurrency?: 'contemporary' | 'balanced' | 'archival';
+  /** Optional user curatorial cue for culturally current semiotic references (e.g. adjacent living designers/artists) */
+  semioticGuidanceCue?: string;
   /** Target generation medium for contextual Creative Law filtering */
   targetMedium?: 'zine' | 'image' | 'prose' | 'campaign' | 'audio' | 'interface';
 }
@@ -4515,6 +4525,9 @@ export interface StudioSessionConfig {
     };
     intelligence: {
       tailorDna: boolean;
+      tailorWeight?: number;
+      semioticCulturalCurrency?: 'contemporary' | 'balanced' | 'archival';
+      semioticGuidanceCue?: string;
       tailorScope?: {
         prose: boolean;
         spark: boolean;
@@ -4565,6 +4578,7 @@ export interface BrandLikenessOverlayConfig {
 }
 
 export interface StudioInvocationRecord<TMedia = any> {
+  sourceZineId?: string;
   text: string;
   mediaFiles: TMedia[];
   tone: ToneTag;

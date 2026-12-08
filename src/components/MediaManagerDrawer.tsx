@@ -108,7 +108,10 @@ export const MediaManagerDrawer: React.FC<MediaManagerDrawerProps> = ({
       reader.onloadend = () => {
         const result = reader.result as string;
         const base64Data = result.split(',')[1] || '';
-        const url = URL.createObjectURL(file);
+        const url =
+          type === 'image' && result.startsWith('data:image/')
+            ? result
+            : URL.createObjectURL(file);
 
         const hasFacade = mediaItems.some(
           (m) => m.role === 'facade' || m.editorialRoles?.includes('facade')
@@ -145,6 +148,7 @@ export const MediaManagerDrawer: React.FC<MediaManagerDrawerProps> = ({
               : 'video/mp4'),
           role,
           editorialRoles,
+          targetSection: role === 'facade' ? 'cover' : undefined,
           commentaryType: type === 'audio' ? 'narration' : 'evidence',
           subjectContext: file.name.replace(/\.[^/.]+$/, ''),
           userCommentary: '',
@@ -241,7 +245,91 @@ export const MediaManagerDrawer: React.FC<MediaManagerDrawerProps> = ({
     patchItem(item.id, {
       editorialRoles: nextRoles,
       role: primaryRole,
+      ...(primaryRole === 'facade' && !item.targetSection ? { targetSection: 'cover' } : {}),
     });
+  };
+
+  const getPlateSlotValue = (item: StudioMediaItem): string => {
+    if (item.targetSection === 'cover') return 'cover';
+    if (item.targetSection === 'semiotic') return 'semiotic';
+    if (item.targetSection === 'conclusion') return 'conclusion';
+    if (item.targetPlateNumber && item.targetPlateNumber >= 1 && item.targetPlateNumber <= 4) {
+      return `act:${item.targetPlateNumber}`;
+    }
+    return 'auto';
+  };
+
+  const getPlateSlotLabel = (item: StudioMediaItem): string | null => {
+    const slot = getPlateSlotValue(item);
+    if (slot === 'cover') return '→ Cover Plate';
+    if (slot === 'semiotic') return '→ Semiotic Plate';
+    if (slot === 'conclusion') return '→ Conclusion Plate';
+    if (slot.startsWith('act:')) return `→ Plate 0${slot.slice(4)}`;
+    return null;
+  };
+
+  const handleAssignPlateSlot = (item: StudioMediaItem, slotValue: string) => {
+    const existingPerms = item.permissions || {
+      analyze: true,
+      publish: true,
+      transform: false,
+    };
+    const currentRoles: EditorialUsageRole[] =
+      item.editorialRoles && item.editorialRoles.length > 0
+        ? item.editorialRoles
+        : item.role === 'facade'
+        ? ['facade']
+        : ['plate'];
+
+    if (slotValue === 'auto') {
+      patchItem(item.id, {
+        targetSection: undefined,
+        targetPlateNumber: undefined,
+      });
+      return;
+    }
+
+    if (slotValue === 'cover') {
+      const nextRoles: EditorialUsageRole[] = Array.from(
+        new Set<EditorialUsageRole>(['facade', ...currentRoles.filter((r) => r !== 'plate')])
+      );
+      patchItem(item.id, {
+        targetSection: 'cover',
+        targetPlateNumber: undefined,
+        role: 'facade',
+        editorialRoles: nextRoles,
+        permissions: { ...existingPerms, publish: true },
+      });
+      return;
+    }
+
+    if (slotValue === 'semiotic' || slotValue === 'conclusion') {
+      const nextRoles: EditorialUsageRole[] = Array.from(
+        new Set<EditorialUsageRole>(['plate', ...currentRoles.filter((r) => r !== 'facade')])
+      );
+      patchItem(item.id, {
+        targetSection: slotValue,
+        targetPlateNumber: undefined,
+        role: 'plate',
+        editorialRoles: nextRoles,
+        permissions: { ...existingPerms, publish: true },
+      });
+      return;
+    }
+
+    if (slotValue.startsWith('act:')) {
+      const plateNum = Number(slotValue.slice(4));
+      const nextRoles: EditorialUsageRole[] = Array.from(
+        new Set<EditorialUsageRole>(['plate', ...currentRoles.filter((r) => r !== 'facade')])
+      );
+      patchItem(item.id, {
+        targetSection: 'act',
+        targetPlateNumber: Number.isFinite(plateNum) ? plateNum : 1,
+        role: 'plate',
+        editorialRoles: nextRoles,
+        permissions: { ...existingPerms, publish: true },
+      });
+    }
   };
 
   const handleCopyAccessionConfig = (item: StudioMediaItem, index: number) => {
@@ -566,6 +654,11 @@ export const MediaManagerDrawer: React.FC<MediaManagerDrawerProps> = ({
                                 : 'Reference'}
                             </span>
                           ))}
+                          {getPlateSlotLabel(item) && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#0D7A53] text-white font-semibold">
+                              {getPlateSlotLabel(item)}
+                            </span>
+                          )}
                           {hasAnnotation && (
                             <span className="px-1.5 py-0.5 rounded bg-zinc-900 text-white">
                               Annotated
@@ -664,6 +757,38 @@ export const MediaManagerDrawer: React.FC<MediaManagerDrawerProps> = ({
                             })}
                           </div>
                         </div>
+
+                        {item.type === 'image' && item.mimeType !== 'text/uri-list' && (
+                          <div className="pt-2.5 border-t border-black/5 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <label
+                                htmlFor={`drawer-plate-map-${item.id}`}
+                                className="font-mono text-[8px] uppercase tracking-wider text-[#0D7A53] font-bold"
+                              >
+                                MAP DIRECTLY TO ZINE PLATE (PRE-ASSIGN):
+                              </label>
+                              <span className="font-mono text-[7.5px] text-zinc-500">
+                                Renders your upload in this slot
+                              </span>
+                            </div>
+                            <select
+                              id={`drawer-plate-map-${item.id}`}
+                              data-testid={`drawer-plate-map-select-${item.id}`}
+                              value={getPlateSlotValue(item)}
+                              onChange={(e) => handleAssignPlateSlot(item, e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#109E6C]/40 font-mono text-[10px] uppercase tracking-wider text-zinc-900 focus:outline-none focus:border-[#109E6C] cursor-pointer"
+                            >
+                              <option value="auto">Auto-Assign Plate (Editorial Choice)</option>
+                              <option value="cover">Cover / Façade Hero Plate</option>
+                              <option value="act:1">Plate 01 · Act I Spread</option>
+                              <option value="act:2">Plate 02 · Act II Spread</option>
+                              <option value="act:3">Plate 03 · Act III Spread</option>
+                              <option value="act:4">Plate 04 · Act IV Spread</option>
+                              <option value="semiotic">Semiotic Touchpoint Object Plate</option>
+                              <option value="conclusion">Conclusion / Coda Plate</option>
+                            </select>
+                          </div>
+                        )}
                       </div>
 
                       {/* LAYER 02 / ANNOTATION: Context, User Commentary, Interpretive Mode */}
