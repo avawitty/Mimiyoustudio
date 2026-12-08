@@ -694,6 +694,16 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   },
 };
 
+// Exact normalized address only: do not broaden privileges with Gmail alias canonicalization.
+// Caller identity must come from the server's Firebase verifier, never request-body fields.
+export function hasPersonalDollarExemption(caller: VerifiedFirebaseCaller, tier: EntitlementTierId,
+  env: Record<string, string | undefined> = process.env): boolean {
+  if (!['corps', 'atelier', 'patron'].includes(tier) || !caller.emailVerified ||
+      caller.authMode !== 'server_id_token_verified') return false;
+  const allowed = (env.MIMI_AI_PERSONAL_BUDGET_EXEMPT_EMAILS || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+  return Boolean(caller.email && allowed.includes(caller.email.trim().toLowerCase()));
+}
+
 export function resolveTierBudgetPolicy(
   tier: EntitlementTierId,
   env: Record<string, string | undefined> = process.env
@@ -709,8 +719,8 @@ export function resolveTierBudgetPolicy(
         maxConcurrent: 5,
         dailyRequestCap: 1000,
         introLifetimeMicros: 0,
-        dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_PATRON_DAILY_BUDGET_MICROS, 1_500_000), // $1.50/day
-        monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_PATRON_MONTHLY_BUDGET_MICROS, 12_000_000), // $12.00/mo
+        dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_PATRON_DAILY_BUDGET_MICROS, 2_000_000), // $2/day
+        monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_PATRON_MONTHLY_BUDGET_MICROS, 6_000_000), // $6/mo
         allowSearchGrounding: true,
         allowArgonDeepThink: true,
       };
@@ -721,8 +731,8 @@ export function resolveTierBudgetPolicy(
         maxConcurrent: 3,
         dailyRequestCap: 400,
         introLifetimeMicros: 0,
-        dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_ATELIER_DAILY_BUDGET_MICROS, 600_000), // $0.60/day
-        monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_ATELIER_MONTHLY_BUDGET_MICROS, 4_500_000), // $4.50/mo
+        dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_ATELIER_DAILY_BUDGET_MICROS, 1_000_000), // $1/day
+        monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_ATELIER_MONTHLY_BUDGET_MICROS, 4_000_000), // $4/mo
         allowSearchGrounding: true,
         allowArgonDeepThink: true,
       };
@@ -733,8 +743,8 @@ export function resolveTierBudgetPolicy(
         maxConcurrent: 2,
         dailyRequestCap: 150,
         introLifetimeMicros: 0,
-        dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_CORPS_DAILY_BUDGET_MICROS, 250_000), // $0.25/day
-        monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_CORPS_MONTHLY_BUDGET_MICROS, 1_800_000), // $1.80/mo
+        dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_CORPS_DAILY_BUDGET_MICROS, 500_000), // $0.50/day
+        monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_CORPS_MONTHLY_BUDGET_MICROS, 2_000_000), // $2/mo
         allowSearchGrounding: true,
         allowArgonDeepThink: true,
       };
@@ -1709,6 +1719,8 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
           searchGroundingDisabled = true;
         }
 
+        const exemptPersonalDollars = hasPersonalDollarExemption(input.caller, effectiveTier, env);
+
         // 14. Conservative estimated cost & atomic Managed Spend Caps check
         const estimatedCostMicros =
           input.fundingMode === 'byok' || isStatusPollEndpoint
@@ -1751,7 +1763,7 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
             }
           }
 
-          if (currentDailyUsed + estimatedCostMicros > tierPolicy.dailyBudgetMicros) {
+          if (!exemptPersonalDollars && currentDailyUsed + estimatedCostMicros > tierPolicy.dailyBudgetMicros) {
             return reject(
               429,
               'DAILY_BUDGET_EXHAUSTED',
@@ -1759,7 +1771,7 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
             );
           }
 
-          if (currentMonthlyUsed + estimatedCostMicros > tierPolicy.monthlyBudgetMicros) {
+          if (!exemptPersonalDollars && currentMonthlyUsed + estimatedCostMicros > tierPolicy.monthlyBudgetMicros) {
             return reject(
               402,
               'MONTHLY_BUDGET_EXHAUSTED',
@@ -1894,6 +1906,7 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
     outcome: {
       status: 'completed' | 'failed_before_inference' | 'failed_provider' | 'user_cancelled';
       modelUsed?: string;
+      confirmedNoInference?: boolean;
       usageByModel?: Array<{ model: string; usageMetadata: UsageMetadataLike }>;
       usageMetadata?: UsageMetadataLike | null;
       retries?: number;
@@ -1947,7 +1960,8 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
           (Boolean(outcome.providerDispatched) || Boolean(outcome.usageMetadata));
 
         if (resDoc.fundingMode === 'managed') {
-          if (outcome.status === 'failed_before_inference') {
+          if (outcome.status === 'failed_before_inference' ||
+              outcome.status === 'failed_provider' && outcome.confirmedNoInference && !outcome.usageMetadata && !outcome.usageByModel?.length) {
             actualCostMicros = 0;
           } else if (outcome.status === 'user_cancelled') {
             if (cancelledAfterDispatch) {

@@ -18,7 +18,7 @@ export const GATEWAY_BASELINE_IMAGE_MODEL = 'google/gemini-3.1-flash-image-previ
 export const GATEWAY_BASELINE_MODEL = 'google/gemini-3.8-flash';
 
 export class GatewayManagedError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message); }
+  constructor(public status: number, public code: string, message: string, public confirmedNoInference = false) { super(message); }
 }
 export interface GatewayRoutingReceipt {
   provider: 'vercel-ai-gateway'; model: string; fallback: boolean;
@@ -119,7 +119,7 @@ export async function gatewayFailure(response: Response) {
     code === 'GATEWAY_MODEL_UNAVAILABLE' ? 'The selected model was not found by AI Gateway. Check the model catalog and access for this project.' :
     code === 'GATEWAY_INPUT_LIMIT' ? 'AI Gateway rejected the input size. No context was truncated.' :
     code === 'GATEWAY_REQUEST_REJECTED' ? 'AI Gateway rejected this request format or context. Check model input compatibility.' : 'AI Gateway is unavailable. Try again later.';
-  return new GatewayManagedError(upstreamStatus === 429 ? 429 : 502, code, `${message} [upstream HTTP ${upstreamStatus}; ${providerCode}]`);
+  return new GatewayManagedError(upstreamStatus === 429 ? 429 : 502, code, `${message} [upstream HTTP ${upstreamStatus}; ${providerCode}]`, [401, 402, 403, 404, 413, 429].includes(upstreamStatus));
 }
 
 export async function selectGatewayImageModel(credential: string, pro: boolean, fetchFn: typeof fetch = fetch): Promise<string> {

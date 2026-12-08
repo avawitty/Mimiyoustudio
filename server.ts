@@ -1477,6 +1477,7 @@ export async function createMimiServer({
           retries: opts.retries,
           reasonCode: phaseOneRouting && gatewayError ? gatewayError.code : opts.reasonCode,
           providerDispatched: opts.providerDispatched ?? providerDispatched,
+          confirmedNoInference: gatewayError?.confirmedNoInference === true,
         });
         return reconcilePromise;
       };
