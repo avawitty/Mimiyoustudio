@@ -123,3 +123,11 @@ Production image calls returned `404 / model_not_found`. Before Gateway image ge
 The zine client now rejects failed generation and non-raster output instead of manufacturing an SVG placeholder as a successful image. Thus `generateAndTreatZineImage` never sends that synthetic result into editing. Existing UI placeholders can still indicate missing images, but they are not accepted as generated image results. The separate edit-image route remains outside Gateway funding; a valid base image can still be preserved if its optional treatment pass fails.
 
 Budget and credits are unchanged. Live model availability, generated output and visual quality must be checked on preview before merge; catalog and generation mocks cannot establish those outcomes.
+
+## Paid Gateway-primary policy (supersedes direct-first wording above)
+
+For supported managed routes, active Corps, Atelier and Patron accounts now start on Gateway directly, independent of email. Baseline selection stays separate: paying members retain their requested premium Gemini model and thinking configuration rather than being routed to baseline Flash. Image models retain their existing Gateway catalog selection and Pro-quality constraints. Supported embedding requests keep the same Gemini embedding model/dimensions. Zine narration already uses Gateway directly.
+
+BYOK never enters this policy. Outside covered routes, including specialized research, native tools, realtime and remaining media capabilities, existing behavior remains unchanged. Unsupported Google Search/Maps calls on a covered workflow can use that workflow's existing disclosed local/ungrounded path; this change does not implement new grounding or discard unsupported input to force success. No automatic fallback to a direct paid key occurs when Gateway credits/budget fail.
+
+No budget, credit purchase or auto-recharge changes: the existing $15 monthly project budget is shared by all Gateway-funded members and features, not $15 per member. In-flight requests can slightly exceed it; direct provider/BYOK charges outside these routes remain separate. Existing verified sign-in, subscription entitlements, per-user caps and concurrency controls still apply. Provider receipts identify `paid_gateway_primary` with `fallback: false`; historical `gemini_unavailable` receipts remain readable.

@@ -31,6 +31,12 @@ test('Phase-one text/document/vision endpoints use premium Gateway backup withou
     await tx.set(COMMERCE_V2_COLLECTIONS.userLedgers, 'patron', { uid: 'patron', subscriptionIds: ['sub_phase'], purchaseIds: [], placementIds: [], mimiKeyIds: [], updatedAt: now });
     await tx.set(COMMERCE_V2_COLLECTIONS.entitlements, 'patron', buildFounderPatronEntitlement('patron', now));
   });
+  for (const tier of ['corps', 'atelier'] as const) await backend.runTransaction(async tx => {
+    const uid = tier + '_user'; const sub = 'sub_' + tier;
+    await tx.set(COMMERCE_V2_COLLECTIONS.subscriptions, sub, { subscriptionId: sub, stripeSubscriptionId: sub, uid, tier, status: 'active', stripeCustomerId: 'cus_' + tier, createdAt: now, updatedAt: now });
+    await tx.set(COMMERCE_V2_COLLECTIONS.userLedgers, uid, { uid, subscriptionIds: [sub], purchaseIds: [], placementIds: [], mimiKeyIds: [], updatedAt: now });
+    await tx.set(COMMERCE_V2_COLLECTIONS.entitlements, uid, { ...buildFounderPatronEntitlement(uid, now), activeTier: tier });
+  });
   const direct: any[] = []; const gateway: any[] = [];
   let healthy = false; let status = 200;
   const originalFetch = fetch;
@@ -92,6 +98,15 @@ test('Phase-one text/document/vision endpoints use premium Gateway backup withou
   assert.ok(gateway.some(p => p.messages.some((m: any) => Array.isArray(m.content) && m.content.some((c: any) => c.image_url?.url === 'data:image/png;base64,aGVsbG8='))));
   assert.ok(gateway.some(p => p.messages.some((m: any) => Array.isArray(m.content) && m.content.some((c: any) => c.file?.file_data === 'data:application/pdf;base64,JVBERi0xLjQ='))));
 
+  for (const uid of ['corps_user', 'atelier_user', 'patron']) {
+    const paid = await post('/api/gemini/task-intelligence', { text: 'Paid primary for any subscriber' }, uid);
+    assert.equal(paid.status, 200);
+    const result = await paid.json() as any;
+    assert.equal(result.textRouting.reason, 'paid_gateway_primary');
+    assert.equal(result.textRouting.fallback, false);
+    assert.equal(result.textRouting.model, 'google/gemini-3.1-flash-lite', 'Retain requested model, not baseline Flash');
+  }
+  assert.equal(direct.length, 0, 'No paid tier or email requires direct Gemini first');
   const baselineBefore = direct.length;
   const baselineVision = await post('/api/gemini/analyze-media', { data: 'aGVsbG8=', mimeType: 'image/png', mediaType: 'image', prompt: 'Retain exact bytes' }, 'baseline');
   assert.equal(baselineVision.status, 200);
@@ -109,13 +124,13 @@ test('Phase-one text/document/vision endpoints use premium Gateway backup withou
   const before = gateway.length;
   healthy = true;
   const healthyResponse = await post('/api/gemini/task-intelligence', { text: 'Keep Gemini first.' });
-  assert.equal(healthyResponse.status, 200); assert.equal(gateway.length, before);
+  assert.equal(healthyResponse.status, 200); assert.equal(gateway.length, before + 1);
   healthy = false;
   status = 402;
   const failed = await post('/api/gemini/taste-manifesto', { items: [] });
   assert.equal(failed.status, 502, 'Never return the canned local manifesto as completed AI output');
   assert.equal(((await failed.json()) as any).code, 'GATEWAY_CREDITS_OR_BUDGET');
-  assert.equal(gateway.length, before + 1, 'No model loop on Gateway budget failure');
+  assert.equal(gateway.length, before + 2, 'No model loop on Gateway budget failure');
   const denied = await post('/api/translate/batch', { targetLanguage: 'fr', texts: ['Hello'] }, '');
   assert.equal(denied.status, 401);
   const countByok = gateway.length;

@@ -116,19 +116,19 @@ test('Managed baseline text uses Gateway; premium keeps Gemini with 402 backup; 
 
   const healthy = await post('/api/gemini/chat', 'patron', { messages: [{ role: 'user', text: 'Editorial direction' }], mode: 'deep' });
   assert.equal(healthy.status, 200);
-  assert.equal(((await healthy.json()) as any).model, 'gemini-4-argon');
-  assert.equal(gatewayCalls.length, 2);
+  assert.equal(((await healthy.json()) as any).model, 'google/gemini-4-argon');
+  assert.equal(gatewayCalls.length, 3);
 
   failGemini = true;
   const backup = await post('/api/gemini/zine', 'patron', { text: 'Wool and stone', options: { compositionMode: 'deep', useSearch: false } });
   assert.equal(backup.status, 200);
   const backupBody = await backup.json() as any;
   assert.equal(backupBody.generationMetrics.modelUsed, 'google/gemini-4-argon');
-  assert.equal(backupBody.textRouting.fallback, true);
-  assert.equal(backupBody.textRouting.reason, 'gemini_unavailable');
+  assert.equal(backupBody.textRouting.fallback, false);
+  assert.equal(backupBody.textRouting.reason, 'paid_gateway_primary');
   assert.equal(backupBody.generationMode, 'ai');
-  assert.equal(gatewayCalls.length, 4);
-  assert.ok(geminiCalls.some(r => r.model === 'gemini-4-argon'));
+  assert.equal(gatewayCalls.length, 5);
+  assert.equal(geminiCalls.length, 0, 'Paid managed requests skip direct Gemini');
 
   const salonBackup = await post('/api/gemini/chat', 'patron', { messages: [{ role: 'user', text: 'Make a brief argument.' }], mode: 'deep' });
   assert.equal(salonBackup.status, 200);
@@ -139,7 +139,7 @@ test('Managed baseline text uses Gateway; premium keeps Gemini with 402 backup; 
   assert.equal(mixed.status, 200);
   assert.equal(((await mixed.json()) as any).generationMetrics.modelUsed, 'google/gemini-4-hydrogen');
   const mixedLedger = await usageBackend.listCollection(DISTRIBUTED_AI_COLLECTIONS.ledger);
-  assert.ok(mixedLedger.some((row: any) => row.provider === 'mixed' && row.actualCostMicros === 625 && row.promptTokens === 200), 'Reconcile Gemini research and Gateway composition separately, preserving both usage totals');
+  assert.ok(mixedLedger.some((row: any) => row.provider === 'vercel-ai-gateway' && row.actualCostMicros === 1050 && row.promptTokens === 200), 'Account both Gateway stages without direct Gemini dispatch');
 
   const spark = await post('/api/gemini/fast-spark', 'baseline', { text: 'Wool and stone' });
   assert.equal(spark.status, 200);

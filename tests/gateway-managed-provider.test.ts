@@ -159,3 +159,19 @@ test('Image catalog selection uses only listed compatible IDs and never downgrad
   const error = await gatewayFailure(Response.json({ error: { code: 'model_not_found' } }, { status: 404 }));
   assert.equal(error.code, 'GATEWAY_MODEL_UNAVAILABLE');
 });
+
+test('Paid Gateway primary keeps premium model and thinking without dispatching direct Gemini', async () => {
+  const client = createGatewayManagedClient({ baseline: false, preferGateway: true, credential: 'fixture-oidc',
+    getGemini: () => assert.fail('Paid primary must not depend on Google AI Studio balance'),
+    fetchFn: async (_url, init) => {
+      const payload = JSON.parse(String(init?.body));
+      assert.equal(payload.model, 'google/gemini-4-argon');
+      assert.equal(payload.providerOptions.google.thinkingConfig.thinkingLevel, 'high');
+      assert.equal(payload.messages[0].content, request.config.systemInstruction);
+      return completed();
+    },
+  });
+  const result = await client.models.generateContent(request);
+  assert.equal(result.mimiRouting.reason, 'paid_gateway_primary');
+  assert.equal(result.mimiRouting.fallback, false);
+});

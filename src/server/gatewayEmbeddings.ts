@@ -25,11 +25,11 @@ export function gatewayEmbeddingInputs(request: any): string[] {
 }
 
 export function createGatewayEmbeddingClient(options: {
-  getGemini: () => any; baseline: boolean; credential: string; fetchFn?: typeof fetch;
+  getGemini: () => any; baseline: boolean; credential: string; preferGateway?: boolean; fetchFn?: typeof fetch;
   isAborted?: () => boolean;
   onRouting?: (receipt: { provider: 'vercel-ai-gateway'; model: string; fallback: boolean; dimensions: number }) => void;
 }) {
-  let useGateway = options.baseline;
+  let useGateway = options.baseline || Boolean(options.preferGateway);
   let terminalError: GatewayManagedError | undefined;
   return async (request: any) => {
     if (options.isAborted?.()) throw new GatewayManagedError(499, 'REQUEST_CANCELLED', 'Embedding request was cancelled.');
@@ -66,7 +66,7 @@ export function createGatewayEmbeddingClient(options: {
       }
       ordered[item.index] = { values };
     }
-    options.onRouting?.({ provider: 'vercel-ai-gateway', model: GATEWAY_EMBEDDING_MODEL, fallback: !options.baseline, dimensions: GATEWAY_EMBEDDING_DIMENSIONS });
+    options.onRouting?.({ provider: 'vercel-ai-gateway', model: GATEWAY_EMBEDDING_MODEL, fallback: !options.baseline && !options.preferGateway, dimensions: GATEWAY_EMBEDDING_DIMENSIONS });
     console.info(`[Mimi Embeddings] provider=vercel-ai-gateway model=${GATEWAY_EMBEDDING_MODEL} dimensions=${GATEWAY_EMBEDDING_DIMENSIONS}`);
     return { embeddings: ordered, usageMetadata: { promptTokenCount: data.usage?.prompt_tokens || data.usage?.total_tokens || 0,
       totalTokenCount: data.usage?.total_tokens || 0 }, mimiEmbeddingModel: GATEWAY_EMBEDDING_MODEL };
