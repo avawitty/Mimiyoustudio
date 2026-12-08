@@ -51,7 +51,7 @@ export interface AiTelemetryLedgerRecord {
   uid: string;
   tier: EntitlementTierId;
   fundingMode: AiFundingMode;
-  provider: 'google-gemini';
+  provider: 'google-gemini' | 'groq' | 'mixed';
   model: string;
   endpoint: string;
   capability: string;
@@ -240,6 +240,8 @@ export const MODEL_PRICING_MICROS: Record<
     perSearchQueryMicros?: number;
   }
 > = {
+  // Conservative list-price accounting; the Groq account plan determines actual billing.
+  'groq/openai/gpt-oss-20b': { inputPer1M: 170_000, outputPer1M: 360_000 },
   'gemini-3.1-flash-lite': {
     inputPer1M: 250_000,
     outputPer1M: 1_500_000,
@@ -751,6 +753,7 @@ export function normalizeEndpointPolicyKey(rawPath: string): string {
 export function redactSecrets(input: string): string {
   if (!input) return '';
   return input
+    .replace(/gsk_[A-Za-z0-9_-]{8,}/g, 'gsk_***REDACTED***')
     .replace(/AIza[A-Za-z0-9_-]{8,}/g, 'AIza***REDACTED***')
     .replace(/\bAQ\.[A-Za-z0-9._-]{8,}/g, 'AQ.***REDACTED***')
     .replace(/mimi_sov_[A-Za-z0-9_-]{6,}/g, 'mimi_sov_***REDACTED***')
@@ -1863,6 +1866,7 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
     outcome: {
       status: 'completed' | 'failed_before_inference' | 'failed_provider' | 'user_cancelled';
       modelUsed?: string;
+      usageByModel?: Array<{ model: string; usageMetadata: UsageMetadataLike }>;
       usageMetadata?: UsageMetadataLike | null;
       retries?: number;
       reasonCode?: string;
@@ -1944,6 +1948,14 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
             outputTokens = computed.outputTokens;
             thoughtTokens = computed.thoughtTokens;
             groundingCount = computed.groundingCount;
+          }
+
+          if (outcome.status !== 'failed_before_inference' && outcome.usageByModel?.length) {
+            // Multi-stage managed text may use Gemini for research and Groq for composition.
+            // Charge each successful call at its own model rate, not all tokens at the last model.
+            actualCostMicros = outcome.usageByModel.reduce((sum, call) => sum + computeActualCostFromUsageMicros({
+              model: call.model, usageMetadata: call.usageMetadata, fallbackMicros: 0,
+            }).actualCostMicros, 0);
           }
 
           const deltaMicros = actualCostMicros - resDoc.estimatedCostMicros;
@@ -2038,7 +2050,9 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
             uid: resDoc.uid,
             tier: resDoc.tier,
             fundingMode: resDoc.fundingMode,
-            provider: 'google-gemini',
+            provider: outcome.usageByModel?.some(call => call.model.startsWith('groq/')) &&
+              outcome.usageByModel.some(call => !call.model.startsWith('groq/')) ? 'mixed' :
+              actualModel.startsWith('groq/') ? 'groq' : 'google-gemini',
             model: actualModel,
             endpoint: resDoc.endpoint,
             capability: resDoc.capability,
