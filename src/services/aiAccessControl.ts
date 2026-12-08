@@ -246,6 +246,7 @@ export const MODEL_PRICING_MICROS: Record<
   'google/gemini-3.1-flash-image-preview': { inputPer1M: 500_000, outputPer1M: 3_000_000, perImageMicros: 150_000 },
   'google/gemini-3-pro-image': { inputPer1M: 2_000_000, outputPer1M: 12_000_000, perImageMicros: 300_000 },
   'google/gemini-3.8-flash-lite-tts': { inputPer1M: 500_000, outputPer1M: 6_000_000, perAudioReqMicros: 3_000 },
+  'google/gemini-embedding-2': { inputPer1M: 200_000, outputPer1M: 0 },
   'google/gemini-3.8-flash': { inputPer1M: 750_000, outputPer1M: 3_750_000 },
   'google/gemini-3.1-flash-lite': { inputPer1M: 250_000, outputPer1M: 1_500_000 },
   'google/gemini-4-hydrogen': { inputPer1M: 1_500_000, outputPer1M: 7_500_000 },

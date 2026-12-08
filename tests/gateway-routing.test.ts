@@ -46,6 +46,14 @@ test('Managed baseline text uses Gateway; premium keeps Gemini with 402 backup; 
     assert.ok(!String(input).startsWith('https://api.groq.com/'), 'Groq must never be contacted');
     if (!String(input).startsWith('https://ai-gateway.vercel.sh/')) return originalFetch(input, init);
     const body = JSON.parse(String(init?.body));
+    if (String(input).endsWith('/v1/embeddings')) {
+      gatewayCalls.push(body);
+      if (gatewayStatus !== 200) return Response.json({ error: { code: 'budget_exceeded' } }, { status: gatewayStatus });
+      return Response.json({ model: 'google/gemini-embedding-2', data: body.input.map((_text: string, index: number) => ({
+        index, embedding: Array.from({ length: 3072 }, (_, i) => i === index ? 1 : 0.01),
+      })), usage: { prompt_tokens: 50, total_tokens: 50 } });
+    }
+
     if (String(input).endsWith('/v4/ai/speech-model')) {
       speechCalls++;
       const audio = Buffer.alloc(46); audio.write('RIFF', 0); audio.write('WAVE', 8);
@@ -65,7 +73,7 @@ test('Managed baseline text uses Gateway; premium keeps Gemini with 402 backup; 
       geminiCalls.push(request);
       if (failGemini && !(researchHealthy && request.config?.responseSchema?.properties?.primarySubject)) throw Object.assign(new Error('Prepayment credits depleted'), { status: 402 });
       return { text: request.config?.responseSchema ? JSON.stringify(fixtureValue(request.config.responseSchema)) : 'Original Gemini answer.', usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50 } };
-    } } },
+    }, embedContent: async () => { throw { status: 402 }; } } },
     commerceTokenVerifier: async header => {
       const uid = String(header || '').replace(/^Bearer /, '');
       if (!uid) return { ok: false, error: { reason: 'missing_token', message: 'Sign in' } };
@@ -226,6 +234,45 @@ test('Managed baseline text uses Gateway; premium keeps Gemini with 402 backup; 
   const speechByok = await post('/api/read-aloud/tts', 'patron', { text: 'Read this issue.', fundingMode: 'byok' }, { 'x-gemini-api-key': 'fixture-byok-key-long-enough' });
   assert.ok(speechByok.status >= 400);
   assert.equal(speechCalls, beforeSpeechByok);
+
+  gatewayStatus = 200;
+  const vectors = await post('/api/gemini/embeddings', 'patron', { texts: ['Wool', 'Stone'] });
+  assert.equal(vectors.status, 200);
+  const vectorsBody = await vectors.json() as any;
+  assert.equal(vectorsBody.model, 'gemini-embedding-2', 'Keep canonical model identity for existing client pooling/cache');
+  assert.equal(vectorsBody.embeddingRouting.model, 'google/gemini-embedding-2');
+  assert.equal(vectorsBody.nativeDimensions, 3072);
+  assert.equal(vectorsBody.embeddingSpaceId, 'gemini-embedding-2:3072d');
+  assert.equal(vectorsBody.embeddings[0].values.length, 3072);
+  assert.equal(vectorsBody.embeddings[0].embeddingSpaceId, 'gemini-embedding-2:3072d');
+  assert.equal(vectors.headers.get('x-mimi-embedding-provider'), 'vercel-ai-gateway');
+
+  const match = await post('/api/gemini/semantic-match', 'patron', { query: 'Wool', candidates: [{ id: 'first', text: 'Stone' }, { id: 'second', text: 'Wool coat' }] });
+  assert.equal(match.status, 200);
+  const matchBody = await match.json() as any;
+  assert.equal(matchBody.dimensions, 3072);
+  assert.equal(matchBody.matches.length, 2);
+  assert.equal(matchBody.embeddingRouting.provider, 'vercel-ai-gateway');
+
+  const beforeMultimodal = gatewayCalls.length;
+  const mediaMatch = await post('/api/gemini/semantic-match', 'patron', { query: { imageBase64: 'aGVsbG8=', imageMimeType: 'image/png' }, candidates: [{ id: 'first', text: 'Stone' }] });
+  assert.equal(mediaMatch.status, 422);
+  assert.equal(((await mediaMatch.json()) as any).code, 'GATEWAY_EMBEDDING_UNSUPPORTED');
+  assert.equal(gatewayCalls.length, beforeMultimodal);
+
+  const beforeEmbeddingByok = gatewayCalls.length;
+  const embeddingByok = await post('/api/gemini/embeddings', 'patron', { texts: ['Wool'], fundingMode: 'byok' }, { 'x-gemini-api-key': 'fixture-byok-key-long-enough' });
+  assert.ok(embeddingByok.status >= 400);
+  assert.equal(gatewayCalls.length, beforeEmbeddingByok, 'User-funded embedding requests must not use Gateway backup');
+
+  gatewayStatus = 402;
+  const deterministic = await post('/api/gemini/embeddings', 'patron', { texts: ['Wool'] });
+  assert.equal(deterministic.status, 200);
+  const deterministicBody = await deterministic.json() as any;
+  assert.equal(deterministicBody.fallback, true);
+  assert.equal(deterministicBody.embeddingSpaceId, 'deterministic-local-hash:64d');
+  assert.equal(deterministicBody.fallbackReason, 'GATEWAY_CREDITS_OR_BUDGET');
+  assert.equal(deterministicBody.source, 'deterministic_local');
 
   const ledger = await usageBackend.listCollection(DISTRIBUTED_AI_COLLECTIONS.ledger);
   assert.ok(ledger.some((row: any) => row.data?.model === GATEWAY_BASELINE_MODEL || row.model === GATEWAY_BASELINE_MODEL), 'Ledger records the actual backup model');
