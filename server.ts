@@ -1,3 +1,4 @@
+import { resolveCloudflareCredentials } from './src/server/cloudflareCredentials';
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
 import { createPublicationControl, PublicationError } from "./src/services/publicationControl";
 import {
@@ -189,7 +190,7 @@ const getInteractionsBetaAiClient = (
 };
 
 const isCloudflareWorkersAiConfigured = (): boolean =>
-  Boolean(process.env.CLOUDFLARE_ACCOUNT_ID?.trim() && process.env.CLOUDFLARE_API_TOKEN?.trim());
+  resolveCloudflareCredentials() !== null;
 
 const mapAspectRatioToFluxDimensions = (aspectRatio: string): { width: number; height: number } => {
   const ratio = String(aspectRatio || "3:4").trim();
@@ -204,11 +205,11 @@ const runCloudflareFreeImageGeneration = async (params: {
   prompt: string;
   aspectRatio?: string;
 }): Promise<{ imageUrl: string; model: string }> => {
-  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
-  const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
-  if (!accountId || !apiToken) {
+  const credentials = resolveCloudflareCredentials();
+  if (!credentials) {
     throw new Error("Cloudflare Workers AI credentials are not configured.");
   }
+  const { accountId, apiToken } = credentials;
   const { width, height } = mapAspectRatioToFluxDimensions(params.aspectRatio || "3:4");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);

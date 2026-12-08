@@ -250,14 +250,15 @@ test('Paid tiers unlock flagship Gemini 4 Argon & Nano Banana/Pro Image with aut
   const addr = server.address() as AddressInfo;
   const base = `http://127.0.0.1:${addr.port}`;
 
-  const prevCfAcct = process.env.CLOUDFLARE_ACCOUNT_ID;
-  const prevCfTok = process.env.CLOUDFLARE_API_TOKEN;
-  delete process.env.CLOUDFLARE_ACCOUNT_ID;
-  delete process.env.CLOUDFLARE_API_TOKEN;
+  const cfEnvNames = ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'Cloudflare_Account_ID', 'Workers_Ai_API'];
+  const previousCfEnv = cfEnvNames.map((name) => [name, process.env[name]] as const);
+  for (const name of cfEnvNames) delete process.env[name];
 
   t.after(async () => {
-    if (prevCfAcct !== undefined) process.env.CLOUDFLARE_ACCOUNT_ID = prevCfAcct;
-    if (prevCfTok !== undefined) process.env.CLOUDFLARE_API_TOKEN = prevCfTok;
+    for (const [name, value] of previousCfEnv) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
     await new Promise<void>((resolve) => server.close(() => resolve()));
     envPaths.cleanup();
   });
@@ -363,6 +364,53 @@ test('Paid tiers unlock flagship Gemini 4 Argon & Nano Banana/Pro Image with aut
   assert.equal(recordedCalls[0]?.model, 'gemini-nano-banana-2.1');
   assert.equal(recordedCalls[1]?.model, 'gemini-3.1-flash-lite-image');
   failingModels.delete('gemini-nano-banana-2.1');
+
+  await t.test('Cloudflare aliases enable baseline images while preserving Gemini primary and fallback', async (ct) => {
+    process.env.Cloudflare_Account_ID = 'fixture-account';
+    process.env.Workers_Ai_API = 'fixture-token';
+    const realFetch = globalThis.fetch;
+    const cloudflareRequests: Array<{ url: string; body: any }> = [];
+    let cloudflareFails = false;
+    ct.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = String(input);
+      if (!url.startsWith('https://api.cloudflare.com/')) return realFetch(input, init);
+      cloudflareRequests.push({ url, body: JSON.parse(String(init?.body)) });
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer fixture-token');
+      if (cloudflareFails) return new Response('Quota exhausted', { status: 429 });
+      return Response.json({ result: { image: 'fixture-image-base64' } });
+    });
+    const generateImage = (token: string) => fetch(`${base}/api/gemini/generate-image`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ prompt: 'Monochrome wool coat', aspectRatio: '3:4' }),
+    });
+
+    recordedCalls.length = 0;
+    const cloudflareImage = await generateImage('free_img_tok');
+    assert.equal(cloudflareImage.status, 200);
+    const cloudflareData = (await cloudflareImage.json()) as any;
+    assert.equal(cloudflareData.model, 'cloudflare/flux-1-schnell');
+    assert.equal(cloudflareData.imageUrl, 'data:image/jpeg;base64,fixture-image-base64');
+    assert.equal(recordedCalls.length, 0, 'Healthy Cloudflare baseline must not call Gemini');
+    assert.equal(cloudflareRequests.length, 1);
+    assert.ok(cloudflareRequests[0].url.includes('/accounts/fixture-account/ai/run/'));
+    assert.equal(cloudflareRequests[0].body.steps, 4);
+
+    recordedCalls.length = 0;
+    const paidWithCloudflare = await generateImage('paid_tok');
+    assert.equal(paidWithCloudflare.status, 200);
+    assert.equal(((await paidWithCloudflare.json()) as any).model, 'gemini-nano-banana-2.1');
+    assert.equal(recordedCalls[0]?.model, 'gemini-nano-banana-2.1');
+    assert.equal(cloudflareRequests.length, 1, 'Paid Gemini primary must not call Cloudflare');
+
+    cloudflareFails = true;
+    recordedCalls.length = 0;
+    const cloudflareFallback = await generateImage('free_img_tok');
+    assert.equal(cloudflareFallback.status, 200);
+    assert.equal(((await cloudflareFallback.json()) as any).model, 'gemini-3.1-flash-lite-image');
+    assert.equal(recordedCalls[0]?.model, 'gemini-3.1-flash-lite-image');
+    assert.equal(cloudflareRequests.length, 2, 'Existing Gemini fallback remains intact on Cloudflare quota failure');
+  });
 
   // 6. TTS: Baseline tier uses free-tier gemini-3.8-flash-lite-tts; paid tier uses gemini-3.8-flash-tts with lite fallback
   recordedCalls.length = 0;
