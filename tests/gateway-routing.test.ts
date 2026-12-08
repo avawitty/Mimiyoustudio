@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { createPublicationFixtureServer } from './publication-fixtures';
 import { COMMERCE_V2_COLLECTIONS, DISTRIBUTED_AI_COLLECTIONS, createSharedMemoryDistributedAiUsageBackend } from '../src/services/distributedAiUsageStore';
 import { buildFounderPatronEntitlement } from '../src/services/stripeCommerceService';
-import { GROQ_TEXT_MODEL } from '../src/server/managedTextProvider';
+import { GATEWAY_BASELINE_MODEL } from '../src/server/gatewayManagedProvider';
 
 // Build a complete schema-valid provider fixture without coupling to the full editorial schema.
 function fixtureValue(schema: any, key = ''): any {
@@ -20,10 +20,10 @@ function fixtureValue(schema: any, key = ''): any {
   }
 }
 
-test('Managed baseline text uses Groq; premium keeps Gemini with 402 backup; BYOK remains isolated', async t => {
-  const previousKey = process.env.GROQ_API_KEY;
-  process.env.GROQ_API_KEY = 'fixture-only-not-a-real-key';
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mimi-groq-routing-'));
+test('Managed baseline text uses Gateway; premium keeps Gemini with 402 backup; BYOK remains isolated', async t => {
+  const previousKey = process.env.VERCEL;
+  process.env.VERCEL = '1';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mimi-gateway-routing-'));
   const backend = createSharedMemoryDistributedAiUsageBackend();
   const usageBackend = createSharedMemoryDistributedAiUsageBackend();
   const now = new Date().toISOString();
@@ -37,15 +37,16 @@ test('Managed baseline text uses Groq; premium keeps Gemini with 402 backup; BYO
   });
   let failGemini = false;
   let researchHealthy = false;
-  let groqStatus = 200;
+  let gatewayStatus = 200;
   const geminiCalls: any[] = [];
-  const groqCalls: any[] = [];
+  const gatewayCalls: any[] = [];
   const originalFetch = globalThis.fetch;
   t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    if (!String(input).startsWith('https://api.groq.com/')) return originalFetch(input, init);
+    assert.ok(!String(input).startsWith('https://api.groq.com/'), 'Groq must never be contacted');
+    if (!String(input).startsWith('https://ai-gateway.vercel.sh/')) return originalFetch(input, init);
     const body = JSON.parse(String(init?.body));
-    groqCalls.push(body);
-    if (groqStatus !== 200) return Response.json({ error: { code: 'rate_limit_exceeded', message: 'private provider detail' } }, { status: groqStatus });
+    gatewayCalls.push(body);
+    if (gatewayStatus !== 200) return Response.json({ error: { code: 'rate_limit_exceeded', message: 'private provider detail' } }, { status: gatewayStatus });
     const content = body.response_format?.json_schema ? JSON.stringify(fixtureValue(body.response_format.json_schema.schema)) : 'A measured editorial reply.';
     return Response.json({ choices: [{ finish_reason: 'stop', message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 } });
   });
@@ -67,100 +68,103 @@ test('Managed baseline text uses Groq; premium keeps Gemini with 402 backup; BYO
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
-    if (previousKey === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = previousKey;
+    if (previousKey === undefined) delete process.env.VERCEL; else process.env.VERCEL = previousKey;
     await new Promise<void>(resolve => server.close(() => resolve()));
     fs.rmSync(dir, { recursive: true, force: true });
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const post = (route: string, uid: string, body: any, headers = {}) => fetch(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(uid ? { Authorization: `Bearer ${uid}` } : {}), ...headers }, body: JSON.stringify(body) });
+  const post = (route: string, uid: string, body: any, headers = {}) => fetch(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-vercel-oidc-token': 'fixture-project-oidc', ...(uid ? { Authorization: `Bearer ${uid}` } : {}), ...headers }, body: JSON.stringify(body) });
 
   const unauthorized = await post('/api/gemini/chat', '', { messages: [] });
   assert.equal(unauthorized.status, 401);
-  assert.equal(groqCalls.length, 0);
+  assert.equal(gatewayCalls.length, 0);
 
   const baseline = await post('/api/gemini/zine', 'baseline', { text: 'Wool and stone', options: { compositionMode: 'standard', useSearch: false } });
   assert.equal(baseline.status, 200);
   const baselineBody = await baseline.json() as any;
   assert.equal(baselineBody.title, 'Wool and Stone');
   assert.equal(baselineBody.generationMode, 'ai');
-  assert.equal(baselineBody.generationMetrics.modelUsed, GROQ_TEXT_MODEL);
+  assert.equal(baselineBody.generationMetrics.modelUsed, GATEWAY_BASELINE_MODEL);
   assert.equal(baselineBody.textRouting.reason, 'baseline');
-  assert.equal(baseline.headers.get('x-mimi-text-provider'), 'groq');
-  assert.equal(geminiCalls.length, 0, 'Baseline composition must not dispatch Gemini research or final text');
-  assert.equal(groqCalls.length, 1, 'Do not consume Groq quota on auxiliary research');
-  assert.ok(Buffer.byteLength(JSON.stringify(groqCalls[0]), 'utf8') <= 10_000, 'Actual assembled baseline payload fits the compact route guard');
-  assert.equal(groqCalls[0].max_completion_tokens, 2400);
-  assert.equal(baselineBody.textRouting.edition, 'compact');
+  assert.equal(baseline.headers.get('x-mimi-text-provider'), 'vercel-ai-gateway');
+  assert.equal(geminiCalls.length, 0, 'Baseline research and composition must not dispatch direct Gemini');
+  assert.equal(gatewayCalls.length, 2, 'Baseline research and composition both use full Gateway requests');
+  assert.equal(baselineBody.textRouting.edition, undefined);
+  assert.ok(gatewayCalls[0].messages.some((m: any) => m.content.includes('Wool and stone')));
 
-  assert.ok(groqCalls[0].messages.some((m: any) => m.content.includes('Wool and stone')));
-
-  const beforeDenied = groqCalls.length;
+  const beforeDenied = gatewayCalls.length;
   const deniedDeep = await post('/api/gemini/zine', 'baseline', { text: 'Wool and stone', options: { compositionMode: 'deep' } });
   assert.equal(deniedDeep.status, 402, 'A second provider must not bypass platform tier entitlements');
-  assert.equal(groqCalls.length, beforeDenied);
+  assert.equal(gatewayCalls.length, beforeDenied);
 
   const healthy = await post('/api/gemini/chat', 'patron', { messages: [{ role: 'user', text: 'Editorial direction' }], mode: 'deep' });
   assert.equal(healthy.status, 200);
   assert.equal(((await healthy.json()) as any).model, 'gemini-4-argon');
-  assert.equal(groqCalls.length, 1);
+  assert.equal(gatewayCalls.length, 2);
 
   failGemini = true;
   const backup = await post('/api/gemini/zine', 'patron', { text: 'Wool and stone', options: { compositionMode: 'deep', useSearch: false } });
   assert.equal(backup.status, 200);
   const backupBody = await backup.json() as any;
-  assert.equal(backupBody.generationMetrics.modelUsed, GROQ_TEXT_MODEL);
+  assert.equal(backupBody.generationMetrics.modelUsed, 'google/gemini-4-argon');
   assert.equal(backupBody.textRouting.fallback, true);
   assert.equal(backupBody.textRouting.reason, 'gemini_unavailable');
   assert.equal(backupBody.generationMode, 'ai');
-  assert.equal(groqCalls.length, 2);
+  assert.equal(gatewayCalls.length, 4);
   assert.ok(geminiCalls.some(r => r.model === 'gemini-4-argon'));
 
   const salonBackup = await post('/api/gemini/chat', 'patron', { messages: [{ role: 'user', text: 'Make a brief argument.' }], mode: 'deep' });
   assert.equal(salonBackup.status, 200);
-  assert.equal(((await salonBackup.json()) as any).model, GROQ_TEXT_MODEL);
+  assert.equal(((await salonBackup.json()) as any).model, 'google/gemini-4-argon');
 
   researchHealthy = true;
   const mixed = await post('/api/gemini/zine', 'patron', { text: 'Wool and stone', options: { compositionMode: 'standard', useSearch: false } });
   assert.equal(mixed.status, 200);
-  assert.equal(((await mixed.json()) as any).generationMetrics.modelUsed, GROQ_TEXT_MODEL);
+  assert.equal(((await mixed.json()) as any).generationMetrics.modelUsed, 'google/gemini-4-hydrogen');
   const mixedLedger = await usageBackend.listCollection(DISTRIBUTED_AI_COLLECTIONS.ledger);
-  assert.ok(mixedLedger.some((row: any) => row.provider === 'mixed' && row.actualCostMicros === 200 && row.promptTokens === 200), 'Reconcile Gemini research and Groq composition separately, preserving both usage totals');
+  assert.ok(mixedLedger.some((row: any) => row.provider === 'mixed' && row.actualCostMicros === 625 && row.promptTokens === 200), 'Reconcile Gemini research and Gateway composition separately, preserving both usage totals');
 
   const spark = await post('/api/gemini/fast-spark', 'baseline', { text: 'Wool and stone' });
   assert.equal(spark.status, 200);
   assert.equal(((await spark.json()) as any).textRouting.reason, 'baseline');
 
-  const callsBeforeByok = groqCalls.length;
+  const callsBeforeByok = gatewayCalls.length;
   const byok = await post('/api/gemini/chat', 'patron', { fundingMode: 'byok', messages: [{ role: 'user', text: 'BYOK text' }] }, { 'x-gemini-api-key': 'fixture-byok-key-long-enough' });
   assert.ok(byok.status >= 400);
-  assert.equal(groqCalls.length, callsBeforeByok, 'Never send BYOK content to a platform backup');
+  assert.equal(gatewayCalls.length, callsBeforeByok, 'Never send BYOK content to a platform backup');
 
-  groqStatus = 429;
-  const callsBeforeQuota = groqCalls.length;
+  gatewayStatus = 429;
+  const callsBeforeQuota = gatewayCalls.length;
   const geminiBeforeQuota = geminiCalls.length;
   const exhausted = await post('/api/gemini/zine', 'baseline', { text: 'Wool and stone', options: { compositionMode: 'lite' } });
   assert.equal(exhausted.status, 429);
   const exhaustedBody = await exhausted.json() as any;
-  assert.equal(exhaustedBody.code, 'GROQ_RATE_LIMITED');
+  assert.equal(exhaustedBody.code, 'GATEWAY_RATE_LIMITED');
   assert.doesNotMatch(JSON.stringify(exhaustedBody), /private provider detail/);
-  assert.equal(groqCalls.length, callsBeforeQuota + 1);
+  assert.equal(gatewayCalls.length, callsBeforeQuota + 1);
   assert.equal(geminiCalls.length, geminiBeforeQuota);
 
-  const beforePremiumQuota = groqCalls.length;
+  const beforePremiumQuota = gatewayCalls.length;
   const premiumQuota = await post('/api/gemini/chat', 'patron', { messages: [{ role: 'user', text: 'Brief editorial note' }], mode: 'deep' });
   assert.equal(premiumQuota.status, 429);
-  assert.equal(((await premiumQuota.json()) as any).code, 'GROQ_RATE_LIMITED');
-  assert.equal(groqCalls.length, beforePremiumQuota + 1, 'Do not loop across Gemini models after Groq quota is exhausted');
+  assert.equal(((await premiumQuota.json()) as any).code, 'GATEWAY_RATE_LIMITED');
+  assert.equal(gatewayCalls.length, beforePremiumQuota + 1, 'Do not loop across Gemini models after Gateway quota is exhausted');
 
-  groqStatus = 413;
-  const beforeProviderLimit = groqCalls.length;
+  gatewayStatus = 413;
+  const beforeProviderLimit = gatewayCalls.length;
   const providerLimit = await post('/api/gemini/zine', 'baseline', { text: 'Wool and stone', options: { compositionMode: 'standard' } });
   assert.equal(providerLimit.status, 502, 'Provider 413 must not activate the browser upload retry');
   const providerLimitBody = await providerLimit.json() as any;
-  assert.equal(providerLimitBody.code, 'GROQ_TOKEN_LIMIT');
+  assert.equal(providerLimitBody.code, 'GATEWAY_INPUT_LIMIT');
   assert.doesNotMatch(JSON.stringify(providerLimitBody), /private provider detail/);
-  assert.equal(groqCalls.length, beforeProviderLimit + 1);
+  assert.equal(gatewayCalls.length, beforeProviderLimit + 1);
+
+  const callsBeforeMissingOidc = gatewayCalls.length;
+  const missingOidc = await post('/api/gemini/chat', 'baseline', { messages: [{ role: 'user', text: 'OIDC check' }] }, { 'x-vercel-oidc-token': '' });
+  assert.equal(missingOidc.status, 503);
+  assert.equal(((await missingOidc.json()) as any).code, 'GATEWAY_AUTH_MISSING');
+  assert.equal(gatewayCalls.length, callsBeforeMissingOidc);
 
   const ledger = await usageBackend.listCollection(DISTRIBUTED_AI_COLLECTIONS.ledger);
-  assert.ok(ledger.some((row: any) => row.data?.model === GROQ_TEXT_MODEL || row.model === GROQ_TEXT_MODEL), 'Ledger records the actual backup model');
+  assert.ok(ledger.some((row: any) => row.data?.model === GATEWAY_BASELINE_MODEL || row.model === GATEWAY_BASELINE_MODEL), 'Ledger records the actual backup model');
 });
