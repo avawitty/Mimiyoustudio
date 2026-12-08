@@ -14,9 +14,14 @@ import {
   setAccountDefaultTreatmentId,
   getLocalLinguisticSignature,
   saveLocalLinguisticSignature,
+  getLocalDolls,
+  saveLocalDoll,
+  saveLocalDolls,
 } from './localArchive';
 import { saveZineWithControlledOverflow, readZinesWithOverflow } from './controlledOverflow';
+import { normalizeDollRecordForPassport } from '../utils/dollPassport';
 import type {
+  DollRecord,
   LinguisticSignatureRecord,
   PocketItem,
   PocketFolder,
@@ -56,6 +61,7 @@ export const workspaceFamilies: RecordFamily[] = [
   'loomAudiences',
   'foundryPlates',
   'foundryMotifs',
+  'dolls',
 ];
 export async function retryWorkspaceSync(uid: string) {
   await Promise.all(workspaceFamilies.map(family => workspaceRecords.retry(uid, family)));
@@ -134,6 +140,9 @@ export async function migrateWorkspaceIdentity(fromUid: string, toUid: string): 
     revisions: [],
     treatmentRecipes: getLocalTreatmentRecipes(fromUid),
     idiolect: [getLocalLinguisticSignature(fromUid)],
+    dolls: getLocalDolls(fromUid)
+      .filter((d) => d.id !== 'doll_001_mimi')
+      .map((d) => normalizeDollRecordForPassport(d, fromUid)),
   };
   for (const family of workspaceFamilies) {
     const old = await workspaceRecords.list<any>(fromUid, family, sources[family as keyof typeof sources] || []);
@@ -310,4 +319,63 @@ export async function saveCompleteCheckpoint(issue: ZineMetadata, label: string,
   await saveWorkspaceRecord(issue.userId, 'revisions', revision);
   const updated = await persistIssue({ ...issue, content, revisionNumber: revision.revisionNumber, revisionId: revision.id });
   return { updated, revisions: [revision, ...history] };
+}
+
+export async function fetchCompleteDolls(uid: string): Promise<DollRecord[]> {
+  const rawLocal = getLocalDolls(uid);
+  const userLocal = rawLocal
+    .filter((d) => d && d.id && d.id !== 'doll_001_mimi')
+    .map((d) => normalizeDollRecordForPassport(d, uid));
+
+  let durable: DollRecord[] = [];
+  try {
+    durable = (await workspaceRecords.list<DollRecord>(uid, 'dolls', userLocal)).map((d) =>
+      normalizeDollRecordForPassport(d, uid)
+    );
+  } catch {
+    durable = userLocal;
+  }
+
+  const byId = new Map<string, DollRecord>();
+  for (const item of rawLocal) {
+    if (!item?.id) continue;
+    byId.set(item.id, normalizeDollRecordForPassport(item, uid));
+  }
+  for (const item of durable) {
+    if (!item?.id) continue;
+    const prev = byId.get(item.id);
+    if (
+      !prev ||
+      (item.updatedAt || item.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)
+    ) {
+      byId.set(item.id, item);
+    }
+  }
+
+  const merged = Array.from(byId.values()).sort(
+    (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
+  );
+  if (merged.length > 0 && durable.length > 0) {
+    saveLocalDolls(merged, uid);
+  }
+  return merged;
+}
+
+export async function saveCompleteDoll(uid: string, doll: DollRecord): Promise<DollRecord[]> {
+  const normalized = normalizeDollRecordForPassport(
+    {
+      ...doll,
+      ownerId: uid,
+      updatedAt: Date.now(),
+      createdAt: doll.createdAt || Date.now(),
+    },
+    uid
+  );
+  saveLocalDoll(normalized, uid);
+  try {
+    await saveWorkspaceRecord(uid, 'dolls', normalized);
+  } catch {
+    // Local write already committed; background retry will sync when online.
+  }
+  return fetchCompleteDolls(uid);
 }

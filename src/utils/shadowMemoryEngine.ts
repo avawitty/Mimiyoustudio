@@ -680,6 +680,8 @@ export function buildStudioBridgeFromShadowEntry(entry: ShadowMemoryEntry): {
     signature_dimension: 'thesis',
     previous_zine: 'narrative',
     motif: 'semiotic',
+    doll_subject: 'feature',
+    doll_manifestation: 'feature',
   };
 
   const aliasSlug = entry.title

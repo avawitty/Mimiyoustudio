@@ -37,6 +37,12 @@ import {
 import { useUser } from '../contexts/UserContext';
 import { addToPocket } from '../services/firebase';
 import { getLocalPocket } from '../services/localArchive';
+import { saveCompleteTreatmentRecipe } from '../services/workspaceRecords';
+import {
+  getCuratedEditionBySlug,
+  getCuratedTreatmentRecipeById,
+  getCuratedTreatmentRecipesForPack,
+} from '../data/editorialCollections';
 import { ZineReadAloudPlayer } from './ZineReadAloudPlayer';
 import { useLiveTranslation } from '../contexts/LiveTranslationContext';
 import { SonicDecouplingPlayer } from './SonicDecouplingPlayer';
@@ -49,7 +55,7 @@ import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
 import { buildIssueCreationCelestialPlate } from '../utils/celestialReadingEngine';
 import { isAuthorizedCelestialPlate } from '../utils/celestialProvider';
 import { enrichSemioticTouchpointsWithGroundingLinks } from '../utils/semioticGrounding';
-import { ZineMetadata, ZinePublication } from '../types';
+import { StudioFieldGuideActionKind, ZineMetadata, ZinePublication } from '../types';
 import { executeZineWebShare } from '../utils/zineShare';
 import {
   downloadA4MonographHtml,
@@ -91,6 +97,7 @@ interface PublishedZineReaderProps {
   onExitReader?: () => void;
   onOpenFieldGuide?: () => void;
   onNavigateToSlug?: (slug: string) => void;
+  onNavigateToChamber?: (action: StudioFieldGuideActionKind) => void;
 }
 
 export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
@@ -98,6 +105,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   onExitReader,
   onOpenFieldGuide,
   onNavigateToSlug,
+  onNavigateToChamber,
 }) => {
   const [resolvedSyncRevision, setResolvedSyncRevision] = useState(0);
   const [cloudResolved, setCloudResolved] = useState<{
@@ -112,6 +120,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [isReadAloudOpen, setIsReadAloudOpen] = useState(false);
   const [isSavedToPocket, setIsSavedToPocket] = useState(false);
   const [isSavingPocket, setIsSavingPocket] = useState(false);
+  const [savedCollectibleIds, setSavedCollectibleIds] = useState<Record<string, boolean>>({});
+  const [lexiconRegister, setLexiconRegister] = useState<'exterior' | 'interior'>('exterior');
   const { user } = useUser();
   const uid = user?.uid || 'ghost_user';
   const { targetLanguage, isTranslating, openTranslationModal } = useLiveTranslation();
@@ -142,6 +152,21 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     const query = isEmbedMode ? '?embed=true' : '';
 
     const loadPublishedRecord = async () => {
+      // Unpublished curated editorial drafts resolve immediately in non-embed review mode
+      // without issuing an expected-404 network request to the public publications endpoint.
+      if (!isEmbedMode) {
+        const curatedDraft = getCuratedEditionBySlug(cleanKey, { includeDrafts: true });
+        if (curatedDraft && !curatedDraft.isPublic) {
+          if (active) {
+            setCloudResolved({
+              zine: curatedDraft,
+              requestedKey: slugOrToken,
+            });
+          }
+          return;
+        }
+      }
+
       let apiHitError = false;
       try {
         const response = await fetch(
@@ -191,13 +216,34 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           });
           return;
         }
-        // Neither API nor Firestore found an active published record -> clear any stale view
+        // Neither API nor Firestore found an active published record.
+        // Allow direct editorial review of unpublished curated draft editions (never in external embed mode).
+        if (!isEmbedMode) {
+          const curatedDraft = getCuratedEditionBySlug(cleanKey, { includeDrafts: true });
+          if (curatedDraft) {
+            setCloudResolved({
+              zine: curatedDraft,
+              requestedKey: slugOrToken,
+            });
+            return;
+          }
+        }
         setCloudResolved(null);
         if (apiHitError) {
           setIsUnavailable(true);
         }
       } catch (err: any) {
         if (!active) return;
+        if (!isEmbedMode) {
+          const curatedDraft = getCuratedEditionBySlug(cleanKey, { includeDrafts: true });
+          if (curatedDraft) {
+            setCloudResolved({
+              zine: curatedDraft,
+              requestedKey: slugOrToken,
+            });
+            return;
+          }
+        }
         if (err?.code === 'EMBEDS_DISABLED' || err?.status === 403) {
           setEmbedBlockedNotice(
             err.message || 'External embeds have been disabled or revoked for this edition.'
@@ -1399,16 +1445,33 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           data-presentation-preset={editionPresentationTokens.presentation.preset}
           className={`max-w-5xl mx-auto px-4 sm:px-8 pt-10 ${editionPresentationTokens.spacing.sectionGapClass}`}
         >
+          {rawZine && (!rawZine.isPublic || rawZine.visibility === 'private') && (
+            <div
+              data-testid="reader-unpublished-draft-banner"
+              className="rounded-xl border border-amber-500/50 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-amber-800">
+                UNPUBLISHED EDITORIAL DRAFT · FOR REVIEW ONLY (NOT LIVE IN PUBLIC PROSCENIUM)
+              </span>
+              <span className="font-sans text-xs text-amber-900/80">
+                Public Aperture protections remain active in this preview.
+              </span>
+            </div>
+          )}
+
           {/* Edition Masthead */}
           <section
             className={`space-y-6 border-b border-[#D8D3CA] pb-10 flex flex-col ${editionPresentationTokens.mastheadAlignClass}`}
           >
-            <div className="w-full flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.24em] text-[#6E6A63]">
+            <div className="w-full flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63]">
               <span>
-                {zine.content.tombstone?.accession_note || 'MIMI PUBLISHED MONOGRAPH'}
+                {zine.content.episodeCode ||
+                  zine.content.tombstone?.accession_note ||
+                  'MIMI PUBLISHED MONOGRAPH'}
+                {zine.content.editorialRegister ? ` · ${zine.content.editorialRegister}` : ''}
               </span>
-              <span className="px-2.5 py-0.5 border border-[#0D7A53]/30 bg-[#E6F7F0] text-[#0D7A53] font-bold">
-                {effectiveVisibility.toUpperCase()} EDITION ·{' '}
+              <span className="text-[#0D7A53] font-semibold">
+                {rawZine && !rawZine.isPublic ? 'DRAFT REVIEW' : effectiveVisibility.toUpperCase()} EDITION ·{' '}
                 {manifest.plates.length} PLATES
               </span>
             </div>
@@ -1438,7 +1501,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               </p>
             )}
 
-            <blockquote className="font-serif italic text-2xl sm:text-3xl text-[#524E48] leading-relaxed border-y border-[#D8D3CA] py-5 max-w-2xl">
+            <blockquote
+              data-testid="reader-threshold-quote"
+              className="font-serif italic text-xl sm:text-2xl text-[#3E3B36] leading-relaxed border-y border-[#D8D3CA] py-5 max-w-2xl"
+            >
               “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(zine.content.oracular_mirror))}”
             </blockquote>
 
@@ -1459,6 +1525,38 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               </div>
             )}
           </section>
+
+          {/* Fiction / Opening Narrative Essay (when authored with multi-sentence prose) */}
+          {zine.content.expanded_reflection && zine.content.expanded_reflection.trim().length > 0 && (
+            <section
+              data-testid="reader-narrative-essay"
+              className="max-w-2xl mx-auto space-y-5 py-2"
+            >
+              <div className="flex items-center justify-between border-b border-[#E5E0D8] pb-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63]">
+                <span>{zine.content.narrativeHeading || 'Editorial Essay'}</span>
+                {zine.content.episodeCode && <span>{zine.content.episodeCode}</span>}
+              </div>
+              <div className="space-y-4">
+                {zine.content.expanded_reflection
+                  .split(/\n\s*\n/)
+                  .map((paragraph) => paragraph.trim())
+                  .filter(Boolean)
+                  .map((paragraph, pIdx) => (
+                    <p
+                      key={pIdx}
+                      style={{ fontFamily: editionPresentationTokens.fonts.body }}
+                      className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-[18px] text-[#262523] leading-[1.85] ${
+                        pIdx === 0
+                          ? 'first-letter:text-5xl first-letter:font-serif first-letter:float-left first-letter:mr-3 first-letter:leading-none first-letter:text-[#141413]'
+                          : ''
+                      }`}
+                    >
+                      {sanitizeEditorialCopy(paragraph)}
+                    </p>
+                  ))}
+              </div>
+            </section>
+          )}
 
           {/* All Compiled Plates in Adaptive Editorial Sequence */}
           <div className={editionPresentationTokens.spacing.sectionGapClass}>
@@ -1539,7 +1637,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                             src={plate.imageUrl}
                             alt={plate.headline}
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-cover object-top"
                           />
                         </div>
                         <figcaption className="font-serif italic text-xs text-[#6E6A63]">
@@ -1580,12 +1678,16 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
 
                       {plate.imageUrl && (
                         <figure className="space-y-2 w-full">
-                          <div className="overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] aspect-[16/10]">
+                          <div
+                            className={`overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] ${
+                              plateIdx === 0 ? 'max-w-xl mx-auto aspect-[3/4]' : 'aspect-[16/10]'
+                            }`}
+                          >
                             <img
                               src={plate.imageUrl}
                               alt={plate.headline}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-cover object-top"
                             />
                           </div>
                           <figcaption className="font-serif italic text-xs text-[#6E6A63]">
@@ -1622,6 +1724,171 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             })}
           </div>
 
+          {/* Scoped Bifocal Plate Grammar Comparison Table (when authored on the edition) */}
+          {zine?.content?.bifocalComparisonTable &&
+            zine.content.bifocalComparisonTable.rows.length > 0 && (
+              <section
+                data-testid="reader-bifocal-comparison-table"
+                className="rounded-[15px] border border-[#D8D3CA] bg-white overflow-hidden"
+              >
+                <div className="p-6 sm:p-8 border-b border-[#E5E0D8] space-y-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] block">
+                    FOUNDRY PLATE GRAMMAR · BIFOCAL REGISTER
+                  </span>
+                  <h3 className="font-serif italic text-2xl sm:text-3xl text-[#141413]">
+                    {zine.content.bifocalComparisonTable.title}
+                  </h3>
+                  {zine.content.bifocalComparisonTable.subtitle && (
+                    <p className="font-sans text-xs sm:text-sm text-[#524E48] leading-relaxed max-w-2xl">
+                      {zine.content.bifocalComparisonTable.subtitle}
+                    </p>
+                  )}
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-[#E5E0D8]">
+                        <th className="py-3.5 px-5 sm:px-6 font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E6A63] bg-[#FAF8F5] w-[18%]">
+                          Register
+                        </th>
+                        <th className="py-3.5 px-5 sm:px-6 font-mono text-[10px] uppercase tracking-[0.2em] text-[#141413] bg-[#FAF8F5] w-[41%] border-l border-[#E5E0D8]">
+                          {zine.content.bifocalComparisonTable.leftColumnLabel}
+                        </th>
+                        <th className="py-3.5 px-5 sm:px-6 font-mono text-[10px] uppercase tracking-[0.2em] text-[#B79CED] bg-[#0F1011] w-[41%] border-l border-[#B79CED]/30">
+                          {zine.content.bifocalComparisonTable.rightColumnLabel}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E0D8]">
+                      {zine.content.bifocalComparisonTable.rows.map((row) => (
+                        <tr key={row.dimension}>
+                          <th
+                            scope="row"
+                            className="py-4 px-5 sm:px-6 font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#524E48] bg-[#FAF8F5] align-top font-semibold"
+                          >
+                            {row.dimension}
+                          </th>
+                          <td className="py-4 px-5 sm:px-6 font-sans text-xs sm:text-sm text-[#262523] leading-relaxed bg-white border-l border-[#E5E0D8] align-top">
+                            {row.leftValue}
+                          </td>
+                          <td className="py-4 px-5 sm:px-6 font-sans text-xs sm:text-sm text-[#F2EFE9]/90 leading-relaxed bg-[#0F1011] border-l border-[#B79CED]/25 align-top">
+                            {row.rightValue}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {zine.content.bifocalComparisonTable.footnote && (
+                  <div className="px-6 sm:px-8 py-3.5 bg-[#FAF8F5] border-t border-[#E5E0D8] font-mono text-[10px] text-[#6E6A63]">
+                    {zine.content.bifocalComparisonTable.footnote}
+                  </div>
+                )}
+              </section>
+            )}
+
+          {/* Studio Field Guide — Directly Underneath the Narrative Plates */}
+          {zine?.content?.studioFieldGuide && (
+            <section
+              data-testid="reader-studio-field-guide"
+              className="rounded-[15px] border border-[#D8D3CA] bg-white p-6 sm:p-8 space-y-6"
+            >
+              <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#E5E0D8] pb-4">
+                <div className="space-y-1">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
+                    {zine.content.studioFieldGuide.code}
+                  </span>
+                  <h3 className="font-serif italic text-2xl sm:text-3xl text-[#141413]">
+                    {zine.content.studioFieldGuide.title}
+                  </h3>
+                </div>
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#6E6A63]">
+                  Grounded Studio Workflow · User-Controlled Authorship
+                </span>
+              </div>
+
+              {zine.content.studioFieldGuide.subtitle && (
+                <p className="font-sans text-sm text-[#3E3B36] leading-relaxed max-w-2xl">
+                  {zine.content.studioFieldGuide.subtitle}
+                </p>
+              )}
+
+              <ol className="space-y-3.5">
+                {zine.content.studioFieldGuide.steps.map((step, idx) => (
+                  <li
+                    key={idx}
+                    className="grid grid-cols-[2.25rem_1fr] gap-3 items-baseline pb-3.5 border-b border-[#E5E0D8]/70 last:border-b-0 last:pb-0"
+                  >
+                    <span className="font-mono text-[11px] tabular-nums font-semibold text-[#0D7A53]">
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <span className="font-sans text-sm text-[#262523] leading-relaxed">
+                      {step}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+
+              {zine.content.studioFieldGuide.exampleDirectionBody && (
+                <div
+                  data-testid="reader-field-guide-example-direction"
+                  className="rounded-xl border border-[#E5E0D8] bg-[#FAF8F5] p-5 space-y-2"
+                >
+                  <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#524E48] font-semibold block">
+                    {zine.content.studioFieldGuide.exampleDirectionTitle || 'Example plate direction'}
+                  </span>
+                  <p className="font-serif italic text-sm sm:text-base text-[#141413] leading-relaxed">
+                    “{zine.content.studioFieldGuide.exampleDirectionBody}”
+                  </p>
+                </div>
+              )}
+
+              <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-[#E5E0D8]">
+                {zine.content.studioFieldGuide.note && (
+                  <p className="font-sans text-xs text-[#6E6A63] leading-relaxed max-w-xl">
+                    {zine.content.studioFieldGuide.note}
+                  </p>
+                )}
+
+                {zine.content.studioFieldGuide.actionKind &&
+                  zine.content.studioFieldGuide.actionLabel && (
+                    <button
+                      type="button"
+                      data-testid="reader-field-guide-action"
+                      onClick={() => {
+                        const action = zine.content.studioFieldGuide!.actionKind!;
+                        if (onNavigateToChamber) {
+                          onNavigateToChamber(action);
+                        } else if (onExitReader) {
+                          onExitReader();
+                        }
+                      }}
+                      className="px-5 py-2.5 bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      {zine.content.studioFieldGuide.actionLabel}
+                    </button>
+                  )}
+              </div>
+            </section>
+          )}
+
+          {/* Mimi's Provocation */}
+          {zine?.content?.provocation && (
+            <section
+              data-testid="reader-editorial-provocation"
+              className="py-6 border-y border-[#D8D3CA] max-w-2xl mx-auto text-center space-y-2.5"
+            >
+              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#6E6A63] block">
+                MIMI’S PROVOCATION
+              </span>
+              <p className="font-serif italic text-2xl sm:text-3xl text-[#141413] leading-snug">
+                “{zine.content.provocation}”
+              </p>
+            </section>
+          )}
+
           {Array.isArray(zine?.content?.materialIndex) &&
             zine.content.materialIndex.length > 0 && (
               <MaterialIndexPanel
@@ -1629,6 +1896,230 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 mode="public"
               />
             )}
+
+          {/* Generalized Embedded Collectible Instruments & Edit Objects */}
+          {Array.isArray(zine?.content?.embeddedCollectibleObjects) &&
+            zine.content.embeddedCollectibleObjects.length > 0 && (
+              <section
+                data-testid="reader-collectible-objects"
+                className="p-6 sm:p-8 border border-[#D8D3CA] bg-white space-y-5"
+              >
+                <div className="flex flex-wrap items-end justify-between gap-2 border-b border-[#E5E0D8] pb-3">
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
+                      COLLECTIBLE INSTRUMENTS · THE EDIT &amp; DARKROOM
+                    </span>
+                    <h3 className="font-serif italic text-2xl text-[#141413]">
+                      Objects &amp; Recipes Embedded in This Edition
+                    </h3>
+                  </div>
+                  <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#6E6A63]">
+                    Versioned URN references · Editable before execution
+                  </span>
+                </div>
+
+                <div className="grid md:grid-cols-2 gap-4">
+                  {zine.content.embeddedCollectibleObjects.map((obj) => {
+                    const isSaved = Boolean(savedCollectibleIds[obj.id]);
+                    const canSaveToDarkroom =
+                      obj.targetKind === 'treatment_recipe' ||
+                      obj.targetKind === 'treatment_pack';
+
+                    return (
+                      <div
+                        key={obj.id}
+                        data-testid={`reader-collectible-card-${obj.targetId}`}
+                        className="border border-[#D8D3CA] bg-[#FAF8F5] p-5 flex flex-col justify-between gap-4"
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.16em] text-[#6E6A63]">
+                            <span>{obj.subtitle || obj.targetKind.replace(/_/g, ' ')}</span>
+                            <span className="truncate max-w-[220px]" title={obj.targetUrn}>
+                              {obj.targetUrn}
+                            </span>
+                          </div>
+                          <h4 className="font-serif italic text-xl text-[#141413]">
+                            {obj.title}
+                          </h4>
+                          <p className="font-sans text-xs text-[#262523] leading-relaxed">
+                            <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] font-semibold mr-1.5">
+                              Mimi Capability:
+                            </span>
+                            {obj.capabilityNote}
+                          </p>
+                          {obj.editorialNote && (
+                            <p className="font-serif italic text-xs text-[#6E6A63] pt-1">
+                              {obj.editorialNote}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#E5E0D8]">
+                          {canSaveToDarkroom && (
+                            <button
+                              type="button"
+                              data-testid={`reader-save-collectible-${obj.targetId}`}
+                              disabled={isSaved}
+                              onClick={async () => {
+                                if (obj.targetKind === 'treatment_recipe') {
+                                  const recipe = getCuratedTreatmentRecipeById(obj.targetId);
+                                  if (recipe) {
+                                    await saveCompleteTreatmentRecipe(uid, recipe);
+                                    setSavedCollectibleIds((prev) => ({
+                                      ...prev,
+                                      [obj.id]: true,
+                                    }));
+                                  }
+                                } else if (obj.targetKind === 'treatment_pack') {
+                                  const recipes = getCuratedTreatmentRecipesForPack(obj.targetId);
+                                  for (const r of recipes) {
+                                    await saveCompleteTreatmentRecipe(uid, r);
+                                  }
+                                  if (recipes.length > 0) {
+                                    setSavedCollectibleIds((prev) => ({
+                                      ...prev,
+                                      [obj.id]: true,
+                                    }));
+                                  }
+                                }
+                              }}
+                              className="px-3.5 py-2 bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                            >
+                              {isSaved ? <Check size={12} /> : <Bookmark size={12} />}
+                              <span>
+                                {isSaved
+                                  ? 'Saved to Darkroom'
+                                  : obj.primaryActionLabel || 'Save to Darkroom'}
+                              </span>
+                            </button>
+                          )}
+                          {(onNavigateToChamber || onExitReader) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onNavigateToChamber) {
+                                  onNavigateToChamber(
+                                    obj.targetKind === 'foundry_preset'
+                                      ? 'open_foundry'
+                                      : 'open_darkroom'
+                                  );
+                                } else {
+                                  onExitReader?.();
+                                }
+                              }}
+                              className="px-3.5 py-2 border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                            >
+                              {obj.targetKind === 'foundry_preset'
+                                ? 'Open in Foundry'
+                                : 'Open in Darkroom'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+          {/* Generalized Contextual Craft & Conceptual Lexicon (with Scoped Bifocal Register Toggle) */}
+          {Array.isArray(zine?.content?.craftVocabulary) &&
+            zine.content.craftVocabulary.length > 0 && (() => {
+              const hasInterior = zine.content.craftVocabulary.some(
+                (entry) => Boolean(entry.interiorTerm || entry.interiorDefinition)
+              );
+              const isInterior = hasInterior && lexiconRegister === 'interior';
+              return (
+                <section
+                  data-testid="reader-craft-vocabulary"
+                  className={`p-6 sm:p-8 border transition-colors space-y-5 ${
+                    isInterior
+                      ? 'bg-[#0F1011] border-[#B79CED]/45 text-[#F2EFE9]'
+                      : 'bg-[#FAF8F5] border-[#D8D3CA] text-[#141413]'
+                  }`}
+                >
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-3 pb-3 border-b ${
+                      isInterior ? 'border-[#B79CED]/30' : 'border-[#E5E0D8]'
+                    }`}
+                  >
+                    <div>
+                      <span
+                        className={`font-mono text-[10px] uppercase tracking-[0.22em] font-semibold block ${
+                          isInterior ? 'text-[#B79CED]' : 'text-[#0D7A53]'
+                        }`}
+                      >
+                        CONTEXTUAL CRAFT &amp; CONCEPTUAL LEXICON
+                      </span>
+                      <h3 className="font-serif italic text-2xl">
+                        {isInterior ? 'Interior Register · System Glossary' : 'Exterior Register · Craft Vocabulary'}
+                      </h3>
+                    </div>
+
+                    {hasInterior && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setLexiconRegister('exterior')}
+                          className={`px-3 py-1.5 font-mono text-[9.5px] uppercase tracking-wider border cursor-pointer ${
+                            !isInterior
+                              ? 'bg-[#141413] text-[#FAF8F5] border-[#141413]'
+                              : 'border-[#B79CED]/40 text-[#9A96A3] hover:text-[#F2EFE9]'
+                          }`}
+                        >
+                          Exterior · Ivory
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="reader-lexicon-interior-toggle"
+                          onClick={() => setLexiconRegister('interior')}
+                          className={`px-3 py-1.5 font-mono text-[9.5px] uppercase tracking-wider border cursor-pointer ${
+                            isInterior
+                              ? 'bg-[#B79CED] text-[#0F1011] border-[#B79CED] font-semibold'
+                              : 'border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413]'
+                          }`}
+                        >
+                          Interior · Obsidian
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    {zine.content.craftVocabulary.map((entry) => (
+                      <div
+                        key={entry.indexCode + entry.term}
+                        className={`p-4 border space-y-1.5 ${
+                          isInterior
+                            ? 'border-[#B79CED]/30 bg-[#17181C]'
+                            : 'border-[#E5E0D8] bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
+                          <span className={isInterior ? 'text-[#B79CED] font-semibold' : 'text-[#0D7A53] font-semibold'}>
+                            {entry.indexCode} · {isInterior && entry.interiorTerm ? entry.interiorTerm : entry.term}
+                          </span>
+                          {entry.mimiInstrument && (
+                            <span className={isInterior ? 'text-[#9A96A3]' : 'text-[#6E6A63]'}>
+                              {entry.mimiInstrument}
+                            </span>
+                          )}
+                        </div>
+                        <p
+                          className={`font-sans text-xs leading-relaxed ${
+                            isInterior ? 'text-[#F2EFE9]/85' : 'text-[#262523]'
+                          }`}
+                        >
+                          {isInterior && entry.interiorDefinition
+                            ? entry.interiorDefinition
+                            : entry.exteriorDefinition}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })()}
 
           {/* Semiotic Touchpoints (Item to Buy/Observe, Word to Learn, Concept to Learn with external grounding links) */}
           <SemioticTouchpointsPlate

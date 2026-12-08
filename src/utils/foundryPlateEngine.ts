@@ -581,6 +581,82 @@ export function createStarterFoundryPresets(): FoundryPlatePreset[] {
         motifOpacity: 0.5,
       },
     }),
+    createDefaultFoundryPreset({
+      id: 'foundry_bifocal_ivory',
+      name: 'Bifocal Ivory Editorial',
+      description:
+        'High-key gallery ivory editorial plate pairing serif headlines with archival bracket rules — exterior register in a Bifocal pair.',
+      isDefault: false,
+      repertoire: {
+        archetype: 'triptych',
+        cycleAcrossSpreads: true,
+        borderStyle: 'archival_frame',
+        cornerTreatment: 'brackets',
+        showDividers: true,
+        architecturalSilhouette: 'none',
+        negativeSpaceScale: 1,
+        translucentLayerOpacity: 0.08,
+      },
+      composition: {
+        typographyStyle: 'editorial_serif',
+        slots: {
+          ...createDefaultFoundryPreset().composition.slots,
+          epigraph: { mode: 'dynamic' },
+          marginalia: { mode: 'dynamic' },
+          figureLabel: { mode: 'dynamic' },
+        },
+      },
+      surface: {
+        treatment: 'cotton_rag',
+        intensity: 0.25,
+        backgroundHex: '#FAF8F5',
+        inkHex: '#141413',
+        accentHex: '#0D7A53',
+        secondaryHex: '#6E6860',
+        activeMotifIds: ['motif_seal_exlibris'],
+        motifPlacement: 'corner_seal',
+        motifScale: 0.85,
+        motifOpacity: 0.45,
+      },
+    }),
+    createDefaultFoundryPreset({
+      id: 'foundry_bifocal_obsidian',
+      name: 'Bifocal Obsidian Dossier',
+      description:
+        'Low-key obsidian dossier plate with crisp monospace marginalia, registration marks, and restrained pale lavender interior accents — interior register in a Bifocal pair.',
+      isDefault: false,
+      repertoire: {
+        archetype: 'grid',
+        cycleAcrossSpreads: false,
+        borderStyle: 'double',
+        cornerTreatment: 'registration',
+        showDividers: true,
+        architecturalSilhouette: 'none',
+        negativeSpaceScale: 0.96,
+        translucentLayerOpacity: 0.1,
+      },
+      composition: {
+        typographyStyle: 'archival_mono',
+        slots: {
+          ...createDefaultFoundryPreset().composition.slots,
+          marginalia: { mode: 'dynamic' },
+          figureLabel: { mode: 'dynamic' },
+          keywords: { mode: 'dynamic' },
+        },
+      },
+      surface: {
+        treatment: 'silver_grain',
+        intensity: 0.42,
+        backgroundHex: '#0F1011',
+        inkHex: '#F2EFE9',
+        accentHex: '#B79CED',
+        secondaryHex: '#9A96A3',
+        activeMotifIds: ['motif_geo_compass'],
+        motifPlacement: 'corner_seal',
+        motifScale: 0.85,
+        motifOpacity: 0.52,
+      },
+    }),
   ];
 }
 

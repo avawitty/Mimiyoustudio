@@ -1,0 +1,421 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { projectPublicAperture } from '../src/utils/publicAperture';
+import {
+  buildCanonicalUrn,
+  parseCanonicalRef,
+} from '../src/utils/canonicalEntityRef';
+import {
+  getActivePassportStamps,
+  getApprovedManifestations,
+  normalizeDollRecordForPassport,
+  registerDollManifestationAndStamp,
+  revokeDollManifestation,
+  selectActiveManifestation,
+} from '../src/utils/dollPassport';
+import {
+  compileUniversalReferences,
+  createUniversalReference,
+  detectManifestationTreatmentConflicts,
+  filterConcordanceManifestForPublicExport,
+} from '../src/utils/universalReferenceCompiler';
+import { buildEditorialCheckpoint } from '../src/utils/editorialCheckpoint';
+import { createStarterFoundryPresets } from '../src/utils/foundryPlateEngine';
+import {
+  getCuratedCollectionEditions,
+  getCuratedCollections,
+  getCuratedCollectibleEditObjects,
+  getCuratedEditionBySlug,
+  getCuratedTreatmentPackById,
+  getCuratedTreatmentRecipes,
+} from '../src/data/editorialCollections';
+import type { DollRecord, ZineMetadata } from '../src/types';
+
+function makeLegacyDoll(): DollRecord {
+  return {
+    id: 'doll_legacy_anya',
+    createdAt: 1700000000000,
+    name: 'Anya Legacy',
+    starTag: '*AnyaLegacy',
+    canonicalPortraitUrl: 'https://example.com/anya-canonical.png',
+    baseDollUrl: 'https://example.com/anya-base.png',
+    appearanceTraits: ['porcelain bisque', 'silver hair'],
+    passport: {
+      specimenCode: 'SPEC-001',
+      originNote: 'Archive sculpt',
+      materialClass: 'resin',
+      eraTag: 'contemporary',
+    } as any,
+    characterMeta: {
+      id: 'doll_legacy_anya',
+      displayName: 'Anya Legacy',
+      handle: 'anyalegacy',
+      profileImageUrl: 'https://example.com/anya-canonical.png',
+      baseImageUrl: 'https://example.com/anya-base.png',
+      codeImageUrl: 'https://example.com/anya-canonical.png',
+      userPhotoUrl: 'https://private.example.com/raw-selfie.jpg',
+    } as any,
+  };
+}
+
+describe('Generalized Mimi Capabilities & Omni Loop v1 Editorial Drafts', () => {
+  it('1. Public Aperture strips private Doll conditioning fields while preserving safe collectible objects and craft vocabulary', () => {
+    const draft = getCuratedEditionBySlug('omni-loop-001-origin-fragment', {
+      includeDrafts: true,
+    });
+    assert.ok(draft, 'Expected draft edition 001 to exist in editorial review mode');
+
+    const polluted: any = {
+      ...draft,
+      userPhotoUrl: 'https://private.example.com/raw-likeness.jpg',
+      privateDollAnchors: [{ id: 'anchor_1', url: 'https://private.example.com/face.png' }],
+      content: {
+        ...draft.content,
+        rawLikenessPhoto: 'data:image/png;base64,PRIVATE_RAW_BYTES',
+        pages: (draft.content?.pages || []).map((p, idx) =>
+          idx === 0
+            ? {
+                ...p,
+                sourceAssetRef: {
+                  objectId: 'doll_legacy_anya',
+                  sourceCollection: 'dolls',
+                  mediaUrl: 'https://private.example.com/raw-selfie.jpg',
+                },
+                userPhotoUrl: 'https://private.example.com/raw-selfie.jpg',
+              }
+            : p
+        ),
+        concordanceManifest: [
+          {
+            concordanceCode: 'DL / 001',
+            referenceId: 'ref_doll_private',
+            sourceType: 'doll_subject',
+            sourceId: 'doll_legacy_anya',
+            sourceVersion: 1,
+            chamberLabel: 'Doll Passport',
+            title: 'Anya Legacy',
+            aliasToken: '@AnyaLegacy',
+            intent: 'character',
+            fidelity: 'strict',
+            authorizedFields: ['images'],
+            instrumentsInfluenced: ['acts'],
+            attributionState: 'included_in_model_request',
+            publicationPermission: false,
+            snapshotSummary: 'Private doll subject',
+            sourceAssetRef: 'https://private.example.com/raw-selfie.jpg',
+          },
+          {
+            concordanceCode: 'TN / 001',
+            referenceId: 'ref_tn_public',
+            sourceType: 'darkroom_treatment',
+            sourceId: 'omni_biopraxis_origin',
+            sourceVersion: 1,
+            chamberLabel: 'Darkroom',
+            title: 'Biopraxis / Origin',
+            aliasToken: '@BiopraxisOrigin',
+            intent: 'styling',
+            fidelity: 'interpretive',
+            authorizedFields: ['directives'],
+            instrumentsInfluenced: ['darkroom'],
+            attributionState: 'included_in_model_request',
+            publicationPermission: true,
+            snapshotSummary: 'Biopraxis / Origin',
+            sourceAssetRef: 'https://private.example.com/should-be-stripped.jpg',
+          },
+        ],
+      },
+    } as ZineMetadata;
+
+    const projected = projectPublicAperture(polluted, { visibility: 'public' });
+    const out: any = projected.zine;
+
+    assert.equal(out.userPhotoUrl, undefined);
+    assert.equal(out.privateDollAnchors, undefined);
+    assert.equal(out.content.rawLikenessPhoto, undefined);
+    assert.equal(out.content.pages[0].sourceAssetRef, undefined);
+    assert.equal(out.content.pages[0].userPhotoUrl, undefined);
+    assert.ok(
+      projected.apertureReport.redactedCategories.includes('private_doll_conditioning_sources'),
+      'Expected private_doll_conditioning_sources to be logged as redacted'
+    );
+    assert.ok(
+      Array.isArray(out.content.embeddedCollectibleObjects) &&
+        out.content.embeddedCollectibleObjects.length >= 2,
+      'Expected safe embeddedCollectibleObjects to survive Public Aperture'
+    );
+    assert.ok(
+      Array.isArray(out.content.craftVocabulary) && out.content.craftVocabulary.length >= 4,
+      'Expected safe craftVocabulary to survive Public Aperture'
+    );
+
+    const filteredManifest = filterConcordanceManifestForPublicExport(
+      polluted.content.concordanceManifest
+    );
+    assert.equal(filteredManifest.publicEntries.length, 1);
+    assert.equal(filteredManifest.publicEntries[0].sourceType, 'darkroom_treatment');
+    assert.equal((filteredManifest.publicEntries[0] as any).sourceAssetRef, undefined);
+  });
+
+  it('2. Doll Passport safely migrates legacy DollRecords, registers idempotent stamps, revokes non-destructively, and never alters account avatar', () => {
+    const legacy = makeLegacyDoll();
+    const migrated = normalizeDollRecordForPassport(legacy, 'uid_creator_1');
+
+    assert.equal(migrated.ownerId, 'uid_creator_1');
+    assert.equal(migrated.canonicalPortraitUrl, legacy.canonicalPortraitUrl);
+    assert.equal(migrated.characterMeta?.likenessUsage?.allowProfileAvatar, false);
+    assert.deepEqual(migrated.manifestations, []);
+    assert.deepEqual(migrated.stamps, []);
+
+    const first = registerDollManifestationAndStamp(migrated, {
+      label: 'Biopraxis / Origin Study',
+      role: 'origin_sculpt',
+      derivativeAssetUrl: 'https://example.com/anya-biopraxis.png',
+      sourceAssetRef: 'https://private.example.com/raw-selfie.jpg',
+      recipeId: 'omni_biopraxis_origin',
+      recipeName: 'Biopraxis / Origin',
+      editionSlug: 'omni-loop-001-origin-fragment',
+      setAsActive: true,
+    });
+
+    assert.equal(getApprovedManifestations(first.doll).length, 1);
+    assert.equal(getActivePassportStamps(first.doll).length, 1);
+    assert.equal(first.doll.activeManifestationId, first.manifestation.id);
+    assert.equal(first.doll.characterMeta?.likenessUsage?.allowProfileAvatar, false);
+    assert.match(first.stamp.provenanceNote, /Artifact provenance only/i);
+
+    // Retry with identical derivative + recipe must be idempotent (no duplicate stamps)
+    const retry = registerDollManifestationAndStamp(first.doll, {
+      label: 'Biopraxis / Origin Study',
+      derivativeAssetUrl: 'https://example.com/anya-biopraxis.png',
+      sourceAssetRef: 'https://private.example.com/raw-selfie.jpg',
+      recipeId: 'omni_biopraxis_origin',
+      recipeName: 'Biopraxis / Origin',
+    });
+    assert.equal(getApprovedManifestations(retry.doll).length, 1);
+    assert.equal(getActivePassportStamps(retry.doll).length, 1);
+
+    // Selecting null reverts to canonical portrait safely
+    const reverted = selectActiveManifestation(retry.doll, null);
+    assert.equal(reverted.activeManifestationId, undefined);
+
+    // Revoking manifestation marks removed & revokedAt without touching canonical portrait
+    const revoked = revokeDollManifestation(retry.doll, first.manifestation.id);
+    assert.equal(getApprovedManifestations(revoked).length, 0);
+    assert.equal(getActivePassportStamps(revoked).length, 0);
+    assert.equal(revoked.canonicalPortraitUrl, legacy.canonicalPortraitUrl);
+    assert.ok(revoked.stamps?.[0]?.revokedAt);
+  });
+
+  it('3. Canonical URNs support treatment_recipe, treatment_pack, doll_subject, and doll_manifestation', () => {
+    const types = [
+      'treatment_recipe',
+      'treatment_pack',
+      'doll_subject',
+      'doll_manifestation',
+    ] as const;
+
+    for (const entityType of types) {
+      const urn = buildCanonicalUrn({ entityType, entityId: 'sample_01', version: 2 });
+      const parsed = parseCanonicalRef(urn);
+      assert.ok(parsed, `Failed to parse URN ${urn}`);
+      assert.equal(parsed.entityType, entityType);
+      assert.equal(parsed.id, 'sample_01');
+      assert.equal(parsed.version, '2');
+    }
+  });
+
+  it('4. Concordance separates visual conditioning from active treatment, warns on double-treatment, and keeps neutral prompts free of house lore', () => {
+    const recipes = getCuratedTreatmentRecipes();
+    const biopraxis = recipes.find((r) => r.id === 'omni_biopraxis_origin')!;
+    const haute = recipes.find((r) => r.id === 'omni_haute_simulation')!;
+
+    const { doll, manifestation } = registerDollManifestationAndStamp(makeLegacyDoll(), {
+      label: 'Porcelain Sculpt',
+      derivativeAssetUrl: 'https://example.com/anya-biopraxis.png',
+      sourceAssetRef: 'private_source_ref',
+      recipeId: biopraxis.id,
+      recipeName: biopraxis.name,
+    });
+
+    // Neutral prompt with zero Omni Loop references must inject zero Omni Loop lore
+    const neutralContext = compileUniversalReferences({
+      references: [],
+      promptText: 'Architectural travertine courtyard in Lisbon afternoon sun',
+      library: { dolls: [doll], treatments: recipes },
+    });
+    assert.equal(neutralContext.resolved.length, 0);
+    assert.equal(neutralContext.promptBlock, '');
+
+    // Bound manifestation + active Darkroom treatment triggers explicit double-treatment caution
+    const manifRef = createUniversalReference({
+      sourceType: 'doll_manifestation',
+      sourceId: `${doll.id}::${manifestation.id}`,
+      sourceVersion: 1,
+      displayLabel: `${doll.name} · ${manifestation.label}`,
+      aliasToken: '@AnyaPorcelain',
+      intent: 'feature',
+      fidelity: 'literal',
+      authorizedFields: ['metadata', 'images', 'directives'],
+      publicationPermission: false,
+      bindingRole: 'manifestation_reference',
+      appliedRecipeUrn: manifestation.recipeUrn,
+    });
+
+    const compiled = compileUniversalReferences({
+      references: [manifRef],
+      promptText: 'Studio portrait study',
+      library: { dolls: [doll], treatments: recipes },
+    });
+    assert.equal(compiled.resolved.length, 1);
+    assert.equal(compiled.manifest[0].bindingRole, 'manifestation_reference');
+    assert.match(compiled.promptBlock, /Visual Conditioning Reference/i);
+
+    const conflicts = detectManifestationTreatmentConflicts({
+      references: [manifRef],
+      activeTreatment: haute,
+      dolls: [doll],
+    });
+    assert.equal(conflicts.length, 1);
+    assert.match(conflicts[0].summary, /second treatment pass/i);
+
+    const checkpoint = buildEditorialCheckpoint({
+      actionType: 'generate',
+      premise: 'Editorial studio portrait',
+      effortMode: 'Standard',
+      useSearchGrounding: false,
+      boundReferencesCount: 1,
+      fundingModeLabel: 'Included allowance',
+      estimatedAllowanceLabel: '1 edition',
+      manifestationTreatmentConflicts: conflicts,
+    });
+    assert.ok(
+      checkpoint.warnings.some((w) => w.includes('Already-Treated Manifestation')),
+      'Expected EditorialCheckpoint to surface double-treatment warning'
+    );
+  });
+
+  it('5. Foundry includes reusable Bifocal Ivory & Bifocal Obsidian presets with scoped lavender accent', () => {
+    const presets = createStarterFoundryPresets();
+    const ivory = presets.find((p) => p.id === 'foundry_bifocal_ivory');
+    const obsidian = presets.find((p) => p.id === 'foundry_bifocal_obsidian');
+
+    assert.ok(ivory, 'Expected foundry_bifocal_ivory starter preset');
+    assert.ok(obsidian, 'Expected foundry_bifocal_obsidian starter preset');
+    assert.equal(ivory.surface.backgroundHex, '#FAF8F5');
+    assert.equal(obsidian.surface.backgroundHex, '#0F1011');
+    assert.equal(obsidian.surface.accentHex, '#B79CED');
+  });
+
+  it('6. Omni Loop Cult v1 editions remain strictly unpublished drafts with clean Darkroom recipes and versioned Edit objects', () => {
+    // Public getters must NOT expose unpublished draft collections or editions
+    assert.equal(getCuratedCollections().length, 0);
+    assert.equal(getCuratedEditionBySlug('omni-loop-001-origin-fragment'), undefined);
+
+    // Editorial review getters expose the 3 drafts explicitly marked private / unpublished
+    const allCollections = getCuratedCollections({ includeDrafts: true });
+    assert.equal(allCollections.length, 1);
+    assert.equal(allCollections[0].publicationState, 'draft');
+
+    const drafts = getCuratedCollectionEditions(allCollections[0].id, { includeDrafts: true });
+    assert.equal(drafts.length, 3);
+    for (const draft of drafts) {
+      assert.equal(draft.isPublic, false);
+      assert.equal(draft.visibility, 'private');
+      const serialized = JSON.stringify(draft);
+      assert.doesNotMatch(serialized, /Alexander McQueen|Vogue|Chanel/i);
+    }
+
+    const pack = getCuratedTreatmentPackById('omni_loop_house_pack');
+    assert.ok(pack);
+    assert.equal(pack.memberRecipeIds.length, 3);
+
+    const recipes = getCuratedTreatmentRecipes();
+    assert.equal(recipes.length, 3);
+    for (const recipe of recipes) {
+      assert.ok(recipe.machineEditSpec?.compiledPrompt);
+      assert.ok(recipe.calibration);
+    }
+
+    const editObjects = getCuratedCollectibleEditObjects();
+    assert.equal(editObjects.length, 4);
+    for (const obj of editObjects) {
+      assert.ok(obj.actionTarget?.canonicalUrn.startsWith('urn:mimi:'));
+    }
+  });
+
+  it('7. Fiction-first Omni Loop trilogy preserves slugs, carries Studio Field Guides, 5-row Bifocal table, 10-term lexicon, and custom Semiotic Touchpoints through Public Aperture', () => {
+    const ep1 = getCuratedEditionBySlug('omni-loop-001-origin-fragment', { includeDrafts: true });
+    const ep2 = getCuratedEditionBySlug('omni-loop-002-supermodel-cult', { includeDrafts: true });
+    const ep3 = getCuratedEditionBySlug('omni-loop-003-the-interior', { includeDrafts: true });
+
+    assert.ok(ep1 && ep2 && ep3, 'Expected all three Omni Loop slugs to resolve');
+    assert.equal(ep1.content.episodeCode, 'EPISODE 001 · MIMI-IGIN');
+    assert.equal(ep2.content.episodeCode, 'EPISODE 002 · MIMI-AUTE');
+    assert.equal(ep3.content.episodeCode, 'EPISODE 003 · MIMI-MENT');
+
+    assert.equal(ep1.coverImageUrl, '/assets/omni-loop/001-origin.jpg');
+    assert.equal(ep2.coverImageUrl, '/assets/omni-loop/002-casting.jpg');
+    assert.equal(ep3.coverImageUrl, '/assets/omni-loop/003-interior.jpg');
+
+    // Studio Field Guides + contextual actions
+    assert.equal(ep1.content.studioFieldGuide?.actionKind, 'open_doll_passport');
+    assert.equal(ep1.content.studioFieldGuide?.actionLabel, 'Open Doll Passport');
+    assert.equal(ep2.content.studioFieldGuide?.actionKind, 'open_edit_plates');
+    assert.equal(ep2.content.studioFieldGuide?.actionLabel, 'Open Edit Plates');
+    assert.ok(ep2.content.studioFieldGuide?.exampleDirectionBody);
+    assert.equal(ep3.content.studioFieldGuide?.actionKind, 'review_edition');
+    assert.equal(ep3.content.studioFieldGuide?.actionLabel, 'Review your edition');
+
+    // Custom Semiotic Touchpoints replacing default fallbacks
+    assert.equal(ep1.content.semioticTouchpoints?.object.title, 'Biopraxis / Origin treatment');
+    assert.equal(ep1.content.semioticTouchpoints?.lexicon.term, 'Biofragment Merge');
+    assert.equal(ep1.content.semioticTouchpoints?.inquiry.fieldOrTopic, 'Doll-making and the authored double');
+
+    assert.equal(ep2.content.semioticTouchpoints?.object.title, 'Haute Simulation treatment');
+    assert.equal(ep2.content.semioticTouchpoints?.lexicon.term, 'Supermodelism');
+    assert.equal(ep2.content.semioticTouchpoints?.inquiry.fieldOrTopic, 'Fashion photography and performed identity');
+
+    assert.equal(ep3.content.semioticTouchpoints?.object.title, 'Bifocal Obsidian plate');
+    assert.equal(ep3.content.semioticTouchpoints?.lexicon.term, 'Editorial sovereignty');
+    assert.equal(ep3.content.semioticTouchpoints?.inquiry.fieldOrTopic, 'The private archive and public self');
+
+    // 5-row Bifocal comparison table on Episode 003
+    assert.equal(ep3.content.bifocalComparisonTable?.rows.length, 5);
+    assert.deepEqual(
+      ep3.content.bifocalComparisonTable?.rows.map((r) => r.dimension),
+      ['Material', 'Light', 'Atmosphere', 'Function', 'Foundry direction']
+    );
+
+    // 10-term alternating exterior/interior craft lexicon across the trilogy
+    const allVocab = [
+      ...(ep1.content.craftVocabulary || []),
+      ...(ep2.content.craftVocabulary || []),
+      ...(ep3.content.craftVocabulary || []),
+    ];
+    assert.equal(allVocab.length, 10);
+    assert.deepEqual(
+      allVocab.map((v) => v.term),
+      [
+        'Sculpt',
+        'Faceup',
+        'Resin',
+        'Wig',
+        'Ball joint',
+        'Wardrobe',
+        'Casting',
+        'Matte sealant',
+        'Display cabinet',
+        'Mold',
+      ]
+    );
+
+    // Public Aperture preserves field guide, Bifocal table, provocation & touchpoints
+    const projected3 = projectPublicAperture(ep3, { visibility: 'public' }).zine;
+    assert.equal(projected3.content.studioFieldGuide?.actionKind, 'review_edition');
+    assert.equal(projected3.content.bifocalComparisonTable?.rows.length, 5);
+    assert.equal(projected3.content.semioticTouchpoints?.lexicon.term, 'Editorial sovereignty');
+    assert.ok(projected3.content.provocation?.includes('no obligation to show it'));
+  });
+});
+

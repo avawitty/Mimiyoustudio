@@ -6,7 +6,14 @@
  * "The Edit isn't simply where Mimi writes about objects. It's where objects become structured, reusable intelligence."
  */
 
-export type EditObjectKind = 'product' | 'material' | 'reference';
+import { buildCanonicalUrn } from './canonicalEntityRef';
+
+export type EditObjectKind =
+  | 'product'
+  | 'material'
+  | 'reference'
+  | 'treatment_recipe'
+  | 'treatment_pack';
 export type EditOwnershipStatus = 'owned' | 'desired' | 'reference' | 'unknown';
 export type EditVerificationStatus = 'unverified' | 'partially_verified' | 'verified';
 
@@ -99,7 +106,98 @@ export interface EditObject {
   };
   embedArchetype?: EditEmbedArchetype;
   embedHighlights?: EditEmbedSpecHighlight[];
+  /** Optional collectible instrument target for Darkroom treatment recipes or packs (versioned URN reference, never duplicating mutable recipe payloads). */
+  actionTarget?: {
+    targetKind: 'treatment_recipe' | 'treatment_pack';
+    targetId: string;
+    canonicalUrn: string;
+    sourceEditionSlug?: string;
+    memberRecipeUrns?: string[];
+    previewBeforeUrl?: string;
+    previewAfterUrl?: string;
+  };
   notes?: string;
+}
+
+export function createCollectibleTreatmentEditObject(params: {
+  id: string;
+  targetKind: 'treatment_recipe' | 'treatment_pack';
+  targetId: string;
+  version?: number;
+  title: string;
+  maker: string;
+  collectionName: string;
+  sourceEditionSlug?: string;
+  capabilityNote: string;
+  editorialNote?: string;
+  semioticTags?: string[];
+  memberRecipeIds?: string[];
+  previewBeforeUrl?: string;
+  previewAfterUrl?: string;
+}): EditObject {
+  const canonicalUrn = buildCanonicalUrn({
+    entityType: params.targetKind,
+    entityId: params.targetId,
+    version: params.version || 1,
+  });
+  const memberRecipeUrns = (params.memberRecipeIds || []).map((recipeId) =>
+    buildCanonicalUrn({
+      entityType: 'treatment_recipe',
+      entityId: recipeId,
+      version: 1,
+    })
+  );
+  return {
+    id: params.id,
+    kind: params.targetKind,
+    title: params.title,
+    sourceIds: [params.targetId],
+    collectionIds: [params.collectionName],
+    mediaIds: [],
+    mediaUrl: params.previewAfterUrl || params.previewBeforeUrl,
+    category: params.targetKind === 'treatment_pack' ? 'Darkroom Treatment Pack' : 'Darkroom Treatment Recipe',
+    brandOrMaker: params.maker,
+    attributes: {
+      canonicalUrn,
+      capabilityNote: params.capabilityNote,
+      ...(params.editorialNote ? { editorialNote: params.editorialNote } : {}),
+    },
+    semioticTags: params.semioticTags || [],
+    ownershipStatus: 'reference',
+    evidenceIds: [],
+    evidenceRecords: [
+      {
+        id: `ev_${params.id}_cap`,
+        kind: 'verified_fact',
+        claim: params.capabilityNote,
+      },
+    ],
+    commerceOfferIds: [],
+    commerceOffers: [],
+    verificationStatus: 'verified',
+    provenance: {
+      uploader: params.maker,
+      collection: params.collectionName,
+      captureDate: new Date().toISOString().slice(0, 10),
+      sourcePermissions: 'Mimi collectible instrument reference (versioned URN)',
+      sourceEcosystemKind: 'zine',
+    },
+    embedArchetype: 'editorial_reference',
+    embedHighlights: [
+      { label: 'Instrument', value: params.targetKind === 'treatment_pack' ? 'Treatment Pack' : 'Darkroom Recipe' },
+      { label: 'Canonical URN', value: canonicalUrn },
+    ],
+    actionTarget: {
+      targetKind: params.targetKind,
+      targetId: params.targetId,
+      canonicalUrn,
+      sourceEditionSlug: params.sourceEditionSlug,
+      ...(memberRecipeUrns.length > 0 ? { memberRecipeUrns } : {}),
+      previewBeforeUrl: params.previewBeforeUrl,
+      previewAfterUrl: params.previewAfterUrl,
+    },
+    notes: params.editorialNote,
+  };
 }
 
 export interface EditCompilation {

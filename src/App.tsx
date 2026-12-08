@@ -1757,6 +1757,32 @@ const AppRoutes: React.FC = () => {
             window.dispatchEvent(new PopStateEvent('popstate'));
           }
         }}
+        onNavigateToChamber={(action) => {
+          if (typeof window !== 'undefined') {
+            const targetPath =
+              action === 'open_doll_passport'
+                ? '/profile'
+                : action === 'open_edit_plates'
+                ? '/studio'
+                : action === 'review_edition'
+                ? '/proscenium'
+                : action === 'open_darkroom'
+                ? '/darkroom'
+                : '/foundry';
+            window.location.hash = '';
+            window.history.pushState({}, '', targetPath);
+            setPathname(targetPath);
+            setHashRoute('');
+            window.dispatchEvent(new PopStateEvent('popstate'));
+            if (action === 'open_doll_passport') {
+              window.setTimeout(() => {
+                window.dispatchEvent(
+                  new CustomEvent('mimi:open-vault-focus', { detail: 'identity' })
+                );
+              }, 120);
+            }
+          }
+        }}
         onExitReader={() => {
           if (typeof window !== 'undefined') {
             window.location.hash = '';

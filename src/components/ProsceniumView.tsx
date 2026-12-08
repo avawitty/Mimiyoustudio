@@ -22,6 +22,13 @@ import {
 } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
 import { computeCliqueRole, createEditorialSvgDataUri } from '../utils/zineLogic';
+import {
+  getCuratedCollectionEditions,
+  getCuratedCollections,
+  getCuratedTreatmentPackById,
+  getCuratedTreatmentRecipesForPack,
+} from '../data/editorialCollections';
+import { saveCompleteTreatmentRecipe } from '../services/workspaceRecords';
 import { PublicationCard } from './PublicationCard';
 import { DigestComposer } from './DigestComposer';
 import { SeasonalIntelligencePanel } from './SeasonalIntelligencePanel';
@@ -143,6 +150,11 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   // Navigation tab inside Chamber 09 (legacy 'clique' seamlessly resolves to 'circulation')
   const [activeTab, setActiveTab] = useState<CanonicalProsceniumTab>(() =>
     normalizeProsceniumTab(initialTab)
+  );
+  const [savedCuratedPackIds, setSavedCuratedPackIds] = useState<Record<string, boolean>>({});
+  const curatedCollections = useMemo(
+    () => getCuratedCollections({ includeDrafts: true }),
+    []
   );
 
   useEffect(() => {
@@ -1450,6 +1462,200 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     <span>Embed Edition</span>
                   </button>
                 </div>
+              </div>
+            </section>
+          )}
+
+          {/* Reusable Curated Series & Editorial Drafts Shelf (Config-Driven) */}
+          {curatedCollections.length > 0 && (
+            <section
+              data-testid="proscenium-curated-series-shelf"
+              className="space-y-6 pt-4 border-t border-nous-border"
+            >
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="space-y-1">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] dark:text-emerald-300 block">
+                    CURATED SERIES &amp; EDITORIAL DRAFTS
+                  </span>
+                  <h3 className="font-serif italic text-2xl sm:text-3xl text-nous-text">
+                    Authored Worlds &amp; Collectible Instruments
+                  </h3>
+                </div>
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
+                  Optional editorial series · Drafts stay private until published
+                </span>
+              </div>
+
+              <div className="space-y-6">
+                {curatedCollections.map((collection) => {
+                  const editions = getCuratedCollectionEditions(collection.id, {
+                    includeDrafts: true,
+                  });
+                  const primaryPackId = collection.treatmentPackIds?.[0];
+                  const primaryPack = primaryPackId
+                    ? getCuratedTreatmentPackById(primaryPackId)
+                    : undefined;
+                  const packRecipes = primaryPackId
+                    ? getCuratedTreatmentRecipesForPack(primaryPackId)
+                    : [];
+                  const isDraft = collection.publicationState !== 'published';
+                  const isPackSaved = Boolean(primaryPackId && savedCuratedPackIds[primaryPackId]);
+
+                  return (
+                    <div
+                      key={collection.id}
+                      data-testid={`curated-series-card-${collection.slug}`}
+                      className="rounded-3xl border border-nous-border bg-nous-surface p-6 sm:p-7 space-y-6"
+                    >
+                      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 border-b border-nous-border/70 pb-5">
+                        <div className="space-y-2 max-w-3xl">
+                          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
+                            {isDraft ? (
+                              <span
+                                data-testid={`curated-series-draft-badge-${collection.slug}`}
+                                className="px-2.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold"
+                              >
+                                UNPUBLISHED DRAFT · EDITORIAL REVIEW
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-0.5 rounded border border-[#109E6C]/40 bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                                PUBLISHED SERIES
+                              </span>
+                            )}
+                            {collection.housePersonaLabel && (
+                              <span className="text-nous-subtle">
+                                {collection.housePersonaLabel}
+                              </span>
+                            )}
+                          </div>
+
+                          <h4 className="font-serif italic text-2xl sm:text-3xl text-nous-text">
+                            {collection.title} — {collection.subtitle}
+                          </h4>
+                          <p className="font-sans text-xs sm:text-sm text-nous-subtle leading-relaxed">
+                            {collection.premise}
+                          </p>
+                          {isDraft && collection.editorialReviewNote && (
+                            <p className="font-mono text-[10px] text-amber-700 dark:text-amber-300/90">
+                              Review Note: {collection.editorialReviewNote}
+                            </p>
+                          )}
+                        </div>
+
+                        {primaryPack && packRecipes.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              data-testid={`save-curated-pack-${primaryPack.id}`}
+                              disabled={isPackSaved}
+                              onClick={async () => {
+                                for (const recipe of packRecipes) {
+                                  await saveCompleteTreatmentRecipe(uid, recipe);
+                                }
+                                setSavedCuratedPackIds((prev) => ({
+                                  ...prev,
+                                  [primaryPack.id]: true,
+                                }));
+                              }}
+                              className="px-4 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                            >
+                              {isPackSaved ? <Check size={12} /> : <Sparkles size={12} />}
+                              <span>
+                                {isPackSaved
+                                  ? 'Pack Saved to Darkroom'
+                                  : `Save ${packRecipes.length} Darkroom Recipes`}
+                              </span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Draft / Published Editions Grid */}
+                      <div className="grid md:grid-cols-3 gap-5">
+                        {editions.map((ed) => (
+                          <div
+                            key={ed.id}
+                            data-testid={`curated-edition-card-${ed.slug || ed.id}`}
+                            className="rounded-2xl border border-nous-border bg-nous-base overflow-hidden flex flex-col justify-between"
+                          >
+                            <div>
+                              {ed.coverImageUrl && (
+                                <div className="w-full aspect-[4/5] bg-[#121214] overflow-hidden border-b border-nous-border/70">
+                                  <img
+                                    src={ed.coverImageUrl}
+                                    alt={ed.title}
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) => {
+                                      const target = e.currentTarget;
+                                      target.onerror = null;
+                                      target.src = createEditorialSvgDataUri(ed.title, ed.tone || 'Editorial');
+                                    }}
+                                    className="w-full h-full object-cover object-top"
+                                  />
+                                </div>
+                              )}
+                              <div className="p-4 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                                  <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                                    {ed.content?.episodeCode || ed.tone || 'Editorial'}
+                                  </span>
+                                  <span>{ed.isPublic ? 'PUBLIC' : 'DRAFT · PRIVATE'}</span>
+                                </div>
+                                <h5 className="font-serif italic text-xl text-nous-text leading-snug">
+                                  {ed.title}
+                                </h5>
+                                {ed.subtitle && (
+                                  <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                                    {ed.subtitle}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="px-4 pb-4 pt-3 flex flex-wrap items-center gap-2 border-t border-nous-border/60">
+                              <button
+                                type="button"
+                                data-testid={`open-curated-edition-${ed.slug || ed.id}`}
+                                onClick={() => openCanonicalOrStudio(ed)}
+                                className="px-3 py-1.5 rounded-lg bg-nous-text text-nous-base font-mono text-[9.5px] font-semibold uppercase tracking-wider hover:opacity-90 cursor-pointer"
+                              >
+                                {ed.isPublic ? 'Read Edition' : 'Review Draft'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onSelectZine(ed)}
+                                className="px-3 py-1.5 rounded-lg border border-nous-border text-nous-text hover:border-nous-text font-mono text-[9.5px] uppercase tracking-wider cursor-pointer"
+                              >
+                                Inspect in Studio
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Standalone Darkroom Recipe Quick Bridges */}
+                      {packRecipes.length > 0 && onBridgeToDarkroom && (
+                        <div className="pt-3 border-t border-nous-border/60 flex flex-wrap items-center justify-between gap-3">
+                          <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle">
+                            STANDALONE DARKROOM RECIPES (EDITABLE BEFORE RUNNING)
+                          </span>
+                          <div className="flex flex-wrap gap-2">
+                            {packRecipes.map((recipe) => (
+                              <button
+                                key={recipe.id}
+                                type="button"
+                                onClick={() => onBridgeToDarkroom(recipe)}
+                                className="px-3 py-1.5 rounded-lg border border-nous-border bg-nous-base hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-wider text-nous-text transition-colors cursor-pointer"
+                              >
+                                {recipe.catalogueCode} · {recipe.name} →
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}

@@ -3244,7 +3244,7 @@
     },
     "WorkspaceRecordDocument": {
       "title": "WorkspaceRecordDocument",
-      "description": "Owner-scoped versioned workspace record supporting issues, revisions, worktable, pocket, folders, wardrobe, capsules, edit collections, Darkroom treatmentRecipes, Saved Semiotic Slips (semioticSlips), Idiolect readings (idiolect), The Loom campaign intelligence records (loomCampaigns, loomDoctrines, loomAudiences), and The Foundry plate identities & motif cabinet (foundryPlates, foundryMotifs).",
+      "description": "Owner-scoped versioned workspace record supporting issues, revisions, worktable, pocket, folders, wardrobe, capsules, edit collections, Darkroom treatmentRecipes, Saved Semiotic Slips (semioticSlips), Idiolect readings (idiolect), The Loom campaign intelligence records (loomCampaigns, loomDoctrines, loomAudiences), The Foundry plate identities & motif cabinet (foundryPlates, foundryMotifs), and Doll Passport subjects & manifestations (dolls).",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },

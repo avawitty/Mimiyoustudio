@@ -463,6 +463,20 @@ export interface ZineContent {
   /** Structured Editorial Thesis & 7-criterion Relevance Validation Pass */
   editorialThesis?: EditorialThesis;
   editorialValidation?: EditorialValidationReport;
+  /** Optional embedded collectible objects (e.g. Darkroom recipes, packs, Edit items) */
+  embeddedCollectibleObjects?: EmbeddedCollectibleObject[];
+  /** Optional contextual craft or conceptual lexicon accompanying the edition */
+  craftVocabulary?: CraftVocabularyEntry[];
+  /** Optional serialized episode or folio code (e.g. "EPISODE 001 · MIMI-IGIN") */
+  episodeCode?: string;
+  /** Optional editorial register label (e.g. "Intimate · Mythopoetic · Clinical glamour") */
+  editorialRegister?: string;
+  /** Optional heading for the narrative essay section */
+  narrativeHeading?: string;
+  /** Optional practical Studio Field Guide bridging editorial fiction to grounded Mimi instruments */
+  studioFieldGuide?: StudioFieldGuideBlock;
+  /** Optional structured side-by-side comparison table (e.g. Bifocal Exterior vs. Interior plate grammar) */
+  bifocalComparisonTable?: EditorialComparisonTable;
 }
 
 export interface ZinePage {
@@ -1143,12 +1157,55 @@ export interface MimiCharacter {
   createdAt: string;
 }
 
+export interface GenerationPassReceipt {
+  passId: string;
+  mode: 'cloud_ai' | 'local_optical' | 'founder_preset';
+  model: string;
+  recipeUrn?: string;
+  recipeName?: string;
+  inputAssetRefs: string[];
+  outputAssetRef: string;
+  customArtDirection?: string;
+  approvalState: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+}
+
+export interface PassportManifestation {
+  id: string;
+  label: string;
+  role: 'origin_sculpt' | 'biofragment_code' | 'haute_editorial' | 'treated_derivative' | 'custom';
+  derivativeAssetUrl: string;
+  /** Private conditioning source reference; never exposed publicly by default. */
+  sourceAssetRef: string;
+  recipeUrn?: string;
+  recipeName?: string;
+  passReceipts: GenerationPassReceipt[];
+  approvalState: 'approved' | 'removed';
+  allowPublication?: boolean;
+  createdAt: string;
+}
+
+export interface PassportStamp {
+  /** Idempotent key (e.g., `${dollId}:${manifestationId}`) preventing duplicate stamps on retry. */
+  id: string;
+  manifestationId: string;
+  label: string;
+  recipeUrn: string;
+  editionSlug?: string;
+  collectionId?: string;
+  /** Explicit factual framing (creative artifact provenance, never identity or rank certification). */
+  provenanceNote: string;
+  stampedAt: string;
+  revokedAt?: string;
+}
+
 export interface DollRecord {
   id: string;
   ownerId?: string;
   createdAt: number;
   updatedAt?: number;
   schemaVersion?: number;
+  version?: number;
   source?: string;
   approvalState?: ApprovalState;
   visibility?: PublicationVisibility;
@@ -1166,6 +1223,12 @@ export interface DollRecord {
   ledger?: CryptographicLedgerRecord;
   identityConsistencyStrength?: number;
   negativeConstraints?: string[];
+  /** Multiple approved visual manifestations registered on this subject's Passport. */
+  manifestations?: PassportManifestation[];
+  /** Factual creative provenance stamps linked to approved manifestations. */
+  stamps?: PassportStamp[];
+  /** Optional currently selected manifestation for Studio/Darkroom convenience (never alters account avatar). */
+  activeManifestationId?: string;
 }
 
 export type TreatmentMode = 'photographic' | 'generative' | 'hybrid';
@@ -1426,6 +1489,113 @@ export interface TreatmentRecipe {
   sourceAnalysis?: string;
   editInstructions?: string;
   treatmentVersion?: number;
+  /** Optional curated pack or editorial collection provenance (generic, reusable across collections). */
+  packId?: string;
+  sourceEditionSlug?: string;
+  executionKind?: 'optical_only' | 'generative_transform' | 'hybrid';
+  supportedSourceKinds?: Array<'portrait' | 'garment' | 'object' | 'architecture' | 'any'>;
+  permittedTransformations?: string[];
+  originAttribution?: {
+    author: string;
+    collectionId?: string;
+    isFictionalHouse?: boolean;
+    forkedFromUrn?: string;
+  };
+}
+
+export interface TreatmentPackDefinition {
+  id: string;
+  version: number;
+  title: string;
+  subtitle?: string;
+  premise: string;
+  sourceEditionSlug?: string;
+  collectionId?: string;
+  memberRecipeIds: string[];
+  defaultSelectedRecipeId: string;
+  attribution: {
+    author: string;
+    isFictionalHouse?: boolean;
+  };
+  visibility: PublicationVisibility;
+}
+
+export interface EmbeddedCollectibleObject {
+  id: string;
+  title: string;
+  subtitle?: string;
+  targetKind: 'treatment_recipe' | 'treatment_pack' | 'foundry_preset' | 'edit_object';
+  /** Immutable canonical URN (e.g. urn:mimi:knowledge:treatment_recipe:omni_biopraxis_origin@v1). */
+  targetUrn: string;
+  targetId: string;
+  sourceEditionSlug?: string;
+  /** Plain-language disclosure of what the Mimi instrument actually does. */
+  capabilityNote: string;
+  /** Optional in-world editorial caption (clearly framed separately from capabilityNote). */
+  editorialNote?: string;
+  previewBeforeUrl?: string;
+  previewAfterUrl?: string;
+  memberRecipeIds?: string[];
+  primaryActionLabel?: string;
+  secondaryActionLabel?: string;
+}
+
+export interface CraftVocabularyEntry {
+  indexCode: string;
+  term: string;
+  exteriorDefinition: string;
+  interiorTerm?: string;
+  interiorDefinition?: string;
+  mimiInstrument?: string;
+}
+
+export type StudioFieldGuideActionKind =
+  | 'open_doll_passport'
+  | 'open_edit_plates'
+  | 'review_edition'
+  | 'open_darkroom'
+  | 'open_foundry';
+
+export interface StudioFieldGuideBlock {
+  code: string;
+  title: string;
+  subtitle?: string;
+  steps: string[];
+  note?: string;
+  exampleDirectionTitle?: string;
+  exampleDirectionBody?: string;
+  actionKind?: StudioFieldGuideActionKind;
+  actionLabel?: string;
+}
+
+export interface EditorialComparisonTable {
+  title: string;
+  subtitle?: string;
+  leftColumnLabel: string;
+  rightColumnLabel: string;
+  footnote?: string;
+  rows: Array<{
+    dimension: string;
+    leftValue: string;
+    rightValue: string;
+  }>;
+}
+
+export interface CuratedCollectionManifest {
+  id: string;
+  version: number;
+  slug: string;
+  title: string;
+  subtitle: string;
+  premise: string;
+  /** Draft collections remain strictly unpublished until explicitly approved & published by editorial review. */
+  publicationState: 'draft' | 'published';
+  isFictionalWorld?: boolean;
+  housePersonaLabel?: string;
+  editionIds: string[];
+  treatmentPackIds?: string[];
+  foundryPresetIds?: string[];
+  editorialReviewNote?: string;
 }
 
 export interface TreatmentNegativeStamp {
@@ -5033,7 +5203,14 @@ export type ConcordanceSourceType =
   | 'scribe_sample'
   | 'signature_dimension'
   | 'previous_zine'
-  | 'motif';
+  | 'motif'
+  | 'doll_subject'
+  | 'doll_manifestation';
+
+export type ConcordanceBindingRole =
+  | 'subject_anchor'
+  | 'manifestation_reference'
+  | 'treatment_instruction';
 
 export interface UniversalReference {
   referenceId: string;
@@ -5044,6 +5221,10 @@ export interface UniversalReference {
   aliasToken?: string;
   intent: MaterialReferenceIntent;
   fidelity: MaterialReferenceFidelity;
+  /** Explicit role separating visual conditioning (no re-treatment) from active treatment execution. */
+  bindingRole?: ConcordanceBindingRole;
+  /** Optional pinned treatment URN when referencing an already-treated manifestation (enables double-treatment guards). */
+  appliedRecipeUrn?: string;
   /** Authorized fields explicitly granted to this generation (never dumps whole chamber) */
   authorizedFields: Array<'metadata' | 'images' | 'commentary' | 'research' | 'directives'>;
   selectedItemIds?: string[];
@@ -5066,12 +5247,16 @@ export interface ConcordanceManifestEntry {
   aliasToken: string;
   intent: MaterialReferenceIntent;
   fidelity: MaterialReferenceFidelity;
+  bindingRole?: ConcordanceBindingRole;
+  appliedRecipeUrn?: string;
   authorizedFields: UniversalReference['authorizedFields'];
   instrumentsInfluenced: MaterialReferenceInstrument[];
   attributionState: MaterialAttributionState;
   publicationPermission: boolean;
   snapshotSummary: string;
   privateNotes?: string;
+  /** Private conditioning source URL; stripped unconditionally by Public Aperture. */
+  sourceAssetRef?: string;
 }
 
 export interface MissingUniversalReference {

@@ -51,6 +51,7 @@ export type EditorialCheckpointInput =
       compositionalIntentSummary?: string;
       gatewayPostureSummary?: string;
       directiveConflicts?: Array<{ title: string; summary: string }>;
+      manifestationTreatmentConflicts?: Array<{ title: string; summary: string }>;
       attachedAssetsSummary?: string;
       canonicalReferencesSummary?: string;
       userTagsSummary?: string;
@@ -184,6 +185,25 @@ export function buildEditorialCheckpoint(
         emphasis: 'caution',
       });
       for (const conflict of input.directiveConflicts) {
+        const formatted = `${conflict.title}: ${conflict.summary}`;
+        if (!warnings.includes(formatted)) {
+          warnings.push(formatted);
+        }
+      }
+    }
+
+    if (
+      input.manifestationTreatmentConflicts &&
+      input.manifestationTreatmentConflicts.length > 0
+    ) {
+      facts.push({
+        label: 'Conditioning vs. Treatment',
+        value: `${input.manifestationTreatmentConflicts.length} double-treatment caution${
+          input.manifestationTreatmentConflicts.length === 1 ? '' : 's'
+        } (already-treated manifestation paired with active Darkroom treatment)`,
+        emphasis: 'caution',
+      });
+      for (const conflict of input.manifestationTreatmentConflicts) {
         const formatted = `${conflict.title}: ${conflict.summary}`;
         if (!warnings.includes(formatted)) {
           warnings.push(formatted);

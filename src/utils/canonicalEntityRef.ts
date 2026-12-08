@@ -25,6 +25,8 @@ export type MimiChamberName =
   | 'scry'
   | 'pocket'
   | 'wardrobe'
+  | 'darkroom'
+  | 'profile'
   | 'studio'
   | 'continuum'
   | 'concordance'
@@ -44,6 +46,10 @@ export type CanonicalEntityType =
   | 'specimen'
   | 'garment'
   | 'edit_report'
+  | 'treatment_recipe'
+  | 'treatment_pack'
+  | 'doll_subject'
+  | 'doll_manifestation'
   | 'taste_event'
   | 'taste_node'
   | 'taste_edge'
@@ -83,6 +89,10 @@ const ENTITY_TO_LEDGER_AND_CHAMBER: Record<
   specimen: { ledger: 'knowledge', chamber: 'pocket' },
   garment: { ledger: 'knowledge', chamber: 'wardrobe' },
   edit_report: { ledger: 'knowledge', chamber: 'wardrobe' },
+  treatment_recipe: { ledger: 'knowledge', chamber: 'darkroom' },
+  treatment_pack: { ledger: 'knowledge', chamber: 'darkroom' },
+  doll_subject: { ledger: 'knowledge', chamber: 'profile' },
+  doll_manifestation: { ledger: 'knowledge', chamber: 'profile' },
   taste_event: { ledger: 'knowledge', chamber: 'dossier' },
   taste_node: { ledger: 'knowledge', chamber: 'dossier' },
   taste_edge: { ledger: 'knowledge', chamber: 'dossier' },
@@ -123,6 +133,15 @@ const LEGACY_TYPE_ALIASES: Record<string, CanonicalEntityType> = {
   edit: 'edit_report',
   edit_report: 'edit_report',
   editreports: 'edit_report',
+  treatment: 'treatment_recipe',
+  treatment_recipe: 'treatment_recipe',
+  darkroom_treatment: 'treatment_recipe',
+  treatment_pack: 'treatment_pack',
+  pack: 'treatment_pack',
+  doll: 'doll_subject',
+  doll_subject: 'doll_subject',
+  doll_manifestation: 'doll_manifestation',
+  manifestation: 'doll_manifestation',
   taste_event: 'taste_event',
   taste_node: 'taste_node',
   taste_edge: 'taste_edge',
@@ -190,6 +209,18 @@ export function formatCanonicalRef(params: {
   return version
     ? `urn:mimi:${ledger}:${params.entityType}:${id}@v${version}`
     : `urn:mimi:${ledger}:${params.entityType}:${id}`;
+}
+
+export function buildCanonicalUrn(params: {
+  entityType: CanonicalEntityType;
+  entityId: string;
+  version?: string | number;
+}): string {
+  return formatCanonicalRef({
+    entityType: params.entityType,
+    id: params.entityId,
+    version: params.version,
+  });
 }
 
 export function parseCanonicalRef(input: string): ParsedCanonicalRef | null {

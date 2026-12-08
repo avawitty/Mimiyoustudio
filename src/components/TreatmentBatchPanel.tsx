@@ -13,6 +13,9 @@ import {
   saveLocalTreatmentDerivative,
 } from '../services/localArchive';
 import { addToPocket } from '../services/firebase';
+import { fetchCompleteDolls, saveCompleteDoll } from '../services/workspaceRecords';
+import { registerDollManifestationAndStamp } from '../utils/dollPassport';
+import { buildCanonicalUrn } from '../utils/canonicalEntityRef';
 import {
   applyTreatmentNegativeToTargetImage,
   BatchCoherenceReport,
@@ -59,6 +62,7 @@ interface BatchQueueItem {
   latencyMs?: number;
   approved?: boolean;
   savedToPocket?: boolean;
+  savedToPassport?: boolean;
   provenanceId?: string;
   catalogueCode?: string;
   treatmentVersion?: number;
@@ -377,6 +381,61 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
     setQueueItems((prev) =>
       prev.map((q) => (q.id === item.id ? { ...q, savedToPocket: true } : q))
     );
+  };
+
+  const handleSaveItemToDollPassport = async (item: BatchQueueItem) => {
+    if (!item.treatedUrl || item.savedToPassport) return;
+    try {
+      const dolls = await fetchCompleteDolls(uid);
+      const targetDoll = dolls[0];
+      if (!targetDoll) {
+        setBatchStatusMsg(
+          'Create or confirm a Doll in your Account & Passport vault first before saving a manifestation.'
+        );
+        return;
+      }
+      const recipeUrn = activeRecipe
+        ? buildCanonicalUrn({
+            entityType: 'treatment_recipe',
+            entityId: activeRecipe.id,
+            version: activeRecipe.version || 1,
+          })
+        : undefined;
+      const { doll: updatedDoll } = registerDollManifestationAndStamp(targetDoll, {
+        label: activeRecipe?.name
+          ? `${activeRecipe.name} · ${item.name.replace(/\.[^.]+$/, '')}`
+          : item.name,
+        role:
+          activeRecipe?.id === 'omni_biopraxis_origin'
+            ? 'origin_sculpt'
+            : activeRecipe?.id === 'omni_haute_simulation'
+            ? 'haute_editorial'
+            : activeRecipe?.id === 'omni_biofragment_merge'
+            ? 'biofragment_code'
+            : 'treated_derivative',
+        derivativeAssetUrl: item.treatedUrl,
+        sourceAssetRef: item.sourceImageId || item.originalUrl,
+        recipeId: activeRecipe?.id,
+        recipeUrn,
+        recipeName: activeRecipe?.name,
+        editionSlug: activeRecipe?.sourceEditionSlug,
+        collectionId: activeRecipe?.originAttribution?.collectionId,
+        mode: batchEngine === 'local_optical' ? 'local_optical' : 'cloud_ai',
+        model: item.model || batchEngine,
+        customArtDirection: customNote.trim() || undefined,
+      });
+      await saveCompleteDoll(uid, updatedDoll);
+      setQueueItems((prev) =>
+        prev.map((q) => (q.id === item.id ? { ...q, savedToPassport: true } : q))
+      );
+      setBatchStatusMsg(
+        `Registered manifestation & provenance stamp on "${updatedDoll.name}" in Doll Passport (account avatar unchanged).`
+      );
+    } catch (err: any) {
+      setBatchStatusMsg(
+        err?.message || 'Unable to register manifestation on Doll Passport right now.'
+      );
+    }
   };
 
   const completedItems = queueItems.filter((q) => q.status === 'completed' && q.treatedUrl);
@@ -881,6 +940,16 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
                         >
                           {item.savedToPocket ? <Check size={11} /> : <Bookmark size={11} />}
                           <span>{item.savedToPocket ? 'In Pocket' : 'Save'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSaveItemToDollPassport(item)}
+                          disabled={item.savedToPassport}
+                          className="px-2.5 py-1 rounded-lg border border-nous-border hover:border-[#0D7A53] font-mono text-[9px] uppercase text-nous-text flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                        >
+                          {item.savedToPassport ? <Check size={11} /> : <ShieldCheck size={11} />}
+                          <span>{item.savedToPassport ? 'In Passport' : 'Save to Passport'}</span>
                         </button>
 
                         <button

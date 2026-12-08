@@ -61,6 +61,12 @@ const PRIVATE_TOP_LEVEL_KEYS = [
   'rawPrompt',
   'draftNotes',
   'privateAssets',
+  'userPhotoUrl',
+  'sourceAssetRef',
+  'rawLikenessPhoto',
+  'privateDollAnchors',
+  'dollConditioningSources',
+  'privateManifestations',
 ] as const;
 
 const PRIVATE_CONTENT_KEYS = [
@@ -84,6 +90,12 @@ const PRIVATE_CONTENT_KEYS = [
   'userEmail',
   'privateAnnotations',
   'privateAttachments',
+  'userPhotoUrl',
+  'sourceAssetRef',
+  'rawLikenessPhoto',
+  'privateDollAnchors',
+  'dollConditioningSources',
+  'privateManifestations',
 ] as const;
 
 function isExplicitlyPrivateItem(item: any): boolean {
@@ -171,6 +183,14 @@ export function projectPublicAperture(
         redactedCategories.add('provider_config');
       } else if (key.toLowerCase().includes('email') || key === 'userId' || key === 'ownerId') {
         redactedCategories.add('owner_pii');
+      } else if (
+        key.toLowerCase().includes('doll') ||
+        key === 'userPhotoUrl' ||
+        key === 'sourceAssetRef' ||
+        key === 'rawLikenessPhoto' ||
+        key === 'privateManifestations'
+      ) {
+        redactedCategories.add('private_doll_conditioning_sources');
       } else {
         redactedCategories.add('private_notes');
       }
@@ -193,6 +213,14 @@ export function projectPublicAperture(
         redactedCategories.add('provider_config');
       } else if (key.toLowerCase().includes('email')) {
         redactedCategories.add('owner_pii');
+      } else if (
+        key.toLowerCase().includes('doll') ||
+        key === 'userPhotoUrl' ||
+        key === 'sourceAssetRef' ||
+        key === 'rawLikenessPhoto' ||
+        key === 'privateManifestations'
+      ) {
+        redactedCategories.add('private_doll_conditioning_sources');
       } else {
         redactedCategories.add('private_notes');
       }
@@ -323,10 +351,12 @@ export function projectPublicAperture(
       }
       if (
         pg.sourceAssetRef ||
+        pg.userPhotoUrl ||
+        pg.rawLikenessPhoto ||
         (pg.derivativeLineage && pg.derivativeLineage.disclosureScope !== 'public_authorized')
       ) {
         withheldCount += 1;
-        redactedCategories.add('private_reference_lineage');
+        redactedCategories.add('private_doll_conditioning_sources');
       }
       if (pg.tailorConditioningEnabled || pg.brandLikenessConditioningEnabled) {
         withheldCount += 1;
@@ -457,6 +487,122 @@ export function projectPublicAperture(
       : {}),
     ...(concordanceExportFilter.publicEntries.length > 0 && !isEmbed
       ? { concordanceManifest: concordanceExportFilter.publicEntries }
+      : {}),
+    ...(Array.isArray(baseSanitizedContent.embeddedCollectibleObjects) &&
+    baseSanitizedContent.embeddedCollectibleObjects.length > 0 &&
+    !isEmbed
+      ? {
+          embeddedCollectibleObjects: baseSanitizedContent.embeddedCollectibleObjects
+            .filter((obj: any) => obj && !isExplicitlyPrivateItem(obj))
+            .map((obj: any) => ({
+              id: String(obj.id || ''),
+              title: String(obj.title || 'Collectible Object'),
+              ...(obj.subtitle ? { subtitle: String(obj.subtitle) } : {}),
+              targetKind: obj.targetKind,
+              targetUrn: String(obj.targetUrn || ''),
+              targetId: String(obj.targetId || ''),
+              ...(obj.sourceEditionSlug ? { sourceEditionSlug: String(obj.sourceEditionSlug) } : {}),
+              capabilityNote: String(obj.capabilityNote || ''),
+              ...(obj.editorialNote ? { editorialNote: String(obj.editorialNote) } : {}),
+              ...(obj.previewBeforeUrl && !String(obj.previewBeforeUrl).startsWith('data:')
+                ? { previewBeforeUrl: String(obj.previewBeforeUrl) }
+                : {}),
+              ...(obj.previewAfterUrl && !String(obj.previewAfterUrl).startsWith('data:')
+                ? { previewAfterUrl: String(obj.previewAfterUrl) }
+                : {}),
+              ...(Array.isArray(obj.memberRecipeIds)
+                ? { memberRecipeIds: obj.memberRecipeIds.map(String) }
+                : {}),
+              ...(obj.primaryActionLabel ? { primaryActionLabel: String(obj.primaryActionLabel) } : {}),
+              ...(obj.secondaryActionLabel ? { secondaryActionLabel: String(obj.secondaryActionLabel) } : {}),
+            })),
+        }
+      : {}),
+    ...(Array.isArray(baseSanitizedContent.craftVocabulary) &&
+    baseSanitizedContent.craftVocabulary.length > 0 &&
+    !isEmbed
+      ? {
+          craftVocabulary: baseSanitizedContent.craftVocabulary.map((entry: any) => ({
+            indexCode: String(entry.indexCode || ''),
+            term: String(entry.term || ''),
+            exteriorDefinition: String(entry.exteriorDefinition || ''),
+            ...(entry.interiorTerm ? { interiorTerm: String(entry.interiorTerm) } : {}),
+            ...(entry.interiorDefinition ? { interiorDefinition: String(entry.interiorDefinition) } : {}),
+            ...(entry.mimiInstrument ? { mimiInstrument: String(entry.mimiInstrument) } : {}),
+          })),
+        }
+      : {}),
+    ...(baseSanitizedContent.episodeCode
+      ? { episodeCode: String(baseSanitizedContent.episodeCode) }
+      : {}),
+    ...(baseSanitizedContent.editorialRegister
+      ? { editorialRegister: String(baseSanitizedContent.editorialRegister) }
+      : {}),
+    ...(baseSanitizedContent.narrativeHeading
+      ? { narrativeHeading: String(baseSanitizedContent.narrativeHeading) }
+      : {}),
+    ...(baseSanitizedContent.studioFieldGuide && !isEmbed
+      ? {
+          studioFieldGuide: {
+            code: String(baseSanitizedContent.studioFieldGuide.code || ''),
+            title: String(baseSanitizedContent.studioFieldGuide.title || ''),
+            ...(baseSanitizedContent.studioFieldGuide.subtitle
+              ? { subtitle: String(baseSanitizedContent.studioFieldGuide.subtitle) }
+              : {}),
+            steps: Array.isArray(baseSanitizedContent.studioFieldGuide.steps)
+              ? baseSanitizedContent.studioFieldGuide.steps.map(String)
+              : [],
+            ...(baseSanitizedContent.studioFieldGuide.note
+              ? { note: String(baseSanitizedContent.studioFieldGuide.note) }
+              : {}),
+            ...(baseSanitizedContent.studioFieldGuide.exampleDirectionTitle
+              ? {
+                  exampleDirectionTitle: String(
+                    baseSanitizedContent.studioFieldGuide.exampleDirectionTitle
+                  ),
+                }
+              : {}),
+            ...(baseSanitizedContent.studioFieldGuide.exampleDirectionBody
+              ? {
+                  exampleDirectionBody: String(
+                    baseSanitizedContent.studioFieldGuide.exampleDirectionBody
+                  ),
+                }
+              : {}),
+            ...(baseSanitizedContent.studioFieldGuide.actionKind
+              ? { actionKind: baseSanitizedContent.studioFieldGuide.actionKind }
+              : {}),
+            ...(baseSanitizedContent.studioFieldGuide.actionLabel
+              ? { actionLabel: String(baseSanitizedContent.studioFieldGuide.actionLabel) }
+              : {}),
+          },
+        }
+      : {}),
+    ...(baseSanitizedContent.bifocalComparisonTable && !isEmbed
+      ? {
+          bifocalComparisonTable: {
+            title: String(baseSanitizedContent.bifocalComparisonTable.title || ''),
+            ...(baseSanitizedContent.bifocalComparisonTable.subtitle
+              ? { subtitle: String(baseSanitizedContent.bifocalComparisonTable.subtitle) }
+              : {}),
+            leftColumnLabel: String(
+              baseSanitizedContent.bifocalComparisonTable.leftColumnLabel || ''
+            ),
+            rightColumnLabel: String(
+              baseSanitizedContent.bifocalComparisonTable.rightColumnLabel || ''
+            ),
+            ...(baseSanitizedContent.bifocalComparisonTable.footnote
+              ? { footnote: String(baseSanitizedContent.bifocalComparisonTable.footnote) }
+              : {}),
+            rows: Array.isArray(baseSanitizedContent.bifocalComparisonTable.rows)
+              ? baseSanitizedContent.bifocalComparisonTable.rows.map((row: any) => ({
+                  dimension: String(row.dimension || ''),
+                  leftValue: String(row.leftValue || ''),
+                  rightValue: String(row.rightValue || ''),
+                }))
+              : [],
+          },
+        }
       : {}),
     ...(baseSanitizedContent.celestialCalibration && !isEmbed
       ? { celestialCalibration: baseSanitizedContent.celestialCalibration }

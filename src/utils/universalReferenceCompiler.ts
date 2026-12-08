@@ -4,6 +4,7 @@ import type {
   ConcordanceManifestEntry,
   ConcordanceMotif,
   ConcordanceSourceType,
+  DollRecord,
   EditReport,
   LinguisticSignatureRecord,
   MaterialReferenceInstrument,
@@ -53,6 +54,7 @@ export interface ConcordanceLibrarySnapshot {
   aestheticSignature?: CompiledAestheticSignature | null;
   previousZines?: ZineMetadata[];
   motifs?: ConcordanceMotif[];
+  dolls?: DollRecord[];
   destinationRecords?: DestinationRelationRecord[];
 }
 
@@ -67,6 +69,8 @@ export const CONCORDANCE_CHAMBER_LABELS: Record<ConcordanceSourceType, string> =
   signature_dimension: 'Signature',
   previous_zine: 'Previous Zine',
   motif: 'Continuum Motif',
+  doll_subject: 'Doll Passport',
+  doll_manifestation: 'Passport Manifestation',
 };
 
 const CODE_PREFIX_BY_TYPE: Record<ConcordanceSourceType, string> = {
@@ -80,6 +84,8 @@ const CODE_PREFIX_BY_TYPE: Record<ConcordanceSourceType, string> = {
   signature_dimension: 'SG',
   previous_zine: 'ZN',
   motif: 'MF',
+  doll_subject: 'DL',
+  doll_manifestation: 'DM',
 };
 
 export function buildEntityAlias(
@@ -122,6 +128,8 @@ export function createUniversalReference(
     publicationPermission: params.publicationPermission,
     strength: params.strength,
     motifAction: params.motifAction,
+    bindingRole: params.bindingRole,
+    appliedRecipeUrn: params.appliedRecipeUrn,
   };
 }
 
@@ -326,7 +334,42 @@ export function matchPromptAliasesAcrossChambers(params: {
             fidelity: 'interpretive',
             authorizedFields: ['metadata', 'research'],
             targetInstruments: ['threshold', 'acts', 'conclusion', 'continuum'],
-            publicationPermission: Boolean(zMatch.isPublic),
+          publicationPermission: Boolean(zMatch.isPublic),
+          })
+        );
+      }
+      continue;
+    }
+
+    // 7. Doll Passport Subjects (canonical visual conditioning only; never injects private photos or house lore)
+    const dollMatch = (library.dolls || []).find((d) => {
+      const cands = [
+        buildEntityAlias('doll_subject', d.name),
+        d.starTag ? normalizeAliasHandle(d.starTag) : '',
+        ...(d.aliases || []).map(normalizeAliasHandle),
+      ]
+        .filter(Boolean)
+        .map((c) => c.toLowerCase());
+      return cands.includes(tokenLower);
+    });
+    if (dollMatch) {
+      const alias = buildEntityAlias('doll_subject', dollMatch.name, dollMatch.starTag);
+      matchedAliasTokens.push(alias);
+      if (!isBound('doll_subject', dollMatch.id)) {
+        autoReferences.push(
+          createUniversalReference({
+            referenceId: `cref_at_dl_${dollMatch.id}`,
+            sourceType: 'doll_subject',
+            sourceId: dollMatch.id,
+            sourceVersion: dollMatch.version || 1,
+            displayLabel: dollMatch.name,
+            aliasToken: alias,
+            intent: 'feature',
+            fidelity: 'literal',
+            authorizedFields: ['metadata', 'images', 'directives'],
+            targetInstruments: ['cover_composer', 'acts'],
+            publicationPermission: false,
+            bindingRole: 'subject_anchor',
           })
         );
       }
@@ -663,6 +706,74 @@ export function compileUniversalReferences(params: {
         }
         break;
       }
+
+      case 'doll_subject': {
+        const doll = (library.dolls || []).find((d) => d.id === ref.sourceId);
+        if (doll) {
+          found = true;
+          title = doll.name;
+          aliasToken = buildEntityAlias('doll_subject', doll.name, doll.starTag);
+          sourceVersion = doll.version || 1;
+          if (hasField('metadata')) {
+            authorizedFacts.push(`Binding Role: Visual Conditioning Reference (Canonical Doll Subject)`);
+            if (doll.appearanceTraits?.length) {
+              authorizedFacts.push(`Visual Traits: ${doll.appearanceTraits.join(', ')}`);
+            }
+          }
+          if (hasField('directives')) {
+            directives.push(
+              `Preserve canonical subject continuity for "${doll.name}" as visual conditioning only. Do NOT run an unrequested Darkroom treatment or inject unrequested external house lore.`
+            );
+            if (doll.negativeConstraints?.length) {
+              directives.push(`Avoid: ${doll.negativeConstraints.join(', ')}`);
+            }
+          }
+          snapshotSummary = `Doll Subject "${doll.name}" (Visual Conditioning · v${sourceVersion})`;
+        }
+        break;
+      }
+
+      case 'doll_manifestation': {
+        const [dollIdPart, manifIdPart] = ref.sourceId.includes('::')
+          ? ref.sourceId.split('::')
+          : [undefined, ref.sourceId];
+        let matchedDoll: DollRecord | undefined;
+        let matchedManif: NonNullable<DollRecord['manifestations']>[number] | undefined;
+        for (const d of library.dolls || []) {
+          if (dollIdPart && d.id !== dollIdPart) continue;
+          const foundM = (d.manifestations || []).find(
+            (m) => m.id === manifIdPart && m.approvalState === 'approved'
+          );
+          if (foundM) {
+            matchedDoll = d;
+            matchedManif = foundM;
+            break;
+          }
+        }
+        if (matchedDoll && matchedManif) {
+          found = true;
+          title = `${matchedDoll.name} · ${matchedManif.label}`;
+          aliasToken = buildEntityAlias('doll_manifestation', title);
+          sourceVersion = matchedDoll.version || 1;
+          if (hasField('metadata')) {
+            authorizedFacts.push(
+              `Binding Role: Visual Conditioning Reference (Approved Manifestation — Already Treated)`
+            );
+            if (matchedManif.recipeName || matchedManif.recipeUrn) {
+              authorizedFacts.push(
+                `Origin Treatment: ${matchedManif.recipeName || matchedManif.recipeUrn}`
+              );
+            }
+          }
+          if (hasField('directives')) {
+            directives.push(
+              `Use approved manifestation "${matchedManif.label}" of "${matchedDoll.name}" strictly as visual conditioning. Do NOT assume an active Darkroom treatment pass unless one is separately attached.`
+            );
+          }
+          snapshotSummary = `Manifestation "${matchedManif.label}" for "${matchedDoll.name}" (Visual Conditioning Only)`;
+        }
+        break;
+      }
     }
 
     if (!found && Array.isArray(library.destinationRecords) && library.destinationRecords.length > 0) {
@@ -750,6 +861,16 @@ export function compileUniversalReferences(params: {
       attributionState: 'included_in_model_request',
       publicationPermission: Boolean(ref.publicationPermission),
       snapshotSummary,
+      ...(ref.bindingRole
+        ? { bindingRole: ref.bindingRole }
+        : ref.sourceType === 'darkroom_treatment'
+        ? { bindingRole: 'treatment_instruction' as const }
+        : ref.sourceType === 'doll_subject'
+        ? { bindingRole: 'subject_anchor' as const }
+        : ref.sourceType === 'doll_manifestation'
+        ? { bindingRole: 'manifestation_reference' as const }
+        : {}),
+      ...(ref.appliedRecipeUrn ? { appliedRecipeUrn: ref.appliedRecipeUrn } : {}),
       ...(privateCommentary ? { privateNotes: privateCommentary } : {}),
     });
   }
@@ -852,8 +973,8 @@ export function filterConcordanceManifestForPublicExport(
       withheldCount += 1;
       continue;
     }
-    const { privateNotes, ...clean } = entry;
-    if (privateNotes) withheldCount += 1;
+    const { privateNotes, sourceAssetRef, ...clean } = entry;
+    if (privateNotes || sourceAssetRef) withheldCount += 1;
     publicEntries.push({
       ...clean,
       authorizedFields: [...clean.authorizedFields],
@@ -863,17 +984,85 @@ export function filterConcordanceManifestForPublicExport(
   return { publicEntries, withheldCount };
 }
 
+export interface ManifestationTreatmentConflict {
+  title: string;
+  summary: string;
+  manifestationReferenceId: string;
+  appliedRecipeUrn: string;
+  activeTreatmentId: string;
+}
+
+/**
+ * Surfaces an explicit warning whenever a Studio composition combines an already-treated
+ * Doll Passport manifestation (`visual_conditioning`) with an active Darkroom treatment
+ * (`active_treatment`) so the creator never unintentionally double-treats an image.
+ */
+export function detectManifestationTreatmentConflicts(params: {
+  references: UniversalReference[];
+  activeTreatment?: TreatmentRecipe | null;
+  dolls?: DollRecord[];
+}): ManifestationTreatmentConflict[] {
+  const conflicts: ManifestationTreatmentConflict[] = [];
+  const activeTreatments: Array<{ id: string; name: string }> = [];
+
+  if (params.activeTreatment?.id) {
+    activeTreatments.push({
+      id: params.activeTreatment.id,
+      name: params.activeTreatment.name,
+    });
+  }
+  for (const ref of params.references) {
+    if (
+      ref.sourceType === 'darkroom_treatment' &&
+      !activeTreatments.some((t) => t.id === ref.sourceId)
+    ) {
+      activeTreatments.push({ id: ref.sourceId, name: ref.displayLabel || ref.sourceId });
+    }
+  }
+  if (activeTreatments.length === 0) return conflicts;
+
+  for (const ref of params.references) {
+    if (ref.sourceType !== 'doll_manifestation') continue;
+    let appliedUrn = ref.appliedRecipeUrn;
+    if (!appliedUrn && Array.isArray(params.dolls)) {
+      const manifId = ref.sourceId.includes('::') ? ref.sourceId.split('::')[1] : ref.sourceId;
+      for (const doll of params.dolls) {
+        const m = (doll.manifestations || []).find((item) => item.id === manifId);
+        if (m?.recipeUrn) {
+          appliedUrn = m.recipeUrn;
+          break;
+        }
+      }
+    }
+    if (!appliedUrn) continue;
+
+    for (const active of activeTreatments) {
+      conflicts.push({
+        title: 'Already-Treated Manifestation + Active Treatment',
+        summary: `"${ref.displayLabel}" is already treated (${appliedUrn}) and is bound as visual conditioning alongside active Darkroom treatment "${active.name}". Confirm you want a second treatment pass, or switch to the canonical Doll portrait.`,
+        manifestationReferenceId: ref.referenceId,
+        appliedRecipeUrn: appliedUrn,
+        activeTreatmentId: active.id,
+      });
+    }
+  }
+
+  return conflicts;
+}
+
 const CONCORDANCE_TO_CANONICAL_ENTITY: Record<ConcordanceSourceType, CanonicalEntityType> = {
   wardrobe_item: 'garment',
   edit: 'edit_report',
   pocket_item: 'pocket_item',
   specimen: 'specimen',
-  darkroom_treatment: 'concordance_entry',
+  darkroom_treatment: 'treatment_recipe',
   scry_finding: 'inquiry',
   scribe_sample: 'idiolect_term',
   signature_dimension: 'dossier',
   previous_zine: 'zine',
   motif: 'continuum_thread',
+  doll_subject: 'doll_subject',
+  doll_manifestation: 'doll_manifestation',
 };
 
 export interface PreFlightContextReceiptEntry {
