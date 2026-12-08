@@ -37,6 +37,7 @@ export function createGatewayEmbeddingClient(options: {
       try { return await options.getGemini().models.embedContent(request); }
       catch (error) { if (!isGatewayBackupError(error)) throw error; useGateway = true; }
     }
+    if (options.isAborted?.()) throw new GatewayManagedError(499, 'REQUEST_CANCELLED', 'Embedding request was cancelled.');
     if (terminalError) throw terminalError;
     const input = gatewayEmbeddingInputs(request);
     if (!options.credential) throw new GatewayManagedError(503, 'GATEWAY_AUTH_MISSING', 'Gateway embedding authentication is unavailable.');

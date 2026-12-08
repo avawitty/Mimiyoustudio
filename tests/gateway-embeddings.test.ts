@@ -82,3 +82,18 @@ test('Invalid direct credentials and cancellation do not activate a Gateway requ
   const cancelled = createGatewayEmbeddingClient({ baseline: true, credential: 'fixture', isAborted: () => true, getGemini: () => assert.fail(), fetchFn: async () => assert.fail() });
   await assert.rejects(cancelled(request), error => (error as any).code === 'REQUEST_CANCELLED');
 });
+
+test('Cancellation while native embeddings are pending prevents Gateway backup', async () => {
+  let aborted = false;
+  let rejectNative!: (error: unknown) => void;
+  const native = new Promise((_resolve, reject) => { rejectNative = reject; });
+  const client = createGatewayEmbeddingClient({
+    baseline: false, credential: 'fixture', isAborted: () => aborted,
+    getGemini: () => ({ models: { embedContent: () => native } }),
+    fetchFn: async () => assert.fail('Cancelled request must not dispatch Gateway backup'),
+  });
+  const pending = client(request);
+  aborted = true;
+  rejectNative({ status: 503 });
+  await assert.rejects(pending, error => (error as any).code === 'REQUEST_CANCELLED');
+});
