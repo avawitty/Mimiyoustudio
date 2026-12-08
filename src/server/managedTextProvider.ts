@@ -10,6 +10,41 @@ export class GroqTextError extends Error {
   }
 }
 
+// Only fixed classifications and tightly constrained request identifiers leave this module.
+export async function classifyGroqFailure(response: Response) {
+  const status = response.status;
+  let providerCode = 'unknown';
+  const allowedCodes = new Set([
+    'invalid_api_key', 'model_not_found', 'model_decommissioned', 'model_permission_blocked',
+    'rate_limit_exceeded', 'json_validate_failed', 'context_length_exceeded',
+    'invalid_request_error', 'insufficient_quota', 'insufficient_balance',
+  ]);
+  try {
+    const body = await response.json();
+    const candidate = body?.error?.code || body?.error?.type;
+    if (allowedCodes.has(candidate)) providerCode = candidate;
+  } catch { /* Non-JSON errors are classified by status only. Never log raw content. */ }
+  const rawRequestId = response.headers.get('x-request-id') || '';
+  const requestId = /^req_[a-zA-Z0-9_-]{1,100}$/.test(rawRequestId) ? rawRequestId : undefined;
+  const code = status === 401 ? 'GROQ_AUTH_FAILED' : status === 403 ? 'GROQ_ACCESS_DENIED' :
+    status === 429 ? 'GROQ_RATE_LIMITED' : status === 402 ? 'GROQ_BILLING_REQUIRED' :
+    status === 413 ? 'GROQ_REQUEST_TOO_LARGE' : status === 404 ? 'GROQ_MODEL_UNAVAILABLE' :
+    status === 400 || status === 422 ? 'GROQ_REQUEST_REJECTED' : 'GROQ_UNAVAILABLE';
+  const detail = code === 'GROQ_AUTH_FAILED' ? 'Groq rejected the API key. Check GROQ_API_KEY in the deployment environment.' :
+    code === 'GROQ_ACCESS_DENIED' ? 'Groq denied access. Check the account and model permissions.' :
+    code === 'GROQ_RATE_LIMITED' ? 'The Groq text allowance is temporarily exhausted. Try again later; no additional paid fallback was started.' :
+    code === 'GROQ_BILLING_REQUIRED' ? 'Groq requires account billing attention. No credits were purchased or paid fallback started.' :
+    code === 'GROQ_REQUEST_TOO_LARGE' ? 'The text request exceeds Groq’s size limit. Reduce the supplied context.' :
+    code === 'GROQ_MODEL_UNAVAILABLE' ? 'The configured Groq model is unavailable for this account.' :
+    code === 'GROQ_REQUEST_REJECTED' ? 'Groq rejected the text request format or content constraints.' :
+    'Groq text generation is unavailable. Try again later.';
+  console.warn('[Mimi Text] Groq request failed', JSON.stringify({ provider: 'groq', model: GROQ_TEXT_MODEL,
+    upstreamStatus: status, providerCode, requestId, code }));
+  // Authentication is server configuration, not the signed-in user's application login.
+  const httpStatus = status === 429 ? 429 : status === 413 ? 413 : 502;
+  return new GroqTextError(httpStatus, code, `${detail} [${code}; upstream HTTP ${status}; ${providerCode}]`);
+}
+
 export function isTextBackupError(error: any): boolean {
   const status = Number(error?.status || error?.code || error?.error?.code);
   // Never route safety refusals, invalid requests, or invalid credentials to a second provider.
@@ -139,10 +174,7 @@ export function createManagedTextClient(options: {
       throw terminalGroqError;
     }
     if (!response.ok) {
-      // Never return upstream response bodies: they may echo prompts or credentials.
-      terminalGroqError = new GroqTextError(response.status === 429 ? 429 : 503,
-        response.status === 429 ? 'GROQ_RATE_LIMITED' : 'GROQ_UNAVAILABLE',
-        response.status === 429 ? 'The Groq text allowance is temporarily exhausted. Try again later; no additional paid fallback was started.' : 'Groq text generation is unavailable. Check provider configuration or try again later.');
+      terminalGroqError = await classifyGroqFailure(response);
       throw terminalGroqError;
     }
     let data: any;
