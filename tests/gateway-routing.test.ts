@@ -45,6 +45,7 @@ test('Managed baseline text uses Gateway; premium keeps Gemini with 402 backup; 
   t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     assert.ok(!String(input).startsWith('https://api.groq.com/'), 'Groq must never be contacted');
     if (!String(input).startsWith('https://ai-gateway.vercel.sh/')) return originalFetch(input, init);
+    if (String(input).endsWith('/v1/models')) return Response.json({ data: [{ id: 'google/gemini-3-pro-image' }, { id: 'google/gemini-3.1-flash-image-preview' }] });
     const body = JSON.parse(String(init?.body));
     if (String(input).endsWith('/v4/ai/speech-model')) {
       speechCalls++;
