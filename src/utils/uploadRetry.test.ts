@@ -7,6 +7,7 @@ test('Provider token limits never trigger an upload-compaction retry or consume 
   assert.equal(await shouldCompactUpload(response), false);
   assert.equal((await response.json()).code, 'GROQ_TOKEN_LIMIT');
   assert.equal(await shouldCompactUpload(Response.json({ code: 'GROQ_TOKEN_LIMIT' }, { status: 502 })), false);
+  assert.equal(await shouldCompactUpload(Response.json({ code: 'GATEWAY_INPUT_LIMIT' }, { status: 413 })), false);
 });
 
 test('Genuine upload-size failures retain compact-upload recovery', async () => {

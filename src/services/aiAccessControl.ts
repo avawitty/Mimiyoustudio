@@ -51,7 +51,7 @@ export interface AiTelemetryLedgerRecord {
   uid: string;
   tier: EntitlementTierId;
   fundingMode: AiFundingMode;
-  provider: 'google-gemini' | 'groq' | 'mixed';
+  provider: 'google-gemini' | 'groq' | 'vercel-ai-gateway' | 'mixed';
   model: string;
   endpoint: string;
   capability: string;
@@ -242,6 +242,10 @@ export const MODEL_PRICING_MICROS: Record<
 > = {
   // Conservative list-price accounting; the Groq account plan determines actual billing.
   'groq/openai/gpt-oss-20b': { inputPer1M: 170_000, outputPer1M: 360_000 },
+  'google/gemini-3.8-flash': { inputPer1M: 750_000, outputPer1M: 3_750_000 },
+  'google/gemini-3.1-flash-lite': { inputPer1M: 250_000, outputPer1M: 1_500_000 },
+  'google/gemini-4-hydrogen': { inputPer1M: 1_500_000, outputPer1M: 7_500_000 },
+  'google/gemini-4-argon': { inputPer1M: 4_000_000, outputPer1M: 20_000_000 },
   'gemini-3.1-flash-lite': {
     inputPer1M: 250_000,
     outputPer1M: 1_500_000,
@@ -1951,7 +1955,7 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
           }
 
           if (outcome.status !== 'failed_before_inference' && outcome.usageByModel?.length) {
-            // Multi-stage managed text may use Gemini for research and Groq for composition.
+            // Multi-stage managed text may use direct Gemini and Gateway Gemini.
             // Charge each successful call at its own model rate, not all tokens at the last model.
             actualCostMicros = outcome.usageByModel.reduce((sum, call) => sum + computeActualCostFromUsageMicros({
               model: call.model, usageMetadata: call.usageMetadata, fallbackMicros: 0,
@@ -2050,8 +2054,9 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
             uid: resDoc.uid,
             tier: resDoc.tier,
             fundingMode: resDoc.fundingMode,
-            provider: outcome.usageByModel?.some(call => call.model.startsWith('groq/')) &&
-              outcome.usageByModel.some(call => !call.model.startsWith('groq/')) ? 'mixed' :
+            provider: outcome.usageByModel?.some(call => call.model.startsWith('google/')) &&
+              outcome.usageByModel.some(call => !call.model.startsWith('google/')) ? 'mixed' :
+              actualModel.startsWith('google/') ? 'vercel-ai-gateway' :
               actualModel.startsWith('groq/') ? 'groq' : 'google-gemini',
             model: actualModel,
             endpoint: resDoc.endpoint,

@@ -5,7 +5,7 @@ export async function shouldCompactUpload(response: Response): Promise<boolean> 
   try {
     const body = await response.clone().json();
     const code = String(body?.code || '');
-    return !code.startsWith('GROQ_') && !code.startsWith('PROVIDER_');
+    return !code.startsWith('GROQ_') && !code.startsWith('GATEWAY_') && !code.startsWith('PROVIDER_');
   } catch {
     return true; // Vercel/proxy upload-size errors may have a plain-text body.
   }
