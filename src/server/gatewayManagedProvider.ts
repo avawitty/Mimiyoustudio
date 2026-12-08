@@ -109,15 +109,34 @@ export async function gatewayFailure(response: Response) {
   let providerCode = 'unknown';
   try { const body = await response.json(); const code = body?.error?.code || body?.error?.type; if (allowed.has(code)) providerCode = code; } catch { /* no raw bodies */ }
   const code = upstreamStatus === 402 ? 'GATEWAY_CREDITS_OR_BUDGET' : upstreamStatus === 429 ? 'GATEWAY_RATE_LIMITED' :
+    upstreamStatus === 404 ? 'GATEWAY_MODEL_UNAVAILABLE' :
     upstreamStatus === 401 || upstreamStatus === 403 ? 'GATEWAY_AUTH_FAILED' : upstreamStatus === 413 ? 'GATEWAY_INPUT_LIMIT' :
     upstreamStatus === 400 || upstreamStatus === 422 ? 'GATEWAY_REQUEST_REJECTED' : 'GATEWAY_UNAVAILABLE';
   console.warn('[Mimi Gateway] request failed', JSON.stringify({ upstreamStatus, providerCode, code }));
   const message = code === 'GATEWAY_CREDITS_OR_BUDGET' ? 'AI Gateway has no usable credits, the selected model requires paid credits, or the project spending budget is exhausted. No credits were purchased automatically.' :
     code === 'GATEWAY_RATE_LIMITED' ? 'AI Gateway rate limit reached. Try again later.' :
     code === 'GATEWAY_AUTH_FAILED' ? 'AI Gateway could not authenticate this deployment. Check its Vercel OIDC configuration.' :
+    code === 'GATEWAY_MODEL_UNAVAILABLE' ? 'The selected model was not found by AI Gateway. Check the model catalog and access for this project.' :
     code === 'GATEWAY_INPUT_LIMIT' ? 'AI Gateway rejected the input size. No context was truncated.' :
     code === 'GATEWAY_REQUEST_REJECTED' ? 'AI Gateway rejected this request format or context. Check model input compatibility.' : 'AI Gateway is unavailable. Try again later.';
   return new GatewayManagedError(upstreamStatus === 429 ? 429 : 502, code, `${message} [upstream HTTP ${upstreamStatus}; ${providerCode}]`);
+}
+
+export async function selectGatewayImageModel(credential: string, pro: boolean, fetchFn: typeof fetch = fetch): Promise<string> {
+  const response = await fetchFn('https://ai-gateway.vercel.sh/v1/models', {
+    headers: { Authorization: `Bearer ${credential}` }, signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw await gatewayFailure(response);
+  const catalog = await response.json();
+  const ids = new Set(Array.isArray(catalog?.data) ? catalog.data.map((item: any) => item.id) : []);
+  // Never select an arbitrary catalog entry or silently downgrade Studio/Pro quality.
+  const candidates = pro ? ['google/gemini-3-pro-image'] :
+    ['google/gemini-nano-banana-2.1', GATEWAY_BASELINE_IMAGE_MODEL, 'google/gemini-2.5-flash-image'];
+  const model = candidates.find(id => ids.has(id));
+  if (!model) throw new GatewayManagedError(502, 'GATEWAY_IMAGE_MODEL_UNAVAILABLE',
+    'No compatible Gemini image model is listed for this Gateway request. No substitute or placeholder was generated.');
+  console.info(`[Mimi Gateway] selected image model=${model}`);
+  return model;
 }
 
 export function createGatewayManagedClient(options: {
@@ -140,9 +159,9 @@ export function createGatewayManagedClient(options: {
     const messages = gatewayMessages(messageRequest);
     if (!options.credential) throw new GatewayManagedError(503, 'GATEWAY_AUTH_MISSING', 'No Gateway credential is available for this deployment. No alternative provider was used.');
     const model = imageOutput
-      ? request.model === 'gemini-3-pro-image' ? 'google/gemini-3-pro-image' : GATEWAY_BASELINE_IMAGE_MODEL
+      ? await selectGatewayImageModel(options.credential, request.model === 'gemini-3-pro-image', options.fetchFn || fetch)
       : options.baseline ? GATEWAY_BASELINE_MODEL : `google/${request.model}`;
-    if (!['google/gemini-3.8-flash', 'google/gemini-3.1-flash-lite', 'google/gemini-4-hydrogen', 'google/gemini-4-argon', 'google/gemini-3-pro-image', GATEWAY_BASELINE_IMAGE_MODEL].includes(model)) {
+    if (!['google/gemini-3.8-flash', 'google/gemini-3.1-flash-lite', 'google/gemini-4-hydrogen', 'google/gemini-4-argon', 'google/gemini-3-pro-image', 'google/gemini-nano-banana-2.1', 'google/gemini-2.5-flash-image', GATEWAY_BASELINE_IMAGE_MODEL].includes(model)) {
       throw new GatewayManagedError(422, 'GATEWAY_MODEL_UNSUPPORTED', 'This direct Gemini model has no configured Gateway mapping.');
     }
     const config = request.config || {};

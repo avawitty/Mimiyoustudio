@@ -115,3 +115,11 @@ References:
 - https://vercel.com/ai-gateway/models/google/gemini-embedding-2
 - https://vercel.com/docs/ai-gateway/models-and-providers/web-search
 - https://vercel.com/docs/ai-gateway/modalities/realtime
+
+## Image model-not-found correction
+
+Production image calls returned `404 / model_not_found`. Before Gateway image generation, query `/v1/models` using the same invocation-scoped project credential. Normal images choose only a catalog-listed member of the compatible allowlist, preferring `google/gemini-nano-banana-2.1`, then `google/gemini-3.1-flash-image-preview`, then `google/gemini-2.5-flash-image`. Studio/Pro requests require `google/gemini-3-pro-image`; no automatic quality downgrade. Record the selected ID in server logs. Listing a model is not proof of account eligibility or successful inference; a subsequent provider 404 is exposed as `GATEWAY_MODEL_UNAVAILABLE`, not a generic outage. No model loop follows failed generation.
+
+The zine client now rejects failed generation and non-raster output instead of manufacturing an SVG placeholder as a successful image. Thus `generateAndTreatZineImage` never sends that synthetic result into editing. Existing UI placeholders can still indicate missing images, but they are not accepted as generated image results. The separate edit-image route remains outside Gateway funding; a valid base image can still be preserved if its optional treatment pass fails.
+
+Budget and credits are unchanged. Live model availability, generated output and visual quality must be checked on preview before merge; catalog and generation mocks cannot establish those outcomes.

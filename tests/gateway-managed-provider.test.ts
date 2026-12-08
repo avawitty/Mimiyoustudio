@@ -122,6 +122,7 @@ test('Gateway image fallback preserves references, aspect ratio and resolution w
   const client = createGatewayManagedClient({ baseline: false, imageRoute: true, credential: 'fixture-project-oidc',
     getGemini: () => ({ models: { generateContent: async (actual: any) => { directCalls++; assert.equal(actual, imageRequest); throw { status: 402 }; } } }),
     fetchFn: async (_url, init) => {
+      if (!init?.body) return Response.json({ data: [{ id: 'google/gemini-3-pro-image' }] });
       const body = JSON.parse(String(init?.body));
       assert.equal(body.model, 'google/gemini-3-pro-image');
       assert.deepEqual(body.modalities, ['text', 'image']);
@@ -141,10 +142,20 @@ test('Baseline images use Gateway directly; no-image results are errors, not fab
   let calls = 0;
   const request = { model: 'gemini-3.1-flash-lite-image', contents: { parts: [{ text: 'Wool coat image' }] }, config: { imageConfig: { aspectRatio: '1:1' } } };
   const client = createGatewayManagedClient({ baseline: true, imageRoute: true, credential: 'fixture', getGemini: () => assert.fail(), fetchFn: async (_url, init) => {
+    if (!init?.body) return Response.json({ data: [{ id: 'google/gemini-3.1-flash-image-preview' }] });
     calls++;
     assert.equal(JSON.parse(String(init?.body)).model, 'google/gemini-3.1-flash-image-preview');
     return completed('I cannot generate that image.');
   } });
   await assert.rejects(client.models.generateContent(request), error => (error as GatewayManagedError).code === 'GATEWAY_IMAGE_MISSING');
   assert.equal(calls, 1);
+});
+
+test('Image catalog selection uses only listed compatible IDs and never downgrades Pro', async () => {
+  const { selectGatewayImageModel } = await import('../src/server/gatewayManagedProvider');
+  const catalog: typeof fetch = async () => Response.json({ data: [{ id: 'google/gemini-nano-banana-2.1' }, { id: 'arbitrary/image' }] });
+  assert.equal(await selectGatewayImageModel('fixture', false, catalog), 'google/gemini-nano-banana-2.1');
+  await assert.rejects(selectGatewayImageModel('fixture', true, catalog), error => (error as any).code === 'GATEWAY_IMAGE_MODEL_UNAVAILABLE');
+  const error = await gatewayFailure(Response.json({ error: { code: 'model_not_found' } }, { status: 404 }));
+  assert.equal(error.code, 'GATEWAY_MODEL_UNAVAILABLE');
 });
