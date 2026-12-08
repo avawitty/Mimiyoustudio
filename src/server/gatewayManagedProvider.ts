@@ -22,7 +22,7 @@ export class GatewayManagedError extends Error {
 }
 export interface GatewayRoutingReceipt {
   provider: 'vercel-ai-gateway'; model: string; fallback: boolean;
-  reason: 'baseline' | 'gemini_unavailable';
+  reason: 'baseline' | 'paid_gateway_primary' | 'gemini_unavailable';
   modality?: 'image';
 }
 
@@ -140,11 +140,11 @@ export async function selectGatewayImageModel(credential: string, pro: boolean, 
 }
 
 export function createGatewayManagedClient(options: {
-  getGemini: () => any; baseline: boolean; credential: string; imageRoute?: boolean;
+  getGemini: () => any; baseline: boolean; credential: string; preferGateway?: boolean; imageRoute?: boolean;
   fetchFn?: typeof fetch; isAborted?: () => boolean;
   onRouting?: (receipt: GatewayRoutingReceipt) => void;
 }) {
-  let useGateway = options.baseline;
+  let useGateway = options.baseline || Boolean(options.preferGateway);
   let terminalError: GatewayManagedError | undefined;
   return { models: { generateContent: async (request: any) => {
     if (options.isAborted?.()) throw new GatewayManagedError(499, 'REQUEST_CANCELLED', 'Generation was cancelled.');
@@ -195,8 +195,8 @@ export function createGatewayManagedClient(options: {
       if (choice?.message?.refusal || choice?.finish_reason !== 'stop' || !image) {
         throw new GatewayManagedError(502, 'GATEWAY_IMAGE_MISSING', 'The Gateway image model did not return a complete inline image. No placeholder was substituted.');
       }
-      const receipt: GatewayRoutingReceipt = { provider: 'vercel-ai-gateway', model, fallback: !options.baseline,
-        reason: options.baseline ? 'baseline' : 'gemini_unavailable', modality: 'image' };
+      const receipt: GatewayRoutingReceipt = { provider: 'vercel-ai-gateway', model, fallback: !options.baseline && !options.preferGateway,
+        reason: options.baseline ? 'baseline' : options.preferGateway ? 'paid_gateway_primary' : 'gemini_unavailable', modality: 'image' };
       options.onRouting?.(receipt);
       console.info(`[Mimi Gateway] model=${model} route=${receipt.reason} modality=image`);
       return { mimiRouting: receipt, text: typeof text === 'string' ? text : '',
@@ -212,7 +212,7 @@ export function createGatewayManagedClient(options: {
       try { if (!matchesGatewaySchema(JSON.parse(text), config.responseSchema)) throw new Error('schema'); }
       catch { throw new GatewayManagedError(502, 'GATEWAY_INVALID_OUTPUT', 'AI Gateway did not return the required structured content.'); }
     }
-    const receipt: GatewayRoutingReceipt = { provider: 'vercel-ai-gateway', model, fallback: !options.baseline, reason: options.baseline ? 'baseline' : 'gemini_unavailable' };
+    const receipt: GatewayRoutingReceipt = { provider: 'vercel-ai-gateway', model, fallback: !options.baseline && !options.preferGateway, reason: options.baseline ? 'baseline' : options.preferGateway ? 'paid_gateway_primary' : 'gemini_unavailable' };
     options.onRouting?.(receipt);
     console.info(`[Mimi Gateway] model=${model} route=${receipt.reason}`);
     return { text, mimiRouting: receipt, usageMetadata: { promptTokenCount: data.usage?.prompt_tokens || 0,

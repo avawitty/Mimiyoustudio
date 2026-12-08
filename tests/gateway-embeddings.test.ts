@@ -97,3 +97,11 @@ test('Cancellation while native embeddings are pending prevents Gateway backup',
   rejectNative({ status: 503 });
   await assert.rejects(pending, error => (error as any).code === 'REQUEST_CANCELLED');
 });
+
+test('Paid Gateway primary embeddings retain model and dimensions without direct Gemini dispatch', async () => {
+  const client = createGatewayEmbeddingClient({ baseline: false, preferGateway: true, credential: 'fixture',
+    getGemini: () => assert.fail('Paid primary must use Gateway directly'), fetchFn: async () => ok() });
+  const result = await client(request);
+  assert.equal(result.mimiEmbeddingModel, GATEWAY_EMBEDDING_MODEL);
+  assert.equal(result.embeddings[0].values.length, 3072);
+});

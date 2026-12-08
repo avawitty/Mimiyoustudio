@@ -1437,6 +1437,7 @@ export async function createMimiServer({
         : (process.env.VERCEL_OIDC_TOKEN || '');
       const gatewayEnabled = fundingMode === "managed" && Boolean(process.env.VERCEL || gatewayCredential) && (GATEWAY_EMBEDDING_ENDPOINTS.has(endpointKey) || GATEWAY_PHASE_ONE_ENDPOINTS.has(endpointKey) || GATEWAY_ENDPOINTS.has(endpointKey) || GATEWAY_IMAGE_ENDPOINTS.has(endpointKey) || endpointKey === '/api/read-aloud/tts');
       const usesGatewayPrimary = gatewayEnabled && callerContext.entitlement.activeTier === "free_reader";
+      const paidGatewayPrimary = gatewayEnabled && ['corps', 'atelier', 'patron'].includes(callerContext.entitlement.activeTier);
       let textRouting: GatewayRoutingReceipt | undefined;
       let gatewayError: GatewayManagedError | undefined;
       let embeddingRouting: { provider: 'vercel-ai-gateway'; model: string; fallback: boolean; dimensions: number } | undefined;
@@ -1623,7 +1624,7 @@ export async function createMimiServer({
                 if (!aiClientOverride && !isGeminiConfigured()) throw Object.assign(new Error('Managed Gemini is not configured.'), { status: 503 });
                 return resolveAiClient(customKey, fundingMode);
               },
-              baseline: usesGatewayPrimary, credential: gatewayCredential,
+              baseline: usesGatewayPrimary, credential: gatewayCredential, preferGateway: paidGatewayPrimary,
               isAborted: () => clientAborted || Boolean(res.destroyed),
               onRouting: receipt => { embeddingRouting = receipt; },
             });
@@ -1641,7 +1642,7 @@ export async function createMimiServer({
                 }
                 return resolveAiClient(customKey, fundingMode);
               },
-              baseline: usesGatewayPrimary, credential: gatewayCredential, imageRoute: GATEWAY_IMAGE_ENDPOINTS.has(endpointKey),
+              baseline: usesGatewayPrimary, credential: gatewayCredential, preferGateway: paidGatewayPrimary, imageRoute: GATEWAY_IMAGE_ENDPOINTS.has(endpointKey),
               isAborted: () => clientAborted || Boolean(res.destroyed),
               onRouting: receipt => { textRouting = receipt; },
             });

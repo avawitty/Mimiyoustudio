@@ -356,7 +356,7 @@ export interface PalimpsestDirectiveProvenance {
 }
 
 export interface GenerationMetrics {
-  textRouting?: { provider: 'groq' | 'vercel-ai-gateway'; model: string; fallback: boolean; reason: 'baseline' | 'gemini_unavailable'; edition?: 'compact' };
+  textRouting?: { provider: 'groq' | 'vercel-ai-gateway'; model: string; fallback: boolean; reason: 'baseline' | 'paid_gateway_primary' | 'gemini_unavailable'; edition?: 'compact' };
   modelUsed?: string;
   mode: 'lite' | 'standard' | 'deep';
   latencyMs: number;
