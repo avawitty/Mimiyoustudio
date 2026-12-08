@@ -356,7 +356,7 @@ export interface PalimpsestDirectiveProvenance {
 }
 
 export interface GenerationMetrics {
-  textRouting?: { provider: 'groq'; model: string; fallback: boolean; reason: 'baseline' | 'gemini_unavailable' };
+  textRouting?: { provider: 'groq'; model: string; fallback: boolean; reason: 'baseline' | 'gemini_unavailable'; edition?: 'compact' };
   modelUsed?: string;
   mode: 'lite' | 'standard' | 'deep';
   latencyMs: number;

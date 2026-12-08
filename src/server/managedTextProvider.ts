@@ -28,12 +28,14 @@ export async function classifyGroqFailure(response: Response) {
   const requestId = /^req_[a-zA-Z0-9_-]{1,100}$/.test(rawRequestId) ? rawRequestId : undefined;
   const code = status === 401 ? 'GROQ_AUTH_FAILED' : status === 403 ? 'GROQ_ACCESS_DENIED' :
     status === 429 ? 'GROQ_RATE_LIMITED' : status === 402 ? 'GROQ_BILLING_REQUIRED' :
+    status === 413 && providerCode === 'rate_limit_exceeded' ? 'GROQ_TOKEN_LIMIT' :
     status === 413 ? 'GROQ_REQUEST_TOO_LARGE' : status === 404 ? 'GROQ_MODEL_UNAVAILABLE' :
     status === 400 || status === 422 ? 'GROQ_REQUEST_REJECTED' : 'GROQ_UNAVAILABLE';
   const detail = code === 'GROQ_AUTH_FAILED' ? 'Groq rejected the API key. Check GROQ_API_KEY in the deployment environment.' :
     code === 'GROQ_ACCESS_DENIED' ? 'Groq denied access. Check the account and model permissions.' :
     code === 'GROQ_RATE_LIMITED' ? 'The Groq text allowance is temporarily exhausted. Try again later; no additional paid fallback was started.' :
     code === 'GROQ_BILLING_REQUIRED' ? 'Groq requires account billing attention. No credits were purchased or paid fallback started.' :
+    code === 'GROQ_TOKEN_LIMIT' ? 'This request exceeds the Groq account token allowance. Reduce selected context or use Gemini when credits are available.' :
     code === 'GROQ_REQUEST_TOO_LARGE' ? 'The text request exceeds Groq’s size limit. Reduce the supplied context.' :
     code === 'GROQ_MODEL_UNAVAILABLE' ? 'The configured Groq model is unavailable for this account.' :
     code === 'GROQ_REQUEST_REJECTED' ? 'Groq rejected the text request format or content constraints.' :
@@ -41,7 +43,7 @@ export async function classifyGroqFailure(response: Response) {
   console.warn('[Mimi Text] Groq request failed', JSON.stringify({ provider: 'groq', model: GROQ_TEXT_MODEL,
     upstreamStatus: status, providerCode, requestId, code }));
   // Authentication is server configuration, not the signed-in user's application login.
-  const httpStatus = status === 429 ? 429 : status === 413 ? 413 : 502;
+  const httpStatus = status === 429 ? 429 : 502;
   return new GroqTextError(httpStatus, code, `${detail} [${code}; upstream HTTP ${status}; ${providerCode}]`);
 }
 
@@ -120,6 +122,7 @@ export interface TextRoutingReceipt {
   model: string;
   fallback: boolean;
   reason: 'baseline' | 'gemini_unavailable';
+  edition?: 'compact';
 }
 
 export function createManagedTextClient(options: {
@@ -136,14 +139,21 @@ export function createManagedTextClient(options: {
   return { models: { generateContent: async (request: any) => {
     if (options.isAborted?.()) throw new GroqTextError(499, 'REQUEST_CANCELLED', 'Generation was cancelled.');
     // Validate *before* sending anything to Groq. Premium incompatible requests retain Gemini.
+    const { mimiGroqRequest, ...originalFields } = request;
+    const geminiRequest = mimiGroqRequest ? originalFields : request;
+    const groqRequest = mimiGroqRequest || geminiRequest;
     let messages;
-    try { messages = toGroqMessages(request); }
+    try {
+      // Do not let an alternate text prompt conceal unsupported original media/tools.
+      toGroqMessages(geminiRequest);
+      messages = toGroqMessages(groqRequest);
+    }
     catch (error) {
       if (options.baseline) throw error;
-      return options.getGemini().models.generateContent(request);
+      return options.getGemini().models.generateContent(geminiRequest);
     }
     if (!useBackup) {
-      try { return await options.getGemini().models.generateContent(request); }
+      try { return await options.getGemini().models.generateContent(geminiRequest); }
       catch (error) {
         if (!isTextBackupError(error)) throw error;
         useBackup = true; // Per-request only: do not change another account's Gemini preference.
@@ -151,7 +161,7 @@ export function createManagedTextClient(options: {
     }
     if (terminalGroqError) throw terminalGroqError;
     if (options.isAborted?.()) throw new GroqTextError(499, 'REQUEST_CANCELLED', 'Generation was cancelled.');
-    const config = request.config || {};
+    const config = groqRequest.config || {};
     const payload: any = {
       model: GROQ_TEXT_MODEL.slice('groq/'.length), messages,
       max_completion_tokens: Math.min(Number(config.maxOutputTokens) || 4096, 8192),
@@ -163,6 +173,7 @@ export function createManagedTextClient(options: {
         ? { type: 'json_schema', json_schema: { name: 'mimi_text', strict: false, schema: toJsonSchema(config.responseSchema) } }
         : { type: 'json_object' };
     }
+    assertGroqRequestBudget(payload);
     let response: Response;
     try {
       response = await fetchFn('https://api.groq.com/openai/v1/chat/completions', {
@@ -190,7 +201,8 @@ export function createManagedTextClient(options: {
       } catch { throw new GroqTextError(502, 'GROQ_INVALID_OUTPUT', 'The text provider did not return the required structured content.'); }
     }
     const receipt: TextRoutingReceipt = { provider: 'groq', model: GROQ_TEXT_MODEL, fallback: !options.baseline,
-      reason: options.baseline ? 'baseline' : 'gemini_unavailable' };
+      reason: options.baseline ? 'baseline' : 'gemini_unavailable',
+      ...(mimiGroqRequest ? { edition: 'compact' as const } : {}) };
     options.onRouting?.(receipt);
     console.info(`[Mimi Text] provider=groq model=${GROQ_TEXT_MODEL} route=${receipt.reason}`);
     return {
@@ -200,4 +212,13 @@ export function createManagedTextClient(options: {
       candidates: [{ content: { role: 'model', parts: [{ text }] } }],
     };
   } } };
+}
+
+export function assertGroqRequestBudget(payload: unknown) {
+  // Conservative UTF-8 guard, not a tokenizer or a promise about an account's quota.
+  // Never slice prompts, strip attachments or silently omit user constraints to fit.
+  if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > 10_000) {
+    throw new GroqTextError(422, 'GROQ_CONTEXT_TOO_LARGE',
+      'This context is too large for the compact Groq text route. Shorten the inquiry or reduce selected context, or restore Gemini credits. Nothing was silently removed.');
+  }
 }

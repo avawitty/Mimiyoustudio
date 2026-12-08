@@ -31,3 +31,11 @@ References:
 - https://console.groq.com/docs/reasoning
 - https://console.groq.com/docs/rate-limits
 - https://console.groq.com/docs/your-data
+
+## Compact Groq editions and provider-limit errors
+
+Groq zine composition now uses its own concise editorial contract and two short Acts, with a 2,400-token completion budget. This is a compact baseline/outage edition, not equivalent to Gemini Deep research. The full Gemini request is forwarded unchanged when Gemini is selected. Original inquiry and selected calibration, references, creative intent, lenses, treatments, and verified source context are retained in the Groq request; unused optional schema fields and duplicated generated research instructions are omitted. Enabled Biosemiotics/Mirror fields remain required. The routing receipt marks `edition: compact`.
+
+A conservative 10,000-byte UTF-8 payload guard rejects oversized Groq requests before dispatch without truncation. This is not an exact tokenizer, an account quota check, or a guarantee of fitting every provider limit. Long selected context can require shortening; no automatic paid upgrade or fallback is performed.
+
+Groq HTTP 413 is a provider rejection, not a browser upload limit. When paired with `rate_limit_exceeded`, it is exposed as `GROQ_TOKEN_LIMIT` through HTTP 502, preserving the original provider status in sanitized detail. Browser upload recovery excludes provider-coded errors and preserves their error bodies. Genuine upload compaction retains recovery and gives its changed payload a fresh request ID; in-flight/replay protection is not weakened.

@@ -1,3 +1,4 @@
+import { shouldCompactUpload } from '../utils/uploadRetry';
 import { GoogleGenAI } from '@google/genai';
 import {
   AspectRatio,
@@ -521,8 +522,9 @@ export const createZine = async (
         signal: controller.signal,
         body: requestBodyString,
       });
-      if (response.status === 413) {
+      if (await shouldCompactUpload(response)) {
         requestBodyString = await buildZineRequestBody(true);
+        activeHeaders = { ...activeHeaders, 'x-mimi-request-id': createClientRequestId() };
         response = await fetch('/api/gemini/zine', {
           method: 'POST',
           headers: activeHeaders,
@@ -540,8 +542,9 @@ export const createZine = async (
           signal: controller.signal,
           body: requestBodyString,
         });
-        if (response.status === 413) {
+        if (await shouldCompactUpload(response)) {
           requestBodyString = await buildZineRequestBody(true);
+          activeHeaders = { ...activeHeaders, 'x-mimi-request-id': createClientRequestId() };
           response = await fetch('/api/gemini/zine', {
             method: 'POST',
             headers: activeHeaders,
