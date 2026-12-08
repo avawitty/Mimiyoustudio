@@ -352,6 +352,18 @@ export const MODEL_PRICING_MICROS: Record<
 };
 
 export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
+  '/api/translate/batch': {
+    endpointKey: '/api/translate/batch', requiredScope: 'studio:compose', defaultModel: 'gemini-4-hydrogen',
+    minManagedTier: 'free_reader', minPlatformTier: 'free_reader', allowByokForPersonalStudio: true,
+  },
+  '/api/query/interpret': {
+    endpointKey: '/api/query/interpret', requiredScope: 'studio:compose', defaultModel: 'gemini-4-hydrogen',
+    minManagedTier: 'free_reader', minPlatformTier: 'free_reader', allowByokForPersonalStudio: true,
+  },
+  '/api/gemini/seasonal-synthesis': {
+    endpointKey: '/api/gemini/seasonal-synthesis', requiredScope: 'studio:compose', defaultModel: 'gemini-4-hydrogen',
+    minManagedTier: 'free_reader', minPlatformTier: 'free_reader', allowByokForPersonalStudio: true,
+  },
   '/api/gemini/zine': {
     endpointKey: '/api/gemini/zine',
     requiredScope: 'studio:compose',

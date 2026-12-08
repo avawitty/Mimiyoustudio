@@ -25,9 +25,9 @@ Completed Gateway JSON is validated against the original required schema. Trunca
 
 Vercel injects a fresh project OIDC token on each function invocation. This implementation reads the invocation's `x-vercel-oidc-token` header on Vercel and passes it to Gateway as a bearer credential. It does not reuse a startup token or team API key. This ensures project attribution for the Gateway project budget. Local development can use `VERCEL_OIDC_TOKEN` from the official Vercel development flow. No credential values should be copied into code, logs or chat.
 
-Mimiyoustudio's approved Gateway project budget is **$10 monthly**. It is a spending control, not a credit purchase. Existing eligible Gateway credit can fund requests; Google AI Studio/provider balances and general Vercel credits are not automatically interchangeable. Model availability depends on Gateway free/paid tier and usable balance. No credit purchase or auto-recharge is enabled by this change. Direct Gemini spend is outside the Gateway budget.
+Mimiyoustudio's approved Gateway project budget is **$15 monthly**. It is a spending control, not a credit purchase. Existing eligible Gateway credit can fund requests; Google AI Studio/provider balances and general Vercel credits are not automatically interchangeable. Model availability depends on Gateway free/paid tier and usable balance. No credit purchase or auto-recharge is enabled by this change. Direct Gemini spend is outside the Gateway budget.
 
-Budgets are checked when a request starts: in-flight requests can finish after the threshold is crossed, so the total can slightly exceed $10. Further requests are rejected after the budget is reached. Provider BYOK charges are separate from Gateway budgets; review existing team-wide Gateway BYOK configuration before relying on Gateway credits alone. The app does not send provider BYOK credentials to Gateway.
+Budgets are checked when a request starts: in-flight requests can finish after the threshold is crossed, so the total can slightly exceed $15. Further requests are rejected after the budget is reached. Provider BYOK charges are separate from Gateway budgets; review existing team-wide Gateway BYOK configuration before relying on Gateway credits alone. The app does not send provider BYOK credentials to Gateway.
 
 ## Verification still required
 
@@ -42,7 +42,7 @@ References:
 
 ## Gateway-funded generated plates
 
-Managed `/api/gemini/generate-image` and `/api/zines/regenerate-image` now share the same project OIDC identity and **same $10 monthly Gateway project budget** as text. Baseline managed plate generation uses Gateway directly. Premium keeps its direct Gemini image request first; depletion/rate-limit/transient availability failures use Gateway. BYOK stays direct and is never funded by Gateway.
+Managed `/api/gemini/generate-image` and `/api/zines/regenerate-image` now share the same project OIDC identity and **same $15 monthly Gateway project budget** as text. Baseline managed plate generation uses Gateway directly. Premium keeps its direct Gemini image request first; depletion/rate-limit/transient availability failures use Gateway. BYOK stays direct and is never funded by Gateway.
 
 Gateway maps ordinary Nano Banana/lite image calls to `google/gemini-3.1-flash-image-preview`, and Pro/Studio image calls to `google/gemini-3-pro-image`. These are explicit catalog mappings, not a claim that every direct-provider alias is the same model. Prepared translation prompts and reference image bytes are preserved; aspect ratio and image size are forwarded as Google/Vertex image configuration. The existing direct lite request does not specify a resolution, so Gateway uses that model's default there.
 
@@ -54,7 +54,7 @@ Live image acceptance, model access, reference fidelity and output dimensions mu
 
 ## Low-cost zine narration
 
-Only the zine player's `/api/read-aloud/tts` route moves to `google/gemini-3.8-flash-lite-tts` through Gateway's dedicated speech endpoint. Other speech/voiceover/music endpoints are unchanged. It shares the existing $10 monthly project budget through invocation OIDC; it does not create another allowance or buy credits.
+Only the zine player's `/api/read-aloud/tts` route moves to `google/gemini-3.8-flash-lite-tts` through Gateway's dedicated speech endpoint. Other speech/voiceover/music endpoints are unchanged. It shares the existing $15 monthly project budget through invocation OIDC; it does not create another allowance or buy credits.
 
 Cloud zine narration now requires a verified, authenticated account and existing managed-AI entitlements/budgets/concurrency controls. Signed-out readers use the player's existing browser speech fallback with no provider charge. BYOK narration remains direct Gemini and does not fall back to platform funding. Supported existing voices (including Aoede/Mimi) are retained. Each request must contain 1–1800 characters; oversized text is rejected rather than silently truncated. The existing player normally compiles roughly 620-character chunks.
 
@@ -63,3 +63,26 @@ The player requests only the chunk reached by playback, not the next unread chun
 Gateway returns base64 WAV audio; the service validates the WAV container and does not add a second WAV header. Errors and missing credentials fall back to device speech through the existing player. There is no automatic upgrade to a more expensive managed voice. Playback speed stays a local player setting, not a resynthesis request. Translation still uses the separate existing translation path and may have its own provider costs/availability; this change does not migrate translation.
 
 The internal ledger uses the existing conservative per-request narration estimate when exact speech token usage isn't returned. Cache hits make no new provider call; internal ledger minimums and per-user request limits still apply. Actual provider spend and narration cost per zine must be measured in Gateway usage with real audio, not inferred from text-token pricing. Browser/device voice quality, availability and background playback vary by device and require a real playback test.
+
+## Phase one: remaining text, PDF and still-image interpretation
+
+An explicit, test-covered `GATEWAY_PHASE_ONE_ENDPOINTS` allowlist adds these managed routes:
+
+- Specialized plate text enrichment, Tailor Commencer, brand dossiers, task intelligence, Idiolect synthesis and Loom compilation.
+- Season reports and seasonal synthesis from supplied evidence (not external research ingestion).
+- Taste manifesto, clinical audit, image/media interpretation, Darkroom readings and treatment coherence.
+- Mirror readings, Edit generation and plate text regeneration.
+- Document analysis/Q&A for inline PDF, batch translation and semantic query interpretation.
+
+All retain healthy premium direct Gemini first; supported outage backup uses the corresponding Gateway Gemini model. Baseline uses Gateway Flash. BYOK stays isolated. The same $15 monthly project Gateway budget applies; this PR does not purchase credits or change its amount. Direct Gemini and provider BYOK charges remain outside that budget, and in-flight Gateway requests can slightly exceed the threshold before further requests are blocked.
+
+New phase-one calls centrally record each successful upstream call once, with actual model/provider provenance and per-model cost estimates rather than handlers' hardcoded Gemini labels. A Gateway error cannot be converted by a legacy catch block into a canned successful manifesto, dossier or media analysis. Text, selected context, PNG/JPEG/WebP/GIF bytes and inline PDF bytes follow the existing Gateway adapter. Existing per-feature source/consent/entitlement checks and source-ID filtering remain in place.
+
+Translation and semantic-query endpoints now require sign-in and the managed-AI guard, rather than exposing funded Gateway access anonymously. Their clients send existing Firebase bearer authentication. If signed out or funding fails, translation preserves the source text/error state and local query retrieval remains available. This does not make anonymous guest previews Gateway-funded; those retain their current direct-Gemini behavior pending a separate abuse-control design.
+
+### Explicit limits and later phases
+
+- PDF input is supported through the Gateway inline-file mapping. Office binaries (DOCX/XLSX/PPTX), native Gemini Files references and oversized uploads still need an extraction/transport design. Premium direct Gemini can process supported native formats while available; fallback refuses unsupported formats rather than answering from filenames or partial descriptors. Newly wrapped managed document requests use inline transport, not native Files API upload. Vercel's upload limit can be lower than the existing document route's advertised 45 MB limit.
+- Vision means compatible still-image interpretation, not arbitrary video/audio comprehension. Unsupported media is rejected on Gateway fallback. Existing upstream sanitization can still supply descriptive text for unsupported input; that is cataloguing, not confirmed source ingestion.
+- Specialized search/Maps grounding, Scry discovery, external seasonal research, autonomous research agents, calibrated Decisions, embeddings/semantic-match, transcription, realtime voice/translation, music and video remain out of this phase. No generic text result is substituted for those capabilities. Image editing/doll paths also remain outside this allowlist; image generation/regeneration and zine TTS have their separate adapters.
+- Source extraction fidelity, exact Office file handling, and research/tool equivalence must be verified before broadening those capabilities. This phase is not comprehensive app-wide fallback completion.

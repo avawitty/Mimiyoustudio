@@ -1330,9 +1330,11 @@ export async function requestSemanticQueryEnrichment(params: {
   allowedSources: MimiQuerySource[];
   activePaletteName?: string;
 }): Promise<SemanticQueryEnrichment> {
+  const { getAuthenticatedBearerHeaders } = await import('./commerceClient');
+  const authHeaders = (await getAuthenticatedBearerHeaders().catch(() => null)) || {};
   const response = await fetch('/api/query/interpret', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders },
     body: JSON.stringify({
       query: params.query,
       allowedSources: params.allowedSources,

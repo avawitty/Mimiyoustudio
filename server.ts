@@ -1,5 +1,5 @@
 import { createZineSpeechService, ZINE_SPEECH_MODEL } from './src/server/zineSpeech';
-import { createGatewayManagedClient, GATEWAY_ENDPOINTS, GATEWAY_IMAGE_ENDPOINTS, GatewayManagedError, type GatewayRoutingReceipt } from './src/server/gatewayManagedProvider';
+import { createGatewayManagedClient, GATEWAY_ENDPOINTS, GATEWAY_PHASE_ONE_ENDPOINTS, GATEWAY_IMAGE_ENDPOINTS, GatewayManagedError, type GatewayRoutingReceipt } from './src/server/gatewayManagedProvider';
 import { resolveCloudflareCredentials } from './src/server/cloudflareCredentials';
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
 import { createPublicationControl, PublicationError } from "./src/services/publicationControl";
@@ -342,9 +342,10 @@ const runTieredDeepTextCall = async (params: {
         contents: params.contents,
         config: params.config,
       });
-      return { response, modelUsed: model };
+      return { response, modelUsed: (response as any).mimiRouting?.model || model };
     } catch (err: any) {
       lastErr = err;
+      if (err instanceof GatewayManagedError) throw err;
       if (params.aiCtx?.fundingMode === "byok") {
         const errStatus = Number(err?.status || err?.code || err?.error?.code || 0);
         const errMsg = String(err?.message || "");
@@ -1429,15 +1430,18 @@ export async function createMimiServer({
       }
 
       // Vercel injects this per invocation. Use project OIDC so Gateway spend is attributed
-      // to this project's $10 budget, never an unrelated team API key or browser BYOK key.
+      // to this project's configured Gateway budget, never an unrelated team API key or browser BYOK key.
       const gatewayCredential = process.env.VERCEL
         ? (typeof req.headers['x-vercel-oidc-token'] === 'string' ? req.headers['x-vercel-oidc-token'] : '')
         : (process.env.VERCEL_OIDC_TOKEN || '');
-      const gatewayEnabled = fundingMode === "managed" && Boolean(process.env.VERCEL || gatewayCredential) && (GATEWAY_ENDPOINTS.has(endpointKey) || GATEWAY_IMAGE_ENDPOINTS.has(endpointKey) || endpointKey === '/api/read-aloud/tts');
+      const gatewayEnabled = fundingMode === "managed" && Boolean(process.env.VERCEL || gatewayCredential) && (GATEWAY_PHASE_ONE_ENDPOINTS.has(endpointKey) || GATEWAY_ENDPOINTS.has(endpointKey) || GATEWAY_IMAGE_ENDPOINTS.has(endpointKey) || endpointKey === '/api/read-aloud/tts');
       const usesGatewayPrimary = gatewayEnabled && callerContext.entitlement.activeTier === "free_reader";
       let textRouting: GatewayRoutingReceipt | undefined;
       let gatewayError: GatewayManagedError | undefined;
       let managedTextClient: ReturnType<typeof createGatewayManagedClient> | undefined;
+      const phaseOneRouting = gatewayEnabled && GATEWAY_PHASE_ONE_ENDPOINTS.has(endpointKey);
+      const phaseOneUsage: Array<{ model: string; usageMetadata: UsageMetadataLike }> = [];
+      let phaseOneLastModel: string | undefined;
       const reservationId = authRes.reservation!.reservationId;
       let finalized = false;
       let reconcilePromise: Promise<void> | null = null;
@@ -1460,18 +1464,20 @@ export async function createMimiServer({
         if (finalized && reconcilePromise) return reconcilePromise;
         finalized = true;
         reconcilePromise = aiAccessController.reconcileExecution(reservationId, {
-          status,
-          usageMetadata: opts.usageMetadata ?? latestUsage,
-          ...(gatewayEnabled && textUsageByModel.length ? { usageByModel: textUsageByModel } : {}),
-          modelUsed: opts.model ?? latestModel,
+          status: phaseOneRouting && gatewayError ? 'failed_provider' : status,
+          usageMetadata: phaseOneRouting && latestUsage ? latestUsage : opts.usageMetadata ?? latestUsage,
+          ...(phaseOneRouting && phaseOneUsage.length ? { usageByModel: phaseOneUsage } : {}),
+          ...(!phaseOneRouting && gatewayEnabled && textUsageByModel.length ? { usageByModel: textUsageByModel } : {}),
+          modelUsed: phaseOneLastModel || (opts.model ?? latestModel),
           retries: opts.retries,
-          reasonCode: opts.reasonCode,
+          reasonCode: phaseOneRouting && gatewayError ? gatewayError.code : opts.reasonCode,
           providerDispatched: opts.providerDispatched ?? providerDispatched,
         });
         return reconcilePromise;
       };
 
       const recordUsage = (usage?: UsageMetadataLike | null, model?: string) => {
+        if (phaseOneRouting) return; // Provider wrapper records each successful phase-one call once.
         if (usage) {
           if (model) textUsageByModel.push({ model, usageMetadata: usage });
           latestUsage = {
@@ -1529,11 +1535,14 @@ export async function createMimiServer({
         if (clientAborted || res.headersSent) {
           return res;
         }
-        if (gatewayError && res.statusCode >= 400) {
+        // New phase-one routes must not mask failed provider work as a canned success.
+        if (gatewayError && (res.statusCode >= 400 || phaseOneRouting)) {
           res.status(gatewayError.status);
           body = { error: gatewayError.message, code: gatewayError.code, retryable: gatewayError.status === 429 || gatewayError.status >= 500 };
         }
         if (textRouting && res.statusCode < 400 && body && typeof body === 'object') {
+          if (phaseOneRouting && typeof body.model === 'string') body.model = phaseOneLastModel || body.model;
+          if (phaseOneRouting && typeof body.modelVersion === 'string') body.modelVersion = phaseOneLastModel || body.modelVersion;
           if (textRouting.modality === 'image') {
             body.imageRouting = textRouting;
             res.setHeader('X-Mimi-Image-Provider', 'vercel-ai-gateway');
@@ -1616,6 +1625,18 @@ export async function createMimiServer({
               try {
                 const result = await client.models.generateContent(request);
                 gatewayError = undefined;
+                if (phaseOneRouting) {
+                  phaseOneLastModel = result.mimiRouting?.model || request.model;
+                  if (result.usageMetadata) {
+                    phaseOneUsage.push({ model: phaseOneLastModel!, usageMetadata: result.usageMetadata });
+                    // Keep this aggregate separate from handlers that call recordUsage themselves.
+                    latestUsage = phaseOneUsage.reduce((sum, call) => ({
+                      promptTokenCount: (sum.promptTokenCount || 0) + (call.usageMetadata.promptTokenCount || 0),
+                      candidatesTokenCount: (sum.candidatesTokenCount || 0) + (call.usageMetadata.candidatesTokenCount || 0),
+                      totalTokenCount: (sum.totalTokenCount || 0) + (call.usageMetadata.totalTokenCount || 0),
+                    }), {} as UsageMetadataLike);
+                  }
+                }
                 return result;
               }
               catch (error) { if (error instanceof GatewayManagedError) gatewayError = error; throw error; }
@@ -1912,7 +1933,7 @@ export async function createMimiServer({
 
   // Strictly capped, text-only guest preview endpoint for unsigned-in visitors.
   // Mimi Query Intelligence v1 — Semantic Query Compiler (server-side Gemini, never accesses private records)
-  app.post("/api/query/interpret", async (req, res) => {
+  app.post("/api/query/interpret", createAiRouteGuard('/api/query/interpret'), async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     try {
@@ -1935,14 +1956,7 @@ export async function createMimiServer({
         });
       }
 
-      if (!aiClientOverride && !isGeminiConfigured(undefined, { allowPlatformFallback: true })) {
-        return res.status(503).json({
-          error: "Semantic interpretation is currently unavailable. Local retrieval remains active.",
-          code: "QUERY_INTERPRET_UNAVAILABLE",
-        });
-      }
-
-      const ai = resolveAiClient(undefined, "managed");
+      const ai = (res.locals.aiContext as RouteAiContext).getAi();
       const response = await ai.models.generateContent({
         model: "gemini-4-hydrogen",
         contents: `Translate this aesthetic archive query into structured search facets for Mimi::you.
@@ -2560,7 +2574,8 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
     translationCache.set(key, translated);
   };
 
-  app.post("/api/translate/batch", async (req, res) => {
+  app.post("/api/translate/batch", createAiRouteGuard('/api/translate/batch'), async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext;
     try {
       const clientIp = extractClientIp(req) || "anonymous";
       if (!checkTranslateBatchRateLimit(clientIp)) {
@@ -2631,14 +2646,7 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
 
       if (pendingStrings.length > 0) {
         const langMeta = getTranslationLanguage(targetLang);
-        const byokUid = extractByokHeaderOrBodyEnvelope(req)
-          ? await resolveBestEffortCallerUidForByok(req)
-          : null;
-        const customKey = extractByokKeyFromRequest(req, byokUid);
-        const ai = resolveAiClient(
-          customKey || undefined,
-          customKey ? "byok" : "managed"
-        );
+        const ai = aiCtx.getAi();
 
         const promptPayload = JSON.stringify(pendingStrings);
         const response = await ai.models.generateContent({
