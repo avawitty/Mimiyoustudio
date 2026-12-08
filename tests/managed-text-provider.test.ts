@@ -110,3 +110,26 @@ test('Groq token-shaped strings are redacted from generic provider errors', () =
   const fixtureToken = 'gsk_' + 'fixtureonlynotarealcredential';
   assert.doesNotMatch(redactSecrets('Provider error: ' + fixtureToken), /fixtureonlynotarealcredential/);
 });
+
+test('Provider errors expose only fixed classifications, not upstream messages or arbitrary codes', async t => {
+  const { classifyGroqFailure } = await import('../src/server/managedTextProvider');
+  const logs: unknown[][] = [];
+  t.mock.method(console, 'warn', (...args: unknown[]) => { logs.push(args); });
+  for (const [status, expected] of [[400, 'GROQ_REQUEST_REJECTED'], [401, 'GROQ_AUTH_FAILED'],
+    [403, 'GROQ_ACCESS_DENIED'], [404, 'GROQ_MODEL_UNAVAILABLE'], [413, 'GROQ_REQUEST_TOO_LARGE'],
+    [422, 'GROQ_REQUEST_REJECTED'], [429, 'GROQ_RATE_LIMITED'], [500, 'GROQ_UNAVAILABLE']] as const) {
+    const error = await classifyGroqFailure(Response.json({ error: { code: 'private-code-with-key', message: 'private-prompt-or-key' } },
+      { status, headers: { 'x-request-id': 'private-header-with-key' } }));
+    assert.equal(error.code, expected);
+    assert.match(error.message, new RegExp(`upstream HTTP ${status}`));
+    assert.doesNotMatch(error.message, /private-/);
+  }
+  const schemaError = await classifyGroqFailure(Response.json({ error: { code: 'json_validate_failed', message: 'private-prompt-or-key', failed_generation: 'private-output' } },
+    { status: 400, headers: { 'x-request-id': 'req_fixture_123' } }));
+  assert.match(schemaError.message, /json_validate_failed/);
+  assert.match(JSON.stringify(logs), /req_fixture_123/);
+  assert.doesNotMatch(JSON.stringify(logs), /private-/);
+  const plain = await classifyGroqFailure(new Response('private-html-body', { status: 503 }));
+  assert.equal(plain.code, 'GROQ_UNAVAILABLE');
+  assert.doesNotMatch(plain.message, /private-/);
+});
