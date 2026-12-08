@@ -1,3 +1,4 @@
+import { createZineSpeechService, ZINE_SPEECH_MODEL } from './src/server/zineSpeech';
 import { createGatewayManagedClient, GATEWAY_ENDPOINTS, GATEWAY_IMAGE_ENDPOINTS, GatewayManagedError, type GatewayRoutingReceipt } from './src/server/gatewayManagedProvider';
 import { resolveCloudflareCredentials } from './src/server/cloudflareCredentials';
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
@@ -1216,6 +1217,7 @@ export async function createMimiServer({
     getAi: () => any;
     usesGatewayPrimary: boolean;
     gatewayImageEnabled: boolean;
+    gatewayCredential: string;
     getInteractionsBetaAi: () => any;
     recordUsage: (usage?: UsageMetadataLike | null, model?: string) => void;
     finalize: (
@@ -1431,7 +1433,7 @@ export async function createMimiServer({
       const gatewayCredential = process.env.VERCEL
         ? (typeof req.headers['x-vercel-oidc-token'] === 'string' ? req.headers['x-vercel-oidc-token'] : '')
         : (process.env.VERCEL_OIDC_TOKEN || '');
-      const gatewayEnabled = fundingMode === "managed" && Boolean(process.env.VERCEL || gatewayCredential) && (GATEWAY_ENDPOINTS.has(endpointKey) || GATEWAY_IMAGE_ENDPOINTS.has(endpointKey));
+      const gatewayEnabled = fundingMode === "managed" && Boolean(process.env.VERCEL || gatewayCredential) && (GATEWAY_ENDPOINTS.has(endpointKey) || GATEWAY_IMAGE_ENDPOINTS.has(endpointKey) || endpointKey === '/api/read-aloud/tts');
       const usesGatewayPrimary = gatewayEnabled && callerContext.entitlement.activeTier === "free_reader";
       let textRouting: GatewayRoutingReceipt | undefined;
       let gatewayError: GatewayManagedError | undefined;
@@ -1623,6 +1625,7 @@ export async function createMimiServer({
         },
         usesGatewayPrimary,
         gatewayImageEnabled: gatewayEnabled && GATEWAY_IMAGE_ENDPOINTS.has(endpointKey),
+        gatewayCredential,
         getInteractionsBetaAi: () => {
           providerDispatched = true;
           return resolveInteractionsBetaAiClient(customKey, fundingMode);
@@ -2713,7 +2716,9 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
     }
   });
 
-  app.post("/api/read-aloud/tts", async (req, res) => {
+  const synthesizeZineSpeech = createZineSpeechService();
+  app.post("/api/read-aloud/tts", createAiRouteGuard('/api/read-aloud/tts'), async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext;
     try {
       const clientIp = extractClientIp(req) || "anonymous";
       if (!checkReadAloudTtsRateLimit(clientIp)) {
@@ -2729,8 +2734,8 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
         typeof voiceName === "string" && voiceName !== "Mimi" && VALID_VOICES.includes(voiceName)
           ? voiceName
           : "Aoede";
-      const safeText =
-        typeof text === "string" && text.trim() ? text.trim().slice(0, 1800) : "";
+      const safeText = typeof text === 'string' ? text.trim() : '';
+      if (safeText.length > 1800) return res.status(400).json({ error: 'Narration chunk exceeds 1800 characters.', code: 'NARRATION_LENGTH' });
 
       if (!safeText) {
         return res.status(400).json({
@@ -2740,10 +2745,18 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
       }
 
       const normalizedLang = normalizeLanguageCode(languageCode) || "en";
-      const byokUid = extractByokHeaderOrBodyEnvelope(req)
-        ? await resolveBestEffortCallerUidForByok(req)
-        : null;
-      const customKey = extractByokKeyFromRequest(req, byokUid);
+      if (aiCtx.fundingMode === 'managed') {
+        aiCtx.markProviderDispatched();
+        const result = await synthesizeZineSpeech({ ownerId: aiCtx.authRes.reservation!.uid,
+          text: safeText, voice: targetVoice, language: normalizedLang, credential: aiCtx.gatewayCredential });
+        await aiCtx.finalize('completed', { model: ZINE_SPEECH_MODEL,
+          // Cached playback incurs no new provider usage. Otherwise retain the conservative reservation.
+          ...(result.cached ? { usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0 } } : {}) });
+        return res.json({ ...result, voiceName: targetVoice, languageCode: normalizedLang, model: ZINE_SPEECH_MODEL,
+          provider: 'vercel-ai-gateway' });
+      }
+
+      const customKey = aiCtx.customKey;
       const ttsAi = resolveTtsAiClient(customKey || undefined);
 
       const candidateModels = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];
@@ -2771,6 +2784,7 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
           }
         } catch (modelErr: any) {
           lastErr = modelErr;
+          if (aiCtx.fundingMode === 'byok') throw modelErr;
         }
       }
 
@@ -2788,6 +2802,7 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
         model: usedModel,
       });
     } catch (error: any) {
+      if (error instanceof GatewayManagedError) return res.status(error.status).json({ error: error.message, code: error.code });
       console.error("Read aloud TTS error:", redactSecrets(String(error?.message || error)));
       const status = Number(error?.status || error?.error?.code || 500);
       return res.status(status === 402 ? 402 : 500).json({

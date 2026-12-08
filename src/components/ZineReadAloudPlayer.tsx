@@ -131,7 +131,7 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
       if (!chunk) return '';
       if (langCode === 'en') return chunk.text;
 
-      const cacheKey = `${langCode}::${chunk.id}::${chunk.text.slice(0, 48)}`;
+      const cacheKey = JSON.stringify([langCode, chunk.text]);
       const cached = translatedTextCacheRef.current.get(cacheKey);
       if (cached) return cached;
 
@@ -152,7 +152,9 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
       const chunk = compiled.chunks[chunkIdx];
       if (!chunk) return null;
 
-      const cacheKey = `${voice}::${langCode}::${chunk.id}`;
+      const spokenText = await resolveChunkText(chunkIdx, langCode);
+      if (!spokenText) return null;
+      const cacheKey = JSON.stringify(['google/gemini-3.8-flash-lite-tts', voice, langCode, spokenText]);
       const existing = audioCacheRef.current.get(cacheKey);
       if (existing) return existing;
 
@@ -161,13 +163,9 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
 
       const promise = (async () => {
         try {
-          const spokenText = await resolveChunkText(chunkIdx, langCode);
-          if (!spokenText) return null;
-
           const byokHeaders = getActiveByokRequestHeaders();
-          const authHeaders = byokHeaders['x-mimi-byok-envelope']
-            ? (await getAuthenticatedBearerHeaders().catch(() => null)) || {}
-            : {};
+          const authHeaders = (await getAuthenticatedBearerHeaders().catch(() => null)) || {};
+          if (!authHeaders.Authorization) return null; // Signed-out readers use device speech.
           const response = await fetch('/api/read-aloud/tts', {
             method: 'POST',
             headers: {
@@ -234,11 +232,7 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
       setIsTranslatingChunk(false);
       setActiveSpokenExcerpt(spokenText);
 
-      // Background pre-fetch next chunk while current synthesizes/plays
-      if (chunkIdx + 1 < compiled.chunks.length) {
-        void fetchTtsAudioUrl(chunkIdx + 1, voice, lang);
-      }
-
+      // Synthesize only the chunk the listener has reached; do not bill unread audio.
       const audioUrl = await fetchTtsAudioUrl(chunkIdx, voice, lang);
       if (playTokenRef.current !== token) return;
 
