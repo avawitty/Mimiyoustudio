@@ -242,6 +242,9 @@ export const MODEL_PRICING_MICROS: Record<
 > = {
   // Conservative list-price accounting; the Groq account plan determines actual billing.
   'groq/openai/gpt-oss-20b': { inputPer1M: 170_000, outputPer1M: 360_000 },
+  // Conservative per-image floors; actual provider charges depend on resolution/token usage.
+  'google/gemini-3.1-flash-image-preview': { inputPer1M: 500_000, outputPer1M: 3_000_000, perImageMicros: 150_000 },
+  'google/gemini-3-pro-image': { inputPer1M: 2_000_000, outputPer1M: 12_000_000, perImageMicros: 300_000 },
   'google/gemini-3.8-flash': { inputPer1M: 750_000, outputPer1M: 3_750_000 },
   'google/gemini-3.1-flash-lite': { inputPer1M: 250_000, outputPer1M: 1_500_000 },
   'google/gemini-4-hydrogen': { inputPer1M: 1_500_000, outputPer1M: 7_500_000 },

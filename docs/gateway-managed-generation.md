@@ -39,3 +39,15 @@ References:
 - https://vercel.com/docs/ai-gateway/inputs-and-tools/file-input
 - https://vercel.com/docs/ai-gateway/observability-and-spend/budgets
 - https://vercel.com/docs/ai-gateway/pricing
+
+## Gateway-funded generated plates
+
+Managed `/api/gemini/generate-image` and `/api/zines/regenerate-image` now share the same project OIDC identity and **same $10 monthly Gateway project budget** as text. Baseline managed plate generation uses Gateway directly. Premium keeps its direct Gemini image request first; depletion/rate-limit/transient availability failures use Gateway. BYOK stays direct and is never funded by Gateway.
+
+Gateway maps ordinary Nano Banana/lite image calls to `google/gemini-3.1-flash-image-preview`, and Pro/Studio image calls to `google/gemini-3-pro-image`. These are explicit catalog mappings, not a claim that every direct-provider alias is the same model. Prepared translation prompts and reference image bytes are preserved; aspect ratio and image size are forwarded as Google/Vertex image configuration. The existing direct lite request does not specify a resolution, so Gateway uses that model's default there.
+
+Images are read from Chat Completions `message.images`, validated as inline image data, and returned through the existing image response contract. Text-only replies, missing/invalid images, quota failures, and exhausted credits are explicit errors. Gateway failures stop without trying Cloudflare or another paid credential. Existing Cloudflare paths remain only outside the Gateway-enabled runner; this PR does not repair Cloudflare's unsupported width/height payload or alter unrelated image editing/doll/music routes.
+
+`imageRouting` and `X-Mimi-Image-Provider` identify Gateway output, and usage records the mapped model. Internal per-image accounting floors are conservative application limits, not exact provider image prices; actual Gateway charges and resolution-dependent costs should be checked in Gateway usage. Image and text charges share the existing project budget; direct Gemini and BYOK charges remain outside it.
+
+Live image acceptance, model access, reference fidelity and output dimensions must still be verified with a signed-in app account after preview deployment. Passing mock tests does not establish a real generated image.

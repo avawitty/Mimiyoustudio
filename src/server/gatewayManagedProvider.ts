@@ -1,5 +1,7 @@
 // Server-only AI Gateway adapter. No native Gemini base-URL substitution and no Groq calls.
 export const GATEWAY_ENDPOINTS = new Set(['/api/gemini/zine', '/api/gemini/chat', '/api/gemini/fast-spark']);
+export const GATEWAY_IMAGE_ENDPOINTS = new Set(['/api/gemini/generate-image', '/api/zines/regenerate-image']);
+export const GATEWAY_BASELINE_IMAGE_MODEL = 'google/gemini-3.1-flash-image-preview';
 export const GATEWAY_BASELINE_MODEL = 'google/gemini-3.8-flash';
 
 export class GatewayManagedError extends Error {
@@ -8,6 +10,7 @@ export class GatewayManagedError extends Error {
 export interface GatewayRoutingReceipt {
   provider: 'vercel-ai-gateway'; model: string; fallback: boolean;
   reason: 'baseline' | 'gemini_unavailable';
+  modality?: 'image';
 }
 
 export function isGatewayBackupError(error: any) {
@@ -105,7 +108,7 @@ export async function gatewayFailure(response: Response) {
 }
 
 export function createGatewayManagedClient(options: {
-  getGemini: () => any; baseline: boolean; credential: string;
+  getGemini: () => any; baseline: boolean; credential: string; imageRoute?: boolean;
   fetchFn?: typeof fetch; isAborted?: () => boolean;
   onRouting?: (receipt: GatewayRoutingReceipt) => void;
 }) {
@@ -119,17 +122,22 @@ export function createGatewayManagedClient(options: {
       catch (error) { if (!isGatewayBackupError(error)) throw error; useGateway = true; }
     }
     if (terminalError) throw terminalError;
-    const messages = gatewayMessages(request);
+    const imageOutput = Boolean(options.imageRoute && request.config?.imageConfig);
+    const messageRequest = imageOutput ? { ...request, config: { ...request.config, imageConfig: undefined } } : request;
+    const messages = gatewayMessages(messageRequest);
     if (!options.credential) throw new GatewayManagedError(503, 'GATEWAY_AUTH_MISSING', 'No Gateway credential is available for this deployment. No alternative provider was used.');
-    const model = options.baseline ? GATEWAY_BASELINE_MODEL : `google/${request.model}`;
-    if (!['google/gemini-3.8-flash', 'google/gemini-3.1-flash-lite', 'google/gemini-4-hydrogen', 'google/gemini-4-argon'].includes(model)) {
+    const model = imageOutput
+      ? request.model === 'gemini-3-pro-image' ? 'google/gemini-3-pro-image' : GATEWAY_BASELINE_IMAGE_MODEL
+      : options.baseline ? GATEWAY_BASELINE_MODEL : `google/${request.model}`;
+    if (!['google/gemini-3.8-flash', 'google/gemini-3.1-flash-lite', 'google/gemini-4-hydrogen', 'google/gemini-4-argon', 'google/gemini-3-pro-image', GATEWAY_BASELINE_IMAGE_MODEL].includes(model)) {
       throw new GatewayManagedError(422, 'GATEWAY_MODEL_UNSUPPORTED', 'This direct Gemini model has no configured Gateway mapping.');
     }
     const config = request.config || {};
     const thinkingLevel = String(config.thinkingConfig?.thinkingLevel || 'low').toLowerCase();
-    const providerThinking = { thinkingConfig: { thinkingLevel } };
+    const providerThinking = imageOutput ? { imageConfig: { ...config.imageConfig } } : { thinkingConfig: { thinkingLevel } };
     const payload: any = { model, messages, max_tokens: config.maxOutputTokens || 16384,
       providerOptions: { google: providerThinking, vertex: providerThinking } };
+    if (imageOutput) payload.modalities = ['text', 'image'];
     if (typeof config.temperature === 'number') payload.temperature = config.temperature;
     if (config.responseMimeType === 'application/json') payload.response_format = config.responseSchema
       ? { type: 'json_schema', json_schema: { name: 'mimi_content', schema: gatewayJsonSchema(config.responseSchema), strict: false } }
@@ -149,6 +157,22 @@ export function createGatewayManagedClient(options: {
     let data: any;
     try { data = await response.json(); } catch { throw new GatewayManagedError(502, 'GATEWAY_INVALID_OUTPUT', 'AI Gateway returned an invalid response.'); }
     const choice = data?.choices?.[0]; const text = choice?.message?.content;
+    if (imageOutput) {
+      const url = choice?.message?.images?.[0]?.image_url?.url;
+      const image = typeof url === 'string' ? url.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/) : null;
+      if (choice?.message?.refusal || choice?.finish_reason !== 'stop' || !image) {
+        throw new GatewayManagedError(502, 'GATEWAY_IMAGE_MISSING', 'The Gateway image model did not return a complete inline image. No placeholder was substituted.');
+      }
+      const receipt: GatewayRoutingReceipt = { provider: 'vercel-ai-gateway', model, fallback: !options.baseline,
+        reason: options.baseline ? 'baseline' : 'gemini_unavailable', modality: 'image' };
+      options.onRouting?.(receipt);
+      console.info(`[Mimi Gateway] model=${model} route=${receipt.reason} modality=image`);
+      return { mimiRouting: receipt, text: typeof text === 'string' ? text : '',
+        usageMetadata: { promptTokenCount: data.usage?.prompt_tokens || 0, candidatesTokenCount: data.usage?.completion_tokens || 0,
+          totalTokenCount: data.usage?.total_tokens || 0 },
+        candidates: [{ content: { role: 'model', parts: [{ inlineData: { mimeType: image[1], data: image[2] } }] } }] };
+    }
+
     if (choice?.message?.refusal || choice?.finish_reason !== 'stop' || typeof text !== 'string' || !text.trim()) {
       throw new GatewayManagedError(502, 'GATEWAY_INVALID_OUTPUT', 'AI Gateway did not return a complete answer.');
     }

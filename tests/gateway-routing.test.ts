@@ -47,6 +47,7 @@ test('Managed baseline text uses Gateway; premium keeps Gemini with 402 backup; 
     const body = JSON.parse(String(init?.body));
     gatewayCalls.push(body);
     if (gatewayStatus !== 200) return Response.json({ error: { code: 'rate_limit_exceeded', message: 'private provider detail' } }, { status: gatewayStatus });
+    if (body.modalities?.includes('image')) return Response.json({ choices: [{ finish_reason: 'stop', message: { images: [{ image_url: { url: 'data:image/png;base64,aGVsbG8=' } }] } }], usage: { prompt_tokens: 100, completion_tokens: 200 } });
     const content = body.response_format?.json_schema ? JSON.stringify(fixtureValue(body.response_format.json_schema.schema)) : 'A measured editorial reply.';
     return Response.json({ choices: [{ finish_reason: 'stop', message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 } });
   });
@@ -159,8 +160,44 @@ test('Managed baseline text uses Gateway; premium keeps Gemini with 402 backup; 
   assert.doesNotMatch(JSON.stringify(providerLimitBody), /private provider detail/);
   assert.equal(gatewayCalls.length, beforeProviderLimit + 1);
 
+  gatewayStatus = 200;
+  const image = await post('/api/gemini/generate-image', 'patron', { prompt: 'Wool coat', aspectRatio: '3:4', studioQuality: true, size: '2K', translationMode: 'translation', referenceImages: [{ objectId: 'ref_wool', handle: '@wool', role: 'subject', imageInput: 'data:image/png;base64,aGVsbG8=', allowGeneration: true }] });
+  assert.equal(image.status, 200);
+  const imageBody = await image.json() as any;
+  assert.equal(imageBody.model, 'google/gemini-3-pro-image');
+  assert.equal(imageBody.imageUrl, 'data:image/png;base64,aGVsbG8=');
+  assert.equal(imageBody.imageRouting.modality, 'image');
+  assert.equal(image.headers.get('x-mimi-image-provider'), 'vercel-ai-gateway');
+  assert.equal(image.headers.get('x-mimi-text-provider'), null);
+  assert.deepEqual(imageBody.transmittedVisualRefIds, ['ref_wool']);
+  assert.ok(gatewayCalls.at(-1).messages[0].content.some((part: any) => part.image_url?.url === 'data:image/png;base64,aGVsbG8='));
+
+  const regenerated = await post('/api/zines/fixture_zine/plates/fixture_plate/regenerate-image', 'patron', { prompt: 'Wool coat', aspectRatio: '1:1' });
+  assert.equal(regenerated.status, 200);
+  const regeneratedBody = await regenerated.json() as any;
+  assert.equal(regeneratedBody.model, 'google/gemini-3.1-flash-image-preview');
+  assert.equal(regeneratedBody.imageRouting.modality, 'image');
+  assert.equal(regeneratedBody.plateId, 'fixture_plate');
+
+  const beforeByokImage = gatewayCalls.length;
+  const byokImage = await post('/api/gemini/generate-image', 'patron', { prompt: 'Wool coat', fundingMode: 'byok' }, { 'x-gemini-api-key': 'fixture-byok-key-long-enough' });
+  assert.ok(byokImage.status >= 400);
+  assert.equal(gatewayCalls.length, beforeByokImage, 'BYOK image failures must not use Gateway funding');
+
+
+  const baselineImage = await post('/api/gemini/generate-image', 'baseline', { prompt: 'Wool coat', aspectRatio: '3:4' });
+  assert.equal(baselineImage.status, 200);
+  assert.equal(((await baselineImage.json()) as any).model, 'google/gemini-3.1-flash-image-preview');
+
+  gatewayStatus = 402;
+  const callsBeforeImageBudget = gatewayCalls.length;
+  const imageBudget = await post('/api/gemini/generate-image', 'patron', { prompt: 'Wool coat' });
+  assert.equal(imageBudget.status, 502);
+  assert.equal(((await imageBudget.json()) as any).code, 'GATEWAY_CREDITS_OR_BUDGET');
+  assert.equal(gatewayCalls.length, callsBeforeImageBudget + 1, 'Image credit failures do not start another model or Cloudflare fallback');
+
   const callsBeforeMissingOidc = gatewayCalls.length;
-  const missingOidc = await post('/api/gemini/chat', 'baseline', { messages: [{ role: 'user', text: 'OIDC check' }] }, { 'x-vercel-oidc-token': '' });
+  const missingOidc = await post('/api/gemini/chat', 'patron', { messages: [{ role: 'user', text: 'OIDC check' }] }, { 'x-vercel-oidc-token': '' });
   assert.equal(missingOidc.status, 503);
   assert.equal(((await missingOidc.json()) as any).code, 'GATEWAY_AUTH_MISSING');
   assert.equal(gatewayCalls.length, callsBeforeMissingOidc);
