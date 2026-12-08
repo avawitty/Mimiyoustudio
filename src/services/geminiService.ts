@@ -729,6 +729,7 @@ export const createZine = async (
       latencyMs: result.generationMetrics?.latencyMs ?? elapsedMs,
       timeoutMs,
       modelUsed: result.generationMetrics?.modelUsed,
+      textRouting: result.generationMetrics?.textRouting,
       attemptedModels: result.generationMetrics?.attemptedModels,
       searchGroundingCount: result.generationMetrics?.searchGroundingCount,
     };

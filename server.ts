@@ -1,3 +1,4 @@
+import { createManagedTextClient, GROQ_TEXT_ENDPOINTS, GroqTextError, type TextRoutingReceipt } from './src/server/managedTextProvider';
 import { resolveCloudflareCredentials } from './src/server/cloudflareCredentials';
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
 import { createPublicationControl, PublicationError } from "./src/services/publicationControl";
@@ -1213,6 +1214,8 @@ export async function createMimiServer({
     isAborted: () => boolean;
     markProviderDispatched: () => void;
     getAi: () => any;
+    getGeminiAi: () => any;
+    usesGroqTextPrimary: boolean;
     getInteractionsBetaAi: () => any;
     recordUsage: (usage?: UsageMetadataLike | null, model?: string) => void;
     finalize: (
@@ -1423,10 +1426,17 @@ export async function createMimiServer({
         });
       }
 
+      const groqKey = process.env.GROQ_API_KEY?.trim();
+      const groqTextEnabled = fundingMode === "managed" && Boolean(groqKey) && GROQ_TEXT_ENDPOINTS.has(endpointKey);
+      const usesGroqTextPrimary = groqTextEnabled && callerContext.entitlement.activeTier === "free_reader";
+      let textRouting: TextRoutingReceipt | undefined;
+      let groqFailure: GroqTextError | undefined;
+      let managedTextClient: ReturnType<typeof createManagedTextClient> | undefined;
       const reservationId = authRes.reservation!.reservationId;
       let finalized = false;
       let reconcilePromise: Promise<void> | null = null;
       let latestUsage: UsageMetadataLike | null = null;
+      const textUsageByModel: Array<{ model: string; usageMetadata: UsageMetadataLike }> = [];
       let latestModel: string | undefined = authRes.reservation?.model;
       let clientAborted = false;
       let providerDispatched = false;
@@ -1446,6 +1456,7 @@ export async function createMimiServer({
         reconcilePromise = aiAccessController.reconcileExecution(reservationId, {
           status,
           usageMetadata: opts.usageMetadata ?? latestUsage,
+          ...(groqTextEnabled && textUsageByModel.length ? { usageByModel: textUsageByModel } : {}),
           modelUsed: opts.model ?? latestModel,
           retries: opts.retries,
           reasonCode: opts.reasonCode,
@@ -1456,6 +1467,7 @@ export async function createMimiServer({
 
       const recordUsage = (usage?: UsageMetadataLike | null, model?: string) => {
         if (usage) {
+          if (model) textUsageByModel.push({ model, usageMetadata: usage });
           latestUsage = {
             promptTokenCount: (latestUsage?.promptTokenCount || 0) + (Number(usage.promptTokenCount) || 0),
             candidatesTokenCount:
@@ -1511,6 +1523,14 @@ export async function createMimiServer({
         if (clientAborted || res.headersSent) {
           return res;
         }
+        if (groqFailure && res.statusCode >= 400) {
+          res.status(groqFailure.status);
+          body = { error: groqFailure.message, code: groqFailure.code, retryable: groqFailure.status === 429 || groqFailure.status >= 500 };
+        }
+        if (textRouting && res.statusCode < 400 && body && typeof body === 'object') {
+          body.textRouting = textRouting;
+          res.setHeader('X-Mimi-Text-Provider', 'groq');
+        }
         const pending = finalized
           ? reconcilePromise
           : finalize(
@@ -1533,7 +1553,8 @@ export async function createMimiServer({
         endpointKey !== "/api/scrape/opengraph" &&
         fundingMode === "managed" &&
         !aiClientOverride &&
-        !isGeminiConfigured(undefined, { allowPlatformFallback: true })
+        !isGeminiConfigured(undefined, { allowPlatformFallback: true }) &&
+        !groqTextEnabled
       ) {
         await finalize("failed_before_inference", { reasonCode: "GEMINI_NOT_CONFIGURED" });
         return res.status(503).json({
@@ -1567,8 +1588,32 @@ export async function createMimiServer({
         },
         getAi: () => {
           providerDispatched = true;
-          return resolveAiClient(customKey, fundingMode);
+          if (!groqTextEnabled) return resolveAiClient(customKey, fundingMode);
+          if (!managedTextClient) {
+            const client = createManagedTextClient({
+              getGemini: () => {
+                if (!aiClientOverride && !isGeminiConfigured()) {
+                  throw Object.assign(new Error('Managed Gemini is not configured.'), { status: 503 });
+                }
+                return resolveAiClient(customKey, fundingMode);
+              },
+              baseline: usesGroqTextPrimary, apiKey: groqKey!,
+              isAborted: () => clientAborted || Boolean(res.destroyed),
+              onRouting: receipt => { textRouting = receipt; },
+            });
+            managedTextClient = { models: { generateContent: async request => {
+              try {
+                const result = await client.models.generateContent(request);
+                groqFailure = undefined;
+                return result;
+              }
+              catch (error) { if (error instanceof GroqTextError) groqFailure = error; throw error; }
+            } } };
+          }
+          return managedTextClient;
         },
+        getGeminiAi: () => resolveAiClient(customKey, fundingMode),
+        usesGroqTextPrimary,
         getInteractionsBetaAi: () => {
           providerDispatched = true;
           return resolveInteractionsBetaAiClient(customKey, fundingMode);
@@ -3165,7 +3210,7 @@ Summarize documented facts, dates, named actors/institutions, and points of scho
       let researchIntelligence = synthesizeDeterministicResearchIntelligence(stage1Input);
       // In Lite mode, use deterministic Stage 1 intelligence directly so we do not burn
       // two consecutive flash-lite calls & double input tokens on a single generation.
-      if (!useLite) {
+      if (!useLite && !aiCtx?.usesGroqTextPrimary) {
         try {
           const stage1Model = "gemini-4-hydrogen";
           const stage1Config: any = {
@@ -3174,7 +3219,9 @@ Summarize documented facts, dates, named actors/institutions, and points of scho
             responseSchema: stage1ResearchIntelligenceSchema,
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           };
-          const stage1Resp = await ai.models.generateContent({
+          // Auxiliary research stays on Gemini; if unavailable, use the existing deterministic
+          // intelligence packet so Groq's shared allowance is reserved for final composition.
+          const stage1Resp = await (aiCtx ? aiCtx.getGeminiAi() : ai).models.generateContent({
             model: stage1Model,
             contents: compileStage1IntelligencePrompt(
               fullAgenda,
@@ -3368,14 +3415,15 @@ ${obsidianMirrorBlock}
               config: callConfig,
             });
             if (response?.usageMetadata) {
-              aiCtx?.recordUsage(response.usageMetadata, candidateModel);
+              aiCtx?.recordUsage(response.usageMetadata, response.mimiRouting?.model || candidateModel);
             }
             if (response?.text) {
-              resolvedModel = candidateModel;
+              resolvedModel = response.mimiRouting?.model || candidateModel;
               break;
             }
           } catch (err: any) {
             lastModelError = err;
+            if (err instanceof GroqTextError) break;
             // On BYOK, only abort immediately on hard auth/key errors; allow per-model 429/404
             // to fail over to the next candidate model on the SAME user BYOK key.
             if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(err)) {
@@ -3434,11 +3482,7 @@ ${obsidianMirrorBlock}
             aiCtx
           );
         }
-        const isDepleted = lastModelError && (
-          lastModelError.status === 402 ||
-          /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(lastModelError.message))
-        );
-        if (!allowFallbackDraft && !isDepleted) {
+        if (!allowFallbackDraft) {
           const detail = redactSecrets(lastModelError?.message || "No valid issue returned from Gemini models.");
           console.warn(`[Mimi Telemetry] /api/gemini/zine failed mode=${compositionMode} elapsedMs=${elapsedMs} models=${attemptedModels.join(",")}: ${detail}`);
           aiCtx?.finalize("failed_provider", {
@@ -3472,6 +3516,7 @@ ${obsidianMirrorBlock}
           latencyMs: elapsedMs,
           attemptedModels,
           searchGroundingCount: groundingSources.length,
+          ...(response?.mimiRouting ? { textRouting: response.mimiRouting } : {}),
         };
         aiCtx?.finalize("completed", {
           model: resolvedModel || primaryModel,
@@ -3963,12 +4008,13 @@ MANDATE: Analyze the user inquiry, shared Research Intelligence Packet, uploaded
           systemInstruction: BASE_MIMI_PERSONA,
         },
       });
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.1-flash-lite" });
-      res.json({ spark: response.text || "" });
+      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: response.mimiRouting?.model || "gemini-3.1-flash-lite" });
+      res.json({ spark: response.text || "", ...(response.mimiRouting ? { textRouting: response.mimiRouting } : {}) });
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
         return sendByokFailure(res, error, aiCtx);
       }
+      if (error instanceof GroqTextError) return res.status(error.status).json({ error: error.message, code: error.code });
       console.log("[Mimi Engine] Local fast spark compilation applied.");
       const raw = String(req.body?.text || "The silence of an empty gallery at dusk.").trim();
       const cleanRaw = raw.replace(/\s+/g, ' ').slice(0, 100);
@@ -6349,10 +6395,11 @@ ${channelDescriptions}`;
             contents: formattedContents,
             config,
           });
-          modelUsed = candidateModel;
+          modelUsed = response.mimiRouting?.model || candidateModel;
           break;
         } catch (chatErr: any) {
           lastChatErr = chatErr;
+          if (chatErr instanceof GroqTextError && chatErr.code !== 'GROQ_TEXT_ONLY') break;
           if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(chatErr)) {
             throw chatErr;
           }
