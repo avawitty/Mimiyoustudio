@@ -331,3 +331,55 @@ export function resolveDollConditioningImageUrl(
   }
   return doll.canonicalPortraitUrl || doll.baseDollUrl || doll.characterMeta?.profileImageUrl;
 }
+
+/**
+ * Pure helper that interpolates a zine's DollPassportCastingPlate promptTemplate
+ * with a user's selected Doll Passport record (and optional approved manifestation)
+ * or a custom/default Doll tag placeholder.
+ */
+export function interpolateDollCastingPrompt(
+  promptTemplate: string,
+  options: {
+    doll?: DollRecord | null;
+    manifestationId?: string | null;
+    customTag?: string;
+    defaultPlaceholder?: string;
+  } = {}
+): {
+  prompt: string;
+  resolvedTag: string;
+  resolvedName: string;
+  manifestationLabel?: string;
+} {
+  const doll = options.doll || null;
+  const approvedManif =
+    doll && options.manifestationId
+      ? getApprovedManifestations(doll).find((m) => m.id === options.manifestationId)
+      : undefined;
+
+  const rawTag =
+    (doll?.starTag && doll.starTag.trim()) ||
+    (options.customTag && options.customTag.trim()) ||
+    (options.defaultPlaceholder && options.defaultPlaceholder.trim()) ||
+    '*Mimi';
+  const resolvedTag = rawTag.startsWith('*') || rawTag.startsWith('@') ? rawTag : `*${rawTag}`;
+  const baseName =
+    (doll?.name && doll.name.trim()) ||
+    resolvedTag.replace(/^[*@]+/, '') ||
+    'Your Mimi';
+  const resolvedName = approvedManif
+    ? `${baseName} (${approvedManif.label})`
+    : baseName;
+
+  const prompt = String(promptTemplate || '')
+    .replace(/\{\{\s*DOLL_TAG\s*\}\}/g, resolvedTag)
+    .replace(/\{\{\s*DOLL_NAME\s*\}\}/g, resolvedName);
+
+  return {
+    prompt,
+    resolvedTag,
+    resolvedName,
+    manifestationLabel: approvedManif?.label,
+  };
+}
+

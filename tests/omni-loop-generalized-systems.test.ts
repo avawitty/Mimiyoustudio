@@ -9,6 +9,7 @@ import {
 import {
   getActivePassportStamps,
   getApprovedManifestations,
+  interpolateDollCastingPrompt,
   normalizeDollRecordForPassport,
   registerDollManifestationAndStamp,
   revokeDollManifestation,
@@ -354,9 +355,9 @@ describe('Generalized Mimi Capabilities & Omni Loop v1 Editorial Drafts', () => 
     assert.equal(ep2.content.episodeCode, 'EPISODE 002 · MIMI-AUTE');
     assert.equal(ep3.content.episodeCode, 'EPISODE 003 · MIMI-MENT');
 
-    assert.equal(ep1.coverImageUrl, '/assets/omni-loop/001-origin.jpg');
-    assert.equal(ep2.coverImageUrl, '/assets/omni-loop/002-casting.jpg');
-    assert.equal(ep3.coverImageUrl, '/assets/omni-loop/003-interior.jpg');
+    assert.equal(ep1.coverImageUrl, '/assets/aistudio/37058787-38B2-4403-A9D3-CFE796797C6B_94aa71c2.png');
+    assert.equal(ep2.coverImageUrl, '/assets/aistudio/249F6EE0-E378-4EA5-865A-1A313BBA534D_3df69d66.png');
+    assert.equal(ep3.coverImageUrl, '/assets/aistudio/E4C1B766-141B-4A07-B276-019C04A1D380_57c8a4cc.png');
 
     // Studio Field Guides + contextual actions
     assert.equal(ep1.content.studioFieldGuide?.actionKind, 'open_doll_passport');
@@ -416,6 +417,69 @@ describe('Generalized Mimi Capabilities & Omni Loop v1 Editorial Drafts', () => 
     assert.equal(projected3.content.bifocalComparisonTable?.rows.length, 5);
     assert.equal(projected3.content.semioticTouchpoints?.lexicon.term, 'Editorial sovereignty');
     assert.ok(projected3.content.provocation?.includes('no obligation to show it'));
+  });
+
+  it('8. Broadsheet ticker, accession frontispiece, speculative continuum dispatches, motifs (🕷️👻🦢 & blooming/burning/frozen/rotting), and Doll Passport casting plate interpolate cleanly and survive Public Aperture', () => {
+    const ep1 = getCuratedEditionBySlug('omni-loop-001-origin-fragment', { includeDrafts: true })!;
+    const ep2 = getCuratedEditionBySlug('omni-loop-002-supermodel-cult', { includeDrafts: true })!;
+    const ep3 = getCuratedEditionBySlug('omni-loop-003-the-interior', { includeDrafts: true })!;
+
+    for (const [idx, ep] of [ep1, ep2, ep3].entries()) {
+      assert.ok(ep.content.dispatchRibbon && ep.content.dispatchRibbon.headlines.length >= 2);
+      assert.ok(ep.content.archiveFrontispiece?.accessionCode.includes(`ACC_#OL_00${idx + 1}`));
+      assert.ok((ep.content.archiveFrontispiece?.vibeIndex?.length || 0) >= 3);
+      assert.equal(ep.content.archiveFrontispiece?.paletteSwatches?.length, 4);
+      assert.equal(ep.content.continuumDispatches?.length, 2);
+      assert.ok(ep.content.dollCastingPlate?.promptTemplate.includes('{{DOLL_TAG}}'));
+
+      const projected = projectPublicAperture(ep, { visibility: 'public' }).zine;
+      assert.deepEqual(projected.content.dispatchRibbon, ep.content.dispatchRibbon);
+      assert.deepEqual(projected.content.archiveFrontispiece, ep.content.archiveFrontispiece);
+      assert.deepEqual(projected.content.continuumDispatches, ep.content.continuumDispatches);
+      assert.deepEqual(projected.content.dollCastingPlate, ep.content.dollCastingPlate);
+    }
+
+    // Confirm authentic Mimi motifs (🕷️, 👻, 🦢 + blooming/burning/frozen/rotting) appear across the trilogy
+    const fullTrilogyText = JSON.stringify([ep1, ep2, ep3]);
+    assert.ok(fullTrilogyText.includes('🕷️'), 'Expected spider corps motif 🕷️');
+    assert.ok(fullTrilogyText.includes('👻'), 'Expected ghost mode motif 👻');
+    assert.ok(fullTrilogyText.includes('🦢'), 'Expected swan patron motif 🦢');
+    assert.match(fullTrilogyText, /blooming/i);
+    assert.match(fullTrilogyText, /burning/i);
+    assert.match(fullTrilogyText, /frozen/i);
+    assert.match(fullTrilogyText, /rotting/i);
+
+    // Test Doll Passport casting prompt interpolation: custom tag, canonical Doll, and approved manifestation
+    const template = ep1.content.dollCastingPlate!.promptTemplate;
+    const customResult = interpolateDollCastingPrompt(template, {
+      customTag: 'Ava',
+      defaultPlaceholder: '*Mimi',
+    });
+    assert.equal(customResult.resolvedTag, '*Ava');
+    assert.equal(customResult.resolvedName, 'Ava');
+    assert.ok(customResult.prompt.includes('*Ava'));
+    assert.ok(!customResult.prompt.includes('{{DOLL_TAG}}'));
+
+    const { doll, manifestation } = registerDollManifestationAndStamp(makeLegacyDoll(), {
+      label: 'Biopraxis / Origin Study',
+      derivativeAssetUrl: 'https://example.com/anya-biopraxis.png',
+      sourceAssetRef: 'private_ref',
+      recipeId: 'omni_biopraxis_origin',
+      recipeName: 'Biopraxis / Origin',
+    });
+
+    const canonicalResult = interpolateDollCastingPrompt(template, { doll });
+    assert.equal(canonicalResult.resolvedTag, '*AnyaLegacy');
+    assert.equal(canonicalResult.resolvedName, 'Anya Legacy');
+    assert.ok(canonicalResult.prompt.includes('*AnyaLegacy'));
+
+    const manifResult = interpolateDollCastingPrompt(template, {
+      doll,
+      manifestationId: manifestation.id,
+    });
+    assert.equal(manifResult.resolvedTag, '*AnyaLegacy');
+    assert.equal(manifResult.resolvedName, 'Anya Legacy (Biopraxis / Origin Study)');
+    assert.ok(manifResult.prompt.includes('Anya Legacy (Biopraxis / Origin Study)'));
   });
 });
 

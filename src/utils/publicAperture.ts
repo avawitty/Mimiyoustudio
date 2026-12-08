@@ -604,6 +604,96 @@ export function projectPublicAperture(
           },
         }
       : {}),
+    ...(baseSanitizedContent.dispatchRibbon && !isEmbed
+      ? {
+          dispatchRibbon: {
+            stampLabel: String(baseSanitizedContent.dispatchRibbon.stampLabel || 'SALON REPORT'),
+            headlines: Array.isArray(baseSanitizedContent.dispatchRibbon.headlines)
+              ? baseSanitizedContent.dispatchRibbon.headlines.map(String)
+              : [],
+          },
+        }
+      : {}),
+    ...(baseSanitizedContent.archiveFrontispiece && !isEmbed
+      ? {
+          archiveFrontispiece: {
+            accessionCode: String(baseSanitizedContent.archiveFrontispiece.accessionCode || ''),
+            ...(baseSanitizedContent.archiveFrontispiece.provenanceLabel
+              ? { provenanceLabel: String(baseSanitizedContent.archiveFrontispiece.provenanceLabel) }
+              : {}),
+            ...(baseSanitizedContent.archiveFrontispiece.sectionKicker
+              ? { sectionKicker: String(baseSanitizedContent.archiveFrontispiece.sectionKicker) }
+              : {}),
+            ...(Array.isArray(baseSanitizedContent.archiveFrontispiece.vibeIndex)
+              ? { vibeIndex: baseSanitizedContent.archiveFrontispiece.vibeIndex.map(String) }
+              : {}),
+            ...(Array.isArray(baseSanitizedContent.archiveFrontispiece.paletteSwatches)
+              ? {
+                  paletteSwatches: baseSanitizedContent.archiveFrontispiece.paletteSwatches.map(
+                    (s: any) => ({ hex: String(s.hex || '#141413'), label: String(s.label || '') })
+                  ),
+                }
+              : {}),
+            ...(baseSanitizedContent.archiveFrontispiece.paletteNote
+              ? { paletteNote: String(baseSanitizedContent.archiveFrontispiece.paletteNote) }
+              : {}),
+            ...(baseSanitizedContent.archiveFrontispiece.internalLogicTrace
+              ? {
+                  internalLogicTrace: String(
+                    baseSanitizedContent.archiveFrontispiece.internalLogicTrace
+                  ),
+                }
+              : {}),
+          },
+        }
+      : {}),
+    ...(Array.isArray(baseSanitizedContent.continuumDispatches) &&
+    baseSanitizedContent.continuumDispatches.length > 0 &&
+    !isEmbed
+      ? {
+          continuumDispatches: baseSanitizedContent.continuumDispatches.map((d: any) => ({
+            id: String(d.id || ''),
+            slug: String(d.slug || ''),
+            episodeCode: String(d.episodeCode || ''),
+            stamp: String(d.stamp || ''),
+            headline: String(d.headline || ''),
+            excerpt: String(d.excerpt || ''),
+            motifs: Array.isArray(d.motifs) ? d.motifs.map(String) : [],
+            ...(d.ctaLabel ? { ctaLabel: String(d.ctaLabel) } : {}),
+          })),
+        }
+      : {}),
+    ...(baseSanitizedContent.dollCastingPlate && !isEmbed
+      ? {
+          dollCastingPlate: {
+            plateCode: String(baseSanitizedContent.dollCastingPlate.plateCode || ''),
+            title: String(baseSanitizedContent.dollCastingPlate.title || ''),
+            subtitle: String(baseSanitizedContent.dollCastingPlate.subtitle || ''),
+            sceneSetting: String(baseSanitizedContent.dollCastingPlate.sceneSetting || ''),
+            referenceImageUrl: String(baseSanitizedContent.dollCastingPlate.referenceImageUrl || ''),
+            promptTemplate: String(baseSanitizedContent.dollCastingPlate.promptTemplate || ''),
+            defaultDollPlaceholder: String(
+              baseSanitizedContent.dollCastingPlate.defaultDollPlaceholder || '*Mimi'
+            ),
+            ...(baseSanitizedContent.dollCastingPlate.wardrobeCue
+              ? { wardrobeCue: String(baseSanitizedContent.dollCastingPlate.wardrobeCue) }
+              : {}),
+            ...(baseSanitizedContent.dollCastingPlate.lightingCue
+              ? { lightingCue: String(baseSanitizedContent.dollCastingPlate.lightingCue) }
+              : {}),
+            ...(baseSanitizedContent.dollCastingPlate.accountMotifTag
+              ? { accountMotifTag: String(baseSanitizedContent.dollCastingPlate.accountMotifTag) }
+              : {}),
+            ...(baseSanitizedContent.dollCastingPlate.recommendedRecipeId
+              ? {
+                  recommendedRecipeId: String(
+                    baseSanitizedContent.dollCastingPlate.recommendedRecipeId
+                  ),
+                }
+              : {}),
+          },
+        }
+      : {}),
     ...(baseSanitizedContent.celestialCalibration && !isEmbed
       ? { celestialCalibration: baseSanitizedContent.celestialCalibration }
       : {}),

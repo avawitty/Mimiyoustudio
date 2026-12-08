@@ -18,6 +18,12 @@ import { resolveEditionProvocation } from '../utils/zineCompositionDirectives';
 import { PressProofLightbox } from './PressProofLightbox';
 import { CoverCompositeMonograph } from './CoverCompositeMonograph';
 import { EditorialZineMasthead } from './EditorialZineMasthead';
+import {
+  ContinuumGossipDispatchesSection,
+  DollPassportCastingPlateCard,
+  EditorialArchiveFrontispieceCard,
+  EditorialDispatchTicker,
+} from './EditorialBroadsheetModules';
 import { MimiWordmark } from './MimiWordmark';
 import {
   Download,
@@ -1148,6 +1154,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         </div>
       </header>
 
+      {zine.content.dispatchRibbon && (
+        <EditorialDispatchTicker ribbon={zine.content.dispatchRibbon} />
+      )}
+
       {viewStyle === 'composite' && manifest.coverComposite ? (
         <main className="max-w-5xl mx-auto px-4 sm:px-8 pt-10 space-y-12">
           <div className="grid lg:grid-cols-12 gap-10 items-start">
@@ -1459,103 +1469,125 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </div>
           )}
 
-          {/* Edition Masthead */}
-          <section
-            className={`space-y-6 border-b border-[#D8D3CA] pb-10 flex flex-col ${editionPresentationTokens.mastheadAlignClass}`}
-          >
-            <div className="w-full flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63]">
-              <span>
-                {zine.content.episodeCode ||
-                  zine.content.tombstone?.accession_note ||
-                  'MIMI PUBLISHED MONOGRAPH'}
-                {zine.content.editorialRegister ? ` · ${zine.content.editorialRegister}` : ''}
-              </span>
-              <span className="text-[#0D7A53] font-semibold">
-                {rawZine && !rawZine.isPublic ? 'DRAFT REVIEW' : effectiveVisibility.toUpperCase()} EDITION ·{' '}
-                {manifest.plates.length} PLATES
-              </span>
-            </div>
-
-            <div className="space-y-2 w-full max-w-4xl">
-              <EditorialZineMasthead
-                title={zine.title}
-                subtitle={manifest.subtitle || zine.subtitle}
-                style={zine.content.editorialTitleStyle}
-                tone={zine.tone}
-                issueNumber={manifest.coverComposite?.issueNumeral || '01'}
-                variant="hero"
-                align={
-                  editionPresentationTokens.mastheadAlignClass.includes('center')
-                    ? 'center'
-                    : 'left'
-                }
-                className="text-[#141413]"
-              />
-            </div>
-
-            {(manifest.abstract || zine.abstract) && (
-              <p
-                className={`${editionPresentationTokens.fonts.bodyClass} text-base text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
+          {/* Edition Masthead + Narrative Essay (or Classic Museum Accession Frontispiece when authored) */}
+          {zine.content.archiveFrontispiece ? (
+            <EditorialArchiveFrontispieceCard
+              title={zine.title}
+              subtitle={manifest.subtitle || zine.subtitle}
+              episodeCode={zine.content.episodeCode}
+              editorialRegister={zine.content.editorialRegister}
+              userHandle={zine.userHandle || 'omni_loop'}
+              isDraft={Boolean(rawZine && !rawZine.isPublic)}
+              platesCount={manifest.plates.length}
+              tombstone={zine.content.tombstone}
+              oracularMirror={zine.content.oracular_mirror}
+              narrativeHeading={zine.content.narrativeHeading}
+              expandedReflection={zine.content.expanded_reflection || ''}
+              frontispiece={zine.content.archiveFrontispiece}
+              bodyFontFamily={editionPresentationTokens.fonts.body}
+              bodyFontClass={editionPresentationTokens.fonts.bodyClass}
+            />
+          ) : (
+            <>
+              {/* Edition Masthead */}
+              <section
+                className={`space-y-6 border-b border-[#D8D3CA] pb-10 flex flex-col ${editionPresentationTokens.mastheadAlignClass}`}
               >
-                {sanitizeEditorialCopy(manifest.abstract || zine.abstract)}
-              </p>
-            )}
+                <div className="w-full flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63]">
+                  <span>
+                    {zine.content.episodeCode ||
+                      zine.content.tombstone?.accession_note ||
+                      'MIMI PUBLISHED MONOGRAPH'}
+                    {zine.content.editorialRegister ? ` · ${zine.content.editorialRegister}` : ''}
+                  </span>
+                  <span className="text-[#0D7A53] font-semibold">
+                    {rawZine && !rawZine.isPublic ? 'DRAFT REVIEW' : effectiveVisibility.toUpperCase()} EDITION ·{' '}
+                    {manifest.plates.length} PLATES
+                  </span>
+                </div>
 
-            <blockquote
-              data-testid="reader-threshold-quote"
-              className="font-serif italic text-xl sm:text-2xl text-[#3E3B36] leading-relaxed border-y border-[#D8D3CA] py-5 max-w-2xl"
-            >
-              “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(zine.content.oracular_mirror))}”
-            </blockquote>
+                <div className="space-y-2 w-full max-w-4xl">
+                  <EditorialZineMasthead
+                    title={zine.title}
+                    subtitle={manifest.subtitle || zine.subtitle}
+                    style={zine.content.editorialTitleStyle}
+                    tone={zine.tone}
+                    issueNumber={manifest.coverComposite?.issueNumeral || '01'}
+                    variant="hero"
+                    align={
+                      editionPresentationTokens.mastheadAlignClass.includes('center')
+                        ? 'center'
+                        : 'left'
+                    }
+                    className="text-[#141413]"
+                  />
+                </div>
 
-            {manifest.externalLinks && manifest.externalLinks.length > 0 && (
-              <div className="flex flex-wrap gap-2.5 pt-2">
-                {manifest.externalLinks.map((link) => (
-                  <a
-                    key={link.url}
-                    href={link.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-4 py-2 border border-[#109E6C]/50 bg-white text-[#0D7A53] hover:bg-[#E6F7F0] font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors"
+                {(manifest.abstract || zine.abstract) && (
+                  <p
+                    className={`${editionPresentationTokens.fonts.bodyClass} text-base text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
                   >
-                    <span>{link.label}</span>
-                    <ExternalLink size={12} />
-                  </a>
-                ))}
-              </div>
-            )}
-          </section>
+                    {sanitizeEditorialCopy(manifest.abstract || zine.abstract)}
+                  </p>
+                )}
 
-          {/* Fiction / Opening Narrative Essay (when authored with multi-sentence prose) */}
-          {zine.content.expanded_reflection && zine.content.expanded_reflection.trim().length > 0 && (
-            <section
-              data-testid="reader-narrative-essay"
-              className="max-w-2xl mx-auto space-y-5 py-2"
-            >
-              <div className="flex items-center justify-between border-b border-[#E5E0D8] pb-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63]">
-                <span>{zine.content.narrativeHeading || 'Editorial Essay'}</span>
-                {zine.content.episodeCode && <span>{zine.content.episodeCode}</span>}
-              </div>
-              <div className="space-y-4">
-                {zine.content.expanded_reflection
-                  .split(/\n\s*\n/)
-                  .map((paragraph) => paragraph.trim())
-                  .filter(Boolean)
-                  .map((paragraph, pIdx) => (
-                    <p
-                      key={pIdx}
-                      style={{ fontFamily: editionPresentationTokens.fonts.body }}
-                      className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-[18px] text-[#262523] leading-[1.85] ${
-                        pIdx === 0
-                          ? 'first-letter:text-5xl first-letter:font-serif first-letter:float-left first-letter:mr-3 first-letter:leading-none first-letter:text-[#141413]'
-                          : ''
-                      }`}
-                    >
-                      {sanitizeEditorialCopy(paragraph)}
-                    </p>
-                  ))}
-              </div>
-            </section>
+                <blockquote
+                  data-testid="reader-threshold-quote"
+                  className="font-serif italic text-xl sm:text-2xl text-[#3E3B36] leading-relaxed border-y border-[#D8D3CA] py-5 max-w-2xl"
+                >
+                  “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(zine.content.oracular_mirror))}”
+                </blockquote>
+
+                {manifest.externalLinks && manifest.externalLinks.length > 0 && (
+                  <div className="flex flex-wrap gap-2.5 pt-2">
+                    {manifest.externalLinks.map((link) => (
+                      <a
+                        key={link.url}
+                        href={link.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-4 py-2 border border-[#109E6C]/50 bg-white text-[#0D7A53] hover:bg-[#E6F7F0] font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors"
+                      >
+                        <span>{link.label}</span>
+                        <ExternalLink size={12} />
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* Fiction / Opening Narrative Essay (when authored with multi-sentence prose) */}
+              {zine.content.expanded_reflection && zine.content.expanded_reflection.trim().length > 0 && (
+                <section
+                  data-testid="reader-narrative-essay"
+                  className="max-w-2xl mx-auto space-y-5 py-2"
+                >
+                  <div className="flex items-center justify-between border-b border-[#E5E0D8] pb-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63]">
+                    <span>{zine.content.narrativeHeading || 'Editorial Essay'}</span>
+                    {zine.content.episodeCode && <span>{zine.content.episodeCode}</span>}
+                  </div>
+                  <div className="space-y-4">
+                    {zine.content.expanded_reflection
+                      .split(/\n\s*\n/)
+                      .map((paragraph) => paragraph.trim())
+                      .filter(Boolean)
+                      .map((paragraph, pIdx) => (
+                        <p
+                          key={pIdx}
+                          style={{ fontFamily: editionPresentationTokens.fonts.body }}
+                          className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-[18px] text-[#262523] leading-[1.85] ${
+                            pIdx === 0
+                              ? 'first-letter:text-5xl first-letter:font-serif first-letter:float-left first-letter:mr-3 first-letter:leading-none first-letter:text-[#141413]'
+                              : ''
+                          }`}
+                        >
+                          {sanitizeEditorialCopy(paragraph)}
+                        </p>
+                      ))}
+                  </div>
+                </section>
+              )}
+            </>
           )}
 
           {/* All Compiled Plates in Adaptive Editorial Sequence */}
@@ -1723,6 +1755,24 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               );
             })}
           </div>
+
+          {/* Interactive Ready-to-Cast Doll Passport Image Plate (when authored on the edition) */}
+          {zine?.content?.dollCastingPlate && (
+            <DollPassportCastingPlateCard
+              plate={zine.content.dollCastingPlate}
+              uid={uid}
+              onCastInStudio={() =>
+                onNavigateToChamber
+                  ? onNavigateToChamber('open_edit_plates')
+                  : onExitReader?.()
+              }
+              onOpenDollPassport={() =>
+                onNavigateToChamber
+                  ? onNavigateToChamber('open_doll_passport')
+                  : onExitReader?.()
+              }
+            />
+          )}
 
           {/* Scoped Bifocal Plate Grammar Comparison Table (when authored on the edition) */}
           {zine?.content?.bifocalComparisonTable &&
@@ -2161,37 +2211,45 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             />
           )}
 
-          {relatedEditions.length > 0 && (
-            <section className="pt-8 border-t border-[#D8D3CA] space-y-4">
-              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] block">
-                CONNECTED FIELD GUIDE &amp; STAPLE WORKS
-              </span>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {relatedEditions.map((rel) => {
-                  const relSlug = buildZineSlug(rel.title, rel.id, rel.slug);
-                  return (
-                    <button
-                      key={rel.id}
-                      type="button"
-                      onClick={() => onNavigateToSlug?.(relSlug)}
-                      className="p-4 border border-[#D8D3CA] bg-white hover:border-[#141413] text-left space-y-1.5 transition-colors cursor-pointer"
-                    >
-                      <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#0D7A53] block">
-                        /z/{relSlug} · {(rel.edition || 'edition').toUpperCase()}
-                      </span>
-                      <div className="font-serif italic text-xl text-[#141413]">
-                        {rel.title}
-                      </div>
-                      {rel.subtitle && (
-                        <div className="font-serif italic text-xs text-[#6E6A63] line-clamp-1">
-                          {rel.subtitle}
+          {Array.isArray(zine.content.continuumDispatches) &&
+          zine.content.continuumDispatches.length > 0 ? (
+            <ContinuumGossipDispatchesSection
+              dispatches={zine.content.continuumDispatches}
+              onNavigateToSlug={onNavigateToSlug}
+            />
+          ) : (
+            relatedEditions.length > 0 && (
+              <section className="pt-8 border-t border-[#D8D3CA] space-y-4">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] block">
+                  CONNECTED FIELD GUIDE &amp; STAPLE WORKS
+                </span>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {relatedEditions.map((rel) => {
+                    const relSlug = buildZineSlug(rel.title, rel.id, rel.slug);
+                    return (
+                      <button
+                        key={rel.id}
+                        type="button"
+                        onClick={() => onNavigateToSlug?.(relSlug)}
+                        className="p-4 border border-[#D8D3CA] bg-white hover:border-[#141413] text-left space-y-1.5 transition-colors cursor-pointer"
+                      >
+                        <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#0D7A53] block">
+                          /z/{relSlug} · {(rel.edition || 'edition').toUpperCase()}
+                        </span>
+                        <div className="font-serif italic text-xl text-[#141413]">
+                          {rel.title}
                         </div>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+                        {rel.subtitle && (
+                          <div className="font-serif italic text-xs text-[#6E6A63] line-clamp-1">
+                            {rel.subtitle}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )
           )}
 
           {/* Minimalist Colophon Drawer + Sonic Colophon */}

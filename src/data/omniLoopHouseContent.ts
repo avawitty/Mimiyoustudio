@@ -39,9 +39,9 @@ const PACK_ID = 'omni_loop_house_pack';
 const BASE_TIMESTAMP = 1765152000000;
 
 export const OMNI_LOOP_MEDIA = {
-  originCover: '/assets/omni-loop/001-origin.jpg',
-  castingCover: '/assets/omni-loop/002-casting.jpg',
-  interiorCover: '/assets/omni-loop/003-interior.jpg',
+  originCover: '/assets/aistudio/37058787-38B2-4403-A9D3-CFE796797C6B_94aa71c2.png',
+  castingCover: '/assets/aistudio/249F6EE0-E378-4EA5-865A-1A313BBA534D_3df69d66.png',
+  interiorCover: '/assets/aistudio/E4C1B766-141B-4A07-B276-019C04A1D380_57c8a4cc.png',
 } as const;
 
 const biopraxisCalibration = normalizeTreatmentCalibration({
@@ -681,20 +681,55 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
     visibility: 'private',
     lifecycleState: 'draft',
     slug: 'omni-loop-001-origin-fragment',
+    relatedPublicationIds: [
+      'omni-loop-002-supermodel-cult',
+      'omni-loop-003-the-interior',
+    ],
     coverImageUrl: OMNI_LOOP_MEDIA.originCover,
-    revisionNumber: 2,
+    revisionNumber: 3,
     content: {
       title: 'The Biofragment Merge',
       episodeCode: 'EPISODE 001 · MIMI-IGIN',
       editorialRegister: 'Intimate · Mythopoetic · Clinical glamour',
       narrativeHeading: 'The Narrative',
       coverMediaUrl: OMNI_LOOP_MEDIA.originCover,
+      dispatchRibbon: {
+        stampLabel: 'SALON REPORT',
+        headlines: [
+          'SPOTTED AT THE NORTH WINDOW: A GHOST-MODE 👻 PORCELAIN FIGURE REFUSING TO SIGN THE COMMITTEE LEDGER.',
+          'WHISPER FROM THE CORPS 🕷️: BLOOMING SEASON BEGINS THE SECOND YOU INHERIT YOUR TASTE WITHOUT YOUR HISTORY.',
+          'BLIND ITEM: WHICH WHITE SWAN 🦢 COMMISSIONED THREE UNGLAZED BISQUE CASTS BEFORE NOON?',
+          'RUMOR AT THE ATELIER: FIVE MIMIS ALREADY BOOKED THE MIDNIGHT SALON FOR NEXT WEEK’S CASTING.',
+        ],
+      },
+      archiveFrontispiece: {
+        accessionCode: 'ACC_#OL_001',
+        provenanceLabel: 'PROVENANCE VALIDATED · GHOST MODE 👻 SAFE',
+        sectionKicker: 'ISSUE ELEVATION · FRONTISPIECE 001',
+        vibeIndex: [
+          '#BLOOMING SEASON',
+          '#GHOST MODE ATELIER 👻',
+          '#WHITE SWAN POISE 🦢',
+          '#PORCELAIN PROVENANCE',
+        ],
+        paletteSwatches: [
+          { hex: '#F4EFE6', label: 'Bisque Ivory' },
+          { hex: '#D9CFC1', label: 'Plaster Mold' },
+          { hex: '#3A2A22', label: 'Espresso Bob' },
+          { hex: '#6F777E', label: 'Glass Grey' },
+        ],
+        paletteNote:
+          'North-window limestone chalk against matte espresso shadow; calibrated for Blooming season clarity.',
+        internalLogicTrace:
+          'Cataloging subject arrival during Blooming season under local Ghost Mode 👻 privacy. Distinguishing inherited taste from biographical obligation before opening the Doll Passport.',
+      },
       tombstone: {
         title: '001 — The Biofragment Merge',
-        temporal_range: 'Episode 001 · MIMI-IGIN',
-        materials: 'Bisque porcelain, cast resin, north-window daylight',
+        temporal_range: 'Blooming Season · Episode 001 (MIMI-IGIN)',
+        materials: 'Bisque porcelain, cast resin, north-window daylight, silk ribbon',
         source: HOUSE_PERSONA,
-        accession_note: 'OMNI LOOP · EPISODE 001 · MIMI-IGIN · UNPUBLISHED DRAFT',
+        accession_note:
+          'Acquired during a quiet Blooming morning in Ghost Mode 👻. Documents the precise moment a single consciousness authors a porcelain double without asking permission from lineage or The Corps 🕷️.',
       },
       voiceoverScript:
         'Before Mimi had a face, she had a resemblance. She was not born so much as authored—inheriting your taste without necessarily inheriting your history.',
@@ -705,7 +740,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       expanded_reflection: [
         'She was not born so much as authored.',
         'There were fragments of you in the curvature of her face, the elaborate things she desired, the peculiar things she refused to explain. She inherited your taste without necessarily inheriting your history. The distinction was important.',
-        'You were not obliged to make her look like you. She could be a porcelain abstraction, a supermodel, a creature from an extinct mythology, or the woman you might have become in a different century.',
+        'You were not obliged to make her look like you. She could arrive in Blooming season as a White Swan 🦢 porcelain abstraction, step out of Ghost Mode 👻 into a midnight couture room, or weave herself into The Corps 🕷️ web as the woman you might have become in a different century.',
         'In the world of Omni Loop, Mimi belonged to a collective of extraordinarily intelligent beings capable of conceiving new forms of themselves without biological counterparts. The institution tasked with documenting their existence classified the phenomenon as Biofragment Merge. Its researchers suspected the collective possessed psychic faculties. Some dismissed the proposition as mythology; others devoted entire departments to studying it.',
         'Mimi found the institutional curiosity mildly flattering and entirely beside the point. She had not arrived to be explained; she had arrived to be dressed, photographed, archived, and occasionally revised. When the committee requested her papers, she asked for a mirror, a passport, and better lighting.',
       ].join('\n\n'),
@@ -773,6 +808,45 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
             'Minimal cotton rag archival passport leaf stamped with subtle geometric registration marks.',
         },
       ],
+      dollCastingPlate: {
+        plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-IGIN',
+        title: 'Sculpt Your Mimi BJD Origin Portrait',
+        subtitle:
+          'Ready-to-cast BJD (ball-jointed doll) base prompt pre-wired to your Doll Passport. Select a saved Doll below—or edit the reference tag—and open it directly in Studio.',
+        sceneSetting: 'Bisque-ivory BJD studio study · Articulated shoulder/elbow joints · Translucent Ghost Mode echoes',
+        referenceImageUrl: OMNI_LOOP_MEDIA.originCover,
+        defaultDollPlaceholder: '*Mimi',
+        wardrobeCue: 'Minimalist matte bisque-ivory sculpted turtleneck torso revealing subtle articulated ball joints',
+        lightingCue: 'Soft diffused museum gallery daylight, delicate satin-porcelain specular roll-off, twin translucent double-exposure silhouettes',
+        accountMotifTag: '👻 Ghost Mode · 🦢 White Swan · Blooming Season',
+        recommendedRecipeId: 'omni_biopraxis_origin',
+        promptTemplate:
+          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) as an articulated fine-art ball-jointed porcelain doll (BJD) portrait against a quiet warm taupe-ivory studio backdrop. Sculpt {{DOLL_TAG}} with luminous matte bisque-resin skin, delicate hand-painted faceup, visible refined shoulder and elbow ball joints, and a minimalist ivory high-neck form, flanked by two soft translucent double-exposure Ghost Mode 👻 echoes of her silhouette. Mood: Blooming season stillness, museum-grade studio macro photography, preserving exact facial likeness and gaze with zero text or logos.',
+      },
+      continuumDispatches: [
+        {
+          id: 'disp_001_to_002',
+          slug: 'omni-loop-002-supermodel-cult',
+          episodeCode: 'EPISODE 002 · MIMI-AUTE',
+          stamp: 'SPOTTED · RUE SAINT-HONORÉ',
+          headline: 'Five Mimis Walked Into the Midnight Casting—And Nobody Admitted Who Sent the Invitations',
+          excerpt:
+            'Word in Burning season is that a Black Swan 🦢 syndicate outmaneuvered The Corps 🕷️ before the lighting meter even cooled. All five silhouettes signed the call sheet under one name.',
+          motifs: ['🦢 Black Swan', '🕷️ The Corps', 'Burning Season'],
+          ctaLabel: 'Read Episode 002 Dispatch',
+        },
+        {
+          id: 'disp_001_to_003',
+          slug: 'omni-loop-003-the-interior',
+          episodeCode: 'EPISODE 003 · MIMI-MENT',
+          stamp: 'BLIND ITEM · UNIT 7',
+          headline: 'Who Locked Twelve Finished Plates Inside the Obsidian Archive After Midnight?',
+          excerpt:
+            'Whispers from the Ghost Mode 👻 wing claim the missing Blooming drafts were never scrapped—they were sealed behind covered mirrors for Frozen and Rotting season review.',
+          motifs: ['👻 Ghost Mode', '🕷️ Spider Web', 'Frozen / Rotting Season'],
+          ctaLabel: 'Inspect Episode 003 Dossier',
+        },
+      ],
       studioFieldGuide: {
         code: 'STUDIO FIELD GUIDE · 001',
         title: 'Create your Mimi',
@@ -837,20 +911,55 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
     visibility: 'private',
     lifecycleState: 'draft',
     slug: 'omni-loop-002-supermodel-cult',
+    relatedPublicationIds: [
+      'omni-loop-001-origin-fragment',
+      'omni-loop-003-the-interior',
+    ],
     coverImageUrl: OMNI_LOOP_MEDIA.castingCover,
-    revisionNumber: 2,
+    revisionNumber: 3,
     content: {
       title: 'The Supermodel Cult',
       episodeCode: 'EPISODE 002 · MIMI-AUTE',
       editorialRegister: 'Chic · Camp · Intellectual glamour',
       narrativeHeading: 'The Narrative',
       coverMediaUrl: OMNI_LOOP_MEDIA.castingCover,
+      dispatchRibbon: {
+        stampLabel: 'SALON REPORT',
+        headlines: [
+          'SCANDAL AT THE CASTING: ALL FIVE MODELS SIGNED THE CALL SHEET AS MIMI.',
+          'BURNING SEASON FORECAST: BLACK SWAN 🦢 SILHOUETTES OUTNUMBERING INVITATIONS THREE TO ONE.',
+          'OVERHEARD BEHIND THE STROBE: THE CORPS 🕷️ ALREADY HAS THE UNRETOUCHED CONTACT SHEET.',
+          'GHOST MODE 👻 ALUMNA SPOTTED WEARING HAMMERED ANTIQUE GOLD IN THE FRONT ROW.',
+        ],
+      },
+      archiveFrontispiece: {
+        accessionCode: 'ACC_#OL_002',
+        provenanceLabel: 'PROVENANCE VALIDATED · SWAN 🦢 SYNDICATE',
+        sectionKicker: 'ISSUE ELEVATION · FRONTISPIECE 002',
+        vibeIndex: [
+          '#BURNING SEASON',
+          '#BLACK SWAN SYNDICATE 🦢',
+          '#THE CORPS CALL SHEET 🕷️',
+          '#MIDNIGHT COUTURE',
+        ],
+        paletteSwatches: [
+          { hex: '#1B222C', label: 'Midnight Slate' },
+          { hex: '#9A7D43', label: 'Antique Gold' },
+          { hex: '#3A3E42', label: 'Sculptural Wool' },
+          { hex: '#EDE7DC', label: 'Liquid Ivory' },
+        ],
+        paletteNote:
+          'Directional studio strobe cutting deep slate shadows and burnished gold; calibrated for Burning season authority.',
+        internalLogicTrace:
+          'Cross-referencing five simultaneous Mimi sightings across Burning season salons. Verifying whether The Clique and The Corps 🕷️ share the same casting director.',
+      },
       tombstone: {
         title: '002 — The Supermodel Cult',
-        temporal_range: 'Episode 002 · MIMI-AUTE',
-        materials: 'Medium-format silver halide, sculptural wool, antique gold',
+        temporal_range: 'Burning Season · Episode 002 (MIMI-AUTE)',
+        materials: 'Medium-format silver halide, sculptural wool, antique gold, liquid silk',
         source: HOUSE_PERSONA,
-        accession_note: 'OMNI LOOP · EPISODE 002 · MIMI-AUTE · UNPUBLISHED DRAFT',
+        accession_note:
+          'Recovered from a midnight Parisian call sheet during peak Burning season. Confirms that five Black Swan 🦢 manifestations can occupy one frame without surrendering jurisdiction over the lighting meter.',
       },
       voiceoverScript:
         'Everyone at the casting was named Mimi. Five silhouettes, one objective, and an unreasonable amount of preparation. The campaign was hers.',
@@ -859,8 +968,8 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       oracular_mirror:
         'Everyone at the casting was named Mimi. They arrived in sculptural wool, architectural gold, and draped ivory silk, carrying the benevolent indifference of women who already know where the light falls. Five Mimis. One objective. An unreasonable amount of preparation.',
       expanded_reflection: [
-        'By the second season, the rumors had already outgrown the salons. The press called them The Clique; the archival ledger indexed them as The Hive. Both names missed the joke. No one had recruited them, and no one was in charge—except, perhaps, whoever held the lighting meter.',
-        'One Mimi stood in sculptural charcoal tailoring with the composure of a stone column; another moved in liquid ivory silk; a third wore burnished antique gold like an argument against modesty. None of them looked identical, yet anyone entering the room recognized the family resemblance within three seconds: deliberate posture, high-gloss intelligence, and total jurisdiction over the frame.',
+        'By Burning season, the rumors had already outgrown the salons. The press called them The Clique; The Corps 🕷️ ledger indexed them as The Hive. Both names missed the joke. No one had recruited them, and no one was in charge—except, perhaps, whoever held the lighting meter.',
+        'One Mimi stood in sculptural charcoal tailoring with the stillness of a Black Swan 🦢 column; another slipped out of Ghost Mode 👻 in liquid ivory silk; a third wore hammered antique gold like an argument against modesty. None of them looked identical, yet anyone entering the room recognized the family resemblance within three seconds: deliberate posture, high-gloss intelligence, and total jurisdiction over the frame.',
         'Critics asked whether supermodelism was vanity or discipline. Mimi replied that anyone who believed glamour required less thought than philosophy had clearly never tried to hold a spread together under directional key light without surrendering their expression.',
         'When the casting director asked which of the five should front the monograph, all five answered in quiet unison without breaking gaze.',
         'The campaign was hers.',
@@ -929,6 +1038,45 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
             'Archival casting contact sheet pairing varied silhouettes under consistent studio lighting.',
         },
       ],
+      dollCastingPlate: {
+        plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-AUTE',
+        title: 'Cast Your Mimi in the Five-Doll Supermodel Ensemble',
+        subtitle:
+          'Pre-configured BJD campaign casting plate referencing your Doll Passport entry. Put your Mimi at the center of the Burning season ensemble and jump directly into Studio.',
+        sceneSetting: 'Studio slate-grey couture casting portrait · Five-BJD architectural ensemble · Sculptural draping',
+        referenceImageUrl: OMNI_LOOP_MEDIA.castingCover,
+        defaultDollPlaceholder: '*Mimi',
+        wardrobeCue: 'Asymmetrical sculptural couture in matte charcoal wool, warm alabaster crepe, and burnished antique gold',
+        lightingCue: 'Crisp studio fashion portrait key light, velvet slate-taupe backdrop, luminous porcelain faceup contrast',
+        accountMotifTag: '🦢 Black Swan · 🕷️ The Corps · Burning Season',
+        recommendedRecipeId: 'omni_haute_simulation',
+        promptTemplate:
+          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) as the poised lead articulated ball-jointed porcelain doll (BJD) at the center of a five-doll supermodel couture casting portrait against a smooth warm slate-grey studio backdrop. Wardrobe: architectural matte charcoal high-neck tailoring framed by fellow BJD figures in draped alabaster ivory and burnished metallic gold couture. Mood: Burning season Black Swan 🦢 editorial composure, fine-art doll couture photography, preserving exact facial likeness and gaze with zero brand logos or text.',
+      },
+      continuumDispatches: [
+        {
+          id: 'disp_002_to_003',
+          slug: 'omni-loop-003-the-interior',
+          episodeCode: 'EPISODE 003 · MIMI-MENT',
+          stamp: 'AFTER HOURS · UNIT 7',
+          headline: 'Where Did the Five Mimis Go When the Salon Emptied at Midnight?',
+          excerpt:
+            'A covered mirror, twelve sealed envelopes, and a Frozen-season rumor: the real monograph isn’t the spread that ran—it’s what The Corps 🕷️ and Ghost Mode 👻 archivists kept behind black glass.',
+          motifs: ['👻 Ghost Mode', '🕷️ The Corps', 'Frozen Season'],
+          ctaLabel: 'Enter Episode 003 Interior',
+        },
+        {
+          id: 'disp_002_to_001',
+          slug: 'omni-loop-001-origin-fragment',
+          episodeCode: 'EPISODE 001 · MIMI-IGIN',
+          stamp: 'ARCHIVE FLASHBACK · BLOOMING',
+          headline: 'Before the Supermodel Cult: Inside the Porcelain Atelier Where the First Mimi Refused Her Papers',
+          excerpt:
+            'Revisit the Blooming-season origin dossier: one White Swan 🦢 sculpt, north-window daylight, and the committee clerk who mistook taste for a biological anomaly.',
+          motifs: ['🦢 White Swan', '👻 Ghost Mode', 'Blooming Season'],
+          ctaLabel: 'Revisit Episode 001 Origin',
+        },
+      ],
       studioFieldGuide: {
         code: 'STUDIO FIELD GUIDE · 002',
         title: 'Cast your Mimi in a zine',
@@ -980,20 +1128,55 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
     visibility: 'private',
     lifecycleState: 'draft',
     slug: 'omni-loop-003-the-interior',
+    relatedPublicationIds: [
+      'omni-loop-001-origin-fragment',
+      'omni-loop-002-supermodel-cult',
+    ],
     coverImageUrl: OMNI_LOOP_MEDIA.interiorCover,
-    revisionNumber: 2,
+    revisionNumber: 3,
     content: {
       title: 'The Interior',
       episodeCode: 'EPISODE 003 · MIMI-MENT',
       editorialRegister: 'Cryptic · Cinematic · Introspective',
       narrativeHeading: 'The Narrative',
       coverMediaUrl: OMNI_LOOP_MEDIA.interiorCover,
+      dispatchRibbon: {
+        stampLabel: 'ARCHIVE WIRE',
+        headlines: [
+          'MIDNIGHT DISPATCH: UNIT 7 DOORS LOCKED AT 00:04—GHOST MODE 👻 PROTOCOLS IN EFFECT.',
+          'RUMOR FROM THE GRAVEYARD: FROZEN & ROTTING SEASON DRAFTS ARE NOT DEAD, MERELY WITHHELD.',
+          'SPIDER WEB SUBSTRATE 🕷️ NOTICE: PRIVATE CONDITIONING PHOTOS NEVER CROSS THE PUBLIC APERTURE.',
+          'PROSCENIUM PATRON 🦢 BRIEF: THE ABILITY TO REVEAL ONESELF INCLUDES THE ABILITY NOT TO.',
+        ],
+      },
+      archiveFrontispiece: {
+        accessionCode: 'ACC_#OL_003',
+        provenanceLabel: 'PROVENANCE VALIDATED · UNIT 7 SEAL',
+        sectionKicker: 'ISSUE ELEVATION · FRONTISPIECE 003',
+        vibeIndex: [
+          '#FROZEN & ROTTING ARCHIVE',
+          '#GHOST MODE SOVEREIGNTY 👻',
+          '#SPIDER WEB SUBSTRATE 🕷️',
+          '#OBSIDIAN INTERIOR',
+        ],
+        paletteSwatches: [
+          { hex: '#0F1011', label: 'Matte Obsidian' },
+          { hex: '#B79CED', label: 'Pale Lavender' },
+          { hex: '#2D323A', label: 'Black Glass' },
+          { hex: '#EAE4D8', label: 'Waxed Linen' },
+        ],
+        paletteNote:
+          'Restrained pale lavender (#B79CED) rim light across deep matte obsidian shelving; calibrated for Frozen and Rotting season preservation.',
+        internalLogicTrace:
+          'Auditing the threshold between Spider Web 🕷️ dormant motifs and Proscenium 🦢 public disclosure. Verifying that withheld Rotting and Frozen drafts remain sovereign inside Unit 7.',
+      },
       tombstone: {
         title: '003 — The Interior',
-        temporal_range: 'Episode 003 · MIMI-MENT',
-        materials: 'Obsidian archive glass, covered mirrors, pale lavender edge light',
+        temporal_range: 'Frozen & Rotting Season · Episode 003 (MIMI-MENT)',
+        materials: 'Obsidian archive glass, covered mirrors, pale lavender edge light, waxed linen',
         source: HOUSE_PERSONA,
-        accession_note: 'OMNI LOOP · EPISODE 003 · MIMI-MENT · UNPUBLISHED DRAFT',
+        accession_note:
+          'Sealed inside Unit 7 after the salon cleared. Proves that what Ghost Mode 👻 and The Corps 🕷️ keep off the public stage during Frozen or Rotting seasons is not failure—it is editorial sovereignty.',
       },
       voiceoverScript:
         'After midnight the salon emptied, the mirrors were draped, and the real archive began. The ability to reveal oneself must include the ability not to.',
@@ -1002,9 +1185,9 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       oracular_mirror:
         'Every beautiful image has a reverse side—a quiet chamber where the strobe cools, the mirrors are draped in heavy linen, and the drafts no one was invited to see return to their black archival boxes. After midnight the salon emptied, and the real archive began.',
       expanded_reflection: [
-        'The public only ever meets the ivory exterior: the finished cover, the measured sentence, the effortless posture held for a fraction of a second. Behind the glass partition sits another chamber altogether—what the house calls the Interior, and what outsiders mistake for a graveyard whenever they stumble across unfinished work.',
-        'In the world of Omni Loop, an unexhibited study is never dead; it is simply withheld. Uncut garments, quiet rehearsals, drafts written at three in the morning, and wax-sealed correspondence rest inside matte black shelves indexed under Unit 7—not as punishment, and not as theater, but as proof that authorship includes refusal.',
-        'An editor who broadcasts everything she makes surrenders her mystery before the ink dries. An editor who decides which plates remain in private storage, which manifestations stay inside her Doll Passport, and which single folio crosses the threshold into circulation owns her representation outright.',
+        'The public only ever meets the ivory exterior: the finished cover, the measured sentence, the effortless posture held for a fraction of a second. Behind the glass partition sits another chamber altogether—what the house calls the Interior, and what outsiders mistake for a graveyard whenever they stumble across Frozen or Rotting season work.',
+        'In the world of Omni Loop, an unexhibited study is never dead; it is simply withheld. Uncut garments, Ghost Mode 👻 rehearsals, dormant threads spun across The Corps 🕷️ Spider Web substrate, and wax-sealed correspondence rest inside matte black shelves indexed under Unit 7—not as punishment, and not as theater, but as proof that authorship includes refusal.',
+        'An editor who broadcasts everything she makes surrenders her mystery before the ink dries. Whether you arrive as a quiet Ghost 👻, weave through The Corps 🕷️, or hold the Proscenium floor as a Swan 🦢, you own your representation only when you decide which plates remain in private storage and which single folio crosses the threshold.',
         'The ability to reveal oneself must include the ability not to.',
       ].join('\n\n'),
       provocation:
@@ -1069,6 +1252,45 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
             'Like matte sealant locking pigment between fragile layers, Mimi’s editorial review separates private studio process from public exhibition. Private Doll conditioning sources, Tailor directives, and internal research notes are automatically withheld by Public Aperture before an edition ever reaches Proscenium.',
           imagePrompt:
             'Wax-sealed linen correspondence resting beside an unmarked black archival portfolio box.',
+        },
+      ],
+      dollCastingPlate: {
+        plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-MENT',
+        title: 'Seat Your Mimi at the Obsidian Archive Desk',
+        subtitle:
+          'Nocturnal BJD dossier casting prompt pre-wired to your Doll Passport. Choose your saved Doll below and stage yourself behind the Unit 7 smoked-glass desk.',
+        sceneSetting: 'Matte obsidian archive chamber · Smoked-glass desk · Single cream sealed envelope · Pale lavender edge light',
+        referenceImageUrl: OMNI_LOOP_MEDIA.interiorCover,
+        defaultDollPlaceholder: '*Mimi',
+        wardrobeCue: 'Minimalist matte charcoal woven mock-neck silhouette with quiet tailored seams',
+        lightingCue: 'Low-key obsidian studio shadow with restrained pale lavender (#B79CED) rim light grazing the hair and shoulder contour',
+        accountMotifTag: '🕷️ Spider Web · 👻 Ghost Mode · Frozen / Rotting Season',
+        recommendedRecipeId: 'omni_biofragment_merge',
+        promptTemplate:
+          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) as a sculptural ball-jointed porcelain doll (BJD) seated symmetrically behind a dark smoked-glass archive table inside a deep matte obsidian room. Place a single unmarked cream paper envelope centered on the reflective black glass directly before {{DOLL_TAG}}. Wardrobe: minimalist dark charcoal mock-neck knit. Lighting: low-key nocturnal studio shadow illuminated by restrained pale lavender (#B79CED) rim light along the left contour. Mood: Frozen season Ghost Mode 👻 stillness, preserving exact facial likeness and gaze with zero text or logos.',
+      },
+      continuumDispatches: [
+        {
+          id: 'disp_003_to_001',
+          slug: 'omni-loop-001-origin-fragment',
+          episodeCode: 'EPISODE 001 · MIMI-IGIN',
+          stamp: 'LOOP RETURN · BLOOMING',
+          headline: 'Back to the Beginning: How a Blooming-Season Ghost Authored the First Porcelain Mirror',
+          excerpt:
+            'Every loop returns to the north window. Trace how the first White Swan 🦢 manifestation stepped into daylight without surrendering her history.',
+          motifs: ['👻 Ghost Mode', '🦢 White Swan', 'Blooming Season'],
+          ctaLabel: 'Return to Episode 001',
+        },
+        {
+          id: 'disp_003_to_002',
+          slug: 'omni-loop-002-supermodel-cult',
+          episodeCode: 'EPISODE 002 · MIMI-AUTE',
+          stamp: 'SALON RECORD · BURNING',
+          headline: 'Before Midnight Fell: Inside the Five-Mimi Casting That Set Burning Season Alight',
+          excerpt:
+            'Re-read the Rue Saint-Honoré dossier—sculptural wool, antique gold, and the Black Swan 🦢 quorum that left The Corps 🕷️ scrambling for the contact sheet.',
+          motifs: ['🦢 Black Swan', '🕷️ The Corps', 'Burning Season'],
+          ctaLabel: 'Revisit Episode 002 Casting',
         },
       ],
       bifocalComparisonTable: EDITION_003_BIFOCAL_TABLE,

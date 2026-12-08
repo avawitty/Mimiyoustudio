@@ -477,6 +477,14 @@ export interface ZineContent {
   studioFieldGuide?: StudioFieldGuideBlock;
   /** Optional structured side-by-side comparison table (e.g. Bifocal Exterior vs. Interior plate grammar) */
   bifocalComparisonTable?: EditorialComparisonTable;
+  /** Optional broadsheet salon/gossip dispatch ticker ribbon scoped to the edition */
+  dispatchRibbon?: EditorialDispatchRibbon;
+  /** Optional classic museum accession frontispiece metadata (Vibe Index, Palette Calibration, Logic Trace) */
+  archiveFrontispiece?: EditorialArchiveFrontispiece;
+  /** Optional speculative fictional gossip / continuum dispatches linking connected zines */
+  continuumDispatches?: ContinuumGossipDispatch[];
+  /** Optional interactive image plate template pre-referencing a user's Doll Passport entry for Studio casting */
+  dollCastingPlate?: DollPassportCastingPlate;
 }
 
 export interface ZinePage {
@@ -1579,6 +1587,46 @@ export interface EditorialComparisonTable {
     leftValue: string;
     rightValue: string;
   }>;
+}
+
+export interface EditorialDispatchRibbon {
+  stampLabel: string;
+  headlines: string[];
+}
+
+export interface EditorialArchiveFrontispiece {
+  accessionCode: string;
+  provenanceLabel?: string;
+  sectionKicker?: string;
+  vibeIndex?: string[];
+  paletteSwatches?: Array<{ hex: string; label: string }>;
+  paletteNote?: string;
+  internalLogicTrace?: string;
+}
+
+export interface ContinuumGossipDispatch {
+  id: string;
+  slug: string;
+  episodeCode: string;
+  stamp: string;
+  headline: string;
+  excerpt: string;
+  motifs: string[];
+  ctaLabel?: string;
+}
+
+export interface DollPassportCastingPlate {
+  plateCode: string;
+  title: string;
+  subtitle: string;
+  sceneSetting: string;
+  referenceImageUrl: string;
+  promptTemplate: string;
+  defaultDollPlaceholder: string;
+  wardrobeCue?: string;
+  lightingCue?: string;
+  accountMotifTag?: string;
+  recommendedRecipeId?: string;
 }
 
 export interface CuratedCollectionManifest {
