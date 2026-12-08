@@ -1,5 +1,18 @@
 // Server-only AI Gateway adapter. No native Gemini base-URL substitution and no Groq calls.
 export const GATEWAY_ENDPOINTS = new Set(['/api/gemini/zine', '/api/gemini/chat', '/api/gemini/fast-spark']);
+// Phase one deliberately excludes research agents/tools, embeddings, decisions, realtime,
+// music/video/transcription and image-generation routes handled by separate adapters.
+export const GATEWAY_PHASE_ONE_ENDPOINTS = new Set([
+  '/api/gemini/enrich-specialized-plates', '/api/gemini/tailor-commencer',
+  '/api/gemini/brand-dossier', '/api/gemini/task-intelligence',
+  '/api/gemini/analyze-media', '/api/gemini/idiolect-synthesize', '/api/gemini/loom-compile',
+  '/api/gemini/season-report', '/api/gemini/seasonal-synthesis',
+  '/api/gemini/taste-manifesto', '/api/gemini/clinical-audit',
+  '/api/gemini/analyze-document', '/api/gemini/darkroom-read',
+  '/api/gemini/treatment-coherence', '/api/gemini/mirror-reading',
+  '/api/edit/generate', '/api/zines/regenerate-text',
+  '/api/translate/batch', '/api/query/interpret',
+]);
 export const GATEWAY_IMAGE_ENDPOINTS = new Set(['/api/gemini/generate-image', '/api/zines/regenerate-image']);
 export const GATEWAY_BASELINE_IMAGE_MODEL = 'google/gemini-3.1-flash-image-preview';
 export const GATEWAY_BASELINE_MODEL = 'google/gemini-3.8-flash';

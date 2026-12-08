@@ -126,9 +126,7 @@ export const LiveTranslationProvider: React.FC<{ children: React.ReactNode }> = 
       if (uniqueMissing.length > 0) {
         const batches = chunkStringsForTranslation(uniqueMissing, 30, 8000);
         const byokHeaders = getActiveByokRequestHeaders();
-        const authHeaders = byokHeaders['x-mimi-byok-envelope']
-          ? (await getAuthenticatedBearerHeaders().catch(() => null)) || {}
-          : {};
+        const authHeaders = (await getAuthenticatedBearerHeaders().catch(() => null)) || {};
 
         for (const batch of batches) {
           const headers: Record<string, string> = {
