@@ -3290,6 +3290,51 @@ export const scrapeOpenGraphLink = async (url: string): Promise<OpenGraphScraped
   return data;
 };
 
+export const importWardrobeFromUrl = async (
+  url: string,
+  options?: { mode?: 'auto' | 'single' | 'collection'; maxItems?: number }
+): Promise<import('../utils/wardrobeLinkImport').WardrobeLinkImportResult> => {
+  const trimmed = url.trim();
+  const normalizedUrl = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const payload = JSON.stringify({
+    url: normalizedUrl,
+    mode: options?.mode || 'auto',
+    maxItems: options?.maxItems ?? 18,
+  });
+
+  let response = await fetch('/api/wardrobe/import-url', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(undefined, { forceManaged: true }),
+    body: payload,
+  });
+
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch('/api/wardrobe/import-url', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(undefined, {
+        forceRefreshAuth: true,
+        forceManaged: true,
+      }),
+      body: payload,
+    });
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const errMsg = redactGeminiSecrets(
+      data.error || `Link import failed with status ${response.status}`
+    );
+    const errCode = String(data.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+      const authError = new Error('Sign in with Google to import garments or collections from external links.');
+      (authError as Error & { code?: string }).code = 'AUTH_REQUIRED';
+      throw authError;
+    }
+    throw new Error(errMsg);
+  }
+  return data;
+};
+
 // ---------------------------------------------------------------------------
 // Server-side SDK Client Configuration & API Key Validation Utilities
 // ---------------------------------------------------------------------------

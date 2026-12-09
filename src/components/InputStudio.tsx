@@ -178,6 +178,7 @@ import {
 import type {
   DollRecord,
   MonographEnclosureHandoffPayload,
+  MonographEnclosureWardrobeCue,
   StudioInheritanceLayerKey,
   StudioInheritedEnclosureState,
   StudioPlateBinding,
@@ -1316,6 +1317,53 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     return [...custom, ...CANONICAL_TREATMENT_SETS];
   }, [uid, activeTreatment]);
 
+  const effectivePlateWardrobeCues = useMemo<MonographEnclosureWardrobeCue[]>(() => {
+    const seen = new Set<string>();
+    const cues: MonographEnclosureWardrobeCue[] = [];
+    const pushCue = (cue: MonographEnclosureWardrobeCue) => {
+      const id = String(cue.id || '').trim();
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      cues.push(cue);
+    };
+
+    if (inheritedEnclosureState && inheritedEnclosureState.layers.wardrobe) {
+      for (const cue of inheritedEnclosureState.handoff.wardrobeCues || []) {
+        pushCue(cue);
+      }
+    }
+
+    for (const ref of activeMaterialReferences) {
+      if (ref.sourceType !== 'wardrobe_item') continue;
+      const matched = wardrobeLibrary.find((w) => w.id === ref.sourceId);
+      if (matched) {
+        pushCue({
+          id: matched.id,
+          label: matched.brandOrMaker ? `${matched.title} · ${matched.brandOrMaker}` : matched.title,
+          materialNote:
+            [matched.materials, matched.silhouette, matched.color].filter(Boolean).join(' · ') ||
+            undefined,
+        });
+      } else if (ref.aliasToken) {
+        pushCue({
+          id: ref.sourceId,
+          label: ref.aliasToken,
+        });
+      }
+    }
+
+    for (const item of wardrobeLibrary) {
+      pushCue({
+        id: item.id,
+        label: item.brandOrMaker ? `${item.title} · ${item.brandOrMaker}` : item.title,
+        materialNote:
+          [item.materials, item.silhouette, item.color].filter(Boolean).join(' · ') || undefined,
+      });
+    }
+
+    return cues;
+  }, [inheritedEnclosureState, activeMaterialReferences, wardrobeLibrary]);
+
   useEffect(() => {
     let cancelled = false;
     void fetchCompleteDolls(uid)
@@ -1323,9 +1371,29 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         if (cancelled) return;
         setStudioDolls(records);
         if (records.length > 0) {
-          setStandaloneDollBinding((prev) =>
-            prev || resolveVerifiedDollConditioning(records[0], records[0].activeManifestationId || null)
+          const defaultResolved = resolveVerifiedDollConditioning(
+            records[0],
+            records[0].activeManifestationId || null
           );
+          setStandaloneDollBinding((prev) => prev || defaultResolved);
+          if (defaultResolved) {
+            setStandalonePlateBindings((prev) => {
+              const alreadyHasSubjectMeta = prev.some((pb) => Boolean(pb.subjectDollId));
+              if (alreadyHasSubjectMeta) return prev;
+              const label = defaultResolved.manifestationLabel
+                ? `${defaultResolved.dollName} · ${defaultResolved.manifestationLabel}`
+                : defaultResolved.dollName;
+              return prev.map((pb) => ({
+                ...pb,
+                subjectDollId: defaultResolved.dollId,
+                subjectManifestationId: defaultResolved.manifestationId,
+                subjectLabel: label,
+                subjectImageUrl: defaultResolved.isVerifiedImageBound
+                  ? defaultResolved.conditioningImageUrl
+                  : undefined,
+              }));
+            });
+          }
           setInheritedEnclosureState((prev) => {
             if (!prev || prev.dollBinding?.isVerifiedImageBound) return prev;
             const preferred =
@@ -1455,8 +1523,51 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   };
 
   const handleSelectInheritedDoll = (dollId: string, manifestationId?: string | null) => {
+    if (!dollId) {
+      if (inheritedEnclosureState) {
+        setInheritedEnclosureState((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            dollBinding: null,
+            layers: {
+              ...prev.layers,
+              subject: false,
+            },
+            plateBindings: prev.plateBindings.map((pb) => ({
+              ...pb,
+              includeSubject: false,
+              subjectDollId: undefined,
+              subjectManifestationId: undefined,
+              subjectLabel: undefined,
+              subjectImageUrl: undefined,
+            })),
+          };
+        });
+      } else {
+        setStandaloneDollBinding(null);
+        setStandalonePlateBindings((prev) =>
+          prev.map((pb) => ({
+            ...pb,
+            includeSubject: false,
+            subjectDollId: undefined,
+            subjectManifestationId: undefined,
+            subjectLabel: undefined,
+            subjectImageUrl: undefined,
+          }))
+        );
+      }
+      return;
+    }
+
     const matched = studioDolls.find((d) => d.id === dollId) || null;
     const resolved = resolveVerifiedDollConditioning(matched, manifestationId || null);
+    const resolvedLabel = resolved
+      ? resolved.manifestationLabel
+        ? `${resolved.dollName} · ${resolved.manifestationLabel}`
+        : resolved.dollName
+      : undefined;
+
     if (inheritedEnclosureState) {
       setInheritedEnclosureState((prev) => {
         if (!prev) return prev;
@@ -1471,11 +1582,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             ...pb,
             subjectDollId: resolved?.dollId,
             subjectManifestationId: resolved?.manifestationId,
-            subjectLabel: resolved
-              ? resolved.manifestationLabel
-                ? `${resolved.dollName} · ${resolved.manifestationLabel}`
-                : resolved.dollName
-              : undefined,
+            subjectLabel: resolvedLabel,
             subjectImageUrl: resolved?.isVerifiedImageBound
               ? resolved.conditioningImageUrl
               : undefined,
@@ -1484,16 +1591,35 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       });
     } else {
       setStandaloneDollBinding(resolved);
+      setStandalonePlateBindings((prev) => {
+        const hasAnyEnabled = prev.some((pb) => pb.includeSubject);
+        return prev.map((pb) => ({
+          ...pb,
+          includeSubject: hasAnyEnabled
+            ? pb.includeSubject
+            : Boolean(resolved) && pb.slot !== 'conclusion',
+          subjectDollId: resolved?.dollId,
+          subjectManifestationId: resolved?.manifestationId,
+          subjectLabel: resolvedLabel,
+          subjectImageUrl: resolved?.isVerifiedImageBound
+            ? resolved.conditioningImageUrl
+            : undefined,
+        }));
+      });
     }
   };
 
   const handleUploadConditioningPortrait = (dataUrl: string, fileName: string) => {
     const baseDoll = inheritedEnclosureState?.dollBinding
       ? studioDolls.find((d) => d.id === inheritedEnclosureState.dollBinding?.dollId) || null
+      : standaloneDollBinding
+      ? studioDolls.find((d) => d.id === standaloneDollBinding.dollId) || null
       : studioDolls[0] || null;
     const resolved = resolveVerifiedDollConditioning(
       baseDoll,
-      inheritedEnclosureState?.dollBinding?.manifestationId || null,
+      inheritedEnclosureState?.dollBinding?.manifestationId ||
+        standaloneDollBinding?.manifestationId ||
+        null,
       dataUrl
     );
     const finalBinding: VerifiedDollConditioningBinding | null = resolved
@@ -1525,6 +1651,19 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       });
     } else {
       setStandaloneDollBinding(finalBinding);
+      setStandalonePlateBindings((prev) => {
+        const hasAnyEnabled = prev.some((pb) => pb.includeSubject);
+        return prev.map((pb) => ({
+          ...pb,
+          includeSubject: hasAnyEnabled
+            ? pb.includeSubject
+            : Boolean(finalBinding) && pb.slot !== 'conclusion',
+          subjectDollId: finalBinding?.dollId,
+          subjectManifestationId: finalBinding?.manifestationId,
+          subjectLabel: finalBinding?.dollName,
+          subjectImageUrl: finalBinding?.conditioningImageUrl,
+        }));
+      });
     }
   };
 
@@ -1545,6 +1684,35 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     } else {
       setStandalonePlateBindings((prev) =>
         prev.map((pb) => (pb.slot === slot ? { ...pb, ...patch } : pb))
+      );
+    }
+  };
+
+  const handleResetPlateBindings = () => {
+    const currentTreatment = activeTreatment || accountDefaultTreatment;
+    if (inheritedEnclosureState) {
+      setInheritedEnclosureState((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          plateBindings: createDefaultPlateBindings({
+            dollBinding: prev.layers.subject ? prev.dollBinding : null,
+            includeSubject: false,
+            primaryTreatmentId: currentTreatment?.id,
+            primaryTreatmentLabel: currentTreatment?.name,
+            includeTreatment: true,
+          }),
+        };
+      });
+    } else {
+      setStandalonePlateBindings(
+        createDefaultPlateBindings({
+          dollBinding: standaloneDollBinding,
+          includeSubject: false,
+          primaryTreatmentId: currentTreatment?.id,
+          primaryTreatmentLabel: currentTreatment?.name,
+          includeTreatment: true,
+        })
       );
     }
   };
@@ -1977,6 +2145,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setCustomTopicTags([]);
     setTasks([]);
     setCompositionalIntent(createDefaultCompositionalIntent());
+    setInheritedEnclosureState(null);
+    setStandalonePlateBindings(
+      createDefaultPlateBindings({
+        dollBinding: standaloneDollBinding,
+        includeSubject: false,
+      })
+    );
     setValidationError(null);
     clearError();
   };
@@ -2132,6 +2307,22 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       setActiveTreatment(matched || null);
     } else {
       setActiveTreatment(null);
+    }
+    if (Array.isArray(draft.studioPlateBindings) && draft.studioPlateBindings.length > 0) {
+      setStandalonePlateBindings(draft.studioPlateBindings);
+    }
+    if (draft.studioSubjectDollId !== undefined) {
+      if (!draft.studioSubjectDollId) {
+        setStandaloneDollBinding(null);
+      } else {
+        const dollsNow = studioDolls.length > 0 ? studioDolls : getLocalDolls(uid);
+        const matchedDoll = dollsNow.find((d) => d.id === draft.studioSubjectDollId) || null;
+        if (matchedDoll) {
+          setStandaloneDollBinding(
+            resolveVerifiedDollConditioning(matchedDoll, draft.studioSubjectManifestationId || null)
+          );
+        }
+      }
     }
     setIsDraftsModalOpen(false);
   };
@@ -2503,6 +2694,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     selectedContinuumIds, activeAnchorIds, activeReferenceBindings, facadeFile, mediaFiles, studioMediaItems,
     referenceMediaItems, customTopicTags, tasks, tailorGuideConfig: tailorGuideState,
     templateId, protocolPresetId, studioConfig: compiledSession.config,
+    studioPlateBindings: inheritedEnclosureState ? inheritedEnclosureState.plateBindings : standalonePlateBindings,
+    studioSubjectDollId: (inheritedEnclosureState?.dollBinding || standaloneDollBinding)?.dollId || null,
+    studioSubjectManifestationId:
+      (inheritedEnclosureState?.dollBinding || standaloneDollBinding)?.manifestationId || null,
     createdAt: sessionCreatedAt.current, updatedAt: sessionCreatedAt.current,
   };
   const sessionPersistence = useRecordDraft(uid, 'worktable', activeDraft, restored => {
@@ -2643,6 +2838,25 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         }
         if (Array.isArray(parsed.concordanceReferences) && parsed.concordanceReferences.length > 0) {
           setActiveConcordanceReferences(parsed.concordanceReferences);
+        }
+        if (Array.isArray(parsed.studioPlateBindings) && parsed.studioPlateBindings.length > 0) {
+          setStandalonePlateBindings(parsed.studioPlateBindings);
+          const firstSubjectSlot = parsed.studioPlateBindings.find(
+            (pb: StudioPlateBinding) => Boolean(pb?.subjectDollId)
+          );
+          if (firstSubjectSlot?.subjectDollId) {
+            const dollsNow = studioDolls.length > 0 ? studioDolls : getLocalDolls(uid);
+            const matchedDoll =
+              dollsNow.find((d) => d.id === firstSubjectSlot.subjectDollId) || null;
+            if (matchedDoll) {
+              setStandaloneDollBinding(
+                resolveVerifiedDollConditioning(
+                  matchedDoll,
+                  firstSubjectSlot.subjectManifestationId || null
+                )
+              );
+            }
+          }
         }
       } catch {}
     }
@@ -6057,11 +6271,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </div>
           )}
             </section>
-          </div>
 
-          {/* MOBILE SELECTIVE INHERITANCE & PLATE BINDINGS (<1024px) */}
-          {!isFocusMode && (
-            <div className="lg:hidden space-y-3">
+            {/* ALWAYS-PRESENT PRE-GENERATION PLATE BINDINGS & SELECTIVE INHERITANCE (All Studio entries, viewports & Focus Mode) */}
+            <div className="space-y-3">
               {inheritedEnclosureState && (
                 <StudioInheritedEnclosurePanel
                   state={inheritedEnclosureState}
@@ -6075,7 +6287,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 />
               )}
               <StudioPlateBindingsStrip
-                key={`mobile_${inheritedEnclosureState ? inheritedEnclosureState.handoff.enclosureUrn : 'standalone_plate_bindings'}`}
+                key={
+                  inheritedEnclosureState
+                    ? inheritedEnclosureState.handoff.enclosureUrn
+                    : 'standalone_plate_bindings'
+                }
                 bindings={
                   inheritedEnclosureState
                     ? inheritedEnclosureState.plateBindings
@@ -6088,18 +6304,18 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       : null
                     : standaloneDollBinding
                 }
-                wardrobeCues={
-                  inheritedEnclosureState && inheritedEnclosureState.layers.wardrobe
-                    ? inheritedEnclosureState.handoff.wardrobeCues
-                    : []
-                }
+                availableDolls={studioDolls}
+                wardrobeCues={effectivePlateWardrobeCues}
                 availableTreatments={availableStudioTreatments}
                 activeTreatment={activeTreatment || accountDefaultTreatment}
-                defaultExpanded={Boolean(inheritedEnclosureState)}
+                defaultExpanded={true}
+                onSelectDoll={handleSelectInheritedDoll}
+                onUploadConditioningPortrait={handleUploadConditioningPortrait}
+                onResetBindings={handleResetPlateBindings}
                 onUpdateSlot={handleUpdatePlateBindingSlot}
               />
             </div>
-          )}
+          </div>
 
           {/* UNIFIED MOBILE EDITION DESK STRIP (<1024px) — Replaces dual stacked cards & sticky duplicate CTA */}
           {!isFocusMode && (
@@ -6546,46 +6762,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     </button>
                   </div>
 
-                  {/* Phase 2: Studio Selective Inheritance & Pre-Generation Plate Bindings (Desktop sidebar; mobile renders above desk summary) */}
-                  <div className="hidden lg:block space-y-4">
-                    {inheritedEnclosureState && (
-                      <StudioInheritedEnclosurePanel
-                        state={inheritedEnclosureState}
-                        dolls={studioDolls}
-                        availableTreatments={availableStudioTreatments}
-                        activeTreatment={activeTreatment || accountDefaultTreatment}
-                        onToggleLayer={handleToggleInheritedLayer}
-                        onSelectDollOption={handleSelectInheritedDoll}
-                        onUploadConditioningPortrait={handleUploadConditioningPortrait}
-                        onDetach={handleDetachInheritedEnclosure}
-                      />
-                    )}
-
-                    <StudioPlateBindingsStrip
-                      key={inheritedEnclosureState ? inheritedEnclosureState.handoff.enclosureUrn : 'standalone_plate_bindings'}
-                      bindings={
-                        inheritedEnclosureState
-                          ? inheritedEnclosureState.plateBindings
-                          : standalonePlateBindings
-                      }
-                      dollBinding={
-                        inheritedEnclosureState
-                          ? inheritedEnclosureState.layers.subject
-                            ? inheritedEnclosureState.dollBinding
-                            : null
-                          : standaloneDollBinding
-                      }
-                      wardrobeCues={
-                        inheritedEnclosureState && inheritedEnclosureState.layers.wardrobe
-                          ? inheritedEnclosureState.handoff.wardrobeCues
-                          : []
-                      }
-                      availableTreatments={availableStudioTreatments}
-                      activeTreatment={activeTreatment || accountDefaultTreatment}
-                      defaultExpanded={Boolean(inheritedEnclosureState)}
-                      onUpdateSlot={handleUpdatePlateBindingSlot}
-                    />
-                  </div>
+                  {/* Pre-Generation Plate Bindings & Selective Inheritance now render unconditionally in the primary Studio column across all viewports & Focus Mode */}
 
                   {studioMediaItems.length > 0 && (
                     <div className="pt-2 border-t border-nous-border/40 space-y-1.5">

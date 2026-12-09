@@ -745,13 +745,23 @@ export function applyStudioBindingsToZineContent(params: {
         if (matched) resolvedTreatmentOverride = matched;
       }
 
-      const sceneBoost = slotBinding.sceneNote?.trim()
-        ? `${page.imagePrompt || ''}${
-            page.imagePrompt && !page.imagePrompt.includes(slotBinding.sceneNote.trim())
-              ? ` · Scene direction: ${slotBinding.sceneNote.trim()}`
-              : ''
-          }`.trim()
-        : page.imagePrompt;
+      const directionFragments: string[] = [];
+      if (
+        slotBinding.wardrobeLabel?.trim() &&
+        !(page.imagePrompt || '').includes(slotBinding.wardrobeLabel.trim())
+      ) {
+        directionFragments.push(`Wardrobe: ${slotBinding.wardrobeLabel.trim()}`);
+      }
+      if (
+        slotBinding.sceneNote?.trim() &&
+        !(page.imagePrompt || '').includes(slotBinding.sceneNote.trim())
+      ) {
+        directionFragments.push(`Scene direction: ${slotBinding.sceneNote.trim()}`);
+      }
+      const sceneBoost =
+        directionFragments.length > 0
+          ? `${page.imagePrompt || ''}${page.imagePrompt ? ' · ' : ''}${directionFragments.join(' · ')}`.trim()
+          : page.imagePrompt;
 
       return {
         ...page,

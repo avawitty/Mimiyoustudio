@@ -26,6 +26,13 @@ import {
   DETERMINISTIC_FALLBACK_EMBEDDING_SPACE_ID,
 } from "./src/services/aiCapabilityRegistry";
 import { validatePocketBatonDispatch, sha256 } from "./src/utils/editorialBaton";
+import {
+  extractWardrobeItemsFromHtml,
+  extractWardrobeItemsFromShopifyJson,
+  parseExternalAffiliateLink,
+  type ExtractedWardrobeLinkItem,
+  type WardrobeLinkImportMode,
+} from "./src/utils/wardrobeLinkImport";
 import express from "express";
 import { createServer as createHttpServer } from "http";
 import { pathToFileURL } from "node:url";
@@ -1582,6 +1589,7 @@ export async function createMimiServer({
 
       if (
         endpointKey !== "/api/scrape/opengraph" &&
+        endpointKey !== "/api/wardrobe/import-url" &&
         fundingMode === "managed" &&
         !aiClientOverride &&
         !isGeminiConfigured(undefined, { allowPlatformFallback: true }) &&
@@ -5018,6 +5026,256 @@ Return a JSON object conforming to:
       const safeErr = redactSecrets(String(err?.message || "Failed to extract image metadata from link."));
       console.error("OpenGraph scraping error:", safeErr);
       res.status(500).json({ error: safeErr });
+    }
+  });
+
+  // 2a-4. Wardrobe Single Garment & Collection Link Importer (JSON-LD, Shopify JSON, OpenGraph & Product Cards)
+  app.post("/api/wardrobe/import-url", createAiRouteGuard("/api/wardrobe/import-url"), async (req, res) => {
+    try {
+      const { url, mode: rawMode, maxItems: rawMaxItems } = req.body || {};
+      if (!url || typeof url !== "string" || !url.trim()) {
+        return res.status(400).json({ error: "Missing or invalid URL parameter." });
+      }
+
+      const mode: WardrobeLinkImportMode =
+        rawMode === "single" || rawMode === "collection" ? rawMode : "auto";
+      const maxItems = Math.max(
+        1,
+        Math.min(typeof rawMaxItems === "number" && Number.isFinite(rawMaxItems) ? Math.floor(rawMaxItems) : 18, 24)
+      );
+
+      const parsedAffiliate = parseExternalAffiliateLink(url);
+      if (!parsedAffiliate) {
+        return res.status(400).json({
+          error: "Invalid URL format. Please provide a full public https:// link.",
+        });
+      }
+
+      let parsedUrl: URL;
+      try {
+        parsedUrl = await assertSafePublicUrl(parsedAffiliate.fetchUrl);
+      } catch (validationErr: any) {
+        return res.status(400).json({
+          error:
+            validationErr?.message ||
+            "Invalid URL format. Please provide a full public https:// link.",
+        });
+      }
+
+      const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+      aiCtx?.markProviderDispatched?.();
+
+      const browserHeaders = {
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        Accept:
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+      };
+
+      const fetchInlinePreviewImage = async (
+        candidateImageUrl: string,
+        refererOrigin: string
+      ): Promise<{ dataUrl: string; mimeType: string } | null> => {
+        try {
+          const { response: imgRes } = await fetchWithSafeRedirects(candidateImageUrl, {
+            "User-Agent": browserHeaders["User-Agent"],
+            Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            Referer: refererOrigin,
+          });
+          if (!imgRes.ok) return null;
+          const rawCt = (imgRes.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+          if (!ALLOWED_SCRAPE_IMAGE_MIMES.has(rawCt)) return null;
+          const buffer = await readBoundedBuffer(imgRes, 2 * 1024 * 1024, false);
+          if (buffer.byteLength === 0 || buffer.byteLength > 135 * 1024) {
+            return null;
+          }
+          return {
+            dataUrl: `data:${rawCt};base64,${buffer.toString("base64")}`,
+            mimeType: rawCt,
+          };
+        } catch {
+          return null;
+        }
+      };
+
+      // Direct image URL fast-path
+      const isDirectImageExt = /\.(jpeg|jpg|png|webp|gif|avif)($|\?)/i.test(parsedUrl.pathname);
+      if (isDirectImageExt) {
+        const inlineImg = await fetchInlinePreviewImage(parsedUrl.toString(), parsedUrl.origin);
+        const fileName = decodeURIComponent(
+          parsedUrl.pathname.split("/").filter(Boolean).pop() || "Imported Garment"
+        );
+        const cleanTitle = fileName.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, " ").trim() || "Imported Garment";
+        const domain = parsedUrl.hostname.replace(/^www\./i, "");
+        return res.json({
+          mode: "single",
+          sourceUrl: url.trim(),
+          resolvedUrl: parsedUrl.toString(),
+          domain,
+          items: [
+            {
+              title: cleanTitle,
+              brandOrMaker: domain.split(".")[0],
+              category: "Outerwear",
+              imageUrl: parsedUrl.toString(),
+              assetDataUrl: inlineImg?.dataUrl,
+              assetMimeType: inlineImg?.mimeType,
+              sourceUrl: parsedUrl.toString(),
+            },
+          ],
+        });
+      }
+
+      const { response, finalUrl } = await fetchWithSafeRedirects(
+        parsedUrl.toString(),
+        browserHeaders
+      );
+
+      const responseCt = (response.headers.get("content-type") || "")
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
+      const domain = finalUrl.hostname.replace(/^www\./i, "");
+
+      if (response.ok && ALLOWED_SCRAPE_IMAGE_MIMES.has(responseCt)) {
+        const buf = await readBoundedBuffer(response, 2 * 1024 * 1024, false);
+        const inlineDataUrl =
+          buf.byteLength > 0 && buf.byteLength <= 135 * 1024
+            ? `data:${responseCt};base64,${buf.toString("base64")}`
+            : undefined;
+        const fileName = decodeURIComponent(
+          finalUrl.pathname.split("/").filter(Boolean).pop() || "Imported Garment"
+        );
+        return res.json({
+          mode: "single",
+          sourceUrl: url.trim(),
+          resolvedUrl: finalUrl.toString(),
+          domain,
+          items: [
+            {
+              title: fileName.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, " ").trim() || "Imported Garment",
+              brandOrMaker: domain.split(".")[0],
+              category: "Outerwear",
+              imageUrl: finalUrl.toString(),
+              assetDataUrl: inlineDataUrl,
+              assetMimeType: inlineDataUrl ? responseCt : undefined,
+              sourceUrl: finalUrl.toString(),
+            },
+          ],
+        });
+      }
+
+      if (!response.ok) {
+        return res.status(response.status === 404 ? 404 : 502).json({
+          error: `The external site responded with status ${response.status}. Try another public product or collection link.`,
+        });
+      }
+
+      const htmlBuffer = await readBoundedBuffer(response, 2.5 * 1024 * 1024, true);
+      const html = htmlBuffer.toString("utf8");
+
+      let extracted = extractWardrobeItemsFromHtml(html, finalUrl, { mode, maxItems });
+
+      // Optional Shopify public storefront JSON enrichment on the same validated origin
+      const shopifyCollectionMatch = finalUrl.pathname.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?collections\/([^/?#]+)\/?$/i);
+      const shopifyProductMatch = finalUrl.pathname.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:collections\/[^/?#]+\/)?products\/([^/?#]+)\/?$/i);
+
+      if (
+        (shopifyCollectionMatch && mode !== "single" && extracted.items.length < 3) ||
+        (shopifyProductMatch && (!extracted.items[0]?.purchasePrice || !extracted.items[0]?.imageUrl))
+      ) {
+        try {
+          const jsonPath = shopifyCollectionMatch
+            ? `/collections/${encodeURIComponent(shopifyCollectionMatch[1])}/products.json?limit=${maxItems}`
+            : `/products/${encodeURIComponent(shopifyProductMatch![1])}.json`;
+          const candidateJsonUrl = new URL(jsonPath, finalUrl.origin).toString();
+          await assertSafePublicUrl(candidateJsonUrl);
+          const { response: shopifyRes } = await fetchWithSafeRedirects(candidateJsonUrl, {
+            "User-Agent": browserHeaders["User-Agent"],
+            Accept: "application/json",
+          });
+          if (shopifyRes.ok) {
+            const jsonCt = (shopifyRes.headers.get("content-type") || "").toLowerCase();
+            if (jsonCt.includes("json")) {
+              const jsonBuf = await readBoundedBuffer(shopifyRes, 1.5 * 1024 * 1024, true);
+              const parsedShopify = JSON.parse(jsonBuf.toString("utf8"));
+              const shopifyItems = extractWardrobeItemsFromShopifyJson(
+                parsedShopify,
+                finalUrl.toString(),
+                extracted.items[0]?.brandOrMaker || domain.split(".")[0],
+                maxItems
+              );
+              if (shopifyItems.length > 0) {
+                const resolvedMode: "single" | "collection" =
+                  mode === "single"
+                    ? "single"
+                    : shopifyItems.length > 1
+                    ? "collection"
+                    : "single";
+                extracted = {
+                  ...extracted,
+                  mode: resolvedMode,
+                  collectionTitle:
+                    resolvedMode === "collection"
+                      ? extracted.collectionTitle ||
+                        shopifyCollectionMatch?.[1]?.replace(/[-_]+/g, " ")
+                      : undefined,
+                  items: mode === "single" ? shopifyItems.slice(0, 1) : shopifyItems,
+                };
+              }
+            }
+          }
+        } catch {
+          // Shopify JSON endpoint is optional; fall back silently to HTML extraction
+        }
+      }
+
+      // Safely validate image URLs and opportunistically inline compact thumbnails (first 8 items in parallel)
+      const enrichedItems: ExtractedWardrobeLinkItem[] = await Promise.all(
+        extracted.items.map(async (item, idx) => {
+          let verifiedImageUrl: string | undefined;
+          let inlineAssetDataUrl: string | undefined;
+          let inlineMime: string | undefined;
+          if (item.imageUrl) {
+            try {
+              const safeImg = await assertSafePublicUrl(item.imageUrl);
+              verifiedImageUrl = safeImg.toString();
+              if (idx < 8) {
+                const downloaded = await fetchInlinePreviewImage(verifiedImageUrl, finalUrl.origin);
+                if (downloaded) {
+                  inlineAssetDataUrl = downloaded.dataUrl;
+                  inlineMime = downloaded.mimeType;
+                }
+              }
+            } catch {
+              verifiedImageUrl = undefined;
+            }
+          }
+          const cleanItemSource = item.sourceUrl || parsedAffiliate.canonicalSourceUrl;
+          return {
+            ...item,
+            sourceUrl: cleanItemSource,
+            affiliateUrl: item.affiliateUrl || parsedAffiliate.affiliateUrl,
+            imageUrl: verifiedImageUrl,
+            assetDataUrl: inlineAssetDataUrl,
+            assetMimeType: inlineMime,
+          };
+        })
+      );
+
+      return res.json({
+        ...extracted,
+        sourceUrl: parsedAffiliate.canonicalSourceUrl,
+        resolvedUrl: finalUrl.toString(),
+        items: enrichedItems,
+      });
+    } catch (err: any) {
+      const safeErr = redactSecrets(
+        String(err?.message || "Failed to import garment metadata from external link.")
+      );
+      console.error("Wardrobe link import error:", safeErr);
+      return res.status(500).json({ error: safeErr });
     }
   });
 

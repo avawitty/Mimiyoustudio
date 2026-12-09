@@ -676,6 +676,14 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
   },
+  '/api/wardrobe/import-url': {
+    endpointKey: '/api/wardrobe/import-url',
+    requiredScope: 'studio:compose',
+    defaultModel: 'infra-wardrobe-import',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
   '/live': {
     endpointKey: '/live',
     requiredScope: 'studio:compose',

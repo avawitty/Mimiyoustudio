@@ -2364,6 +2364,9 @@ export interface WorktableDraft {
   creativeMode?: CreativeDirectionMode;
   tailorGuideConfig?: TailorStudioGuideConfig;
   studioConfig?: StudioSessionConfig;
+  studioPlateBindings?: StudioPlateBinding[];
+  studioSubjectDollId?: string | null;
+  studioSubjectManifestationId?: string | null;
   createdAt?: number;
   updatedAt: number;
 }

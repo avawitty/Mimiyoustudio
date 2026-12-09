@@ -4,8 +4,18 @@ import { useUser } from '../contexts/UserContext';
 import { useRecordCollection } from '../hooks/useRecordCollection';
 import { useRecordDraft } from '../hooks/useRecordDraft';
 import { DestinationControls } from './DestinationControls';
-import { WardrobeBatchImportModal } from './WardrobeBatchImportModal';
-import { runSmartSemanticMatch } from '../services/geminiService';
+import {
+  WardrobeBatchImportModal,
+  type WardrobeBatchSeedPayload,
+} from './WardrobeBatchImportModal';
+import {
+  importWardrobeFromUrl,
+  runSmartSemanticMatch,
+} from '../services/geminiService';
+import {
+  parseExternalAffiliateLink,
+  sanitizeExternalHttpUrl,
+} from '../utils/wardrobeLinkImport';
 import { uploadMediaToStorage } from '../services/firebase';
 import {
   createFirestoreSafeImageDataUrl,
@@ -37,6 +47,7 @@ import {
   Globe,
   RotateCcw,
   Smartphone,
+  Loader2,
 } from 'lucide-react';
 import {
   buildWardrobeSocialShareSpec,
@@ -175,6 +186,7 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isBatchImportOpen, setIsBatchImportOpen] = useState(false);
+  const [pendingBatchSeed, setPendingBatchSeed] = useState<WardrobeBatchSeedPayload | null>(null);
   const [batchImportNotice, setBatchImportNotice] = useState<{
     count: number;
     capsuleTitle?: string;
@@ -227,11 +239,18 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
   const [newMaterials, setNewMaterials] = useState('');
   const [newProvenance, setNewProvenance] = useState('');
   const [newMakerProvenanceNotes, setNewMakerProvenanceNotes] = useState('');
+  const [newSourceUrl, setNewSourceUrl] = useState('');
   const [newAffiliateUrl, setNewAffiliateUrl] = useState('');
   const [newReceiptVerified, setNewReceiptVerified] = useState(false);
   const [newIsDemo, setNewIsDemo] = useState(false);
   const [newInitialObsCat, setNewInitialObsCat] = useState<ObservationCategory>('Material');
   const [newInitialObsNote, setNewInitialObsNote] = useState('');
+  const [addLinkInput, setAddLinkInput] = useState('');
+  const [isFetchingAddLink, setIsFetchingAddLink] = useState(false);
+  const [addLinkFeedback, setAddLinkFeedback] = useState<string | null>(null);
+  const [addLinkError, setAddLinkError] = useState<string | null>(null);
+  const [addLinkCollectionOffer, setAddLinkCollectionOffer] =
+    useState<WardrobeBatchSeedPayload | null>(null);
   const addPieceFileInputRef = useRef<HTMLInputElement | null>(null);
   const dossierFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -602,7 +621,10 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
       wearCount: canReportLongTermWear(newStatus) ? initialWearCount : 0,
       provenance: newProvenance.trim() || undefined,
       makerProvenanceNotes: newMakerProvenanceNotes.trim() || undefined,
-      affiliateUrl: newAffiliateUrl.trim() || undefined,
+      sourceUrl:
+        sanitizeExternalHttpUrl(newSourceUrl) || sanitizeExternalHttpUrl(newAffiliateUrl),
+      affiliateUrl:
+        sanitizeExternalHttpUrl(newAffiliateUrl) || sanitizeExternalHttpUrl(newSourceUrl),
       isDemoRecord: newIsDemo,
       placeholderStatus: isPlaceholder ? 'omni_default' : 'user_evidence',
       sourcingHistory:
@@ -656,10 +678,94 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
     setNewMaterials('');
     setNewProvenance('');
     setNewMakerProvenanceNotes('');
+    setNewSourceUrl('');
     setNewAffiliateUrl('');
     setNewReceiptVerified(false);
     setNewIsDemo(false);
     setNewInitialObsNote('');
+    setAddLinkInput('');
+    setAddLinkFeedback(null);
+    setAddLinkError(null);
+    setAddLinkCollectionOffer(null);
+  };
+
+  const handleFetchAddGarmentLink = async () => {
+    const parsed = parseExternalAffiliateLink(addLinkInput);
+    if (!parsed) {
+      setAddLinkError('Enter a valid public https:// garment, affiliate, or collection link.');
+      return;
+    }
+    setIsFetchingAddLink(true);
+    setAddLinkError(null);
+    setAddLinkFeedback(null);
+    setAddLinkCollectionOffer(null);
+
+    try {
+      const result = await importWardrobeFromUrl(parsed.fetchUrl, {
+        mode: 'auto',
+        maxItems: 18,
+      });
+      const first = result.items?.[0];
+      if (!first) {
+        setAddLinkError('No garment metadata found at this link. Try a direct product or collection URL.');
+        return;
+      }
+
+      setNewTitle(first.title || '');
+      setNewStarTag(formatStarTag(first.title || 'piece'));
+      if (first.category) setNewCategory(first.category);
+      if (first.brandOrMaker) setNewBrand(first.brandOrMaker);
+      if (typeof first.purchasePrice === 'number' && Number.isFinite(first.purchasePrice)) {
+        setNewPrice(String(first.purchasePrice));
+      }
+      if (first.fiber || first.materials) {
+        setNewFiber(first.fiber || first.materials || '');
+        setNewMaterials(first.materials || first.fiber || '');
+      }
+      if (first.color) setNewColor(first.color);
+      if (first.silhouette) setNewSilhouette(first.silhouette);
+      if (first.season) setNewSeason(first.season);
+      if (first.description && !newMakerProvenanceNotes.trim()) {
+        setNewMakerProvenanceNotes(first.description.slice(0, 160));
+      }
+
+      const resolvedSource = first.sourceUrl || parsed.canonicalSourceUrl;
+      const resolvedAffiliate = first.affiliateUrl || parsed.affiliateUrl || resolvedSource;
+      setNewSourceUrl(resolvedSource);
+      setNewAffiliateUrl(resolvedAffiliate);
+
+      if (first.assetDataUrl) {
+        setNewAssetDataUrl(first.assetDataUrl);
+        setNewAssetName(`${(first.title || 'garment').slice(0, 42)}.jpg`);
+        setNewAssetMimeType(first.assetMimeType || 'image/jpeg');
+        setNewImageUrl(first.imageUrl || '');
+      } else if (first.imageUrl) {
+        setNewAssetDataUrl('');
+        setNewAssetName('');
+        setNewImageUrl(first.imageUrl);
+      }
+
+      if (result.items.length > 1) {
+        setAddLinkCollectionOffer({
+          items: result.items.map((item) => ({
+            ...item,
+            affiliateUrl: item.affiliateUrl || parsed.affiliateUrl,
+          })),
+          collectionTitle: result.collectionTitle,
+          sourceUrl: parsed.canonicalSourceUrl,
+          affiliateUrl: parsed.affiliateUrl,
+        });
+        setAddLinkFeedback(
+          `Loaded first piece from ${result.domain} (${result.items.length} garments detected in this collection).`
+        );
+      } else {
+        setAddLinkFeedback(`Imported garment details from ${result.domain}. Review and save below.`);
+      }
+    } catch (err: any) {
+      setAddLinkError(err?.message || 'Could not extract garment details from this link.');
+    } finally {
+      setIsFetchingAddLink(false);
+    }
   };
 
   const handleCommitBatchImport = async (
@@ -2380,18 +2486,23 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                       <div className="grid grid-cols-3 p-3">
                         <span className="font-mono text-nous-subtle uppercase text-[10.5px]">Affiliate / Link</span>
                         <span className="col-span-2 text-nous-text truncate">
-                          {activeDossierItem.affiliateUrl || activeDossierItem.sourceUrl ? (
-                            <a
-                              href={activeDossierItem.affiliateUrl || activeDossierItem.sourceUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-[#109E6C] hover:underline font-mono text-[11px]"
-                            >
-                              {activeDossierItem.affiliateUrl || activeDossierItem.sourceUrl}
-                            </a>
-                          ) : (
-                            'No external affiliate link bound'
-                          )}
+                          {(() => {
+                            const safeHref = sanitizeExternalHttpUrl(
+                              activeDossierItem.affiliateUrl || activeDossierItem.sourceUrl
+                            );
+                            return safeHref ? (
+                              <a
+                                href={safeHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[#109E6C] hover:underline font-mono text-[11px]"
+                              >
+                                {safeHref}
+                              </a>
+                            ) : (
+                              'No external affiliate link bound'
+                            );
+                          })()}
                         </span>
                       </div>
 
@@ -3232,6 +3343,83 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
             </div>
 
             <form onSubmit={handleAddNewItem} className="space-y-4 text-xs">
+              {/* Quick Import from Product, Affiliate, or Collection Link */}
+              <div className="p-3.5 rounded-2xl bg-nous-base/65 border border-nous-border space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] tracking-[0.12em] text-nous-subtle">
+                    Import from Link or Collection
+                  </span>
+                  <span className="font-mono text-[10px] text-nous-subtle">
+                    Product · Affiliate · Lookbook
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    data-testid="wardrobe-add-link-input"
+                    value={addLinkInput}
+                    disabled={isFetchingAddLink}
+                    onChange={(e) => {
+                      setAddLinkInput(e.target.value);
+                      if (addLinkError) setAddLinkError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleFetchAddGarmentLink();
+                      }
+                    }}
+                    placeholder="Paste product, affiliate, or collection URL (https://…)"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  />
+                  <button
+                    type="button"
+                    data-testid="wardrobe-add-link-fetch-btn"
+                    disabled={!addLinkInput.trim() || isFetchingAddLink}
+                    onClick={() => void handleFetchAddGarmentLink()}
+                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-sans text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-40 transition-colors"
+                  >
+                    {isFetchingAddLink ? (
+                      <Loader2 size={12} className="animate-spin text-[#109E6C]" />
+                    ) : (
+                      <Globe size={12} />
+                    )}
+                    <span>{isFetchingAddLink ? 'Fetching…' : 'Fetch Link'}</span>
+                  </button>
+                </div>
+                {addLinkFeedback && (
+                  <p role="status" className="text-[11px] text-[#0D7A53] dark:text-emerald-400">
+                    {addLinkFeedback}
+                  </p>
+                )}
+                {addLinkError && (
+                  <p role="alert" className="text-[11px] text-rose-700 dark:text-rose-300">
+                    {addLinkError}
+                  </p>
+                )}
+                {addLinkCollectionOffer && addLinkCollectionOffer.items.length > 1 && (
+                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-nous-border/70">
+                    <span className="text-[11px] text-nous-text">
+                      {addLinkCollectionOffer.items.length} garments found in this collection.
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="wardrobe-add-transfer-collection-btn"
+                      onClick={() => {
+                        setPendingBatchSeed(addLinkCollectionOffer);
+                        setAddLinkCollectionOffer(null);
+                        setIsAddModalOpen(false);
+                        setIsBatchImportOpen(true);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-sans text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Layers size={12} />
+                      <span>Import All {addLinkCollectionOffer.items.length} in Batch Import</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {/* Title & StarTag */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
@@ -3478,13 +3666,33 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                   </button>
                 </div>
 
-                {newAssetDataUrl ? (
+                {newAssetDataUrl || sanitizeExternalHttpUrl(newImageUrl) ? (
                   <div className="flex items-center gap-3 p-2 rounded-xl bg-nous-surface border border-nous-border">
-                    <img src={newAssetDataUrl} alt="Preview" className="w-12 h-12 rounded-lg object-cover" />
+                    <img
+                      src={newAssetDataUrl || sanitizeExternalHttpUrl(newImageUrl)}
+                      alt="Preview"
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 rounded-lg object-cover"
+                    />
                     <div className="min-w-0 flex-1">
-                      <p className="font-medium text-nous-text truncate">{newAssetName}</p>
-                      <p className="text-[10px] text-[#109E6C] font-mono">Bound as primary front specimen</p>
+                      <p className="font-medium text-nous-text truncate">
+                        {newAssetName || 'Imported from external link'}
+                      </p>
+                      <p className="text-[10px] text-[#109E6C] font-mono">
+                        Bound as primary front specimen
+                      </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewAssetDataUrl('');
+                        setNewAssetName('');
+                        setNewImageUrl('');
+                      }}
+                      className="text-[11px] text-nous-subtle hover:text-nous-text cursor-pointer px-2"
+                    >
+                      Clear
+                    </button>
                   </div>
                 ) : (
                   <div className="text-[11px] text-nous-subtle italic">
@@ -3541,6 +3749,8 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
         onClose={() => setIsBatchImportOpen(false)}
         existingItemCount={items.length}
         ownerUid={uid}
+        initialSeed={pendingBatchSeed}
+        onConsumeInitialSeed={() => setPendingBatchSeed(null)}
         onCommitBatch={handleCommitBatchImport}
       />
       </fieldset>

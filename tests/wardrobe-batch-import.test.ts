@@ -57,6 +57,8 @@ test('applySharedDefaultsToDrafts and buildBatchWardrobeItems hydrate sequential
     color: 'Charcoal',
     materials: 'Dry Wool',
     provenance: 'Paris Archive',
+    sourceUrl: 'https://atelier-nous.example.com/archive/aw26',
+    affiliateUrl: 'https://shopmy.us/collections/studio-nous-aw26',
     tags: ['archival', 'tailored'],
   };
 
@@ -67,19 +69,28 @@ test('applySharedDefaultsToDrafts and buildBatchWardrobeItems hydrate sequential
     byteSize: 2048,
     defaults: shared,
   });
-  const d2 = createBlankBatchDraft({ ...shared, tags: ['minimalist'] }, 6);
+  const d2 = createBlankBatchDraft({ ...shared, sourceUrl: '', affiliateUrl: '', tags: ['minimalist'] }, 6);
   d2.selected = false;
 
   const updated = applySharedDefaultsToDrafts(
     [d1, d2],
-    { ...shared, tags: ['autumn', 'archival'], brandOrMaker: 'Atelier Lemaire' },
+    {
+      ...shared,
+      tags: ['autumn', 'archival'],
+      brandOrMaker: 'Atelier Lemaire',
+      sourceUrl: 'https://lemaire.example.com/collections/aw26',
+      affiliateUrl: 'https://rstyle.me/+lemaire-aw26',
+    },
     'selected',
-    { brandOrMaker: true, tags: true }
+    { brandOrMaker: true, sourceUrl: true, affiliateUrl: true, tags: true }
   );
 
   assert.equal(updated[0].brandOrMaker, 'Atelier Lemaire');
+  assert.equal(updated[0].sourceUrl, 'https://lemaire.example.com/collections/aw26');
+  assert.equal(updated[0].affiliateUrl, 'https://rstyle.me/+lemaire-aw26');
   assert.ok(updated[0].tags.includes('autumn'));
   assert.equal(updated[1].brandOrMaker, 'Studio Nous');
+  assert.equal(updated[1].sourceUrl, '');
   assert.ok(!updated[1].tags.includes('autumn'));
 
   const built = buildBatchWardrobeItems({
@@ -96,6 +107,8 @@ test('applySharedDefaultsToDrafts and buildBatchWardrobeItems hydrate sequential
   assert.equal(built[0].placeholderStatus, 'user_evidence');
   assert.equal(built[1].placeholderStatus, 'omni_default');
   assert.equal(built[0].ownerId, 'uid_curator_1');
+  assert.equal(built[0].sourceUrl, 'https://lemaire.example.com/collections/aw26');
+  assert.equal(built[0].affiliateUrl, 'https://rstyle.me/+lemaire-aw26');
   assert.ok(built[0].aestheticTags?.includes('batch-intake'));
   assert.ok(built[0].aestheticTags?.includes('autumn'));
   assert.ok(built[0].ledger, 'Ledger should be hydrated for every batch item');

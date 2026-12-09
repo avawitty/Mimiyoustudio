@@ -18,6 +18,10 @@ import {
   isHeicOrHeifCandidate,
   normalizeUploadedImageFile,
 } from './imageNormalization';
+import {
+  sanitizeExternalHttpUrl,
+  type ExtractedWardrobeLinkItem,
+} from './wardrobeLinkImport';
 
 export const WARDROBE_IMPORT_CATEGORIES: WardrobeCategory[] = [
   'Outerwear',
@@ -60,6 +64,8 @@ export interface BatchSharedDefaults {
   color: string;
   materials: string;
   provenance: string;
+  sourceUrl: string;
+  affiliateUrl: string;
   tags: string[];
 }
 
@@ -78,8 +84,11 @@ export interface BatchWardrobeDraft {
   silhouette: string;
   purchasePrice: string;
   provenance: string;
+  sourceUrl: string;
+  affiliateUrl: string;
   tags: string[];
   assetDataUrl: string;
+  remoteImageUrl?: string;
   assetName: string;
   assetMimeType: string;
   byteSize: number;
@@ -354,11 +363,59 @@ export function createBatchDraftFromImage(params: {
     silhouette: '',
     purchasePrice: '',
     provenance: params.defaults.provenance,
+    sourceUrl: params.defaults.sourceUrl,
+    affiliateUrl: params.defaults.affiliateUrl,
     tags: [...params.defaults.tags],
     assetDataUrl: params.dataUrl,
     assetName: params.fileName,
     assetMimeType: params.mimeType,
     byteSize: params.byteSize,
+    statusState: 'queued',
+  };
+}
+
+export function createBatchDraftFromLinkItem(params: {
+  item: ExtractedWardrobeLinkItem;
+  defaults: BatchSharedDefaults;
+  collectionSourceUrl?: string;
+}): BatchWardrobeDraft {
+  const { item, defaults, collectionSourceUrl } = params;
+  const title = item.title.trim() || 'Imported Garment';
+  const mergedTags = mergeUniqueTags(defaults.tags, item.tags || []);
+  const resolvedSourceUrl =
+    item.sourceUrl?.trim() || defaults.sourceUrl.trim() || collectionSourceUrl?.trim() || '';
+  const resolvedAffiliateUrl =
+    item.affiliateUrl?.trim() || defaults.affiliateUrl.trim() || '';
+  const inlineDataUrl = item.assetDataUrl || '';
+  const remoteImageUrl = sanitizeExternalHttpUrl(item.imageUrl) || undefined;
+  const approxByteSize = inlineDataUrl ? Math.round((inlineDataUrl.length * 3) / 4) : 0;
+
+  return {
+    draftId: `batch_draft_${crypto.randomUUID()}`,
+    selected: true,
+    title,
+    starTag: formatStarTag(title),
+    category: item.category || defaults.category,
+    status: defaults.status,
+    brandOrMaker: item.brandOrMaker?.trim() || defaults.brandOrMaker,
+    color: item.color?.trim() || defaults.color,
+    materials: item.materials?.trim() || item.fiber?.trim() || defaults.materials,
+    fiber: item.fiber?.trim() || item.materials?.trim() || defaults.materials,
+    season: item.season?.trim() || defaults.season,
+    silhouette: item.silhouette?.trim() || '',
+    purchasePrice:
+      typeof item.purchasePrice === 'number' && Number.isFinite(item.purchasePrice)
+        ? String(item.purchasePrice)
+        : '',
+    provenance: defaults.provenance || item.description || '',
+    sourceUrl: resolvedSourceUrl,
+    affiliateUrl: resolvedAffiliateUrl,
+    tags: mergedTags,
+    assetDataUrl: inlineDataUrl,
+    remoteImageUrl,
+    assetName: inlineDataUrl ? `${title.slice(0, 48)}.jpg` : '',
+    assetMimeType: item.assetMimeType || '',
+    byteSize: approxByteSize,
     statusState: 'queued',
   };
 }
@@ -383,6 +440,8 @@ export function createBlankBatchDraft(
     silhouette: '',
     purchasePrice: '',
     provenance: defaults.provenance,
+    sourceUrl: defaults.sourceUrl,
+    affiliateUrl: defaults.affiliateUrl,
     tags: [...defaults.tags],
     assetDataUrl: '',
     assetName: '',
@@ -404,6 +463,8 @@ export function applySharedDefaultsToDrafts(
     color?: boolean;
     materials?: boolean;
     provenance?: boolean;
+    sourceUrl?: boolean;
+    affiliateUrl?: boolean;
     tags?: boolean;
   }
 ): BatchWardrobeDraft[] {
@@ -429,6 +490,14 @@ export function applySharedDefaultsToDrafts(
         fields.provenance && defaults.provenance.trim()
           ? defaults.provenance.trim()
           : draft.provenance,
+      sourceUrl:
+        fields.sourceUrl && defaults.sourceUrl.trim()
+          ? defaults.sourceUrl.trim()
+          : draft.sourceUrl,
+      affiliateUrl:
+        fields.affiliateUrl && defaults.affiliateUrl.trim()
+          ? defaults.affiliateUrl.trim()
+          : draft.affiliateUrl,
       tags: fields.tags ? mergeUniqueTags(draft.tags, defaults.tags) : draft.tags,
     };
   });
@@ -457,9 +526,11 @@ export function buildBatchWardrobeItems(params: {
     );
     const garmentId = `wardrobe_${crypto.randomUUID()}`;
     const hasUploadedPhoto = Boolean(draft.assetDataUrl);
+    const safeRemoteImage = sanitizeExternalHttpUrl(draft.remoteImageUrl);
+    const hasEvidencePhoto = hasUploadedPhoto || Boolean(safeRemoteImage);
     const resolvedImage = hasUploadedPhoto
       ? draft.assetDataUrl
-      : getCategoryPlaceholder(draft.category);
+      : safeRemoteImage || getCategoryPlaceholder(draft.category);
 
     const dossierImages: GarmentImageDossierItem[] = [
       {
@@ -468,8 +539,8 @@ export function buildBatchWardrobeItems(params: {
         url: resolvedImage,
         label: `${cleanTitle} Front Specimen`,
         isPrimary: true,
-        isFactualSource: hasUploadedPhoto,
-        fallbackSource: hasUploadedPhoto ? 'user_evidence' : 'omni_default',
+        isFactualSource: hasEvidencePhoto,
+        fallbackSource: hasEvidencePhoto ? 'user_evidence' : 'omni_default',
       },
     ];
 
@@ -482,6 +553,8 @@ export function buildBatchWardrobeItems(params: {
     const mergedTags = mergeUniqueTags(draft.tags, sharedTags);
     const materialsValue =
       draft.materials.trim() || draft.fiber.trim() || '100% natural fiber construction';
+    const cleanSourceUrl = sanitizeExternalHttpUrl(draft.sourceUrl);
+    const cleanAffiliateUrl = sanitizeExternalHttpUrl(draft.affiliateUrl);
 
     const baseItem: WardrobeItem = {
       id: garmentId,
@@ -505,14 +578,18 @@ export function buildBatchWardrobeItems(params: {
       color: draft.color.trim() || 'Archival Neutral',
       purchasePrice: validPrice,
       wearCount: canReportLongTermWear(draft.status) ? 0 : 0,
+      sourceUrl: cleanSourceUrl || cleanAffiliateUrl,
+      affiliateUrl: cleanAffiliateUrl || cleanSourceUrl,
       provenance: draft.provenance.trim() || undefined,
       aestheticTags: mergedTags.length > 0 ? mergedTags : undefined,
-      placeholderStatus: hasUploadedPhoto ? 'user_evidence' : 'omni_default',
+      placeholderStatus: hasEvidencePhoto ? 'user_evidence' : 'omni_default',
       sourcingHistory:
         draft.status === 'considering'
           ? {
               consideredAt: nowIso,
-              sourceChannel: draft.provenance.trim() || 'Batch imported into Thimble',
+              sourceChannel:
+                draft.provenance.trim() ||
+                (cleanSourceUrl ? `Imported from ${new URL(cleanSourceUrl).hostname.replace(/^www\./, '')}` : 'Batch imported into Thimble'),
               receiptVerified: false,
             }
           : undefined,

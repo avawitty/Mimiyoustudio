@@ -581,6 +581,7 @@ const MainApp: React.FC = () => {
           studioConfig: zine.content.studioConfig,
           materialReferences: zine.content.materialReferences || [],
           concordanceReferences: zine.content.concordanceReferences || [],
+          studioPlateBindings: zine.content.studioPlateBindings || [],
         })
       );
     } catch {}

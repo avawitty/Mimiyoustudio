@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  ExternalLink,
+  Globe,
   ImagePlus,
   Layers,
+  Link2,
   Loader2,
   Plus,
   Tag,
@@ -24,6 +27,7 @@ import {
   buildBatchCapsuleFromItems,
   buildBatchWardrobeItems,
   createBatchDraftFromImage,
+  createBatchDraftFromLinkItem,
   createBlankBatchDraft,
   CURATED_WARDROBE_TAGS,
   isSupportedImageFile,
@@ -35,12 +39,28 @@ import {
   type BatchSharedDefaults,
   type BatchWardrobeDraft,
 } from '../utils/wardrobeBatchImport';
+import {
+  parseExternalAffiliateLink,
+  sanitizeExternalHttpUrl,
+  type ExtractedWardrobeLinkItem,
+  type WardrobeLinkImportMode,
+} from '../utils/wardrobeLinkImport';
+import { importWardrobeFromUrl } from '../services/geminiService';
+
+export interface WardrobeBatchSeedPayload {
+  items: ExtractedWardrobeLinkItem[];
+  collectionTitle?: string;
+  sourceUrl?: string;
+  affiliateUrl?: string;
+}
 
 export interface WardrobeBatchImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   existingItemCount: number;
   ownerUid: string;
+  initialSeed?: WardrobeBatchSeedPayload | null;
+  onConsumeInitialSeed?: () => void;
   onCommitBatch: (
     newItems: WardrobeItem[],
     optionalCapsule?: WardrobeCapsule
@@ -55,6 +75,8 @@ const INITIAL_SHARED_DEFAULTS: BatchSharedDefaults = {
   color: '',
   materials: '',
   provenance: '',
+  sourceUrl: '',
+  affiliateUrl: '',
   tags: [],
 };
 
@@ -69,9 +91,12 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
   onClose,
   existingItemCount,
   ownerUid,
+  initialSeed = null,
+  onConsumeInitialSeed,
   onCommitBatch,
 }) => {
   const [defaults, setDefaults] = useState<BatchSharedDefaults>(INITIAL_SHARED_DEFAULTS);
+  const [autoSyncSelected, setAutoSyncSelected] = useState(true);
   const [sharedTagInput, setSharedTagInput] = useState('');
   const [drafts, setDrafts] = useState<BatchWardrobeDraft[]>([]);
   const [itemTagInputs, setItemTagInputs] = useState<Record<string, string>>({});
@@ -87,9 +112,17 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
   const [applyFeedback, setApplyFeedback] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  // Link & Collection Import State
+  const [linkImportInput, setLinkImportInput] = useState('');
+  const [linkImportMode, setLinkImportMode] = useState<WardrobeLinkImportMode>('auto');
+  const [isFetchingLinks, setIsFetchingLinks] = useState(false);
+  const [linkImportFeedback, setLinkImportFeedback] = useState<string | null>(null);
+  const [linkImportError, setLinkImportError] = useState<string | null>(null);
+
   const multiFileInputRef = useRef<HTMLInputElement | null>(null);
   const replaceFileInputRef = useRef<HTMLInputElement | null>(null);
   const replacingDraftIdRef = useRef<string | null>(null);
+  const linkTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -101,6 +134,35 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, isImporting, onClose]);
+
+  // Consume external collection handoff from Add Garment modal
+  useEffect(() => {
+    if (!isOpen || !initialSeed || !initialSeed.items.length) return;
+    const nextDefaults: BatchSharedDefaults = {
+      ...defaults,
+      sourceUrl: defaults.sourceUrl || initialSeed.sourceUrl || '',
+      affiliateUrl: defaults.affiliateUrl || initialSeed.affiliateUrl || '',
+    };
+    if (initialSeed.sourceUrl || initialSeed.affiliateUrl) {
+      setDefaults(nextDefaults);
+    }
+    const staged = initialSeed.items.map((item) =>
+      createBatchDraftFromLinkItem({
+        item,
+        defaults: nextDefaults,
+        collectionSourceUrl: initialSeed.sourceUrl,
+      })
+    );
+    setDrafts((prev) => [...prev, ...staged]);
+    if (initialSeed.collectionTitle && !capsuleTitle.trim()) {
+      setCreateCapsule(true);
+      setCapsuleTitle(initialSeed.collectionTitle);
+    }
+    setLinkImportFeedback(
+      `Staged ${staged.length} garment${staged.length === 1 ? '' : 's'} from link.`
+    );
+    onConsumeInitialSeed?.();
+  }, [isOpen, initialSeed]);
 
   const selectedCount = useMemo(
     () => drafts.filter((d) => d.selected).length,
@@ -114,7 +176,48 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
 
   const allSelected = drafts.length > 0 && selectedCount === drafts.length;
 
+  const parsedSharedSource = useMemo(
+    () => parseExternalAffiliateLink(defaults.sourceUrl),
+    [defaults.sourceUrl]
+  );
+
   if (!isOpen) return null;
+
+  /**
+   * Updates a shared default field and automatically propagates the change to all
+   * currently selected garments when autoSyncSelected is active.
+   */
+  const updateSharedField = <K extends Exclude<keyof BatchSharedDefaults, 'tags'>>(
+    field: K,
+    nextValue: BatchSharedDefaults[K]
+  ) => {
+    const prevValue = defaults[field];
+    setDefaults((prev) => ({ ...prev, [field]: nextValue }));
+    if (!autoSyncSelected || drafts.length === 0) return;
+
+    setDrafts((prev) =>
+      prev.map((draft) => {
+        if (!draft.selected) return draft;
+        if (field === 'category') {
+          return { ...draft, category: nextValue as WardrobeCategory };
+        }
+        if (field === 'status') {
+          return { ...draft, status: nextValue as WardrobeOwnershipStatus };
+        }
+        const currentVal = String(draft[field as keyof BatchWardrobeDraft] ?? '');
+        const prevStr = String(prevValue ?? '');
+        const nextStr = String(nextValue ?? '');
+        // Propagate to selected rows that are empty or currently tracking the shared default
+        const shouldPropagate =
+          currentVal.trim() === '' || currentVal === prevStr || field === 'affiliateUrl';
+        if (!shouldPropagate) return draft;
+        if (field === 'materials') {
+          return { ...draft, materials: nextStr, fiber: nextStr };
+        }
+        return { ...draft, [field]: nextStr };
+      })
+    );
+  };
 
   const commitSharedTagInput = () => {
     const parsed = parseAestheticTagsInput(sharedTagInput);
@@ -123,19 +226,145 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
       ...prev,
       tags: mergeUniqueTags(prev.tags, parsed),
     }));
+    if (autoSyncSelected) {
+      setDrafts((prev) =>
+        prev.map((draft) =>
+          draft.selected ? { ...draft, tags: mergeUniqueTags(draft.tags, parsed) } : draft
+        )
+      );
+    }
     setSharedTagInput('');
   };
 
   const toggleCuratedSharedTag = (tag: string) => {
-    setDefaults((prev) => {
-      const exists = prev.tags.some((t) => t.toLowerCase() === tag.toLowerCase());
-      return {
+    const exists = defaults.tags.some((t) => t.toLowerCase() === tag.toLowerCase());
+    setDefaults((prev) => ({
+      ...prev,
+      tags: exists
+        ? prev.tags.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+        : mergeUniqueTags(prev.tags, [tag]),
+    }));
+    if (autoSyncSelected) {
+      setDrafts((prev) =>
+        prev.map((draft) => {
+          if (!draft.selected) return draft;
+          return {
+            ...draft,
+            tags: exists
+              ? draft.tags.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+              : mergeUniqueTags(draft.tags, [tag]),
+          };
+        })
+      );
+    }
+  };
+
+  const handleImportLinks = async () => {
+    const rawLines = linkImportInput
+      .split(/[\n\r]+/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    if (rawLines.length === 0 || isFetchingLinks || isImporting) return;
+
+    const validParsedLinks = rawLines
+      .map((raw) => ({ raw, parsed: parseExternalAffiliateLink(raw) }))
+      .filter((entry): entry is { raw: string; parsed: NonNullable<ReturnType<typeof parseExternalAffiliateLink>> } =>
+        Boolean(entry.parsed)
+      );
+
+    if (validParsedLinks.length === 0) {
+      setLinkImportError('Enter at least one valid public https:// product or collection URL.');
+      return;
+    }
+
+    setIsFetchingLinks(true);
+    setLinkImportError(null);
+    setLinkImportFeedback(null);
+    setSubmitError(null);
+
+    const activeDefaults: BatchSharedDefaults = sharedTagInput.trim()
+      ? {
+          ...defaults,
+          tags: mergeUniqueTags(defaults.tags, parseAestheticTagsInput(sharedTagInput)),
+        }
+      : defaults;
+
+    const nextDrafts: BatchWardrobeDraft[] = [];
+    const warnings: string[] = [];
+    let detectedCollectionTitle: string | undefined;
+    let detectedSharedSourceUrl: string | undefined;
+    let detectedSharedAffiliateUrl: string | undefined;
+
+    for (const { raw, parsed } of validParsedLinks.slice(0, 10)) {
+      try {
+        const res = await importWardrobeFromUrl(parsed.fetchUrl, {
+          mode: validParsedLinks.length > 1 && linkImportMode === 'auto' ? 'single' : linkImportMode,
+          maxItems: validParsedLinks.length > 1 ? 8 : 20,
+        });
+
+        if (res.collectionTitle && !detectedCollectionTitle) {
+          detectedCollectionTitle = res.collectionTitle;
+        }
+        if (!detectedSharedSourceUrl) {
+          detectedSharedSourceUrl = parsed.canonicalSourceUrl;
+        }
+        if (parsed.affiliateUrl && !detectedSharedAffiliateUrl) {
+          detectedSharedAffiliateUrl = parsed.affiliateUrl;
+        }
+
+        for (const extracted of res.items || []) {
+          const itemWithAffiliate: ExtractedWardrobeLinkItem = {
+            ...extracted,
+            sourceUrl: extracted.sourceUrl || parsed.canonicalSourceUrl,
+            affiliateUrl:
+              extracted.affiliateUrl || parsed.affiliateUrl || activeDefaults.affiliateUrl || undefined,
+          };
+          nextDrafts.push(
+            createBatchDraftFromLinkItem({
+              item: itemWithAffiliate,
+              defaults: {
+                ...activeDefaults,
+                sourceUrl: activeDefaults.sourceUrl || parsed.canonicalSourceUrl,
+                affiliateUrl: activeDefaults.affiliateUrl || parsed.affiliateUrl || '',
+              },
+              collectionSourceUrl: parsed.canonicalSourceUrl,
+            })
+          );
+        }
+      } catch (err: any) {
+        warnings.push(`${raw}: ${err?.message || 'Could not extract items from link.'}`);
+      }
+    }
+
+    if (nextDrafts.length > 0) {
+      setDrafts((prev) => [...prev, ...nextDrafts]);
+      setDefaults((prev) => ({
         ...prev,
-        tags: exists
-          ? prev.tags.filter((t) => t.toLowerCase() !== tag.toLowerCase())
-          : mergeUniqueTags(prev.tags, [tag]),
-      };
-    });
+        sourceUrl: prev.sourceUrl || detectedSharedSourceUrl || '',
+        affiliateUrl: prev.affiliateUrl || detectedSharedAffiliateUrl || '',
+      }));
+      if (detectedCollectionTitle && nextDrafts.length > 1 && !capsuleTitle.trim()) {
+        setCreateCapsule(true);
+        setCapsuleTitle(detectedCollectionTitle);
+      }
+      setLinkImportInput('');
+      setLinkImportFeedback(
+        `Staged ${nextDrafts.length} garment${nextDrafts.length === 1 ? '' : 's'}${
+          detectedCollectionTitle ? ` from “${detectedCollectionTitle}”` : ''
+        }.`
+      );
+    }
+
+    if (warnings.length > 0) {
+      if (nextDrafts.length === 0) {
+        setLinkImportError(warnings[0]);
+      } else {
+        setIngestWarnings((prev) => [...prev, ...warnings]);
+      }
+    }
+
+    setIsFetchingLinks(false);
   };
 
   const ingestFiles = async (fileList: FileList | File[]) => {
@@ -149,7 +378,6 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
     const warnings: string[] = [];
     const nextDrafts: BatchWardrobeDraft[] = [];
 
-    // Include any un-submitted text sitting in sharedTagInput when dropping new files
     const activeDefaults: BatchSharedDefaults = sharedTagInput.trim()
       ? {
           ...defaults,
@@ -221,6 +449,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
             ? {
                 ...draft,
                 assetDataUrl: prepared.dataUrl,
+                remoteImageUrl: undefined,
                 assetName: file.name,
                 assetMimeType: prepared.mimeType,
                 byteSize: prepared.byteSize,
@@ -306,12 +535,14 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
         color: Boolean(effectiveDefaults.color.trim()),
         materials: Boolean(effectiveDefaults.materials.trim()),
         provenance: Boolean(effectiveDefaults.provenance.trim()),
+        sourceUrl: Boolean(effectiveDefaults.sourceUrl.trim()),
+        affiliateUrl: Boolean(effectiveDefaults.affiliateUrl.trim()),
         tags: effectiveDefaults.tags.length > 0,
       })
     );
 
     setApplyFeedback(
-      `Applied shared category, status, fields, and tags to ${targetCount} garment${
+      `Applied shared category, status, links, fields, and tags to ${targetCount} garment${
         targetCount === 1 ? '' : 's'
       }.`
     );
@@ -377,6 +608,9 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
       setItemTagInputs({});
       setCreateCapsule(false);
       setCapsuleTitle('');
+      setLinkImportInput('');
+      setLinkImportFeedback(null);
+      setLinkImportError(null);
       setIngestWarnings([]);
       onClose();
     } catch (err: any) {
@@ -418,12 +652,13 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                 Wardrobe Archive Intake
               </span>
               <span aria-hidden="true">·</span>
-              <span>Multi-Specimen Upload &amp; Tagging</span>
+              <span>Photos, Links &amp; Collections</span>
               {drafts.length > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="text-nous-text">
-                    {drafts.length} staged ({formatByteSize(totalBytes)})
+                    {drafts.length} staged
+                    {totalBytes > 0 ? ` (${formatByteSize(totalBytes)})` : ''}
                   </span>
                 </>
               )}
@@ -468,7 +703,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
 
         {/* Body: 2-Column Desktop Split */}
         <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 min-h-0 overflow-hidden">
-          {/* LEFT RAIL: Dropzone + Shared Batch Tagging & Defaults */}
+          {/* LEFT RAIL: Upload + Import from Link/Collection + Shared Batch Defaults */}
           <aside className="lg:col-span-4 min-w-0 border-b lg:border-b-0 lg:border-r border-nous-border/70 p-5 sm:p-6 space-y-5 overflow-y-auto bg-nous-base/35">
             {/* 01. Multi-Image Dropzone */}
             <div className="space-y-2.5">
@@ -504,43 +739,128 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                     multiFileInputRef.current?.click();
                   }
                 }}
-                className={`rounded-2xl border border-dashed p-5 text-center transition-colors cursor-pointer space-y-2.5 ${
+                className={`rounded-2xl border border-dashed p-4 text-center transition-colors cursor-pointer space-y-2 ${
                   isDragging
                     ? 'border-[#109E6C] bg-[#109E6C]/10'
                     : 'border-nous-border bg-nous-surface hover:border-nous-text/60'
                 }`}
               >
-                <div className="mx-auto w-10 h-10 rounded-xl bg-nous-base border border-nous-border flex items-center justify-center text-nous-text">
+                <div className="mx-auto w-9 h-9 rounded-xl bg-nous-base border border-nous-border flex items-center justify-center text-nous-text">
                   {isReadingFiles ? (
-                    <Loader2 size={18} className="animate-spin text-[#109E6C]" />
+                    <Loader2 size={16} className="animate-spin text-[#109E6C]" />
                   ) : (
-                    <Upload size={18} />
+                    <Upload size={16} />
                   )}
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   <p className="font-sans text-xs font-medium text-nous-text">
                     {isReadingFiles
                       ? 'Optimizing garment images…'
                       : 'Drop multiple garment photos here'}
                   </p>
-                  <p className="font-sans text-[11.5px] text-nous-subtle leading-relaxed">
-                    Or click to select files. Titles, categories, colors, and fibers are inferred
-                    from filenames and editable per piece.
+                  <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                    Or click to select files. Metadata is inferred from filenames.
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* 02. Shared Batch Defaults & Tags */}
-            <div className="pt-4 border-t border-nous-border/70 space-y-3.5">
-              <div className="space-y-0.5">
-                <span className="font-mono text-[11px] text-nous-subtle block">
-                  02. Shared Batch Tags &amp; Defaults
+            {/* 02. Import Item or Collection from Link */}
+            <div className="pt-4 border-t border-nous-border/70 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] text-nous-subtle">
+                  02. Import from Link or Collection
                 </span>
-                <p className="font-sans text-[11.5px] text-nous-subtle leading-relaxed">
-                  New files inherit these values automatically, or apply them across staged rows.
-                </p>
+                <select
+                  aria-label="Link import mode"
+                  data-testid="wardrobe-batch-link-mode"
+                  value={linkImportMode}
+                  onChange={(e) => setLinkImportMode(e.target.value as WardrobeLinkImportMode)}
+                  className="px-2 py-1 rounded-lg bg-nous-surface border border-nous-border font-mono text-[10px] text-nous-text focus:outline-none focus:border-[#109E6C]"
+                >
+                  <option value="auto">Auto-detect</option>
+                  <option value="collection">Collection</option>
+                  <option value="single">Single item</option>
+                </select>
               </div>
+              <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                Paste a product link, shop collection URL, affiliate link, or multiple links (one
+                per line) to stage items automatically.
+              </p>
+              <textarea
+                ref={linkTextareaRef}
+                rows={2}
+                data-testid="wardrobe-batch-link-input"
+                value={linkImportInput}
+                disabled={isFetchingLinks || isImporting}
+                onChange={(e) => {
+                  setLinkImportInput(e.target.value);
+                  if (linkImportError) setLinkImportError(null);
+                }}
+                placeholder="https://store.com/collections/autumn-edit or product links (one per line)…"
+                className="w-full min-w-0 px-3 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text placeholder:text-nous-subtle/80 focus:outline-none focus:border-[#109E6C] resize-y"
+              />
+              <button
+                type="button"
+                data-testid="wardrobe-batch-fetch-links-btn"
+                disabled={!linkImportInput.trim() || isFetchingLinks || isImporting}
+                onClick={handleImportLinks}
+                className="w-full min-h-[36px] px-3 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-sans text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-40 transition-colors"
+              >
+                {isFetchingLinks ? (
+                  <Loader2 size={13} className="animate-spin text-[#109E6C]" />
+                ) : (
+                  <Globe size={13} />
+                )}
+                <span>
+                  {isFetchingLinks ? 'Extracting garments from link…' : 'Fetch Item or Collection'}
+                </span>
+              </button>
+              {linkImportFeedback && (
+                <p
+                  role="status"
+                  data-testid="wardrobe-batch-link-feedback"
+                  className="font-sans text-[11px] text-[#0D7A53] dark:text-emerald-400"
+                >
+                  {linkImportFeedback}
+                </p>
+              )}
+              {linkImportError && (
+                <p
+                  role="alert"
+                  className="font-sans text-[11px] text-rose-700 dark:text-rose-300"
+                >
+                  {linkImportError}
+                </p>
+              )}
+            </div>
+
+            {/* 03. Shared Batch Defaults & Tags */}
+            <div className="pt-4 border-t border-nous-border/70 space-y-3.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-0.5 min-w-0">
+                  <span className="font-mono text-[11px] text-nous-subtle block">
+                    03. Shared Batch Tags &amp; Defaults
+                  </span>
+                  <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                    Inherited by new uploads &amp; links, and auto-synced across selected garments.
+                  </p>
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  data-testid="wardrobe-batch-autosync-checkbox"
+                  checked={autoSyncSelected}
+                  onChange={(e) => setAutoSyncSelected(e.target.checked)}
+                  disabled={isImporting}
+                  className="h-3.5 w-3.5 rounded border-nous-border accent-[#109E6C] cursor-pointer"
+                />
+                <span className="font-sans text-[11.5px] text-nous-text">
+                  Auto-propagate edits &amp; tags to selected garments ({selectedCount})
+                </span>
+              </label>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block min-w-0 space-y-1">
@@ -549,10 +869,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                     aria-label="Default category"
                     value={defaults.category}
                     onChange={(e) =>
-                      setDefaults((prev) => ({
-                        ...prev,
-                        category: e.target.value as WardrobeCategory,
-                      }))
+                      updateSharedField('category', e.target.value as WardrobeCategory)
                     }
                     className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                   >
@@ -570,10 +887,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                     aria-label="Default ownership status"
                     value={defaults.status}
                     onChange={(e) =>
-                      setDefaults((prev) => ({
-                        ...prev,
-                        status: e.target.value as WardrobeOwnershipStatus,
-                      }))
+                      updateSharedField('status', e.target.value as WardrobeOwnershipStatus)
                     }
                     className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                   >
@@ -594,9 +908,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                   <input
                     type="text"
                     value={defaults.brandOrMaker}
-                    onChange={(e) =>
-                      setDefaults((prev) => ({ ...prev, brandOrMaker: e.target.value }))
-                    }
+                    onChange={(e) => updateSharedField('brandOrMaker', e.target.value)}
                     placeholder="e.g. Lemaire"
                     className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                   />
@@ -607,9 +919,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                   <input
                     type="text"
                     value={defaults.season}
-                    onChange={(e) =>
-                      setDefaults((prev) => ({ ...prev, season: e.target.value }))
-                    }
+                    onChange={(e) => updateSharedField('season', e.target.value)}
                     placeholder="e.g. AW 26"
                     className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                   />
@@ -622,9 +932,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                   <input
                     type="text"
                     value={defaults.color}
-                    onChange={(e) =>
-                      setDefaults((prev) => ({ ...prev, color: e.target.value }))
-                    }
+                    onChange={(e) => updateSharedField('color', e.target.value)}
                     placeholder="e.g. Espresso"
                     className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                   />
@@ -637,10 +945,51 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                   <input
                     type="text"
                     value={defaults.materials}
-                    onChange={(e) =>
-                      setDefaults((prev) => ({ ...prev, materials: e.target.value }))
-                    }
+                    onChange={(e) => updateSharedField('materials', e.target.value)}
                     placeholder="e.g. Dry wool"
+                    className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  />
+                </label>
+              </div>
+
+              {/* Shared External Bound Reference & Affiliate Links */}
+              <div className="space-y-2">
+                <label className="block min-w-0 space-y-1">
+                  <span className="font-mono text-[10px] text-nous-subtle flex items-center justify-between gap-2">
+                    <span>Bound Reference / Source Link</span>
+                    {parsedSharedSource && (
+                      <span className="text-[#0D7A53] dark:text-emerald-400 truncate max-w-[140px]">
+                        {parsedSharedSource.hostLabel}
+                      </span>
+                    )}
+                  </span>
+                  <input
+                    type="url"
+                    data-testid="wardrobe-batch-shared-source-url"
+                    value={defaults.sourceUrl}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      updateSharedField('sourceUrl', raw);
+                      const parsed = parseExternalAffiliateLink(raw);
+                      if (parsed?.isAffiliate && !defaults.affiliateUrl.trim()) {
+                        updateSharedField('affiliateUrl', parsed.originalUrl);
+                      }
+                    }}
+                    placeholder="https://… (collection, lookbook, or archive source)"
+                    className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  />
+                </label>
+
+                <label className="block min-w-0 space-y-1">
+                  <span className="font-mono text-[10px] text-nous-subtle block">
+                    Affiliate / Shop Link
+                  </span>
+                  <input
+                    type="url"
+                    data-testid="wardrobe-batch-shared-affiliate-url"
+                    value={defaults.affiliateUrl}
+                    onChange={(e) => updateSharedField('affiliateUrl', e.target.value)}
+                    placeholder="https://… (optional affiliate or retail URL)"
                     className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                   />
                 </label>
@@ -749,7 +1098,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
               )}
             </div>
 
-            {/* 03. Optional Capsule Grouping */}
+            {/* 04. Optional Capsule Grouping */}
             <div className="pt-4 border-t border-nous-border/70 space-y-2.5">
               <label className="flex items-start gap-2.5 cursor-pointer select-none">
                 <input
@@ -837,7 +1186,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-300">
                     <AlertCircle size={13} className="shrink-0" />
-                    <span>Some files were skipped</span>
+                    <span>Some files or links were skipped</span>
                   </div>
                   <ul className="space-y-0.5 text-[11.5px] text-nous-subtle">
                     {ingestWarnings.slice(0, 4).map((w) => (
@@ -870,9 +1219,9 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                       No garments staged yet
                     </h3>
                     <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                      Select or drop multiple garment photographs on the left to queue them
-                      simultaneously. You can tag the entire batch at once or refine individual
-                      pieces before archiving.
+                      Upload multiple photographs, paste a product or collection link on the left,
+                      or start with blank specimens. Shared tags, links, and defaults propagate
+                      automatically across selected pieces.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
@@ -883,6 +1232,14 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                     >
                       <Upload size={13} />
                       <span>Select Multiple Photos</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => linkTextareaRef.current?.focus()}
+                      className="px-4 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-text hover:border-[#109E6C] font-sans text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Globe size={13} />
+                      <span>Import from Link</span>
                     </button>
                     <button
                       type="button"
@@ -897,9 +1254,14 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
               ) : (
                 drafts.map((draft, idx) => {
                   const previewUrl =
-                    draft.assetDataUrl || getCategoryPlaceholder(draft.category);
+                    draft.assetDataUrl ||
+                    sanitizeExternalHttpUrl(draft.remoteImageUrl) ||
+                    getCategoryPlaceholder(draft.category);
                   const liveTagPreview = formatStarTag(
                     draft.starTag.trim() || draft.title.trim() || `piece-${idx + 1}`
+                  );
+                  const safePrimaryHref = sanitizeExternalHttpUrl(
+                    draft.affiliateUrl || draft.sourceUrl
                   );
                   return (
                     <article
@@ -941,11 +1303,17 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                               replacingDraftIdRef.current = draft.draftId;
                               replaceFileInputRef.current?.click();
                             }}
-                            title={draft.assetDataUrl ? 'Replace photo' : 'Attach photo'}
+                            title={
+                              draft.assetDataUrl || draft.remoteImageUrl
+                                ? 'Replace photo'
+                                : 'Attach photo'
+                            }
                             className="absolute inset-x-1 bottom-1 py-1 px-1.5 rounded-lg bg-black/70 text-white font-mono text-[9px] flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
                           >
                             <ImagePlus size={10} />
-                            <span>{draft.assetDataUrl ? 'Swap' : 'Photo'}</span>
+                            <span>
+                              {draft.assetDataUrl || draft.remoteImageUrl ? 'Swap' : 'Photo'}
+                            </span>
                           </button>
                         </div>
 
@@ -1114,7 +1482,50 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
                             />
                           </div>
 
-                          {/* Row 3: Per-Item Tags */}
+                          {/* Row 3: Per-Item Bound Reference & Affiliate Links */}
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                            <div className="sm:col-span-6 flex items-center gap-1.5 min-w-0">
+                              <Link2 size={12} className="text-nous-subtle shrink-0" />
+                              <input
+                                type="url"
+                                aria-label={`Garment ${idx + 1} reference or source link`}
+                                value={draft.sourceUrl}
+                                disabled={isImporting}
+                                onChange={(e) =>
+                                  updateDraft(draft.draftId, { sourceUrl: e.target.value })
+                                }
+                                placeholder="Reference / Source URL…"
+                                className="w-full min-w-0 px-2.5 py-1 rounded-lg bg-nous-surface border border-nous-border/80 text-[11px] text-nous-text focus:outline-none focus:border-[#109E6C]"
+                              />
+                            </div>
+                            <div className="sm:col-span-6 flex items-center gap-1.5 min-w-0">
+                              <input
+                                type="url"
+                                aria-label={`Garment ${idx + 1} affiliate or shop link`}
+                                value={draft.affiliateUrl}
+                                disabled={isImporting}
+                                onChange={(e) =>
+                                  updateDraft(draft.draftId, { affiliateUrl: e.target.value })
+                                }
+                                placeholder="Affiliate / Shop URL (optional)…"
+                                className="w-full min-w-0 px-2.5 py-1 rounded-lg bg-nous-surface border border-nous-border/80 text-[11px] text-nous-text focus:outline-none focus:border-[#109E6C]"
+                              />
+                              {safePrimaryHref && (
+                                <a
+                                  href={safePrimaryHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Open bound link in new tab"
+                                  aria-label={`Open bound link for ${draft.title || `garment ${idx + 1}`}`}
+                                  className="p-1 text-nous-subtle hover:text-[#109E6C] shrink-0"
+                                >
+                                  <ExternalLink size={12} />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Row 4: Per-Item Tags */}
                           <div className="flex flex-wrap items-center gap-2 pt-0.5">
                             <div className="flex items-center gap-1.5 min-w-[180px] flex-1 max-w-xs">
                               <Tag size={12} className="text-nous-subtle shrink-0" />
@@ -1197,7 +1608,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
             ) : (
               <p className="font-sans text-xs text-nous-subtle">
                 {drafts.length === 0
-                  ? 'Upload multiple photos or add blank specimens to begin.'
+                  ? 'Upload photos, paste product or collection links, or add blank specimens to begin.'
                   : `Saves ${importTargetCount} garment${
                       importTargetCount === 1 ? '' : 's'
                     } directly to your personal Wardrobe archive${
@@ -1219,7 +1630,7 @@ export const WardrobeBatchImportModal: React.FC<WardrobeBatchImportModalProps> =
             <button
               type="button"
               data-testid="wardrobe-batch-commit-btn"
-              disabled={drafts.length === 0 || isImporting || isReadingFiles}
+              disabled={drafts.length === 0 || isImporting || isReadingFiles || isFetchingLinks}
               onClick={handleCommitBatch}
               className="min-h-[40px] px-5 py-2 rounded-full bg-nous-text text-nous-base hover:opacity-90 font-sans text-xs font-medium inline-flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-40 transition-opacity"
             >
