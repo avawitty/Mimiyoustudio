@@ -18,6 +18,8 @@ import type {
   EditorialArchiveFrontispiece,
   EditorialDispatchRibbon,
   EditorialEmblemSpec,
+  MonographEnclosureManifest,
+  ZineMetadata,
   ZineTombstone,
 } from '../types';
 import { fetchCompleteDolls } from '../services/workspaceRecords';
@@ -26,6 +28,7 @@ import {
   interpolateDollCastingPrompt,
   resolveDollConditioningImageUrl,
 } from '../utils/dollPassport';
+import { buildEnclosureHandoffPayload } from '../utils/monographEnclosure';
 import { createUniversalReference } from '../utils/universalReferenceCompiler';
 import { sanitizeEditorialCopy } from '../utils/zineReaderHelpers';
 import { normalizeEditorialSentenceCase } from '../utils/zineLogic';
@@ -514,9 +517,11 @@ export const EditorialArchiveFrontispieceCard: React.FC<{
 export const DollPassportCastingPlateCard: React.FC<{
   plate: DollPassportCastingPlate;
   uid: string;
+  sourceZine?: ZineMetadata;
+  enclosure?: MonographEnclosureManifest;
   onCastInStudio: () => void;
   onOpenDollPassport: () => void;
-}> = ({ plate, uid, onCastInStudio, onOpenDollPassport }) => {
+}> = ({ plate, uid, sourceZine, enclosure, onCastInStudio, onOpenDollPassport }) => {
   const [dolls, setDolls] = useState<DollRecord[]>([]);
   const [selectedChoiceKey, setSelectedChoiceKey] = useState<string>('custom');
   const [customTag, setCustomTag] = useState<string>(plate.defaultDollPlaceholder || '*Mimi');
@@ -617,6 +622,47 @@ export const DollPassportCastingPlateCard: React.FC<{
   const handleCastInStudio = () => {
     try {
       localStorage.setItem('mimi_pending_studio_prompt', livePrompt);
+      if (sourceZine) {
+        const handoff = buildEnclosureHandoffPayload({
+          mode: 'reinterpret',
+          zine: sourceZine,
+          enclosure,
+          preferredDollId: activeOption?.doll.id,
+          preferredManifestationId: activeOption?.manifestationId,
+          overridePromptSeed: livePrompt,
+        });
+        sessionStorage.setItem(
+          'mimi_pending_enclosure_handoff',
+          JSON.stringify(handoff)
+        );
+      } else {
+        const fallbackHandoff = {
+          version: 1 as const,
+          mode: 'reinterpret' as const,
+          sourceEditionId: plate.plateCode,
+          sourceEditionSlug: plate.plateCode.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          sourceEditionTitle: plate.title,
+          imprintName: 'Mimi House Press',
+          enclosureUrn: `urn:mimi:casting:${plate.plateCode.toLowerCase().replace(/[^a-z0-9]+/g, '-')}@v1`,
+          attributionNote: `Casting scene credit preserved: ${plate.title}.`,
+          createdAtIso: new Date().toISOString(),
+          promptSeed: livePrompt,
+          treatmentRecipeIds: plate.recommendedRecipeId ? [plate.recommendedRecipeId] : [],
+          foundryPresetIds: [],
+          wardrobeCues: plate.wardrobeCue
+            ? [{ id: `wardrobe_${plate.plateCode}`, label: plate.wardrobeCue, materialNote: plate.lightingCue }]
+            : [],
+          castingScenePrompt: livePrompt,
+          castingSceneTitle: plate.title,
+          castingSceneImageUrl: plate.referenceImageUrl,
+          preferredDollId: activeOption?.doll.id,
+          preferredManifestationId: activeOption?.manifestationId,
+        };
+        sessionStorage.setItem(
+          'mimi_pending_enclosure_handoff',
+          JSON.stringify(fallbackHandoff)
+        );
+      }
       if (activeOption) {
         const dollRef = createUniversalReference({
           sourceType: activeOption.manifestationId ? 'doll_manifestation' : 'doll_subject',

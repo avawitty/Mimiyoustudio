@@ -42,6 +42,7 @@ import {
 import { reconcileMaterialIndexWithZineOutput } from '../utils/materialReferenceResolver';
 import { reconcileConcordanceManifestWithOutput } from '../utils/universalReferenceCompiler';
 import { applyFoundryToZineContentStandInPlates } from '../utils/foundryPlateEngine';
+import { applyStudioBindingsToZineContent } from '../utils/studioInheritance';
 import { getLocalFoundryMotifs, resolveActiveFoundryPresetSync } from './foundryStore';
 import {
   ensureAccountByokHydrated,
@@ -371,6 +372,10 @@ export const createZine = async (
     outputType?: StudioOutputType;
     timeoutMsOverride?: number;
     allowFallbackDraft?: boolean;
+    inheritedEnclosureState?: import('../types').StudioInheritedEnclosureState | null;
+    standalonePlateBindings?: import('../types').StudioPlateBinding[];
+    standaloneDollBinding?: import('../types').VerifiedDollConditioningBinding | null;
+    availableTreatments?: TreatmentRecipe[];
   } = {}
 ): Promise<ZineContent> => {
   const entropySeed = options.entropySeed ?? Date.now();
@@ -1022,7 +1027,14 @@ export const createZine = async (
         ? activeFoundryMotifs
         : getLocalFoundryMotifs(resolvedFoundryUid),
   });
-  return finalZine;
+  return applyStudioBindingsToZineContent({
+    content: finalZine,
+    inheritanceState: options.inheritedEnclosureState ?? null,
+    standalonePlateBindings: options.standalonePlateBindings,
+    standaloneDollBinding: options.standaloneDollBinding ?? null,
+    availableTreatments: options.availableTreatments,
+    activeTreatment: options.activeTreatment ?? null,
+  });
 };
 
 export const createExplicitFallbackDraft = (
@@ -1278,7 +1290,14 @@ export const createExplicitFallbackDraft = (
         ? fallbackFoundryMotifs
         : getLocalFoundryMotifs(fallbackFoundryUid),
   });
-  return finalDraft;
+  return applyStudioBindingsToZineContent({
+    content: finalDraft,
+    inheritanceState: options.inheritedEnclosureState ?? null,
+    standalonePlateBindings: options.standalonePlateBindings,
+    standaloneDollBinding: options.standaloneDollBinding ?? null,
+    availableTreatments: options.availableTreatments,
+    activeTreatment: options.activeTreatment ?? null,
+  });
 };
 
 export const enrichSpecializedPlates = async (

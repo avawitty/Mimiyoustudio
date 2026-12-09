@@ -35,7 +35,10 @@ import {
   generateAmbientMusic,
   generateZineImage,
   generateAndTreatZineImage,
+  translateVisualAssetWithProvider,
+  editImageWithTreatmentSpec,
 } from '../services/geminiService';
+import { isResolvableConditioningImageUrl } from '../utils/studioInheritance';
 import {
   addToPocket,
   saveZineToProfile,
@@ -1487,13 +1490,71 @@ export const AnalysisDisplay: React.FC<{
     };
 
     const generateSingleTarget = async (target: (typeof targets)[number]): Promise<string> => {
-      if (zineTreatmentObject) {
+      const targetPlate =
+        typeof target.target === 'number'
+          ? currentMeta.content.pages?.[target.target]
+          : undefined;
+      const targetBinding = targetPlate?.studioPlateBinding;
+      const plateLevelTreatment =
+        targetBinding?.treatmentMode === 'none'
+          ? null
+          : targetPlate?.treatmentOverride ?? zineTreatmentObject;
+
+      const rawTargetRefs =
+        target.target === 'cover'
+          ? currentMeta.content.coverConditioningReferences || []
+          : targetPlate?.references || [];
+
+      const verifiedVisualRefs = rawTargetRefs
+        .filter(
+          (ref) =>
+            ref.allowGeneration !== false &&
+            isResolvableConditioningImageUrl(ref.thumbnailUrl)
+        )
+        .map((ref) => ({
+          objectId: ref.specimenId,
+          handle: ref.handle,
+          title: ref.displayName || ref.handle,
+          role: ref.translationRole || 'character',
+          imageInput: ref.thumbnailUrl!,
+          allowGeneration: true,
+          preserveDirectives: ref.preserveDirectives,
+          excludeDirectives: ref.excludeDirectives,
+        }));
+
+      if (verifiedVisualRefs.length > 0) {
+        const translated = await translateVisualAssetWithProvider({
+          prompt: target.prompt,
+          aspectRatio: target.aspectRatio,
+          size: '1K',
+          studioQuality: false,
+          translationMode: 'translation',
+          referenceImages: verifiedVisualRefs,
+          allowFallbackToInterpretation: false,
+        });
+        if (plateLevelTreatment) {
+          try {
+            const treated = await editImageWithTreatmentSpec({
+              imageUrl: translated.imageUrl,
+              treatment: plateLevelTreatment,
+              intensity: currentMeta.content.treatmentIntensity ?? 80,
+              aspectRatio: target.aspectRatio,
+            });
+            return treated.imageUrl;
+          } catch {
+            return translated.imageUrl;
+          }
+        }
+        return translated.imageUrl;
+      }
+
+      if (plateLevelTreatment) {
         const res = await generateAndTreatZineImage({
           prompt: target.prompt,
           aspectRatio: target.aspectRatio,
           size: '1K',
           studioQuality: false,
-          treatment: zineTreatmentObject,
+          treatment: plateLevelTreatment,
           intensity: currentMeta.content.treatmentIntensity ?? 80,
           executionMode: currentMeta.content.treatmentExecutionMode,
         });
@@ -3873,6 +3934,13 @@ export const AnalysisDisplay: React.FC<{
                       treatment={metadata.content.activeTreatment}
                       accountDefaultTreatment={accountDefaultTreatment}
                       treatmentIntensity={metadata.content.treatmentIntensity}
+                      plateReferences={metadata.content.coverConditioningReferences}
+                      translationMode={
+                        metadata.content.coverConditioningReferences &&
+                        metadata.content.coverConditioningReferences.length > 0
+                          ? 'translation'
+                          : undefined
+                      }
                       treatmentExecutionMode={metadata.content.treatmentExecutionMode}
                       treatmentScope={metadata.content.treatmentScope}
                       treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}

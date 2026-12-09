@@ -1,4 +1,5 @@
 import type {
+  BrandHouseGovernanceManifest,
   BrandSpaceColophonSpec,
   CraftVocabularyEntry,
   CuratedCollectionManifest,
@@ -738,6 +739,78 @@ const OMNI_LOOP_HOUSE_COLOPHON: BrandSpaceColophonSpec = {
   primaryCtaLabel: 'Explore Brand Space',
 };
 
+const OMNI_LOOP_HOUSE_GOVERNANCE: BrandHouseGovernanceManifest = {
+  version: 2,
+  houseId: 'house_omni_loop_press',
+  houseName: 'Omni Loop House Press',
+  imprintType: 'house_press',
+  sponsorshipStatus: 'house_demonstration',
+  disclosureStatement:
+    'Inaugural Mimi House Press demonstration (fictional editorial house) · Commercial Brand Space editions display mandatory provenance, asset-permission boundaries, and sponsorship disclosure.',
+  campaignWindow: 'Season 01 · The Doll Suite',
+  assetPermissions: [
+    {
+      assetClass: 'monograph_plates',
+      label: 'Monograph Plates & Essays',
+      tier: 'forkable_attributed',
+      attributionRequired: true,
+      commercialReuseAllowed: false,
+      notes: 'Original house edition remains immutable; structural forks retain full imprint credit.',
+    },
+    {
+      assetClass: 'darkroom_treatments',
+      label: 'Darkroom Treatment Recipes',
+      tier: 'composable_private',
+      attributionRequired: true,
+      commercialReuseAllowed: false,
+      notes: 'Three signed optical recipes (TN-OL-01, TN-OL-02, TN-OL-03) editable in personal Darkroom.',
+    },
+    {
+      assetClass: 'wardrobe_objects',
+      label: 'Wardrobe & Physical Objects',
+      tier: 'collectible',
+      attributionRequired: true,
+      commercialReuseAllowed: false,
+      notes: 'Architectural wardrobe cues and triplicate Semiotic Touchpoint slips.',
+    },
+    {
+      assetClass: 'casting_scenes',
+      label: 'Doll Passport Casting Scenes',
+      tier: 'composable_private',
+      attributionRequired: true,
+      commercialReuseAllowed: false,
+      notes: 'Private Studio casting with verified Doll Passport imagery (never exposed publicly).',
+    },
+    {
+      assetClass: 'foundry_presets',
+      label: 'Foundry Plate Grammar',
+      tier: 'collectible',
+      attributionRequired: true,
+      commercialReuseAllowed: false,
+      notes: 'Bifocal Ivory and Bifocal Obsidian typographic surface presets.',
+    },
+    {
+      assetClass: 'brand_emblem',
+      label: 'House Seal & Brand Emblem',
+      tier: 'view_only',
+      attributionRequired: true,
+      commercialReuseAllowed: false,
+      notes: 'Omni Loop geometric seals remain locked to colophon provenance credit.',
+    },
+  ],
+  derivativePolicy: {
+    allowPublicDerivatives: true,
+    requireSourceAttribution: true,
+    requireSponsorshipCarryover: false,
+    emblemRule: 'preserve_colophon_credit',
+  },
+  outboundPolicy: {
+    allowVerifiedOutboundLinks: true,
+    verifiedDomains: [],
+    outboundDisclosureLabel: 'Mimi House Press demonstration · Native chamber routing',
+  },
+};
+
 const EDITION_001_EMBLEM: EditorialEmblemSpec = {
   id: 'emblem_omni_biopraxis',
   title: 'Biopraxis / Origin',
@@ -820,6 +893,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       previewClassification: 'preview_edition',
       editorialEmblem: EDITION_001_EMBLEM,
       brandSpaceColophon: OMNI_LOOP_HOUSE_COLOPHON,
+      brandGovernance: OMNI_LOOP_HOUSE_GOVERNANCE,
       enclosure: {
         id: 'enclosure_omni_loop_001',
         version: 1,
@@ -1084,6 +1158,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       previewClassification: 'preview_edition',
       editorialEmblem: EDITION_002_EMBLEM,
       brandSpaceColophon: OMNI_LOOP_HOUSE_COLOPHON,
+      brandGovernance: OMNI_LOOP_HOUSE_GOVERNANCE,
       enclosure: {
         id: 'enclosure_omni_loop_002',
         version: 1,
@@ -1335,6 +1410,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       previewClassification: 'preview_edition',
       editorialEmblem: EDITION_003_EMBLEM,
       brandSpaceColophon: OMNI_LOOP_HOUSE_COLOPHON,
+      brandGovernance: OMNI_LOOP_HOUSE_GOVERNANCE,
       enclosure: {
         id: 'enclosure_omni_loop_003',
         version: 1,
@@ -1592,6 +1668,7 @@ export const OMNI_LOOP_COLLECTION_MANIFEST: CuratedCollectionManifest = {
   editorialReviewNote:
     'Curated Preview Edition suite (3 staple monographs). Kept out of public Proscenium listings until explicitly published.',
   brandSpaceColophon: OMNI_LOOP_HOUSE_COLOPHON,
+  brandGovernance: OMNI_LOOP_HOUSE_GOVERNANCE,
   suiteEnclosure: {
     id: 'enclosure_suite_omni_loop_doll_suite',
     version: 2,

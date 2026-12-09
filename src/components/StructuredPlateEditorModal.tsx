@@ -833,6 +833,43 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
               Existing approved image will remain unchanged during text regeneration.
             </span>
           </div>
+          {page.studioPlateBinding && (
+            <div
+              data-testid="edit-plate-studio-binding-summary"
+              className="mt-2 pt-2 border-t border-black/10 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-sans text-zinc-700"
+            >
+              {page.studioPlateBinding.includeSubject && page.studioPlateBinding.subjectImageUrl && (
+                <img
+                  src={page.studioPlateBinding.subjectImageUrl}
+                  alt={page.studioPlateBinding.subjectLabel || 'Bound Doll Passport'}
+                  referrerPolicy="no-referrer"
+                  className="w-7 h-7 rounded-md object-cover object-top border border-[#109E6C] shrink-0"
+                />
+              )}
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#0D7A53] font-semibold">
+                Studio Binding ({page.studioPlateBinding.label})
+              </span>
+              {page.studioPlateBinding.includeSubject && page.studioPlateBinding.subjectLabel && (
+                <span>
+                  Subject: <strong>{page.studioPlateBinding.subjectLabel}</strong>
+                  {page.studioPlateBinding.subjectImageUrl ? ' (Verified Image)' : ' (Text Cue)'}
+                </span>
+              )}
+              {page.studioPlateBinding.wardrobeLabel && (
+                <span>
+                  · Wardrobe: <strong>{page.studioPlateBinding.wardrobeLabel}</strong>
+                </span>
+              )}
+              <span>
+                · Treatment:{' '}
+                <strong>
+                  {page.studioPlateBinding.treatmentMode === 'none'
+                    ? 'Raw (None)'
+                    : page.studioPlateBinding.treatmentLabel || 'Inherit Studio'}
+                </strong>
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Plate Prompt with @Specimen, #Scry & *Name-Tag Autocomplete */}

@@ -263,6 +263,9 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
     const slug = buildZineSlug(zine.title, zine.id, zine.slug || manifest.slug);
     const canonicalRoute = visibility === 'public' ? `/z/${slug}` : visibility === 'private' ? 'Private · hosted access revoked on confirmation' : '/s/[server-issued-on-approval]';
     const { apertureReport } = projectPublicAperture({ ...zine, slug }, { visibility });
+    const outboundUrls = (zine.externalLinks || [])
+      .map((l) => l.url)
+      .filter((u): u is string => Boolean(u));
     const spec = buildEditorialCheckpoint({
       actionType: 'publish',
       zineTitle: zine.title,
@@ -271,6 +274,10 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
       allowComments: options?.allowComments ?? true,
       allowDownload: options?.allowDownload ?? true,
       apertureReport,
+      brandGovernance:
+        zine.content?.brandGovernance || zine.content?.enclosure?.brandGovernance || null,
+      inheritedEnclosureAttribution: zine.content?.inheritedEnclosureAttribution || null,
+      outboundUrls,
     });
     setPendingPublish({
       visibility,

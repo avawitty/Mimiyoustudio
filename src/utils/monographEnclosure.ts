@@ -4,6 +4,8 @@ import type {
   SemioticTouchpointObject,
   ZineMetadata,
 } from '../types';
+import { interpolateDollCastingPrompt } from './dollPassport';
+import { resolveEnclosureGovernance } from './brandEnclosureGovernance';
 
 export interface EditionPublicationStatusDescriptor {
   statusKey: 'preview_edition' | 'private_draft' | 'published_edition';
@@ -312,6 +314,11 @@ export function buildMonographEnclosureManifest(
       foundryPresetIds: Array.from(new Set(existing.foundryPresetIds || [])),
       wardrobeCues: existing.wardrobeCues || [],
       castingSceneIds: Array.from(new Set(existing.castingSceneIds || [])),
+      brandGovernance: resolveEnclosureGovernance({
+        explicitGovernance: existing.brandGovernance || zine.content?.brandGovernance,
+        enclosure: existing,
+        zine,
+      }),
     };
   }
 
@@ -355,7 +362,7 @@ export function buildMonographEnclosureManifest(
     ? [zine.content.dollCastingPlate.plateCode || `casting_${slug}`]
     : [];
 
-  return {
+  const compiledManifest: import('../types').MonographEnclosureManifest = {
     id: `enclosure_${slug}`,
     version: 1,
     urn: `urn:mimi:enclosure:${slug}@v1`,
@@ -385,6 +392,15 @@ export function buildMonographEnclosureManifest(
     semioticTouchpointCount: zine.content?.semioticTouchpoints ? 3 : 0,
     attributionNote: `Source credit preserved: ${zine.title} (${zine.content?.publisherHeader || 'Mimi Proscenium'}).`,
   };
+
+  return {
+    ...compiledManifest,
+    brandGovernance: resolveEnclosureGovernance({
+      explicitGovernance: zine.content?.brandGovernance,
+      enclosure: compiledManifest,
+      zine,
+    }),
+  };
 }
 
 /**
@@ -398,7 +414,15 @@ export function buildCollectionSuiteEnclosure(params: {
 }): import('../types').MonographEnclosureManifest {
   const { collection, editions, packRecipes = [] } = params;
   if (collection.suiteEnclosure && collection.suiteEnclosure.urn) {
-    return collection.suiteEnclosure;
+    return {
+      ...collection.suiteEnclosure,
+      brandGovernance: resolveEnclosureGovernance({
+        explicitGovernance:
+          collection.suiteEnclosure.brandGovernance || collection.brandGovernance,
+        enclosure: collection.suiteEnclosure,
+        colophon: collection.brandSpaceColophon,
+      }),
+    };
   }
 
   const editionEnclosures = editions.map((ed) => buildMonographEnclosureManifest(ed));
@@ -432,7 +456,7 @@ export function buildCollectionSuiteEnclosure(params: {
 
   const anyForkable = editionEnclosures.some((e) => e.permissions.forkable);
 
-  return {
+  const suiteManifest: import('../types').MonographEnclosureManifest = {
     id: `enclosure_suite_${collection.slug}`,
     version: collection.version || 1,
     urn: `urn:mimi:enclosure:suite:${collection.slug}@v${collection.version || 1}`,
@@ -455,6 +479,15 @@ export function buildCollectionSuiteEnclosure(params: {
       0
     ),
     attributionNote: `Complete suite enclosure authored by ${collection.housePersonaLabel || collection.title}. Immutable source credit retained on all reinterpretations and forks.`,
+  };
+
+  return {
+    ...suiteManifest,
+    brandGovernance: resolveEnclosureGovernance({
+      explicitGovernance: collection.brandGovernance,
+      enclosure: suiteManifest,
+      colophon: collection.brandSpaceColophon,
+    }),
   };
 }
 
@@ -528,17 +561,46 @@ export function buildEnclosureHandoffPayload(params: {
   mode: 'reinterpret' | 'fork_edition';
   zine: ZineMetadata;
   enclosure?: import('../types').MonographEnclosureManifest;
+  preferredDollId?: string;
+  preferredManifestationId?: string;
+  overridePromptSeed?: string;
 }): import('../types').MonographEnclosureHandoffPayload {
   const { mode, zine } = params;
   const enclosure = params.enclosure || buildMonographEnclosureManifest(zine);
-  const castingPrompt = zine.content?.dollCastingPlate?.promptTemplate;
+  const castingPlate = zine.content?.dollCastingPlate;
+  const castingPrompt = castingPlate?.promptTemplate
+    ? interpolateDollCastingPrompt(castingPlate.promptTemplate, {
+        defaultPlaceholder: castingPlate.defaultDollPlaceholder,
+      }).prompt
+    : undefined;
   const pages = Array.isArray(zine.content?.pages) ? zine.content.pages : [];
 
+  const lexiconCues = Array.from(
+    new Set(
+      [
+        ...(zine.content?.craftVocabulary || []).map((v) => v.term),
+        ...(zine.content?.semioticTouchpoints?.lexicon?.term
+          ? [zine.content.semioticTouchpoints.lexicon.term]
+          : []),
+        ...(zine.content?.semioticTouchpoints?.inquiry?.fieldOrTopic
+          ? [zine.content.semioticTouchpoints.inquiry.fieldOrTopic]
+          : []),
+      ].filter(Boolean)
+    )
+  ).slice(0, 6);
+
+  const normalizedOverrideSeed = params.overridePromptSeed?.trim()
+    ? interpolateDollCastingPrompt(params.overridePromptSeed.trim(), {
+        defaultPlaceholder: castingPlate?.defaultDollPlaceholder,
+      }).prompt
+    : undefined;
+
   const promptSeed =
-    mode === 'fork_edition'
+    normalizedOverrideSeed ||
+    (mode === 'fork_edition'
       ? `Private structural fork of "${zine.title}" (${enclosure.imprintName}). Keep the multi-plate cadence and tonal discipline while authoring your own original text, subjects, and plates.`
       : castingPrompt ||
-        `Reinterpret "${zine.title}" inside a private Studio draft using the ${enclosure.title} optical and material register.`;
+        `Reinterpret "${zine.title}" inside a private Studio draft using the ${enclosure.title} optical and material register.`);
 
   return {
     version: 1,
@@ -555,6 +617,13 @@ export function buildEnclosureHandoffPayload(params: {
     foundryPresetIds: [...(enclosure.foundryPresetIds || [])],
     wardrobeCues: [...(enclosure.wardrobeCues || [])],
     castingScenePrompt: castingPrompt,
+    castingSceneTitle: castingPlate?.title,
+    castingSceneImageUrl: castingPlate?.referenceImageUrl,
+    lexiconCues,
+    ...(params.preferredDollId ? { preferredDollId: params.preferredDollId } : {}),
+    ...(params.preferredManifestationId
+      ? { preferredManifestationId: params.preferredManifestationId }
+      : {}),
     forkedDraftTitle: mode === 'fork_edition' ? `${zine.title} (Private Fork)` : undefined,
     plateOutline:
       mode === 'fork_edition'
@@ -564,6 +633,11 @@ export function buildEnclosureHandoffPayload(params: {
             caption: p.subhead,
           }))
         : undefined,
+    brandGovernance: resolveEnclosureGovernance({
+      explicitGovernance: enclosure.brandGovernance || zine.content?.brandGovernance,
+      enclosure,
+      zine,
+    }),
   };
 }
 

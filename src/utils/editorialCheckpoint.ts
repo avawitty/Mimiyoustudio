@@ -1,5 +1,10 @@
-import { PublicationVisibility } from '../types';
+import {
+  BrandHouseGovernanceManifest,
+  InheritedEnclosureAttribution,
+  PublicationVisibility,
+} from '../types';
 import { PublicApertureReport } from './publicAperture';
+import { auditBrandEnclosureCompliance } from './brandEnclosureGovernance';
 
 export type EditorialCheckpointAction = 'generate' | 'publish' | 'subscribe';
 
@@ -54,6 +59,11 @@ export type EditorialCheckpointInput =
       manifestationTreatmentConflicts?: Array<{ title: string; summary: string }>;
       attachedAssetsSummary?: string;
       canonicalReferencesSummary?: string;
+      inheritedEnclosureSummary?: string;
+      dollConditioningSummary?: string;
+      plateBindingsSummary?: string;
+      brandGovernanceSummary?: string;
+      gatheredReferences?: CheckpointGatheredReference[];
       userTagsSummary?: string;
       inferredAssociationsSummary?: string;
       useSearchGrounding: boolean;
@@ -71,6 +81,9 @@ export type EditorialCheckpointInput =
       allowComments: boolean;
       allowDownload: boolean;
       apertureReport: PublicApertureReport;
+      brandGovernance?: BrandHouseGovernanceManifest | null;
+      inheritedEnclosureAttribution?: InheritedEnclosureAttribution | null;
+      outboundUrls?: string[];
       blockers?: string[];
       warnings?: string[];
     }
@@ -239,6 +252,41 @@ export function buildEditorialCheckpoint(
       });
     }
 
+    if (input.inheritedEnclosureSummary) {
+      facts.push({
+        label: 'Inherited Enclosure',
+        value: input.inheritedEnclosureSummary,
+        emphasis: 'positive',
+      });
+    }
+
+    if (input.dollConditioningSummary) {
+      facts.push({
+        label: 'Doll Passport Conditioning',
+        value: input.dollConditioningSummary,
+        emphasis: input.dollConditioningSummary.toLowerCase().includes('verified')
+          ? 'positive'
+          : 'caution',
+      });
+    }
+
+    if (input.plateBindingsSummary) {
+      facts.push({
+        label: 'Pre-Gen Plate Bindings',
+        value: input.plateBindingsSummary,
+      });
+    }
+
+    if (input.brandGovernanceSummary) {
+      facts.push({
+        label: 'Brand Governance & Rights',
+        value: input.brandGovernanceSummary,
+        emphasis: input.brandGovernanceSummary.toLowerCase().includes('private studio draft only')
+          ? 'caution'
+          : 'positive',
+      });
+    }
+
     facts.push({
       label: 'Bound References & Permissions',
       value: input.canonicalReferencesSummary
@@ -280,6 +328,9 @@ export function buildEditorialCheckpoint(
       consequenceNotice:
         'Compose initiates private Studio generation only and does not publish or circulate externally. Bound references remain scoped to this single private draft.',
       facts,
+      ...(input.gatheredReferences && input.gatheredReferences.length > 0
+        ? { gatheredReferences: input.gatheredReferences }
+        : {}),
       blockers,
       warnings,
       canProceed: blockers.length === 0,
@@ -296,44 +347,97 @@ export function buildEditorialCheckpoint(
       private: 'Private — Author workspace only',
     };
 
+    const governanceAudit =
+      input.brandGovernance || input.inheritedEnclosureAttribution
+        ? auditBrandEnclosureCompliance({
+            governance: input.brandGovernance,
+            inheritedAttribution: input.inheritedEnclosureAttribution,
+            targetVisibility: input.visibility,
+            outboundUrls: input.outboundUrls,
+            hasPrivateDollConditioning:
+              input.apertureReport.redactedCategories.includes(
+                'private_doll_conditioning_sources'
+              ),
+          })
+        : null;
+
+    if (governanceAudit) {
+      for (const b of governanceAudit.blockers) {
+        if (!blockers.includes(b)) blockers.push(b);
+      }
+      for (const w of governanceAudit.warnings) {
+        if (!warnings.includes(w)) warnings.push(w);
+      }
+    }
+
+    const publishFacts: CheckpointFactRow[] = [
+      {
+        label: 'Edition',
+        value: input.zineTitle || 'Untitled Edition',
+      },
+      {
+        label: 'Target Visibility',
+        value: visibilityLabels[input.visibility] || input.visibility,
+        emphasis: isExternal ? 'caution' : 'positive',
+      },
+      {
+        label: 'Canonical Route',
+        value: input.canonicalRoute,
+      },
+      {
+        label: 'Public Aperture Boundary',
+        value: `${input.apertureReport.publicPlatesCount} public plates · ${input.apertureReport.disclosedSourcesCount} disclosed sources · ${input.apertureReport.withheldPrivateItemsCount} private items withheld`,
+        emphasis: 'positive',
+      },
+      {
+        label: 'Reader Permissions',
+        value: `${input.allowComments ? 'Annotations open' : 'Annotations off'} · ${
+          input.allowDownload ? 'PDF download enabled' : 'PDF download disabled'
+        }`,
+      },
+    ];
+
+    if (governanceAudit) {
+      publishFacts.push({
+        label: 'Commercial & Sponsorship Disclosure',
+        value: governanceAudit.disclosedCommercialSummary,
+        emphasis:
+          governanceAudit.overallStatus === 'blocked'
+            ? 'caution'
+            : governanceAudit.overallStatus === 'advisory'
+            ? 'caution'
+            : 'positive',
+      });
+    }
+
+    if (input.inheritedEnclosureAttribution) {
+      publishFacts.push({
+        label: 'Source Attribution Carryover',
+        value: `${input.inheritedEnclosureAttribution.sourceEditionTitle} (${input.inheritedEnclosureAttribution.enclosureUrn}) · ${
+          input.inheritedEnclosureAttribution.allowPublicDerivatives === false
+            ? 'Private draft only'
+            : 'Attributed public release permitted'
+        }`,
+        emphasis:
+          input.inheritedEnclosureAttribution.allowPublicDerivatives === false
+            ? 'caution'
+            : 'positive',
+      });
+    }
+
     return {
       actionType: 'publish',
       kicker: 'Editorial Checkpoint · Public Aperture Release',
       title: isExternal ? 'Confirm External Publication' : 'Confirm Visibility Change',
       summary:
-        'Verify target visibility, disclosed references, and Public Aperture redactions before releasing this edition.',
+        'Verify target visibility, disclosed references, commercial governance, and Public Aperture redactions before releasing this edition.',
       confirmLabel: isExternal ? 'Release Through Public Aperture' : 'Save Visibility',
       cancelLabel: 'Keep Editing',
       scopeToken,
       consequenceNotice: isExternal
-        ? 'Exposes only Public Aperture fields and approved sources; private Pocket notes, Tailor directives, and provider settings remain withheld.'
+        ? 'Exposes only Public Aperture fields, mandatory sponsorship disclosures, and approved sources; private Pocket notes, Doll Passport conditioning portraits, Tailor directives, and provider settings remain withheld.'
         : 'Revokes or restricts external reader access for this edition.',
-      facts: [
-        {
-          label: 'Edition',
-          value: input.zineTitle || 'Untitled Edition',
-        },
-        {
-          label: 'Target Visibility',
-          value: visibilityLabels[input.visibility] || input.visibility,
-          emphasis: isExternal ? 'caution' : 'positive',
-        },
-        {
-          label: 'Canonical Route',
-          value: input.canonicalRoute,
-        },
-        {
-          label: 'Public Aperture Boundary',
-          value: `${input.apertureReport.publicPlatesCount} public plates · ${input.apertureReport.disclosedSourcesCount} disclosed sources · ${input.apertureReport.withheldPrivateItemsCount} private items withheld`,
-          emphasis: 'positive',
-        },
-        {
-          label: 'Reader Permissions',
-          value: `${input.allowComments ? 'Annotations open' : 'Annotations off'} · ${
-            input.allowDownload ? 'PDF download enabled' : 'PDF download disabled'
-          }`,
-        },
-      ],
+      facts: publishFacts,
       blockers,
       warnings,
       canProceed: blockers.length === 0,

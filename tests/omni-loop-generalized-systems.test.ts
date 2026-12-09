@@ -42,6 +42,19 @@ import {
   resolveSemioticObjectDestination,
 } from '../src/utils/monographEnclosure';
 import { enrichSemioticTouchpointsWithGroundingLinks } from '../src/utils/semioticGrounding';
+import {
+  applyStudioBindingsToZineContent,
+  compileStudioInheritanceDirectives,
+  createInitialInheritanceState,
+  isResolvableConditioningImageUrl,
+  resolveVerifiedDollConditioning,
+} from '../src/utils/studioInheritance';
+import {
+  auditBrandEnclosureCompliance,
+  buildBrandHouseEnclosurePackage,
+  buildDefaultAssetPermissionMatrix,
+  resolveEnclosureGovernance,
+} from '../src/utils/brandEnclosureGovernance';
 import type { DollRecord, ZineMetadata } from '../src/types';
 
 function makeLegacyDoll(): DollRecord {
@@ -650,7 +663,327 @@ describe('Generalized Mimi Capabilities & Omni Loop v1 Editorial Drafts', () => 
     assert.equal(forkPayload.forkedDraftTitle, 'The Biofragment Merge (Private Fork)');
     assert.ok((forkPayload.plateOutline?.length || 0) >= 3);
   });
+
+  it('11. Phase 2: Verified Doll Passport image conditioning enforces raster assets, likeness policy, private-by-default rules, and never exposes userPhotoUrl', () => {
+    const validPngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    assert.equal(isResolvableConditioningImageUrl(validPngDataUrl), true);
+    assert.equal(isResolvableConditioningImageUrl('/assets/omni-loop/shell-001-origin.jpg'), true);
+    assert.equal(isResolvableConditioningImageUrl('https://evil.example/remote.png'), false);
+    assert.equal(isResolvableConditioningImageUrl('data:image/svg+xml;base64,PHN2Zz4='), false);
+    assert.equal(isResolvableConditioningImageUrl('blob:https://example.com/1234'), false);
+
+    // 1. Canonical local/data raster portrait binds with allowPublication=false
+    const verifiedDoll: DollRecord = {
+      ...makeLegacyDoll(),
+      canonicalPortraitUrl: validPngDataUrl,
+      characterMeta: {
+        ...makeLegacyDoll().characterMeta!,
+        userPhotoUrl: 'data:image/png;base64,PRIVATE_RAW_SELFIE_NEVER_USE',
+      },
+    };
+    const verifiedBinding = resolveVerifiedDollConditioning(verifiedDoll, null);
+    assert.ok(verifiedBinding);
+    assert.equal(verifiedBinding.isVerifiedImageBound, true);
+    assert.equal(verifiedBinding.verificationStatus, 'verified_image_bound');
+    assert.equal(verifiedBinding.allowPublication, false);
+    assert.equal(verifiedBinding.conditioningImageUrl, validPngDataUrl);
+    assert.notEqual(
+      verifiedBinding.conditioningImageUrl,
+      verifiedDoll.characterMeta?.userPhotoUrl
+    );
+
+    // 2. Policy block (allowSelfGeneration: false) prevents conditioning
+    const blockedDoll: DollRecord = {
+      ...verifiedDoll,
+      characterMeta: {
+        ...verifiedDoll.characterMeta!,
+        likenessUsage: {
+          allowProfileAvatar: false,
+          allowSelfGeneration: false,
+          allowPublication: false,
+          friendAccessMode: 'private_only',
+        },
+      },
+    };
+    const blockedBinding = resolveVerifiedDollConditioning(blockedDoll, null);
+    assert.ok(blockedBinding);
+    assert.equal(blockedBinding.isVerifiedImageBound, false);
+    assert.equal(blockedBinding.verificationStatus, 'blocked_by_policy');
+    assert.equal(blockedBinding.conditioningImageUrl, undefined);
+
+    // 3. Unresolvable external URL flags missing_image_asset instead of silent pass
+    const remoteOnlyBinding = resolveVerifiedDollConditioning(makeLegacyDoll(), null);
+    assert.ok(remoteOnlyBinding);
+    assert.equal(remoteOnlyBinding.isVerifiedImageBound, false);
+    assert.equal(remoteOnlyBinding.verificationStatus, 'missing_image_asset');
+  });
+
+  it('12. Phase 2: Studio selective inheritance, per-plate bindings, Editorial Checkpoint summaries, and Public Aperture redaction work end-to-end', () => {
+    const ep1 = getCuratedEditionBySlug('omni-loop-001-origin-fragment', { includeDrafts: true });
+    assert.ok(ep1);
+    const recipes = getCuratedTreatmentRecipes();
+    const biopraxis = recipes.find((r) => r.id === 'omni_biopraxis_origin')!;
+    assert.ok(biopraxis);
+
+    const validPngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const dollWithManif = registerDollManifestationAndStamp(
+      {
+        ...makeLegacyDoll(),
+        canonicalPortraitUrl: validPngDataUrl,
+      },
+      {
+        label: 'Porcelain Studio Pass',
+        derivativeAssetUrl: validPngDataUrl,
+        sourceAssetRef: 'private_source_ref',
+        recipeId: biopraxis.id,
+        recipeName: biopraxis.name,
+        setAsActive: true,
+      }
+    ).doll;
+
+    const handoff = buildEnclosureHandoffPayload({
+      mode: 'reinterpret',
+      zine: ep1,
+      preferredDollId: dollWithManif.id,
+      preferredManifestationId: dollWithManif.activeManifestationId,
+    });
+    assert.ok((handoff.lexiconCues?.length || 0) >= 1);
+    assert.ok(!handoff.promptSeed.includes('{{DOLL_'));
+    assert.ok(!(handoff.castingScenePrompt || '').includes('{{DOLL_'));
+
+    const state = createInitialInheritanceState({
+      handoff,
+      dolls: [dollWithManif],
+      availableTreatments: recipes,
+    });
+
+    assert.equal(state.dollBinding?.isVerifiedImageBound, true);
+    assert.ok(!state.handoff.promptSeed.includes('{{DOLL_'));
+    assert.equal(state.plateBindings.length, 4);
+    assert.deepEqual(
+      state.plateBindings.map((p) => p.slot),
+      ['cover', 'act_1', 'act_2', 'conclusion']
+    );
+
+    // Uncheck wardrobe + set Act II to Raw (no treatment)
+    const editedState = {
+      ...state,
+      layers: {
+        ...state.layers,
+        wardrobe: false,
+      },
+      plateBindings: state.plateBindings.map((pb) =>
+        pb.slot === 'act_2'
+          ? { ...pb, treatmentMode: 'none' as const, sceneNote: 'Close-up silhouette in frost light' }
+          : pb
+      ),
+    };
+
+    const compiled = compileStudioInheritanceDirectives({
+      inheritanceState: editedState,
+      activeTreatment: biopraxis,
+    });
+
+    assert.ok(compiled.promptAppendix.includes('INHERITED MONOGRAPH ENCLOSURE'));
+    assert.ok(!compiled.promptAppendix.includes('[INHERITED WARDROBE CAPSULE]'));
+    assert.ok(compiled.promptAppendix.includes('VERIFIED DOLL PASSPORT VISUAL CONDITIONING'));
+    assert.equal(compiled.plateReferencesBySlot.cover.length, 1);
+    assert.equal(compiled.plateReferencesBySlot.act_1.length, 1);
+    assert.equal(compiled.plateReferencesBySlot.cover[0].thumbnailUrl, validPngDataUrl);
+    assert.equal(compiled.checkpointSummary.doubleTreatmentCautions.length, 1);
+
+    // Editorial Checkpoint / Lift reflects inherited layers, verified doll conditioning, and plate bindings
+    const liftSpec = buildEditorialCheckpoint({
+      actionType: 'generate',
+      premise: handoff.promptSeed,
+      effortMode: 'NORMAL',
+      useSearchGrounding: false,
+      boundReferencesCount: 1,
+      fundingModeLabel: 'Included',
+      estimatedAllowanceLabel: '1 issue',
+      inheritedEnclosureSummary: compiled.checkpointSummary.inheritedEnclosureSummary,
+      dollConditioningSummary: compiled.checkpointSummary.dollConditioningSummary,
+      plateBindingsSummary: compiled.checkpointSummary.plateBindingsSummary,
+      manifestationTreatmentConflicts: compiled.checkpointSummary.doubleTreatmentCautions,
+      gatheredReferences: [
+        {
+          id: 'doll_cond_1',
+          assetId: dollWithManif.id,
+          assetTitle: 'Verified Doll Conditioning',
+          fileName: dollWithManif.name,
+          mimeType: 'image/png',
+          sizeBytes: 0,
+          kind: 'image',
+          previewDataUrl: validPngDataUrl,
+        },
+      ],
+    });
+    assert.ok(liftSpec.facts.some((f) => f.label === 'Inherited Enclosure'));
+    assert.ok(
+      liftSpec.facts.some(
+        (f) => f.label === 'Doll Passport Conditioning' && f.value.includes('Verified raster image bound')
+      )
+    );
+    assert.ok(liftSpec.facts.some((f) => f.label === 'Pre-Gen Plate Bindings'));
+    assert.equal(liftSpec.gatheredReferences?.length, 1);
+
+    // Apply bindings to generated ZineContent and verify Public Aperture privacy boundary
+    const boundContent = applyStudioBindingsToZineContent({
+      content: { ...ep1.content },
+      inheritanceState: editedState,
+      availableTreatments: recipes,
+      activeTreatment: biopraxis,
+    });
+
+    assert.equal(boundContent.inheritedEnclosureAttribution?.enclosureUrn, handoff.enclosureUrn);
+    assert.equal(boundContent.coverConditioningReferences?.length, 1);
+    assert.equal(boundContent.pages[0].references?.[0]?.thumbnailUrl, validPngDataUrl);
+    assert.equal(boundContent.pages[0].translationMode, 'translation');
+    assert.equal(boundContent.pages[1].studioPlateBinding?.treatmentMode, 'none');
+
+    const publicProj = projectPublicAperture(
+      { ...ep1, content: boundContent },
+      { visibility: 'public' }
+    ).zine;
+    // Immutable source attribution survives Public Aperture
+    assert.equal(
+      publicProj.content.inheritedEnclosureAttribution?.enclosureUrn,
+      handoff.enclosureUrn
+    );
+    // Private Doll Passport visual conditioning references and studioPlateBindings NEVER leak publicly
+    assert.equal((publicProj.content as any).coverConditioningReferences, undefined);
+    assert.equal((publicProj.content as any).studioPlateBindings, undefined);
+    assert.equal((publicProj.content.pages[0] as any).studioPlateBinding, undefined);
+    assert.equal(JSON.stringify(publicProj).includes(validPngDataUrl), false);
+  });
+
+  it('13. Phase 3: Brand House Governance audit enforces sponsored disclosure, outbound domain hygiene, and private-draft-only derivative boundaries', () => {
+    const ep1 = getCuratedEditionBySlug('omni-loop-001-origin-fragment', { includeDrafts: true });
+    assert.ok(ep1);
+
+    // 1. House demonstration governance passes cleanly and survives Public Aperture
+    const houseGov = resolveEnclosureGovernance({ zine: ep1 });
+    assert.equal(houseGov.sponsorshipStatus, 'house_demonstration');
+    assert.equal(houseGov.assetPermissions.length, 6);
+    const houseAudit = auditBrandEnclosureCompliance({
+      governance: houseGov,
+      targetVisibility: 'public',
+    });
+    assert.equal(houseAudit.overallStatus, 'verified');
+    assert.equal(houseAudit.blockers.length, 0);
+
+    // 2. Sponsored Brand Commission missing sponsorEntity & disclosureStatement is BLOCKED on public release
+    const incompleteSponsored = {
+      ...houseGov,
+      sponsorshipStatus: 'sponsored_commission' as const,
+      sponsorEntity: '',
+      disclosureStatement: '',
+    };
+    const blockedAudit = auditBrandEnclosureCompliance({
+      governance: incompleteSponsored,
+      targetVisibility: 'public',
+    });
+    assert.equal(blockedAudit.overallStatus, 'blocked');
+    assert.ok(blockedAudit.blockers.length >= 1);
+
+    // 3. Verified outbound allowlist flags unverified merchant URLs
+    const domainGov = {
+      ...houseGov,
+      sponsorshipStatus: 'sponsored_commission' as const,
+      sponsorEntity: 'Atelier Solstice',
+      disclosureStatement: 'Sponsored commission by Atelier Solstice.',
+      outboundPolicy: {
+        allowVerifiedOutboundLinks: true,
+        verifiedDomains: ['ateliersolstice.com'],
+        outboundDisclosureLabel: 'Verified sponsor link',
+      },
+    };
+    const domainAudit = auditBrandEnclosureCompliance({
+      governance: domainGov,
+      targetVisibility: 'public',
+      outboundUrls: ['https://ateliersolstice.com/coat', 'https://unverified-drop.example/item'],
+    });
+    assert.equal(domainAudit.overallStatus, 'advisory');
+    assert.ok(domainAudit.warnings.some((w) => w.includes('unverified') || w.includes('allowlist')));
+
+    // 4. Public Aperture preserves mandatory brandGovernance disclosures
+    const publicProj = projectPublicAperture(ep1, { visibility: 'public' }).zine;
+    assert.equal(publicProj.content.brandGovernance?.houseName, 'Omni Loop House Press');
+    assert.equal(publicProj.content.brandGovernance?.assetPermissions.length, 6);
+    assert.equal(publicProj.content.enclosure?.brandGovernance?.sponsorshipStatus, 'house_demonstration');
+  });
+
+  it('14. Phase 3: Brand Space Configurator compiles valid JSON manifest, Studio handoff, and enforces private-derivative Publish Lift blocker', () => {
+    const pkg = buildBrandHouseEnclosurePackage({
+      houseName: 'Atelier Solstice',
+      seasonOrRelease: 'Autumn / Winter 2026',
+      imprintType: 'brand_partner',
+      sponsorshipStatus: 'sponsored_commission',
+      sponsorEntity: 'Atelier Solstice Paris',
+      disclosureStatement: 'Sponsored brand enclosure commissioned by Atelier Solstice Paris.',
+      modules: ['Signature Monograph', 'Darkroom Treatment Pack', 'Wardrobe Capsule', 'Doll Passport Casting Scenes'],
+      permissionPosture: 'full_composable',
+      allowPublicDerivatives: false,
+      verifiedDomainsText: 'ateliersolstice.com, archive.ateliersolstice.com',
+      assetPermissions: buildDefaultAssetPermissionMatrix({
+        collectible: true,
+        composable: true,
+        forkable: false,
+      }),
+      notes: 'Sculptural wool and frosted glass study.',
+    });
+
+    assert.equal(pkg.manifest.urn, 'urn:mimi:enclosure:atelier-solstice@v1');
+    assert.equal(pkg.audit.overallStatus, 'verified');
+    assert.equal(pkg.governance.derivativePolicy.allowPublicDerivatives, false);
+    assert.deepEqual(pkg.governance.outboundPolicy.verifiedDomains, [
+      'ateliersolstice.com',
+      'archive.ateliersolstice.com',
+    ]);
+    assert.ok(JSON.parse(pkg.manifestJson).brandGovernance.sponsorEntity === 'Atelier Solstice Paris');
+
+    // Hydrate Studio handoff from Brand Space Configurator
+    const studioState = createInitialInheritanceState({
+      handoff: pkg.studioHandoff,
+      dolls: [],
+      availableTreatments: getCuratedTreatmentRecipes(),
+    });
+    const compiled = compileStudioInheritanceDirectives({
+      inheritanceState: studioState,
+      activeTreatment: null,
+    });
+    assert.equal(compiled.attribution?.allowPublicDerivatives, false);
+    assert.equal(compiled.attribution?.sponsorshipStatus, 'sponsored_commission');
+    assert.ok(compiled.checkpointSummary.brandGovernanceSummary?.includes('Private Studio draft only'));
+
+    // Publish Lift BLOCKS external release of a private-draft-only derivative
+    const ep1 = getCuratedEditionBySlug('omni-loop-001-origin-fragment', { includeDrafts: true })!;
+    const { apertureReport } = projectPublicAperture(ep1, { visibility: 'public' });
+    const publishCheckpoint = buildEditorialCheckpoint({
+      actionType: 'publish',
+      zineTitle: 'Atelier Solstice Reinterpretation',
+      visibility: 'public',
+      canonicalRoute: '/z/atelier-solstice-reinterpretation',
+      allowComments: true,
+      allowDownload: false,
+      apertureReport,
+      inheritedEnclosureAttribution: compiled.attribution,
+    });
+    assert.equal(publishCheckpoint.canProceed, false);
+    assert.ok(
+      publishCheckpoint.blockers.some((b) =>
+        b.includes('restricts reinterpretations to private Studio drafts')
+      )
+    );
+    assert.ok(
+      publishCheckpoint.facts.some((f) => f.label === 'Commercial & Sponsorship Disclosure')
+    );
+  });
 });
+
 
 
 

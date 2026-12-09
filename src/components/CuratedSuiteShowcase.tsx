@@ -19,6 +19,7 @@ import {
   buildMonographEnclosureManifest,
   DEFAULT_HOUSE_PRESS_COLOPHON,
 } from '../utils/monographEnclosure';
+import { SPONSORSHIP_STATUS_LABELS } from '../utils/brandEnclosureGovernance';
 import { EditorialEmblemMark } from './TreatmentEmblemSystem';
 import { BrandSpaceShowcaseDrawer } from './BrandSpaceColophon';
 
@@ -117,6 +118,16 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                         ·
                       </span>
                       <span className="text-nous-subtle">{collection.housePersonaLabel}</span>
+                    </>
+                  )}
+                  {suiteEnclosure.brandGovernance && (
+                    <>
+                      <span aria-hidden="true" className="text-nous-subtle">
+                        ·
+                      </span>
+                      <span className="text-nous-subtle">
+                        {SPONSORSHIP_STATUS_LABELS[suiteEnclosure.brandGovernance.sponsorshipStatus]}
+                      </span>
                     </>
                   )}
                 </div>
@@ -386,6 +397,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
       <BrandSpaceShowcaseDrawer
         isOpen={isBrandDrawerOpen}
         onClose={() => setIsBrandDrawerOpen(false)}
+        initialGovernance={suiteEnclosure.brandGovernance || collection.brandGovernance}
       />
     </>
   );

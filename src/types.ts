@@ -508,6 +508,14 @@ export interface ZineContent {
   brandSpaceColophon?: BrandSpaceColophonSpec;
   /** Optional versioned Monograph Enclosure manifest bundling collectible treatments, casting scenes, wardrobe cues, and permissions */
   enclosure?: MonographEnclosureManifest;
+  /** Phase 3: Commercial Brand House / Artist Press governance & sponsorship disclosure manifest */
+  brandGovernance?: BrandHouseGovernanceManifest;
+  /** Immutable source attribution when composed via Reinterpret or Fork Edition */
+  inheritedEnclosureAttribution?: InheritedEnclosureAttribution;
+  /** Pre-generation per-plate Studio bindings (Cover / Act I / Act II / Conclusion) — private conditioning metadata */
+  studioPlateBindings?: StudioPlateBinding[];
+  /** Verified visual conditioning references bound specifically to the cover plate (private by default) */
+  coverConditioningReferences?: PlateReference[];
 }
 
 export interface ZinePage {
@@ -568,6 +576,8 @@ export interface ZinePage {
   derivativeLineage?: Record<string, any> | null;
   tailorConditioningEnabled?: boolean;
   brandLikenessConditioningEnabled?: boolean;
+  /** Optional pre-generation Studio plate binding carried into generated spreads and Edit Plate */
+  studioPlateBinding?: StudioPlateBinding;
   customLayout?: {
     elements: EditorElement[];
     backgroundColor?: string;
@@ -1680,6 +1690,68 @@ export interface EditorialEmblemSpec {
 
 export type BrandSpacePermissionTier = 'viewable' | 'collectible' | 'composable';
 
+export type BrandImprintType =
+  | 'house_press'
+  | 'brand_partner'
+  | 'artist_collaboration'
+  | 'independent_studio';
+
+export type CommercialSponsorshipStatus =
+  | 'editorial_independent'
+  | 'house_demonstration'
+  | 'sponsored_commission'
+  | 'affiliate_curated';
+
+export type GovernedAssetClassKey =
+  | 'monograph_plates'
+  | 'darkroom_treatments'
+  | 'wardrobe_objects'
+  | 'casting_scenes'
+  | 'foundry_presets'
+  | 'brand_emblem';
+
+export type GovernedAssetPermissionTier =
+  | 'view_only'
+  | 'collectible'
+  | 'composable_private'
+  | 'forkable_attributed';
+
+export interface GovernedAssetPermissionRule {
+  assetClass: GovernedAssetClassKey;
+  label: string;
+  tier: GovernedAssetPermissionTier;
+  attributionRequired: boolean;
+  commercialReuseAllowed: boolean;
+  notes?: string;
+}
+
+export interface BrandHouseDerivativePolicy {
+  allowPublicDerivatives: boolean;
+  requireSourceAttribution: boolean;
+  requireSponsorshipCarryover: boolean;
+  emblemRule: 'preserve_colophon_credit' | 'imprint_seal_only' | 'private_draft_only';
+}
+
+export interface BrandHouseOutboundPolicy {
+  allowVerifiedOutboundLinks: boolean;
+  verifiedDomains: string[];
+  outboundDisclosureLabel: string;
+}
+
+export interface BrandHouseGovernanceManifest {
+  version: number;
+  houseId: string;
+  houseName: string;
+  imprintType: BrandImprintType;
+  sponsorshipStatus: CommercialSponsorshipStatus;
+  sponsorEntity?: string;
+  disclosureStatement: string;
+  campaignWindow?: string;
+  assetPermissions: GovernedAssetPermissionRule[];
+  derivativePolicy: BrandHouseDerivativePolicy;
+  outboundPolicy: BrandHouseOutboundPolicy;
+}
+
 export interface BrandSpaceColophonSpec {
   imprintName: string;
   editionClassification: 'house_press_demo' | 'brand_enclosure' | 'artist_press';
@@ -1727,6 +1799,7 @@ export interface MonographEnclosureManifest {
   castingSceneIds?: string[];
   semioticTouchpointCount?: number;
   attributionNote: string;
+  brandGovernance?: BrandHouseGovernanceManifest;
 }
 
 export type MonographReaderActionKind =
@@ -1745,6 +1818,64 @@ export interface MonographReaderActionDescriptor {
   disabledReason?: string;
 }
 
+export type StudioInheritanceLayerKey =
+  | 'subject'
+  | 'treatment'
+  | 'wardrobe'
+  | 'scene'
+  | 'foundry'
+  | 'lexicon';
+
+export type StudioPlateSlotKey = 'cover' | 'act_1' | 'act_2' | 'conclusion';
+
+export interface VerifiedDollConditioningBinding {
+  dollId: string;
+  dollName: string;
+  starTag: string;
+  manifestationId?: string;
+  manifestationLabel?: string;
+  manifestationRecipeName?: string;
+  conditioningImageUrl?: string;
+  isVerifiedImageBound: boolean;
+  allowInImageGeneration: boolean;
+  /** Strictly private-by-default: conditioning images never auto-publish into Public Aperture. */
+  allowPublication: false;
+  verificationStatus: 'verified_image_bound' | 'blocked_by_policy' | 'missing_image_asset';
+  reason: string;
+}
+
+export interface StudioPlateBinding {
+  slot: StudioPlateSlotKey;
+  label: string;
+  includeSubject: boolean;
+  subjectDollId?: string;
+  subjectManifestationId?: string;
+  subjectLabel?: string;
+  subjectImageUrl?: string;
+  wardrobeCueId?: string;
+  wardrobeLabel?: string;
+  treatmentRecipeId?: string;
+  treatmentLabel?: string;
+  /** 'inherit' uses Studio's active Darkroom treatment; 'override' uses treatmentRecipeId; 'none' keeps plate raw. */
+  treatmentMode: 'inherit' | 'override' | 'none';
+  sceneNote?: string;
+}
+
+export interface InheritedEnclosureAttribution {
+  mode: 'reinterpret' | 'fork_edition';
+  sourceEditionId: string;
+  sourceEditionSlug: string;
+  sourceEditionTitle: string;
+  imprintName: string;
+  enclosureUrn: string;
+  attributionNote: string;
+  inheritedLayers: StudioInheritanceLayerKey[];
+  inheritedAtIso: string;
+  sponsorshipStatus?: CommercialSponsorshipStatus;
+  sponsorshipDisclosure?: string;
+  allowPublicDerivatives?: boolean;
+}
+
 export interface MonographEnclosureHandoffPayload {
   version: 1;
   mode: 'reinterpret' | 'fork_edition';
@@ -1760,8 +1891,21 @@ export interface MonographEnclosureHandoffPayload {
   foundryPresetIds: string[];
   wardrobeCues: MonographEnclosureWardrobeCue[];
   castingScenePrompt?: string;
+  castingSceneTitle?: string;
+  castingSceneImageUrl?: string;
+  lexiconCues?: string[];
+  preferredDollId?: string;
+  preferredManifestationId?: string;
   forkedDraftTitle?: string;
   plateOutline?: Array<{ plateNumber: number; headline: string; caption?: string }>;
+  brandGovernance?: BrandHouseGovernanceManifest;
+}
+
+export interface StudioInheritedEnclosureState {
+  handoff: MonographEnclosureHandoffPayload;
+  layers: Record<StudioInheritanceLayerKey, boolean>;
+  dollBinding: VerifiedDollConditioningBinding | null;
+  plateBindings: StudioPlateBinding[];
 }
 
 export interface CuratedCollectionManifest {
@@ -1783,6 +1927,7 @@ export interface CuratedCollectionManifest {
   editorialReviewNote?: string;
   brandSpaceColophon?: BrandSpaceColophonSpec;
   suiteEnclosure?: MonographEnclosureManifest;
+  brandGovernance?: BrandHouseGovernanceManifest;
 }
 
 export interface TreatmentNegativeStamp {

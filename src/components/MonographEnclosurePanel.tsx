@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Bookmark,
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   GitFork,
   Layers,
   Lock,
+  ShieldCheck,
   Sliders,
   Sparkles,
 } from 'lucide-react';
@@ -15,7 +18,12 @@ import type {
   TreatmentRecipe,
 } from '../types';
 import { resolveReaderFourActions } from '../utils/monographEnclosure';
+import {
+  resolveEnclosureGovernance,
+  SPONSORSHIP_STATUS_LABELS,
+} from '../utils/brandEnclosureGovernance';
 import { EditorialEmblemMark } from './TreatmentEmblemSystem';
+import { BrandHouseGovernancePanel } from './BrandHouseGovernancePanel';
 
 interface MonographEnclosurePanelProps {
   enclosure: MonographEnclosureManifest;
@@ -52,6 +60,16 @@ export const MonographEnclosurePanel: React.FC<MonographEnclosurePanelProps> = (
   onOpenFoundry,
 }) => {
   const [isAcquiring, setIsAcquiring] = useState(false);
+  const [isGovernanceOpen, setIsGovernanceOpen] = useState(false);
+
+  const resolvedGovernance = useMemo(
+    () =>
+      resolveEnclosureGovernance({
+        explicitGovernance: enclosure.brandGovernance,
+        enclosure,
+      }),
+    [enclosure]
+  );
 
   const actions = resolveReaderFourActions({
     enclosure,
@@ -341,9 +359,29 @@ export const MonographEnclosurePanel: React.FC<MonographEnclosurePanelProps> = (
         </div>
       </div>
 
-      {/* Immutable Attribution Line */}
-      <div className="pt-2 border-t border-[#E5E0D8] font-mono text-[10px] text-[#6E6A63] leading-relaxed">
-        {enclosure.attributionNote}
+      {/* Expandable Brand House Governance & Asset Permission Matrix */}
+      {isGovernanceOpen && (
+        <BrandHouseGovernancePanel governance={resolvedGovernance} compact />
+      )}
+
+      {/* Immutable Attribution & Governance Toggle Line */}
+      <div className="pt-3 border-t border-[#E5E0D8] flex flex-wrap items-center justify-between gap-3 font-mono text-[10px] text-[#6E6A63] leading-relaxed">
+        <span>{enclosure.attributionNote}</span>
+        <button
+          type="button"
+          data-testid="enclosure-governance-toggle-btn"
+          onClick={() => setIsGovernanceOpen((prev) => !prev)}
+          aria-expanded={isGovernanceOpen}
+          className="inline-flex items-center gap-1.5 text-[#141413] hover:text-[#0D7A53] font-semibold tracking-[0.1em] cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <ShieldCheck size={12} className="text-[#0D7A53]" aria-hidden="true" />
+          <span>
+            {isGovernanceOpen
+              ? 'Hide Rights & Disclosure Matrix'
+              : `${SPONSORSHIP_STATUS_LABELS[resolvedGovernance.sponsorshipStatus]} · Rights Matrix`}
+          </span>
+          {isGovernanceOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+        </button>
       </div>
     </section>
   );

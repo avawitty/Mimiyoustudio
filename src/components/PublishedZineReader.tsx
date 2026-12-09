@@ -2121,6 +2121,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             <DollPassportCastingPlateCard
               plate={zine.content.dollCastingPlate}
               uid={uid}
+              sourceZine={zine}
+              enclosure={enclosureManifest || undefined}
               onCastInStudio={() =>
                 onNavigateToChamber
                   ? onNavigateToChamber('open_edit_plates')
@@ -2637,6 +2639,15 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           <footer className="pt-8 border-t border-[#D8D3CA] space-y-6">
             <BrandSpaceColophonSection
               spec={zine.content.brandSpaceColophon}
+              enclosure={enclosureManifest}
+              governance={enclosureManifest.brandGovernance || zine.content.brandGovernance}
+              onStageBrandEnclosureInStudio={() => {
+                if (onNavigateToChamber) {
+                  onNavigateToChamber('open_edit_plates');
+                } else {
+                  onExitReader?.();
+                }
+              }}
               onOpenSuite={
                 onOpenFieldGuide
                   ? () =>

@@ -147,6 +147,45 @@ function buildPublicSlug(title: string, id: string, explicitSlug?: string): stri
   return base || `edition-${String(id || '01').slice(-6).toLowerCase()}`;
 }
 
+function sanitizeBrandGovernanceForPublic(raw: any) {
+  if (!raw || typeof raw !== 'object' || !raw.houseName) return undefined;
+  return {
+    version: Number(raw.version || 1),
+    houseId: String(raw.houseId || ''),
+    houseName: String(raw.houseName || ''),
+    imprintType: raw.imprintType || 'house_press',
+    sponsorshipStatus: raw.sponsorshipStatus || 'editorial_independent',
+    ...(raw.sponsorEntity ? { sponsorEntity: String(raw.sponsorEntity) } : {}),
+    disclosureStatement: String(raw.disclosureStatement || ''),
+    ...(raw.campaignWindow ? { campaignWindow: String(raw.campaignWindow) } : {}),
+    assetPermissions: Array.isArray(raw.assetPermissions)
+      ? raw.assetPermissions.map((rule: any) => ({
+          assetClass: rule.assetClass,
+          label: String(rule.label || ''),
+          tier: rule.tier || 'view_only',
+          attributionRequired: Boolean(rule.attributionRequired ?? true),
+          commercialReuseAllowed: Boolean(rule.commercialReuseAllowed ?? false),
+          ...(rule.notes ? { notes: String(rule.notes) } : {}),
+        }))
+      : [],
+    derivativePolicy: {
+      allowPublicDerivatives: Boolean(raw.derivativePolicy?.allowPublicDerivatives ?? true),
+      requireSourceAttribution: Boolean(raw.derivativePolicy?.requireSourceAttribution ?? true),
+      requireSponsorshipCarryover: Boolean(raw.derivativePolicy?.requireSponsorshipCarryover ?? false),
+      emblemRule: raw.derivativePolicy?.emblemRule || 'preserve_colophon_credit',
+    },
+    outboundPolicy: {
+      allowVerifiedOutboundLinks: Boolean(raw.outboundPolicy?.allowVerifiedOutboundLinks ?? true),
+      verifiedDomains: Array.isArray(raw.outboundPolicy?.verifiedDomains)
+        ? raw.outboundPolicy.verifiedDomains.map(String)
+        : [],
+      outboundDisclosureLabel: String(
+        raw.outboundPolicy?.outboundDisclosureLabel || 'Verified destination · External link'
+      ),
+    },
+  };
+}
+
 /**
  * Compiles a strict allowlist public-only projection of a ZineMetadata record ("The Public Aperture").
  * Neither the Published Reader nor an external ?embed=true iframe can retrieve private Pocket references,
@@ -765,6 +804,75 @@ export function projectPublicAperture(
                 }
               : {}),
             attributionNote: String(baseSanitizedContent.enclosure.attributionNote || ''),
+            ...(baseSanitizedContent.enclosure.brandGovernance ||
+            baseSanitizedContent.brandGovernance
+              ? {
+                  brandGovernance: sanitizeBrandGovernanceForPublic(
+                    baseSanitizedContent.enclosure.brandGovernance ||
+                      baseSanitizedContent.brandGovernance
+                  ),
+                }
+              : {}),
+          },
+        }
+      : {}),
+    ...(baseSanitizedContent.brandGovernance && !isEmbed
+      ? {
+          brandGovernance: sanitizeBrandGovernanceForPublic(
+            baseSanitizedContent.brandGovernance
+          ),
+        }
+      : {}),
+    ...(baseSanitizedContent.inheritedEnclosureAttribution && !isEmbed
+      ? {
+          inheritedEnclosureAttribution: {
+            mode: baseSanitizedContent.inheritedEnclosureAttribution.mode,
+            sourceEditionId: String(
+              baseSanitizedContent.inheritedEnclosureAttribution.sourceEditionId || ''
+            ),
+            sourceEditionSlug: String(
+              baseSanitizedContent.inheritedEnclosureAttribution.sourceEditionSlug || ''
+            ),
+            sourceEditionTitle: String(
+              baseSanitizedContent.inheritedEnclosureAttribution.sourceEditionTitle || ''
+            ),
+            imprintName: String(
+              baseSanitizedContent.inheritedEnclosureAttribution.imprintName || ''
+            ),
+            enclosureUrn: String(
+              baseSanitizedContent.inheritedEnclosureAttribution.enclosureUrn || ''
+            ),
+            attributionNote: String(
+              baseSanitizedContent.inheritedEnclosureAttribution.attributionNote || ''
+            ),
+            inheritedLayers: Array.isArray(
+              baseSanitizedContent.inheritedEnclosureAttribution.inheritedLayers
+            )
+              ? baseSanitizedContent.inheritedEnclosureAttribution.inheritedLayers.map(String)
+              : [],
+            inheritedAtIso: String(
+              baseSanitizedContent.inheritedEnclosureAttribution.inheritedAtIso || ''
+            ),
+            ...(baseSanitizedContent.inheritedEnclosureAttribution.sponsorshipStatus
+              ? {
+                  sponsorshipStatus:
+                    baseSanitizedContent.inheritedEnclosureAttribution.sponsorshipStatus,
+                }
+              : {}),
+            ...(baseSanitizedContent.inheritedEnclosureAttribution.sponsorshipDisclosure
+              ? {
+                  sponsorshipDisclosure: String(
+                    baseSanitizedContent.inheritedEnclosureAttribution.sponsorshipDisclosure
+                  ),
+                }
+              : {}),
+            ...(typeof baseSanitizedContent.inheritedEnclosureAttribution.allowPublicDerivatives ===
+            'boolean'
+              ? {
+                  allowPublicDerivatives:
+                    baseSanitizedContent.inheritedEnclosureAttribution.allowPublicDerivatives,
+                }
+              : {}),
           },
         }
       : {}),
