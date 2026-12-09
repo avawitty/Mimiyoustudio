@@ -122,6 +122,14 @@ import { ZineLayoutEditor } from './ZineLayoutEditor';
 import { ZineSignalModal } from './ZineSignalModal';
 import { ExportChamber } from './ExportChamber';
 import { ZineOutputsSheet } from './ZineOutputsSheet';
+import { ZineBundleExportModal } from './ZineBundleExportModal';
+import {
+  AnimatedSpreadStage,
+  ScrollRevealPlate,
+  TactileEditorialButton,
+} from './EditorialPlateMotion';
+import { triggerEditorialHaptic } from '../utils/editorialHaptics';
+import { FolderArchive } from 'lucide-react';
 import { EmbedDistributionModal } from './EmbedDistributionModal';
 import { CalibratedDecisionCard } from './CalibratedDecisionCard';
 import {
@@ -287,8 +295,24 @@ const ActSpread: React.FC<{
   const plateGrid = tokens.getPlateGridSpans(index);
   const mediaColClass = plateGrid.mediaColClass;
   const proseColClass = plateGrid.proseColClass;
-  const headingFontStyle = activeCustomFont ? undefined : { fontFamily: tokens.fonts.heading };
-  const bodyFontStyle = activeCustomFont ? undefined : { fontFamily: tokens.fonts.body };
+  const headingFontStyle = activeCustomFont
+    ? {
+        fontSize: tokens.optical.plateHeadlineStyle.fontSize,
+        lineHeight: tokens.optical.plateHeadlineStyle.lineHeight,
+        letterSpacing: tokens.optical.plateHeadlineStyle.letterSpacing,
+      }
+    : tokens.optical.plateHeadlineStyle;
+  const bodyScaleBoost = fontSizeScale === 'large' ? 1.14 : 1;
+  const bodyFontStyle = {
+    ...(activeCustomFont ? {} : { fontFamily: tokens.optical.bodyStyle.fontFamily }),
+    fontSize:
+      bodyScaleBoost === 1
+        ? tokens.optical.bodyStyle.fontSize
+        : `${(tokens.optical.bodyRem * bodyScaleBoost).toFixed(3)}rem`,
+    lineHeight: tokens.optical.bodyStyle.lineHeight,
+    letterSpacing: tokens.optical.bodyStyle.letterSpacing,
+    maxWidth: tokens.optical.bodyStyle.maxWidth,
+  };
 
   const cleanHeadline = sanitizeEditorialCopy(page.headline);
   const cleanSubhead = sanitizeEditorialCopy(page.subhead);
@@ -299,15 +323,12 @@ const ActSpread: React.FC<{
     <section
       data-testid={`editorial-plate-spread-${index + 1}`}
       data-editorial-preset={tokens.presentation.preset}
+      data-optical-scale={tokens.optical.scalePct}
+      data-margin-preset={tokens.margins.preset}
       data-plate-variant={plateGrid.variant}
       data-media-span={plateGrid.mediaSpan}
-      className={`${
-        tokens.presentation.spacing === 'compact'
-          ? 'py-8 md:py-12'
-          : tokens.presentation.spacing === 'balanced'
-          ? 'py-12 md:py-16'
-          : 'py-14 md:py-20'
-      } border-t border-nous-border/60 space-y-8 break-inside-avoid`}
+      style={tokens.margins.platePaddingStyle}
+      className="border-t border-nous-border/60 space-y-8 break-inside-avoid transition-[padding] duration-300"
     >
       <div className="grid md:grid-cols-12 gap-8 lg:gap-12 items-start">
         {/* Framed Editorial Visual Plate */}
@@ -385,11 +406,17 @@ const ActSpread: React.FC<{
               }`}
             >
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#8B1E24] dark:text-red-400 font-semibold tabular-nums">
+                <span
+                  style={tokens.optical.kickerStyle}
+                  className="font-mono uppercase text-[#8B1E24] dark:text-red-400 font-semibold tabular-nums"
+                >
                   Plate 0{index + 1} · Act {actRoman}
                 </span>
                 {page.carouselRole && (
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                  <span
+                    style={tokens.optical.kickerStyle}
+                    className="font-mono uppercase text-nous-subtle"
+                  >
                     · {page.carouselRole.replace(/^\d+_/, '').replace(/_/g, ' ')}
                   </span>
                 )}
@@ -400,7 +427,7 @@ const ActSpread: React.FC<{
                   data-testid={`save-act-text-plate-${index + 1}`}
                   onClick={() => onSaveTextPlate(page, index)}
                   disabled={isTextPlateSaved}
-                  className={`no-print px-2.5 py-1 rounded-full border font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                  className={`no-print px-2.5 py-1 border font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                     isTextPlateSaved
                       ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
                       : 'border-nous-border bg-white/80 dark:bg-zinc-900 text-nous-subtle hover:border-[#109E6C] hover:text-[#0D7A53]'
@@ -414,33 +441,33 @@ const ActSpread: React.FC<{
             {cleanHeadline && (
               <h3
                 style={headingFontStyle}
-                className={`${tokens.fonts.headingClass} text-3xl sm:text-4xl md:text-5xl text-nous-text tracking-tight leading-[1.08]`}
+                className={`${tokens.fonts.headingClass} text-nous-text`}
               >
                 {toEditorialTitleCase(cleanHeadline)}
               </h3>
             )}
             {cleanSubhead && (
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle pt-1">
+              <p
+                style={tokens.optical.subheadStyle}
+                className="font-mono uppercase text-nous-subtle pt-1"
+              >
                 {cleanSubhead}
               </p>
             )}
           </div>
 
           {cleanBodyCopy && (
-            <div className={`space-y-4 w-full ${tokens.proseMeasureClass}`}>
+            <div className="space-y-4 w-full" style={tokens.margins.proseMeasureStyle}>
               {normalizeEditorialSentenceCase(cleanBodyCopy)
                 .split(/\n\n+/)
                 .map((paragraph, pIdx) => (
                   <p
                     key={pIdx}
                     style={bodyFontStyle}
-                    className={`${tokens.fonts.bodyClass} text-nous-text ${tokens.spacing.proseLeadingClass} ${
-                      fontSizeScale === 'large'
-                        ? 'text-xl md:text-2xl'
-                        : tokens.presentation.typography === 'atelier-sans' ||
-                          tokens.presentation.typography === 'archival-mono'
-                        ? 'text-sm md:text-base'
-                        : 'text-lg md:text-xl'
+                    className={`${tokens.fonts.bodyClass} text-nous-text ${
+                      pIdx === 0 && !plateGrid.proseAlignClass.includes('center')
+                        ? 'first-letter:font-serif first-letter:text-[3.1em] first-letter:float-left first-letter:mr-2.5 first-letter:leading-[0.82] first-letter:text-nous-text'
+                        : ''
                     }`}
                   >
                     {paragraph}
@@ -451,7 +478,10 @@ const ActSpread: React.FC<{
 
           {/* Subtle Pull-Quote when present */}
           {(page as ZinePage & { pullQuote?: string }).pullQuote && (
-            <blockquote className="pl-4 border-l-2 border-[#8B1E24]/70 font-serif italic text-base sm:text-lg text-nous-subtle leading-relaxed">
+            <blockquote
+              style={tokens.optical.pullQuoteStyle}
+              className="pl-4 border-l border-[#8B1E24]/70 font-serif italic text-nous-subtle"
+            >
               “{normalizeEditorialSentenceCase(sanitizeEditorialCopy((page as ZinePage & { pullQuote?: string }).pullQuote))}”
             </blockquote>
           )}
@@ -728,7 +758,10 @@ export const AnalysisDisplay: React.FC<{
   }, [uid]);
   const [showCoverCovenantInspector, setShowCoverCovenantInspector] = useState(false);
   const [showRestyleDrawer, setShowRestyleDrawer] = useState(false);
+  const [showZipBundleModal, setShowZipBundleModal] = useState(false);
   const [spreadPageCursor, setSpreadPageCursor] = useState(0);
+  const [spreadDirection, setSpreadDirection] = useState<1 | -1>(1);
+  const [spreadBoundaryPulse, setSpreadBoundaryPulse] = useState(0);
 
   const activePresentation = useMemo(
     () =>
@@ -744,6 +777,43 @@ export const AnalysisDisplay: React.FC<{
     () => resolveEditorialPresentationTokens(activePresentation),
     [activePresentation]
   );
+
+  const stepSpreadPlate = (delta: 1 | -1) => {
+    const total = metadata.content.pages.length;
+    if (total <= 0) return;
+    setSpreadDirection(delta);
+    setSpreadPageCursor((prev) => {
+      const next = prev + delta;
+      if (next < 0 || next >= total) {
+        setSpreadBoundaryPulse((p) => p + 1);
+        triggerEditorialHaptic('boundary_resist', {
+          enabled: activePresentationTokens.hapticsEnabled,
+        });
+        return prev;
+      }
+      triggerEditorialHaptic('page_turn', {
+        enabled: activePresentationTokens.hapticsEnabled,
+      });
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (activePresentation.readingMode !== 'spread' || readerTab !== 'continuum') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepSpreadPlate(1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepSpreadPlate(-1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activePresentation.readingMode, readerTab, metadata.content.pages.length, activePresentationTokens.hapticsEnabled]);
 
   const handleNonDestructiveRestyle = (next: EditorialPresentation) => {
     const normalized = normalizeEditorialPresentation({
@@ -2928,9 +2998,25 @@ export const AnalysisDisplay: React.FC<{
 
             <button
               type="button"
+              data-testid="revealed-action-export-zip"
+              onClick={() => {
+                triggerEditorialHaptic('ui_detent', {
+                  enabled: activePresentationTokens.hapticsEnabled,
+                });
+                setShowZipBundleModal(true);
+              }}
+              title="Bundle current zine plates and high-res brand identity assets into a ZIP archive"
+              className="px-2.5 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FolderArchive size={11} className="text-[#0D7A53] dark:text-[#34D399]" />
+              <span>ZIP</span>
+            </button>
+
+            <button
+              type="button"
               data-testid="revealed-action-export"
               onClick={() => setShowExportModal(true)}
-              className="px-2.5 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text flex items-center gap-1.5 transition-colors"
+              className="px-2.5 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <Download size={11} />
               <span>Export</span>
@@ -4395,79 +4481,48 @@ export const AnalysisDisplay: React.FC<{
             className="rounded-[15px] border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900/50 p-4 sm:p-6 space-y-6"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-nous-border pb-3">
-              <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
+              <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle tabular-nums">
                 Spread / Flip Mode · Plate {Math.min(spreadPageCursor + 1, metadata.content.pages.length)} of{' '}
                 {metadata.content.pages.length}
+                <span className="hidden md:inline text-nous-subtle/70"> · ← / → Keys or Swipe</span>
               </div>
               <div className="flex items-center gap-2">
-                <button
+                <TactileEditorialButton
                   type="button"
+                  hapticCue="page_turn"
+                  hapticsEnabled={activePresentationTokens.hapticsEnabled}
                   disabled={spreadPageCursor <= 0}
-                  onClick={() => setSpreadPageCursor((prev) => Math.max(0, prev - 1))}
-                  className="px-3 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 font-mono text-[10px] uppercase tracking-wider disabled:opacity-40 cursor-pointer"
+                  onClick={() => stepSpreadPlate(-1)}
+                  className="px-3 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 hover:border-nous-text font-mono text-[10px] uppercase tracking-wider disabled:opacity-40 cursor-pointer whitespace-nowrap"
                 >
                   ← Prev Plate
-                </button>
-                <button
+                </TactileEditorialButton>
+                <TactileEditorialButton
                   type="button"
+                  hapticCue="page_turn"
+                  hapticsEnabled={activePresentationTokens.hapticsEnabled}
                   disabled={spreadPageCursor >= metadata.content.pages.length - 1}
-                  onClick={() =>
-                    setSpreadPageCursor((prev) =>
-                      Math.min(metadata.content.pages.length - 1, prev + 1)
-                    )
-                  }
-                  className="px-3 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 font-mono text-[10px] uppercase tracking-wider disabled:opacity-40 cursor-pointer"
+                  onClick={() => stepSpreadPlate(1)}
+                  className="px-3 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 hover:border-nous-text font-mono text-[10px] uppercase tracking-wider disabled:opacity-40 cursor-pointer whitespace-nowrap"
                 >
                   Next Plate →
-                </button>
+                </TactileEditorialButton>
               </div>
             </div>
             {metadata.content.pages[spreadPageCursor] && (
-              <ActSpread
-                key={spreadPageCursor}
-                page={metadata.content.pages[spreadPageCursor]}
-                index={spreadPageCursor}
-                totalPlates={metadata.content.pages.length}
-                zineId={metadata.id}
-                zineTitle={sanitizeEditorialCopy(metadata.title)}
-                zineTone={metadata.tone}
-                canUpscale4K={entitlements.canUpscale4K}
-                fontSizeScale={fontSizeScale}
-                isReadingMode={isReadingMode}
-                editorialPresentation={activePresentation}
-                activeCustomFont={activeCustomFont}
-                onEdit={(idx) => setStructuredEditingIndex(idx)}
-                onSavePlateToPocket={handleSavePlateToPocket}
-                isPlateSaved={savedPlateIndices.has(spreadPageCursor)}
-                onSaveTextPlate={handleSaveActTextPlate}
-                isTextPlateSaved={savedPlateKeys.has(`act_text_${spreadPageCursor}`)}
-                isBatchGenerating={batchActiveKeys.has(`page_${spreadPageCursor}`)}
-                annotations={annotations}
-                treatmentPresentation={activeTreatmentPresentation}
-                treatment={zineTreatmentObject}
-                accountDefaultTreatment={accountDefaultTreatment}
-                treatmentIntensity={metadata.content.treatmentIntensity}
-                treatmentExecutionMode={metadata.content.treatmentExecutionMode}
-                treatmentScope={metadata.content.treatmentScope}
-                treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
-                onImageChange={(idx, url) => handlePlateImageUpdated(idx, url)}
-                onProvenanceRecorded={(idx, rec, url, imgOverride) =>
-                  handleRecordAssetProvenance(idx, rec, url, imgOverride)
-                }
-                onOpenComposer={openInlineComposer}
-                onDeleteAnnotation={handleDeleteAnnotation}
-              />
-            )}
-          </section>
-        ) : (
-          <div className={activePresentationTokens.spacing.sectionGapClass}>
-            {metadata.content.pages.map((page, i) => {
-              if (readerTab !== 'continuum' && readerTab !== i) return null;
-              return (
+              <AnimatedSpreadStage
+                plateKey={spreadPageCursor}
+                direction={spreadDirection}
+                boundaryPulse={spreadBoundaryPulse}
+                canTurnPrev={spreadPageCursor > 0}
+                canTurnNext={spreadPageCursor < metadata.content.pages.length - 1}
+                onTurnPrev={() => stepSpreadPlate(-1)}
+                onTurnNext={() => stepSpreadPlate(1)}
+                hapticsEnabled={activePresentationTokens.hapticsEnabled}
+              >
                 <ActSpread
-                  key={i}
-                  page={page}
-                  index={i}
+                  page={metadata.content.pages[spreadPageCursor]}
+                  index={spreadPageCursor}
                   totalPlates={metadata.content.pages.length}
                   zineId={metadata.id}
                   zineTitle={sanitizeEditorialCopy(metadata.title)}
@@ -4479,10 +4534,10 @@ export const AnalysisDisplay: React.FC<{
                   activeCustomFont={activeCustomFont}
                   onEdit={(idx) => setStructuredEditingIndex(idx)}
                   onSavePlateToPocket={handleSavePlateToPocket}
-                  isPlateSaved={savedPlateIndices.has(i)}
+                  isPlateSaved={savedPlateIndices.has(spreadPageCursor)}
                   onSaveTextPlate={handleSaveActTextPlate}
-                  isTextPlateSaved={savedPlateKeys.has(`act_text_${i}`)}
-                  isBatchGenerating={batchActiveKeys.has(`page_${i}`)}
+                  isTextPlateSaved={savedPlateKeys.has(`act_text_${spreadPageCursor}`)}
+                  isBatchGenerating={batchActiveKeys.has(`page_${spreadPageCursor}`)}
                   annotations={annotations}
                   treatmentPresentation={activeTreatmentPresentation}
                   treatment={zineTreatmentObject}
@@ -4498,6 +4553,49 @@ export const AnalysisDisplay: React.FC<{
                   onOpenComposer={openInlineComposer}
                   onDeleteAnnotation={handleDeleteAnnotation}
                 />
+              </AnimatedSpreadStage>
+            )}
+          </section>
+        ) : (
+          <div className={activePresentationTokens.spacing.sectionGapClass}>
+            {metadata.content.pages.map((page, i) => {
+              if (readerTab !== 'continuum' && readerTab !== i) return null;
+              return (
+                <ScrollRevealPlate key={i} plateIndex={i}>
+                  <ActSpread
+                    page={page}
+                    index={i}
+                    totalPlates={metadata.content.pages.length}
+                    zineId={metadata.id}
+                    zineTitle={sanitizeEditorialCopy(metadata.title)}
+                    zineTone={metadata.tone}
+                    canUpscale4K={entitlements.canUpscale4K}
+                    fontSizeScale={fontSizeScale}
+                    isReadingMode={isReadingMode}
+                    editorialPresentation={activePresentation}
+                    activeCustomFont={activeCustomFont}
+                    onEdit={(idx) => setStructuredEditingIndex(idx)}
+                    onSavePlateToPocket={handleSavePlateToPocket}
+                    isPlateSaved={savedPlateIndices.has(i)}
+                    onSaveTextPlate={handleSaveActTextPlate}
+                    isTextPlateSaved={savedPlateKeys.has(`act_text_${i}`)}
+                    isBatchGenerating={batchActiveKeys.has(`page_${i}`)}
+                    annotations={annotations}
+                    treatmentPresentation={activeTreatmentPresentation}
+                    treatment={zineTreatmentObject}
+                    accountDefaultTreatment={accountDefaultTreatment}
+                    treatmentIntensity={metadata.content.treatmentIntensity}
+                    treatmentExecutionMode={metadata.content.treatmentExecutionMode}
+                    treatmentScope={metadata.content.treatmentScope}
+                    treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                    onImageChange={(idx, url) => handlePlateImageUpdated(idx, url)}
+                    onProvenanceRecorded={(idx, rec, url, imgOverride) =>
+                      handleRecordAssetProvenance(idx, rec, url, imgOverride)
+                    }
+                    onOpenComposer={openInlineComposer}
+                    onDeleteAnnotation={handleDeleteAnnotation}
+                  />
+                </ScrollRevealPlate>
               );
             })}
           </div>
@@ -5116,8 +5214,10 @@ export const AnalysisDisplay: React.FC<{
         onClose={() => setShowOutputsSheet(false)}
         zine={{
           ...metadata,
+          editorialPresentation: activePresentation,
           content: {
             ...metadata.content,
+            editorialPresentation: activePresentation,
             semioticTouchpoints,
             celestialCalibration: hasAuthorizedCelestial ? celestialCalibration : metadata.content.celestialCalibration,
             screenwritePlate,
@@ -5125,10 +5225,30 @@ export const AnalysisDisplay: React.FC<{
           },
         }}
         onOpenPressProof={() => setShowExportModal(true)}
+        onOpenZipBundle={() => setShowZipBundleModal(true)}
         onOpenShare={() => setShowSocialFallbackMenu(true)}
         onOpenEmbed={() => setShowEmbedModal(true)}
         onOpenPublish={() => setShowCirculateModal(true)}
         onSendToLoom={onSendToLoom}
+      />
+
+      {/* Dedicated Archival ZIP Bundle Modal (Zine Plates + High-Res Brand Identity Assets) */}
+      <ZineBundleExportModal
+        isOpen={showZipBundleModal}
+        onClose={() => setShowZipBundleModal(false)}
+        zine={{
+          ...metadata,
+          editorialPresentation: activePresentation,
+          content: {
+            ...metadata.content,
+            editorialPresentation: activePresentation,
+            semioticTouchpoints,
+            celestialCalibration: hasAuthorizedCelestial ? celestialCalibration : metadata.content.celestialCalibration,
+            screenwritePlate,
+            conclusionPlate,
+          },
+        }}
+        presentation={activePresentation}
       />
 
       {/* Export Chamber & Press Proof Lightbox Modal */}

@@ -8,6 +8,7 @@ import {
   FileCode2,
   FileJson,
   FileText,
+  FolderArchive,
   Globe,
   Layers,
   Printer,
@@ -17,6 +18,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { ZineBundleExportModal } from './ZineBundleExportModal';
 import { ZineMetadata } from '../types';
 import { buildEditionManifestFromZine, buildZineSlug } from '../services/localArchive';
 import {
@@ -48,6 +50,7 @@ interface ZineOutputsSheetProps {
   zine: ZineMetadata;
   initialDestination?: ZineOutputDestination;
   onOpenPressProof?: () => void;
+  onOpenZipBundle?: () => void;
   onOpenShare?: () => void;
   onOpenEmbed?: () => void;
   onOpenPublish?: () => void;
@@ -71,6 +74,7 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
   zine,
   initialDestination = 'print',
   onOpenPressProof,
+  onOpenZipBundle,
   onOpenShare,
   onOpenEmbed,
   onOpenPublish,
@@ -81,6 +85,7 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
+  const [showLocalZipModal, setShowLocalZipModal] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -285,6 +290,35 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
+          {/* Featured Archival ZIP Bundle Bar */}
+          <div className="p-3.5 bg-white dark:bg-zinc-900/90 border border-[#109E6C]/45 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 space-y-0.5">
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 flex items-center gap-1.5">
+                <FolderArchive size={11} className="shrink-0" />
+                <span>Archival ZIP Package</span>
+              </div>
+              <p className="font-sans text-xs text-zinc-600 dark:text-zinc-300">
+                Bundle all zine plates, high-res brand identity SVGs/PNGs, and printable monograph files.
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="outputs-open-zip-bundle"
+              onClick={() => {
+                if (onOpenZipBundle) {
+                  onClose();
+                  onOpenZipBundle();
+                } else {
+                  setShowLocalZipModal(true);
+                }
+              }}
+              className="px-3.5 py-2 bg-[#141413] dark:bg-[#F4F0E8] text-white dark:text-[#141413] hover:bg-[#0D7A53] hover:text-white font-mono text-[9.5px] uppercase tracking-[0.16em] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <FolderArchive size={12} />
+              <span>Export ZIP Bundle</span>
+            </button>
+          </div>
+
           {statusMessage && (
             <div
               role="status"
@@ -795,6 +829,15 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
           )}
         </div>
       </div>
+      {!onOpenZipBundle && (
+        <ZineBundleExportModal
+          isOpen={showLocalZipModal}
+          onClose={() => setShowLocalZipModal(false)}
+          zine={zine}
+          presentation={zine.editorialPresentation || zine.content?.editorialPresentation}
+          canonicalUrl={canonicalUrl}
+        />
+      )}
     </div>
   );
 };

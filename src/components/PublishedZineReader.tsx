@@ -40,9 +40,19 @@ import {
   Globe,
   Bookmark,
   ChevronDown,
+  FolderArchive,
   Sliders,
   Sparkles,
+  Type,
 } from 'lucide-react';
+import { ZineBundleExportModal } from './ZineBundleExportModal';
+import { EditorialPresentationControl } from './EditorialPresentationControl';
+import {
+  AnimatedSpreadStage,
+  ScrollRevealPlate,
+  TactileEditorialButton,
+} from './EditorialPlateMotion';
+import { triggerEditorialHaptic } from '../utils/editorialHaptics';
 import { useUser } from '../contexts/UserContext';
 import { addToPocket } from '../services/firebase';
 import { getLocalPocket } from '../services/localArchive';
@@ -100,7 +110,10 @@ import {
   evaluateSemanticEditionEligibility,
   syncPublicationJsonLdInDocumentHead,
 } from '../utils/semanticGraph';
-import { resolveEditorialPresentationTokens } from '../utils/editorialPresentation';
+import {
+  EditorialPresentation,
+  resolveEditorialPresentationTokens,
+} from '../utils/editorialPresentation';
 import {
   ARCHIVAL_PRESENTATION_GRAMMARS,
   ArchivalGrammarId,
@@ -363,16 +376,29 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   );
 
   const [activeGrammarOverride, setActiveGrammarOverride] = useState<ArchivalGrammarId | null>(null);
+  const [readerPresentationOverride, setReaderPresentationOverride] =
+    useState<EditorialPresentation | null>(null);
+  const [isTypographyPanelOpen, setIsTypographyPanelOpen] = useState(false);
+  const [showZipBundleModal, setShowZipBundleModal] = useState(false);
+  const [spreadDirection, setSpreadDirection] = useState<1 | -1>(1);
+  const [spreadBoundaryPulse, setSpreadBoundaryPulse] = useState(0);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const editionPresentationTokens = useMemo(
     () =>
       resolveEditorialPresentationTokens(
-        activeGrammarOverride
+        readerPresentationOverride
+          ? readerPresentationOverride
+          : activeGrammarOverride
           ? ARCHIVAL_PRESENTATION_GRAMMARS[activeGrammarOverride].presentation
           : zine?.editorialPresentation || zine?.content?.editorialPresentation
       ),
-    [activeGrammarOverride, zine?.editorialPresentation, zine?.content?.editorialPresentation]
+    [
+      readerPresentationOverride,
+      activeGrammarOverride,
+      zine?.editorialPresentation,
+      zine?.content?.editorialPresentation,
+    ]
   );
 
   const [viewStyle, setViewStyle] = useState<'composite' | 'monograph' | 'spread' | 'lightbox'>(
@@ -511,19 +537,50 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Keyboard navigation in Spread / Flip reading mode
+  // Keyboard navigation in Spread / Flip reading mode with directional motion & coherent haptics
   useEffect(() => {
     if (viewStyle !== 'spread') return;
+    const totalPlates = zine?.content?.pages?.length || 0;
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowRight') {
-        setActivePlateIdx((prev) => prev + 1);
+        e.preventDefault();
+        setSpreadDirection(1);
+        setActivePlateIdx((prev) => {
+          if (totalPlates > 0 && prev >= totalPlates - 1) {
+            setSpreadBoundaryPulse((p) => p + 1);
+            triggerEditorialHaptic('boundary_resist', {
+              enabled: editionPresentationTokens.hapticsEnabled,
+            });
+            return prev;
+          }
+          triggerEditorialHaptic('page_turn', {
+            enabled: editionPresentationTokens.hapticsEnabled,
+          });
+          return prev + 1;
+        });
       } else if (e.key === 'ArrowLeft') {
-        setActivePlateIdx((prev) => Math.max(0, prev - 1));
+        e.preventDefault();
+        setSpreadDirection(-1);
+        setActivePlateIdx((prev) => {
+          if (prev <= 0) {
+            setSpreadBoundaryPulse((p) => p + 1);
+            triggerEditorialHaptic('boundary_resist', {
+              enabled: editionPresentationTokens.hapticsEnabled,
+            });
+            return 0;
+          }
+          triggerEditorialHaptic('page_turn', {
+            enabled: editionPresentationTokens.hapticsEnabled,
+          });
+          return prev - 1;
+        });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [viewStyle]);
+  }, [viewStyle, zine?.content?.pages?.length, editionPresentationTokens.hapticsEnabled]);
 
   if (!zine && isCheckingCloud) {
     return (
@@ -1193,34 +1250,61 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               </button>
             </div>
 
-            {/* Group 2: Presentation Grammar */}
-            <div
-              role="group"
-              aria-label="Presentation grammar"
-              data-testid="reader-grammar-switcher"
-              className="hidden sm:flex items-center border border-[#D8D3CA] bg-white divide-x divide-[#D8D3CA]"
-            >
-              {ORDERED_ARCHIVAL_GRAMMARS.map((grammar) => {
-                const isSelected = activeGrammarOverride === grammar.id;
-                return (
-                  <button
-                    key={grammar.id}
-                    type="button"
-                    data-testid={`reader-grammar-${grammar.id}`}
-                    onClick={() =>
-                      setActiveGrammarOverride((prev) => (prev === grammar.id ? null : grammar.id))
-                    }
-                    title={`Apply ${grammar.name} grammar (${grammar.eraLabel}) without altering approved text or semantic identity`}
-                    className={`px-2 py-1.5 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
-                      isSelected
-                        ? 'bg-[#141413] text-white font-semibold'
-                        : 'text-[#6E6A63] hover:text-[#141413]'
-                    }`}
-                  >
-                    {grammar.name}
-                  </button>
-                );
-              })}
+            {/* Group 2: Presentation Grammar + Live Optical Scale & Margins */}
+            <div className="hidden sm:flex items-center gap-1.5">
+              <div
+                role="group"
+                aria-label="Presentation grammar"
+                data-testid="reader-grammar-switcher"
+                className="flex items-center border border-[#D8D3CA] bg-white divide-x divide-[#D8D3CA]"
+              >
+                {ORDERED_ARCHIVAL_GRAMMARS.map((grammar) => {
+                  const isSelected = activeGrammarOverride === grammar.id && !readerPresentationOverride;
+                  return (
+                    <button
+                      key={grammar.id}
+                      type="button"
+                      data-testid={`reader-grammar-${grammar.id}`}
+                      onClick={() => {
+                        triggerEditorialHaptic('preset_select', {
+                          enabled: editionPresentationTokens.hapticsEnabled,
+                        });
+                        setReaderPresentationOverride(null);
+                        setActiveGrammarOverride((prev) => (prev === grammar.id ? null : grammar.id));
+                      }}
+                      title={`Apply ${grammar.name} grammar (${grammar.eraLabel}) without altering approved text or semantic identity`}
+                      className={`px-2 py-1.5 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                        isSelected
+                          ? 'bg-[#141413] text-white font-semibold'
+                          : 'text-[#6E6A63] hover:text-[#141413]'
+                      }`}
+                    >
+                      {grammar.name}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                data-testid="reader-typography-margins-btn"
+                aria-expanded={isTypographyPanelOpen}
+                onClick={() => {
+                  triggerEditorialHaptic('ui_detent', {
+                    enabled: editionPresentationTokens.hapticsEnabled,
+                  });
+                  setIsTypographyPanelOpen((prev) => !prev);
+                }}
+                title="Adjust optical typography scaling, custom plate margins, reading measure, and page haptics"
+                className={`px-2 py-1.5 border font-mono text-[9px] uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  isTypographyPanelOpen
+                    ? 'border-[#141413] bg-[#141413] text-white font-semibold'
+                    : 'border-[#D8D3CA] bg-white text-[#141413] hover:border-[#141413]'
+                }`}
+              >
+                <Type size={11} className={isTypographyPanelOpen ? 'text-emerald-300' : 'text-[#0D7A53]'} />
+                <span>Type &amp; Margins</span>
+              </button>
             </div>
 
             {/* Group 3 + Group 4 Container (stays aligned cleanly on mobile & desktop) */}
@@ -1300,6 +1384,25 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                       <div className="px-3.5 py-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-[#6E6A63]">
                         Archival Export
                       </div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="reader-zip-bundle-btn"
+                        onClick={() => {
+                          setIsExportMenuOpen(false);
+                          triggerEditorialHaptic('ui_detent', {
+                            enabled: editionPresentationTokens.hapticsEnabled,
+                          });
+                          setShowZipBundleModal(true);
+                        }}
+                        className="w-full px-3.5 py-2 hover:bg-[#E6F7F0] text-[#0D7A53] font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <FolderArchive size={12} className="text-[#0D7A53]" />
+                          <span>ZIP Bundle + Brand Kit</span>
+                        </span>
+                        <span className="text-[#0D7A53]">.ZIP</span>
+                      </button>
                       <button
                         type="button"
                         role="menuitem"
@@ -1693,8 +1796,23 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
       ) : viewStyle === 'spread' ? (
         <main
           data-testid="published-reader-spread-view"
-          className="max-w-6xl mx-auto px-4 sm:px-8 pt-8 sm:pt-12 space-y-6"
+          style={editionPresentationTokens.margins.canvasMarginStyle}
+          className="max-w-6xl mx-auto pt-8 sm:pt-12 space-y-6"
         >
+          {isTypographyPanelOpen && (
+            <div className="pb-2">
+              <EditorialPresentationControl
+                value={editionPresentationTokens.presentation}
+                onChange={(next) => setReaderPresentationOverride(next)}
+                source="reader-restyle"
+                compact
+                showReadingMode={false}
+                title="Optical Typography & Custom Plate Margins"
+                subtitle="Live reader calibration — scales display/body hierarchy, tracking, leading, and custom margins across every plate."
+              />
+            </div>
+          )}
+
           {(() => {
             const boundedPlateIdx = Math.min(
               Math.max(0, activePlateIdx),
@@ -1702,6 +1820,23 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             );
             const activePlate = manifest.plates[boundedPlateIdx] || manifest.plates[0];
             if (!activePlate) return null;
+
+            const turnSpread = (delta: 1 | -1) => {
+              setSpreadDirection(delta);
+              const target = boundedPlateIdx + delta;
+              if (target < 0 || target >= manifest.plates.length) {
+                setSpreadBoundaryPulse((p) => p + 1);
+                triggerEditorialHaptic('boundary_resist', {
+                  enabled: editionPresentationTokens.hapticsEnabled,
+                });
+                return;
+              }
+              triggerEditorialHaptic('page_turn', {
+                enabled: editionPresentationTokens.hapticsEnabled,
+              });
+              setActivePlateIdx(target);
+            };
+
             return (
               <section className="border border-[#D8D3CA] bg-white shadow-sm overflow-hidden">
                 <div className="px-5 sm:px-8 py-3 border-b border-[#E5E0D8] bg-[#FAF8F5] flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E6A63]">
@@ -1710,86 +1845,112 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   </span>
                   <span className="text-[#0D7A53] font-semibold tabular-nums">
                     SPREAD {String(boundedPlateIdx + 1).padStart(2, '0')} /{' '}
-                    {String(manifest.plates.length).padStart(2, '0')}
+                    {String(manifest.plates.length).padStart(2, '0')} ·{' '}
+                    {editionPresentationTokens.optical.scalePct}%
                   </span>
                 </div>
 
-                {/* Two-Page Spread on Desktop/Landscape Tablet; Single-Sheet Flip on Mobile Portrait */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[540px]">
-                  <div className="lg:col-span-7 border-b lg:border-b-0 lg:border-r border-[#E5E0D8] bg-[#F4EEE6]/60 p-5 sm:p-8 flex flex-col justify-between gap-4">
-                    {activePlate.imageUrl ? (
-                      <figure className="space-y-2.5 my-auto">
-                        <div className="overflow-hidden border border-[#D8D3CA] bg-[#141413]">
-                          <img
-                            src={activePlate.imageUrl}
-                            alt={activePlate.headline}
-                            referrerPolicy="no-referrer"
-                            className="w-full max-h-[460px] object-cover block"
-                          />
+                <AnimatedSpreadStage
+                  plateKey={boundedPlateIdx}
+                  direction={spreadDirection}
+                  boundaryPulse={spreadBoundaryPulse}
+                  canTurnPrev={boundedPlateIdx > 0}
+                  canTurnNext={boundedPlateIdx < manifest.plates.length - 1}
+                  onTurnPrev={() => turnSpread(-1)}
+                  onTurnNext={() => turnSpread(1)}
+                  hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                >
+                  {/* Two-Page Spread on Desktop/Landscape Tablet; Single-Sheet Flip on Mobile Portrait */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[540px]">
+                    <div
+                      style={editionPresentationTokens.margins.platePaddingStyle}
+                      className="lg:col-span-7 border-b lg:border-b-0 lg:border-r border-[#E5E0D8] bg-[#F4EEE6]/60 flex flex-col justify-between gap-4"
+                    >
+                      {activePlate.imageUrl ? (
+                        <figure className="space-y-2.5 my-auto">
+                          <div className="overflow-hidden border border-[#D8D3CA] bg-[#141413]">
+                            <img
+                              src={activePlate.imageUrl}
+                              alt={activePlate.headline}
+                              referrerPolicy="no-referrer"
+                              className="w-full max-h-[460px] object-cover block"
+                            />
+                          </div>
+                          <figcaption
+                            style={editionPresentationTokens.optical.captionStyle}
+                            className="font-serif italic text-[#6E6A63]"
+                          >
+                            Fig. {String(activePlate.plateNumber).padStart(2, '0')} —{' '}
+                            {activePlate.subhead || activePlate.plateCode}
+                          </figcaption>
+                        </figure>
+                      ) : (
+                        <div className="my-auto p-10 border border-dashed border-[#D8D3CA] text-center font-serif italic text-[#6E6A63]">
+                          {activePlate.plateCode}
                         </div>
-                        <figcaption className="font-serif italic text-xs text-[#6E6A63]">
-                          Fig. {String(activePlate.plateNumber).padStart(2, '0')} —{' '}
-                          {activePlate.subhead || activePlate.plateCode}
-                        </figcaption>
-                      </figure>
-                    ) : (
-                      <div className="my-auto p-10 border border-dashed border-[#D8D3CA] text-center font-serif italic text-[#6E6A63]">
-                        {activePlate.plateCode}
-                      </div>
-                    )}
-                  </div>
-
-                  <div
-                    className={`lg:col-span-5 ${editionPresentationTokens.spacing.cardPaddingClass} flex flex-col justify-between gap-6`}
-                  >
-                    <div className="space-y-5">
-                      <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53]">
-                        {activePlate.plateCode}
-                      </div>
-                      <h2
-                        className={`${editionPresentationTokens.fonts.headingClass} text-3xl sm:text-4xl text-[#141413] leading-tight`}
-                      >
-                        {toEditorialTitleCase(sanitizeEditorialCopy(activePlate.headline))}
-                      </h2>
-                      <div className="h-px w-16 bg-[#D8D3CA]" />
-                      <p
-                        className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-lg text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} first-letter:text-4xl first-letter:font-serif first-letter:float-left first-letter:mr-2.5 first-letter:leading-none`}
-                      >
-                        {normalizeEditorialSentenceCase(sanitizeEditorialCopy(activePlate.bodyCopy))}
-                      </p>
+                      )}
                     </div>
 
-                    <div className="pt-4 border-t border-[#E5E0D8] flex items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        data-testid="spread-prev-btn"
-                        disabled={boundedPlateIdx === 0}
-                        onClick={() => setActivePlateIdx((p) => Math.max(0, p - 1))}
-                        className="px-4 py-2 border border-[#D8D3CA] bg-[#FAF8F5] hover:border-[#141413] disabled:opacity-35 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <ChevronLeft size={13} />
-                        <span>Previous</span>
-                      </button>
+                    <div
+                      style={editionPresentationTokens.margins.platePaddingStyle}
+                      className="lg:col-span-5 flex flex-col justify-between gap-6 transition-[padding] duration-300"
+                    >
+                      <div className="space-y-5">
+                        <div
+                          style={editionPresentationTokens.optical.kickerStyle}
+                          className="font-mono uppercase text-[#0D7A53]"
+                        >
+                          {activePlate.plateCode}
+                        </div>
+                        <h2
+                          style={editionPresentationTokens.optical.plateHeadlineStyle}
+                          className={`${editionPresentationTokens.fonts.headingClass} text-[#141413]`}
+                        >
+                          {toEditorialTitleCase(sanitizeEditorialCopy(activePlate.headline))}
+                        </h2>
+                        <div className="h-px w-16 bg-[#D8D3CA]" />
+                        <p
+                          style={editionPresentationTokens.optical.bodyStyle}
+                          className={`${editionPresentationTokens.fonts.bodyClass} text-[#262523] first-letter:text-[3.1em] first-letter:font-serif first-letter:float-left first-letter:mr-2.5 first-letter:leading-[0.82]`}
+                        >
+                          {normalizeEditorialSentenceCase(sanitizeEditorialCopy(activePlate.bodyCopy))}
+                        </p>
+                      </div>
 
-                      <span className="font-mono text-[10px] text-[#6E6A63] hidden sm:inline">
-                        Use ← / → keys to turn spreads
-                      </span>
+                      <div className="pt-4 border-t border-[#E5E0D8] flex items-center justify-between gap-3">
+                        <TactileEditorialButton
+                          type="button"
+                          hapticCue="page_turn"
+                          hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                          data-testid="spread-prev-btn"
+                          disabled={boundedPlateIdx === 0}
+                          onClick={() => turnSpread(-1)}
+                          className="px-4 py-2 border border-[#D8D3CA] bg-[#FAF8F5] hover:border-[#141413] disabled:opacity-35 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        >
+                          <ChevronLeft size={13} />
+                          <span>Previous</span>
+                        </TactileEditorialButton>
 
-                      <button
-                        type="button"
-                        data-testid="spread-next-btn"
-                        disabled={boundedPlateIdx >= manifest.plates.length - 1}
-                        onClick={() =>
-                          setActivePlateIdx((p) => Math.min(manifest.plates.length - 1, p + 1))
-                        }
-                        className="px-4 py-2 bg-[#141413] text-white hover:opacity-90 disabled:opacity-35 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <span>Next Spread</span>
-                        <ChevronRight size={13} />
-                      </button>
+                        <span className="font-mono text-[10px] text-[#6E6A63] hidden sm:inline">
+                          Use ← / → keys or swipe
+                        </span>
+
+                        <TactileEditorialButton
+                          type="button"
+                          hapticCue="page_turn"
+                          hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                          data-testid="spread-next-btn"
+                          disabled={boundedPlateIdx >= manifest.plates.length - 1}
+                          onClick={() => turnSpread(1)}
+                          className="px-4 py-2 bg-[#141413] text-white hover:opacity-90 disabled:opacity-35 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        >
+                          <span>Next Spread</span>
+                          <ChevronRight size={13} />
+                        </TactileEditorialButton>
+                      </div>
                     </div>
                   </div>
-                </div>
+                </AnimatedSpreadStage>
               </section>
             );
           })()}
@@ -1798,8 +1959,24 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         <main
           data-testid="published-reader-scroll-view"
           data-presentation-preset={editionPresentationTokens.presentation.preset}
-          className={`max-w-5xl mx-auto px-4 sm:px-8 pt-10 ${editionPresentationTokens.spacing.sectionGapClass}`}
+          data-optical-scale={editionPresentationTokens.optical.scalePct}
+          data-margin-preset={editionPresentationTokens.margins.preset}
+          style={editionPresentationTokens.margins.canvasMarginStyle}
+          className={`max-w-5xl mx-auto pt-10 ${editionPresentationTokens.spacing.sectionGapClass}`}
         >
+          {isTypographyPanelOpen && (
+            <div className="pb-2">
+              <EditorialPresentationControl
+                value={editionPresentationTokens.presentation}
+                onChange={(next) => setReaderPresentationOverride(next)}
+                source="reader-restyle"
+                compact
+                showReadingMode={false}
+                title="Optical Typography & Custom Plate Margins"
+                subtitle="Live reader calibration — scales display/body hierarchy, tracking, leading, and custom margins across every plate."
+              />
+            </div>
+          )}
           {publicationStatus.noticeText && (
             <div
               data-testid="reader-unpublished-draft-banner"
@@ -1957,122 +2134,81 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               const isSplit = !plateGrid.isFullPlate;
 
               return (
-                <article
+                <ScrollRevealPlate
                   key={plate.plateCode || plate.plateNumber}
-                  data-plate-variant={plateGrid.variant}
-                  data-media-span={plateGrid.mediaSpan}
-                  className={`${editionPresentationTokens.spacing.cardPaddingClass} rounded-[15px] border border-[#D8D3CA] bg-white space-y-6`}
+                  plateIndex={plateIdx}
                 >
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] border-b border-[#E5E0D8] pb-3">
-                    <span className="text-[#0D7A53] font-bold">
-                      {plate.subhead || `EDITION PLATE ${plate.plateNumber}`}
-                    </span>
-                    <span>
-                      {plate.plateCode} · {plate.plateNumber}/{manifest.plates.length}
-                    </span>
-                  </div>
-
-                  {plate.customLayout?.elements && plate.customLayout.elements.length > 0 ? (
-                    <div className="relative mx-auto w-full max-w-xl aspect-[3/4] rounded-[12px] border border-[#E5E0D8] bg-[#FBF9F5] overflow-hidden">
-                      {plate.customLayout.elements.map((el) => (
-                        <div
-                          key={el.id}
-                          style={{
-                            position: 'absolute',
-                            top: `${el.style.top}%`,
-                            left: `${el.style.left}%`,
-                            width: `${el.style.width}%`,
-                            height: el.style.height ? `${el.style.height}%` : 'auto',
-                            zIndex: el.style.zIndex ?? 1,
-                            opacity: el.style.opacity ?? 1,
-                          }}
-                        >
-                          {el.type === 'image' && (
-                            <img
-                              src={el.content}
-                              alt={plate.headline}
-                              className="w-full h-full object-cover"
-                            />
-                          )}
-                          {el.type === 'box' && (
-                            <div
-                              className="w-full h-full border border-[#D8D3CA]"
-                              style={{ backgroundColor: el.style.backgroundColor || '#EBE6DF' }}
-                            />
-                          )}
-                          {el.type === 'text' && (
-                            <div
-                              className="p-2 break-words"
-                              style={{
-                                fontSize: `${el.style.fontSize || 1.2}rem`,
-                                fontFamily: el.style.fontFamily,
-                                color: el.style.color || '#1C1917',
-                                fontStyle: el.style.fontStyle,
-                                fontWeight: el.style.fontWeight,
-                              }}
-                            >
-                              {el.content}
-                            </div>
-                          )}
-                        </div>
-                      ))}
+                  <article
+                    data-plate-variant={plateGrid.variant}
+                    data-media-span={plateGrid.mediaSpan}
+                    data-optical-scale={editionPresentationTokens.optical.scalePct}
+                    data-margin-preset={editionPresentationTokens.margins.preset}
+                    style={editionPresentationTokens.margins.platePaddingStyle}
+                    className="rounded-[15px] border border-[#D8D3CA] bg-white space-y-6 transition-[padding] duration-300"
+                  >
+                    <div
+                      style={editionPresentationTokens.optical.kickerStyle}
+                      className="flex items-center justify-between font-mono uppercase text-[#6E6A63] border-b border-[#E5E0D8] pb-3 tabular-nums"
+                    >
+                      <span className="text-[#0D7A53] font-bold">
+                        {plate.subhead || `EDITION PLATE ${plate.plateNumber}`}
+                      </span>
+                      <span>
+                        {plate.plateCode} · {plate.plateNumber}/{manifest.plates.length}
+                      </span>
                     </div>
-                  ) : isSplit && plate.imageUrl ? (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-                      <figure className={`${plateGrid.lgMediaColClass} space-y-2`}>
-                        <div
-                          className={`overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] ${
-                            plateGrid.mediaAspectRatio === '4:3' ? 'aspect-[4/3]' : 'aspect-[3/4]'
-                          }`}
-                        >
-                          <img
-                            src={plate.imageUrl}
-                            alt={plate.headline}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover object-top"
-                          />
-                        </div>
-                        <figcaption className="font-serif italic text-xs text-[#6E6A63]">
-                          Fig. {String(plate.plateNumber).padStart(2, '0')} —{' '}
-                          {plate.subhead || plate.plateCode}
-                        </figcaption>
-                      </figure>
 
-                      <div
-                        className={`${plateGrid.lgProseColClass} space-y-4 flex flex-col ${plateGrid.proseAlignClass}`}
-                      >
-                        <h2
-                          style={{ fontFamily: editionPresentationTokens.fonts.heading }}
-                          className={`${editionPresentationTokens.fonts.headingClass} text-3xl sm:text-4xl text-[#141413] leading-tight`}
-                        >
-                          {toEditorialTitleCase(sanitizeEditorialCopy(plate.headline))}
-                        </h2>
-                        <p
-                          style={{ fontFamily: editionPresentationTokens.fonts.body }}
-                          className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-lg text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${
-                            plateIdx === 0 && !plateGrid.proseAlignClass.includes('center')
-                              ? 'first-letter:text-5xl first-letter:font-serif first-letter:float-left first-letter:mr-3 first-letter:leading-none'
-                              : ''
-                          }`}
-                        >
-                          {normalizeEditorialSentenceCase(sanitizeEditorialCopy(plate.bodyCopy))}
-                        </p>
+                    {plate.customLayout?.elements && plate.customLayout.elements.length > 0 ? (
+                      <div className="relative mx-auto w-full max-w-xl aspect-[3/4] rounded-[12px] border border-[#E5E0D8] bg-[#FBF9F5] overflow-hidden">
+                        {plate.customLayout.elements.map((el) => (
+                          <div
+                            key={el.id}
+                            style={{
+                              position: 'absolute',
+                              top: `${el.style.top}%`,
+                              left: `${el.style.left}%`,
+                              width: `${el.style.width}%`,
+                              height: el.style.height ? `${el.style.height}%` : 'auto',
+                              zIndex: el.style.zIndex ?? 1,
+                              opacity: el.style.opacity ?? 1,
+                            }}
+                          >
+                            {el.type === 'image' && (
+                              <img
+                                src={el.content}
+                                alt={plate.headline}
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+                            {el.type === 'box' && (
+                              <div
+                                className="w-full h-full border border-[#D8D3CA]"
+                                style={{ backgroundColor: el.style.backgroundColor || '#EBE6DF' }}
+                              />
+                            )}
+                            {el.type === 'text' && (
+                              <div
+                                className="p-2 break-words"
+                                style={{
+                                  fontSize: `${el.style.fontSize || 1.2}rem`,
+                                  fontFamily: el.style.fontFamily,
+                                  color: el.style.color || '#1C1917',
+                                  fontStyle: el.style.fontStyle,
+                                  fontWeight: el.style.fontWeight,
+                                }}
+                              >
+                                {el.content}
+                              </div>
+                            )}
+                          </div>
+                        ))}
                       </div>
-                    </div>
-                  ) : (
-                    <div className={`space-y-5 flex flex-col ${plateGrid.proseAlignClass}`}>
-                      <h2
-                        style={{ fontFamily: editionPresentationTokens.fonts.heading }}
-                        className={`${editionPresentationTokens.fonts.headingClass} text-3xl sm:text-4xl text-[#141413]`}
-                      >
-                        {toEditorialTitleCase(sanitizeEditorialCopy(plate.headline))}
-                      </h2>
-
-                      {plate.imageUrl && (
-                        <figure className="space-y-2 w-full">
+                    ) : isSplit && plate.imageUrl ? (
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
+                        <figure className={`${plateGrid.lgMediaColClass} space-y-2`}>
                           <div
                             className={`overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] ${
-                              plateIdx === 0 ? 'max-w-xl mx-auto aspect-[3/4]' : 'aspect-[16/10]'
+                              plateGrid.mediaAspectRatio === '4:3' ? 'aspect-[4/3]' : 'aspect-[3/4]'
                             }`}
                           >
                             <img
@@ -2082,36 +2218,93 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                               className="w-full h-full object-cover object-top"
                             />
                           </div>
-                          <figcaption className="font-serif italic text-xs text-[#6E6A63]">
+                          <figcaption
+                            style={editionPresentationTokens.optical.captionStyle}
+                            className="font-serif italic text-[#6E6A63]"
+                          >
                             Fig. {String(plate.plateNumber).padStart(2, '0')} —{' '}
                             {plate.subhead || plate.plateCode}
                           </figcaption>
                         </figure>
-                      )}
 
-                      <p
-                        style={{ fontFamily: editionPresentationTokens.fonts.body }}
-                        className={`${editionPresentationTokens.fonts.bodyClass} text-lg sm:text-xl text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
+                        <div
+                          className={`${plateGrid.lgProseColClass} space-y-4 flex flex-col ${plateGrid.proseAlignClass}`}
+                        >
+                          <h2
+                            style={editionPresentationTokens.optical.plateHeadlineStyle}
+                            className={`${editionPresentationTokens.fonts.headingClass} text-[#141413]`}
+                          >
+                            {toEditorialTitleCase(sanitizeEditorialCopy(plate.headline))}
+                          </h2>
+                          <p
+                            style={editionPresentationTokens.optical.bodyStyle}
+                            className={`${editionPresentationTokens.fonts.bodyClass} text-[#262523] ${
+                              plateIdx === 0 && !plateGrid.proseAlignClass.includes('center')
+                                ? 'first-letter:text-[3.1em] first-letter:font-serif first-letter:float-left first-letter:mr-3 first-letter:leading-[0.82]'
+                                : ''
+                            }`}
+                          >
+                            {normalizeEditorialSentenceCase(sanitizeEditorialCopy(plate.bodyCopy))}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className={`space-y-5 flex flex-col ${plateGrid.proseAlignClass}`}>
+                        <h2
+                          style={editionPresentationTokens.optical.plateHeadlineStyle}
+                          className={`${editionPresentationTokens.fonts.headingClass} text-[#141413]`}
+                        >
+                          {toEditorialTitleCase(sanitizeEditorialCopy(plate.headline))}
+                        </h2>
+
+                        {plate.imageUrl && (
+                          <figure className="space-y-2 w-full">
+                            <div
+                              className={`overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] ${
+                                plateIdx === 0 ? 'max-w-xl mx-auto aspect-[3/4]' : 'aspect-[16/10]'
+                              }`}
+                            >
+                              <img
+                                src={plate.imageUrl}
+                                alt={plate.headline}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover object-top"
+                              />
+                            </div>
+                            <figcaption
+                              style={editionPresentationTokens.optical.captionStyle}
+                              className="font-serif italic text-[#6E6A63]"
+                            >
+                              Fig. {String(plate.plateNumber).padStart(2, '0')} —{' '}
+                              {plate.subhead || plate.plateCode}
+                            </figcaption>
+                          </figure>
+                        )}
+
+                        <p
+                          style={editionPresentationTokens.optical.bodyStyle}
+                          className={`${editionPresentationTokens.fonts.bodyClass} text-[#262523]`}
+                        >
+                          {normalizeEditorialSentenceCase(sanitizeEditorialCopy(plate.bodyCopy))}
+                        </p>
+                      </div>
+                    )}
+
+                    {(plate.treatmentNegative || manifest.treatmentNegative) && (
+                      <div
+                        data-testid={`published-plate-negative-${plate.plateNumber}`}
+                        className="pt-3 border-t border-[#E5E0D8] font-mono text-[10px] tabular-nums text-[#6E6A63]"
                       >
-                        {normalizeEditorialSentenceCase(sanitizeEditorialCopy(plate.bodyCopy))}
-                      </p>
-                    </div>
-                  )}
-
-                  {(plate.treatmentNegative || manifest.treatmentNegative) && (
-                    <div
-                      data-testid={`published-plate-negative-${plate.plateNumber}`}
-                      className="pt-3 border-t border-[#E5E0D8] font-mono text-[10px] tabular-nums text-[#6E6A63]"
-                    >
-                      Treatment Negative{' '}
-                      <span className="font-semibold text-[#0D7A53]">
-                        {(plate.treatmentNegative || manifest.treatmentNegative)?.catalogueCode}
-                      </span>{' '}
-                      · v{(plate.treatmentNegative || manifest.treatmentNegative)?.treatmentVersion || 1}{' '}
-                      · {(plate.treatmentNegative || manifest.treatmentNegative)?.title}
-                    </div>
-                  )}
-                </article>
+                        Treatment Negative{' '}
+                        <span className="font-semibold text-[#0D7A53]">
+                          {(plate.treatmentNegative || manifest.treatmentNegative)?.catalogueCode}
+                        </span>{' '}
+                        · v{(plate.treatmentNegative || manifest.treatmentNegative)?.treatmentVersion || 1}{' '}
+                        · {(plate.treatmentNegative || manifest.treatmentNegative)?.title}
+                      </div>
+                    )}
+                  </article>
+                </ScrollRevealPlate>
               );
             })}
           </div>
@@ -2739,6 +2932,21 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             }
           }
         }}
+      />
+
+      {/* Dedicated Archival ZIP Bundle Modal (Zine Plates + High-Res Brand Identity Assets) */}
+      <ZineBundleExportModal
+        isOpen={showZipBundleModal}
+        onClose={() => setShowZipBundleModal(false)}
+        zine={zine}
+        presentation={editionPresentationTokens.presentation}
+        canonicalUrl={
+          typeof window !== 'undefined'
+            ? `${window.location.origin}/?zine=${encodeURIComponent(
+                manifest.slug || zine.slug || zine.id || 'edition'
+              )}`
+            : undefined
+        }
       />
 
       {/* Functional Darkroom Treatment Dossier Drawer */}

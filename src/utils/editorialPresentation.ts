@@ -20,6 +20,79 @@ export type EditorialImageCadence =
 
 export type EditorialReadingMode = 'scroll' | 'spread';
 
+export type EditorialMarginPreset =
+  | 'narrow'
+  | 'editorial'
+  | 'archival'
+  | 'gallery'
+  | 'custom';
+
+export interface EditorialCustomMargins {
+  /** Horizontal plate inset margin in px (16..96) */
+  inlinePx: number;
+  /** Vertical plate inset margin in px (16..96) */
+  blockPx: number;
+  /** Optimal reading line measure in characters (46..80ch) */
+  measureCh: number;
+}
+
+export interface EditorialMarginPresetDefinition {
+  id: Exclude<EditorialMarginPreset, 'custom'>;
+  label: string;
+  tagline: string;
+  margins: EditorialCustomMargins;
+}
+
+export const EDITORIAL_MARGIN_PRESETS: Record<
+  Exclude<EditorialMarginPreset, 'custom'>,
+  EditorialMarginPresetDefinition
+> = {
+  narrow: {
+    id: 'narrow',
+    label: 'Narrow',
+    tagline: 'Dense dossier framing · wide 72ch measure',
+    margins: { inlinePx: 22, blockPx: 24, measureCh: 72 },
+  },
+  editorial: {
+    id: 'editorial',
+    label: 'Editorial',
+    tagline: 'Classical monograph margins · 64ch measure',
+    margins: { inlinePx: 38, blockPx: 40, measureCh: 64 },
+  },
+  archival: {
+    id: 'archival',
+    label: 'Archival',
+    tagline: 'Museum paperspace · poised 58ch measure',
+    margins: { inlinePx: 54, blockPx: 56, measureCh: 58 },
+  },
+  gallery: {
+    id: 'gallery',
+    label: 'Gallery',
+    tagline: 'Deep exhibition matting · poetic 52ch measure',
+    margins: { inlinePx: 74, blockPx: 68, measureCh: 52 },
+  },
+};
+
+export const ORDERED_MARGIN_PRESETS: EditorialMarginPresetDefinition[] = [
+  EDITORIAL_MARGIN_PRESETS.narrow,
+  EDITORIAL_MARGIN_PRESETS.editorial,
+  EDITORIAL_MARGIN_PRESETS.archival,
+  EDITORIAL_MARGIN_PRESETS.gallery,
+];
+
+export interface OpticalScalePreset {
+  value: number;
+  label: string;
+  note: string;
+}
+
+export const OPTICAL_SCALE_PRESETS: OpticalScalePreset[] = [
+  { value: 92, label: 'Intimate', note: '92% scholarly folio' },
+  { value: 100, label: 'Exhibition', note: '100% canonical ratio' },
+  { value: 108, label: 'Monograph', note: '108% heightened contrast' },
+  { value: 118, label: 'Large Print', note: '118% gallery legibility' },
+];
+
 export interface EditorialPresentation {
   schemaVersion: 1;
   preset: EditorialLayoutPresetId;
@@ -31,6 +104,14 @@ export interface EditorialPresentation {
   /** 25..80 percentage visual plate emphasis vs body prose */
   imageToTextRatio: number;
   readingMode: EditorialReadingMode;
+  /** Optical typography scale percentage (85..125, default 100) driving proportional optical sizing, tracking, and leading */
+  opticalScale?: number;
+  /** Named plate margin geometry or 'custom' when manually adjusted */
+  marginPreset?: EditorialMarginPreset;
+  /** Explicit custom plate margins and reading column measure (ch) */
+  customMargins?: EditorialCustomMargins;
+  /** Enables restrained, coherent tactile haptics during page turns & instrument ticks */
+  hapticsEnabled?: boolean;
   source?: 'tailor-default' | 'studio-override' | 'reader-restyle';
   updatedAt?: string;
 }
@@ -66,6 +147,10 @@ export const EDITORIAL_LAYOUT_PRESETS: Record<
       imageCadence: 'cinematic-alternating',
       imageToTextRatio: 64,
       readingMode: 'scroll',
+      opticalScale: 100,
+      marginPreset: 'archival',
+      customMargins: { ...EDITORIAL_MARGIN_PRESETS.archival.margins },
+      hapticsEnabled: true,
     },
     previewBars: {
       gridMode: 'asymmetric',
@@ -87,6 +172,10 @@ export const EDITORIAL_LAYOUT_PRESETS: Record<
       imageCadence: 'paired-spread',
       imageToTextRatio: 55,
       readingMode: 'scroll',
+      opticalScale: 102,
+      marginPreset: 'editorial',
+      customMargins: { ...EDITORIAL_MARGIN_PRESETS.editorial.margins },
+      hapticsEnabled: true,
     },
     previewBars: {
       gridMode: 'balanced',
@@ -108,6 +197,10 @@ export const EDITORIAL_LAYOUT_PRESETS: Record<
       imageCadence: 'plate-led',
       imageToTextRatio: 76,
       readingMode: 'spread',
+      opticalScale: 104,
+      marginPreset: 'gallery',
+      customMargins: { ...EDITORIAL_MARGIN_PRESETS.gallery.margins },
+      hapticsEnabled: true,
     },
     previewBars: {
       gridMode: 'gallery',
@@ -129,6 +222,10 @@ export const EDITORIAL_LAYOUT_PRESETS: Record<
       imageCadence: 'essay-led',
       imageToTextRatio: 40,
       readingMode: 'scroll',
+      opticalScale: 96,
+      marginPreset: 'narrow',
+      customMargins: { ...EDITORIAL_MARGIN_PRESETS.narrow.margins },
+      hapticsEnabled: true,
     },
     previewBars: {
       gridMode: 'broadsheet',
@@ -213,6 +310,29 @@ export function normalizeReadingMode(value?: unknown): EditorialReadingMode {
   return raw === 'spread' || raw === 'flip' ? 'spread' : 'scroll';
 }
 
+export function normalizeMarginPreset(value?: unknown): EditorialMarginPreset {
+  const raw = String(value || '')
+    .trim()
+    .toLowerCase();
+  if (raw === 'narrow') return 'narrow';
+  if (raw === 'editorial') return 'editorial';
+  if (raw === 'archival') return 'archival';
+  if (raw === 'gallery') return 'gallery';
+  if (raw === 'custom') return 'custom';
+  return 'archival';
+}
+
+export function normalizeCustomMargins(
+  input?: Partial<EditorialCustomMargins> | null,
+  fallback: EditorialCustomMargins = EDITORIAL_MARGIN_PRESETS.archival.margins
+): EditorialCustomMargins {
+  return {
+    inlinePx: clampNumber(input?.inlinePx, fallback.inlinePx, 16, 96),
+    blockPx: clampNumber(input?.blockPx, fallback.blockPx, 16, 96),
+    measureCh: clampNumber(input?.measureCh, fallback.measureCh, 46, 80),
+  };
+}
+
 /**
  * Normalizes any partial or legacy EditorialPresentation object into a complete,
  * validated contract without mutating semantic content.
@@ -222,10 +342,41 @@ export function normalizeEditorialPresentation(
   fallback: EditorialPresentation = DEFAULT_EDITORIAL_PRESENTATION
 ): EditorialPresentation {
   if (!input || typeof input !== 'object') {
-    return { ...fallback, schemaVersion: 1 };
+    const baseMargins = fallback.customMargins
+      ? normalizeCustomMargins(fallback.customMargins)
+      : { ...EDITORIAL_MARGIN_PRESETS.archival.margins };
+    return {
+      ...fallback,
+      schemaVersion: 1,
+      opticalScale: clampNumber(fallback.opticalScale, 100, 85, 125),
+      marginPreset: normalizeMarginPreset(fallback.marginPreset || 'archival'),
+      customMargins: baseMargins,
+      hapticsEnabled: fallback.hapticsEnabled ?? true,
+    };
   }
   const preset = input.preset ? normalizeLayoutPreset(input.preset) : fallback.preset;
   const presetBase = EDITORIAL_LAYOUT_PRESETS[preset].defaults;
+
+  const fallbackPresetMargins =
+    fallback.customMargins ||
+    presetBase.customMargins ||
+    EDITORIAL_MARGIN_PRESETS.archival.margins;
+
+  const rawMarginPreset = input.marginPreset
+    ? normalizeMarginPreset(input.marginPreset)
+    : fallback.marginPreset
+    ? normalizeMarginPreset(fallback.marginPreset)
+    : presetBase.marginPreset || 'archival';
+
+  const resolvedMargins =
+    rawMarginPreset === 'custom'
+      ? normalizeCustomMargins(input.customMargins, fallbackPresetMargins)
+      : input.customMargins
+      ? normalizeCustomMargins(
+          input.customMargins,
+          EDITORIAL_MARGIN_PRESETS[rawMarginPreset].margins
+        )
+      : { ...EDITORIAL_MARGIN_PRESETS[rawMarginPreset].margins };
 
   return {
     schemaVersion: 1,
@@ -254,6 +405,18 @@ export function normalizeEditorialPresentation(
     readingMode: input.readingMode
       ? normalizeReadingMode(input.readingMode)
       : fallback.readingMode || presetBase.readingMode,
+    opticalScale: clampNumber(
+      input.opticalScale,
+      fallback.opticalScale ?? presetBase.opticalScale ?? 100,
+      85,
+      125
+    ),
+    marginPreset: rawMarginPreset,
+    customMargins: resolvedMargins,
+    hapticsEnabled:
+      typeof input.hapticsEnabled === 'boolean'
+        ? input.hapticsEnabled
+        : fallback.hapticsEnabled ?? presetBase.hapticsEnabled ?? true,
     source: input.source || fallback.source || 'tailor-default',
     updatedAt: input.updatedAt || fallback.updatedAt,
   };
@@ -272,11 +435,15 @@ export function derivePresentationFromTailorCalibration(calibration?: {
     imageCadence?: string;
     layoutPreset?: string;
     readingMode?: string;
+    opticalScale?: number | string;
+    marginPreset?: string;
+    customMargins?: Partial<EditorialCustomMargins>;
+    hapticsEnabled?: boolean;
   };
   editorialPresentation?: Partial<EditorialPresentation>;
 } | null): EditorialPresentation {
   if (!calibration) {
-    return { ...DEFAULT_EDITORIAL_PRESENTATION };
+    return normalizeEditorialPresentation(DEFAULT_EDITORIAL_PRESENTATION);
   }
   const comp = calibration.composition;
   const explicit = calibration.editorialPresentation;
@@ -305,22 +472,31 @@ export function derivePresentationFromTailorCalibration(calibration?: {
     inferredPreset = 'balanced-folio';
   }
 
+  const presetDefaults = EDITORIAL_LAYOUT_PRESETS[inferredPreset].defaults;
+
   return normalizeEditorialPresentation({
     preset: inferredPreset,
     typography: normalizeTypographyStyle(explicit?.typography ?? comp?.typography),
     spacing: normalizeSpacingMode(explicit?.spacing ?? comp?.spacing),
     symmetry,
     imageCadence: normalizeImageCadence(
-      explicit?.imageCadence ??
-        comp?.imageCadence ??
-        EDITORIAL_LAYOUT_PRESETS[inferredPreset].defaults.imageCadence
+      explicit?.imageCadence ?? comp?.imageCadence ?? presetDefaults.imageCadence
     ),
     imageToTextRatio,
     readingMode: normalizeReadingMode(
-      explicit?.readingMode ??
-        comp?.readingMode ??
-        EDITORIAL_LAYOUT_PRESETS[inferredPreset].defaults.readingMode
+      explicit?.readingMode ?? comp?.readingMode ?? presetDefaults.readingMode
     ),
+    opticalScale: clampNumber(
+      explicit?.opticalScale ?? comp?.opticalScale,
+      presetDefaults.opticalScale ?? 100,
+      85,
+      125
+    ),
+    marginPreset:
+      explicit?.marginPreset ??
+      (comp?.marginPreset ? normalizeMarginPreset(comp.marginPreset) : presetDefaults.marginPreset),
+    customMargins: explicit?.customMargins ?? (comp?.customMargins as EditorialCustomMargins | undefined),
+    hapticsEnabled: explicit?.hapticsEnabled ?? comp?.hapticsEnabled ?? true,
     source: explicit?.source || 'tailor-default',
     updatedAt: explicit?.updatedAt,
   });
@@ -334,21 +510,38 @@ export function applyEditorialPreset(
   options?: {
     source?: EditorialPresentation['source'];
     preserveReadingMode?: EditorialReadingMode;
+    preserveHapticsEnabled?: boolean;
   }
 ): EditorialPresentation {
   const preset = EDITORIAL_LAYOUT_PRESETS[normalizeLayoutPreset(presetId)];
-  return {
+  return normalizeEditorialPresentation({
     schemaVersion: 1,
     ...preset.defaults,
+    customMargins: preset.defaults.customMargins
+      ? { ...preset.defaults.customMargins }
+      : { ...EDITORIAL_MARGIN_PRESETS.archival.margins },
     readingMode: options?.preserveReadingMode || preset.defaults.readingMode,
+    hapticsEnabled:
+      typeof options?.preserveHapticsEnabled === 'boolean'
+        ? options.preserveHapticsEnabled
+        : preset.defaults.hapticsEnabled ?? true,
     source: options?.source || 'studio-override',
     updatedAt: new Date().toISOString(),
-  };
+  });
+}
+
+function roundRem(value: number): string {
+  return `${Math.round(value * 1000) / 1000}rem`;
+}
+
+function roundEm(value: number): string {
+  return `${Math.round(value * 10000) / 10000}em`;
 }
 
 /**
- * Resolves typography, spacing, measure, and responsive grid tokens for Reader,
- * Proscenium, Studio preview, and Print/PDF export from a single contract.
+ * Resolves typography, optical hierarchy, custom plate margins, spacing, measure,
+ * and responsive grid tokens for Reader, Proscenium, Studio preview, and Print/PDF/ZIP export
+ * from a single deterministic contract.
  */
 export function resolveEditorialPresentationTokens(
   presentation?: Partial<EditorialPresentation> | null
@@ -357,7 +550,17 @@ export function resolveEditorialPresentationTokens(
 
   const fontFamilies: Record<
     EditorialTypographyStyle,
-    { heading: string; body: string; headingClass: string; bodyClass: string; label: string }
+    {
+      heading: string;
+      body: string;
+      headingClass: string;
+      bodyClass: string;
+      label: string;
+      /** Base body size in rem optically normalized for x-height across families */
+      baseBodyRem: number;
+      /** Optical tracking bias for body copy in em */
+      bodyTrackingBiasEm: number;
+    }
   > = {
     'editorial-serif': {
       heading: "'Cormorant Garamond', Georgia, serif",
@@ -365,6 +568,8 @@ export function resolveEditorialPresentationTokens(
       headingClass: 'font-serif italic',
       bodyClass: 'font-serif',
       label: 'Editorial Serif (Cormorant)',
+      baseBodyRem: 1.15,
+      bodyTrackingBiasEm: 0.002,
     },
     'book-serif': {
       heading: "'Cormorant Garamond', Georgia, serif",
@@ -372,6 +577,8 @@ export function resolveEditorialPresentationTokens(
       headingClass: 'font-serif',
       bodyClass: 'font-serif',
       label: 'Archival Book Serif',
+      baseBodyRem: 1.03,
+      bodyTrackingBiasEm: 0.001,
     },
     'atelier-sans': {
       heading: "'Cormorant Garamond', Georgia, serif",
@@ -379,6 +586,8 @@ export function resolveEditorialPresentationTokens(
       headingClass: 'font-serif italic',
       bodyClass: 'font-sans',
       label: 'Atelier Serif + Sans',
+      baseBodyRem: 0.96,
+      bodyTrackingBiasEm: -0.004,
     },
     'archival-mono': {
       heading: "'Cormorant Garamond', Georgia, serif",
@@ -386,6 +595,8 @@ export function resolveEditorialPresentationTokens(
       headingClass: 'font-serif',
       bodyClass: 'font-mono',
       label: 'Indexical Monograph',
+      baseBodyRem: 0.85,
+      bodyTrackingBiasEm: -0.008,
     },
   };
 
@@ -419,6 +630,135 @@ export function resolveEditorialPresentationTokens(
       proseLeadingClass: 'leading-[1.6]',
       printPaddingMm: '12mm',
       printLineHeight: 1.52,
+    },
+  };
+
+  const fontSpec = fontFamilies[p.typography];
+  const spaceSpec = spacingTokens[p.spacing];
+
+  // --- Optical Typography Hierarchy ---
+  const scalePct = clampNumber(p.opticalScale, 100, 85, 125);
+  const scaleFactor = scalePct / 100;
+  // Sub-linear damping for micro labels (kickers/captions) so metadata stays poised at 125%
+  const microScaleFactor = 1 + (scaleFactor - 1) * 0.55;
+  // Super-linear display emphasis so headlines breathe gracefully at Monograph / Large Print
+  const displayScaleFactor = 1 + (scaleFactor - 1) * 1.08;
+  // Optical size delta (-0.15 at 85% .. +0.25 at 125%) used for tracking & leading compensation
+  const opticalDelta = scaleFactor - 1;
+
+  const bodyRem = fontSpec.baseBodyRem * scaleFactor;
+  // As optical scale increases, leading tightens subtly; at intimate scale it opens up for air
+  const bodyLineHeight =
+    Math.round(
+      Math.max(1.42, Math.min(1.94, spaceSpec.printLineHeight + 0.08 - opticalDelta * 0.24)) *
+        100
+    ) / 100;
+  // Small sizes receive slightly wider tracking; larger sizes tighten optically
+  const bodyLetterSpacing = roundEm(fontSpec.bodyTrackingBiasEm - opticalDelta * 0.018);
+
+  const mastheadMinRem = 2.15 * displayScaleFactor;
+  const mastheadMaxRem = 4.15 * displayScaleFactor;
+  const mastheadVw = Math.round(5.1 * displayScaleFactor * 100) / 100;
+  const mastheadTracking = roundEm(-0.022 - Math.max(0, opticalDelta) * 0.032);
+  const mastheadLeading = Math.round(Math.max(0.98, 1.04 - opticalDelta * 0.08) * 100) / 100;
+
+  const headlineMinRem = 1.62 * displayScaleFactor;
+  const headlineMaxRem = 2.68 * displayScaleFactor;
+  const headlineVw = Math.round(3.15 * displayScaleFactor * 100) / 100;
+  const headlineTracking = roundEm(-0.016 - Math.max(0, opticalDelta) * 0.026);
+  const headlineLeading = Math.round(Math.max(1.03, 1.1 - opticalDelta * 0.1) * 100) / 100;
+
+  const subheadRem = 0.72 * microScaleFactor;
+  const subheadTracking = roundEm(Math.max(0.14, 0.2 - opticalDelta * 0.06));
+
+  const kickerRem = 0.64 * microScaleFactor;
+  const kickerTracking = roundEm(Math.max(0.18, 0.24 - opticalDelta * 0.05));
+
+  const captionRem = 0.76 * microScaleFactor;
+  const pullQuoteRem = bodyRem * 1.32;
+  const dropCapRem = bodyRem * 3.18;
+
+  // --- Custom Plate Margins & Optimal Reading Measure ---
+  const resolvedMarginPreset = normalizeMarginPreset(p.marginPreset || 'archival');
+  const resolvedMargins = normalizeCustomMargins(
+    p.customMargins,
+    resolvedMarginPreset === 'custom'
+      ? EDITORIAL_MARGIN_PRESETS.archival.margins
+      : EDITORIAL_MARGIN_PRESETS[resolvedMarginPreset].margins
+  );
+
+  const inlineMinPx = Math.min(20, resolvedMargins.inlinePx);
+  const blockMinPx = Math.min(20, resolvedMargins.blockPx);
+  const outerInlinePx = Math.round(resolvedMargins.inlinePx * 0.85);
+  const printMarginMm = Math.round(Math.max(10, Math.min(28, resolvedMargins.inlinePx * 0.34)));
+
+  const margins = {
+    preset: resolvedMarginPreset,
+    inlinePx: resolvedMargins.inlinePx,
+    blockPx: resolvedMargins.blockPx,
+    measureCh: resolvedMargins.measureCh,
+    printMarginMm: `${printMarginMm}mm`,
+    platePaddingStyle: {
+      paddingInline: `clamp(${inlineMinPx}px, 3.2vw, ${resolvedMargins.inlinePx}px)`,
+      paddingBlock: `clamp(${blockMinPx}px, 3vw, ${resolvedMargins.blockPx}px)`,
+    },
+    canvasMarginStyle: {
+      paddingInline: `clamp(14px, 2.8vw, ${outerInlinePx}px)`,
+    },
+    proseMeasureStyle: {
+      maxWidth: `${resolvedMargins.measureCh}ch`,
+    },
+  };
+
+  const optical = {
+    scalePct,
+    scaleFactor,
+    bodyRem: Math.round(bodyRem * 1000) / 1000,
+    headlineMaxRem: Math.round(headlineMaxRem * 1000) / 1000,
+    mastheadStyle: {
+      fontFamily: fontSpec.heading,
+      fontSize: `clamp(${roundRem(mastheadMinRem)}, ${mastheadVw}vw, ${roundRem(mastheadMaxRem)})`,
+      lineHeight: mastheadLeading,
+      letterSpacing: mastheadTracking,
+    },
+    plateHeadlineStyle: {
+      fontFamily: fontSpec.heading,
+      fontSize: `clamp(${roundRem(headlineMinRem)}, ${headlineVw}vw, ${roundRem(headlineMaxRem)})`,
+      lineHeight: headlineLeading,
+      letterSpacing: headlineTracking,
+    },
+    subheadStyle: {
+      fontSize: roundRem(subheadRem),
+      lineHeight: 1.45,
+      letterSpacing: subheadTracking,
+    },
+    kickerStyle: {
+      fontSize: roundRem(kickerRem),
+      lineHeight: 1.35,
+      letterSpacing: kickerTracking,
+    },
+    bodyStyle: {
+      fontFamily: fontSpec.body,
+      fontSize: roundRem(bodyRem),
+      lineHeight: bodyLineHeight,
+      letterSpacing: bodyLetterSpacing,
+      maxWidth: `${resolvedMargins.measureCh}ch`,
+    },
+    dropCapStyle: {
+      fontFamily: fontSpec.heading,
+      fontSize: roundRem(dropCapRem),
+      lineHeight: 0.78,
+    },
+    pullQuoteStyle: {
+      fontFamily: fontSpec.heading,
+      fontSize: roundRem(pullQuoteRem),
+      lineHeight: 1.42,
+      letterSpacing: roundEm(-0.01 - Math.max(0, opticalDelta) * 0.012),
+    },
+    captionStyle: {
+      fontSize: roundRem(captionRem),
+      lineHeight: 1.56,
+      letterSpacing: '0.02em',
     },
   };
 
@@ -522,8 +862,11 @@ export function resolveEditorialPresentationTokens(
   return {
     presentation: p,
     presetDef: EDITORIAL_LAYOUT_PRESETS[p.preset],
-    fonts: fontFamilies[p.typography],
-    spacing: spacingTokens[p.spacing],
+    fonts: fontSpec,
+    spacing: spaceSpec,
+    optical,
+    margins,
+    hapticsEnabled: p.hapticsEnabled ?? true,
     isCenteredMasthead,
     mastheadAlignClass: isCenteredMasthead ? 'text-center items-center mx-auto' : 'text-left items-start',
     proseMeasureClass:

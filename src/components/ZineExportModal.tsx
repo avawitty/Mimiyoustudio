@@ -29,7 +29,9 @@ import {
   Layers,
   Smartphone,
   Share2,
+  FolderArchive,
 } from 'lucide-react';
+import { ZineBundleExportModal } from './ZineBundleExportModal';
 
 interface ZineExportModalProps {
   isOpen: boolean;
@@ -43,6 +45,7 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
   const [selectedPlateIdx, setSelectedPlateIdx] = useState(0);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [showZipBundleModal, setShowZipBundleModal] = useState(false);
 
   if (!isOpen) return null;
 
@@ -162,6 +165,16 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
 
           {/* Mode Selector */}
           <div className="flex flex-wrap items-center gap-2 border-b border-black/10 pb-4">
+            <button
+              type="button"
+              data-testid="export-modal-open-zip-btn"
+              onClick={() => setShowZipBundleModal(true)}
+              className="px-3.5 py-2 border border-[#109E6C] bg-[#E6F7F0] text-[#0D7A53] hover:bg-[#0D7A53] hover:text-white font-sans text-[10px] font-semibold uppercase tracking-[0.16em] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <FolderArchive size={12} />
+              <span>ZIP + Brand Kit</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setActiveTab('print')}
@@ -772,6 +785,14 @@ export const ZineExportModal: React.FC<ZineExportModalProps> = ({ isOpen, onClos
           )}
         </div>
       </div>
+
+      <ZineBundleExportModal
+        isOpen={showZipBundleModal}
+        onClose={() => setShowZipBundleModal(false)}
+        zine={safeZine}
+        presentation={safeZine.editorialPresentation || safeZine.content?.editorialPresentation}
+        canonicalUrl={canonicalUrl}
+      />
     </>
   );
 };
