@@ -173,6 +173,11 @@ export function enrichSemioticTouchpointsWithGroundingLinks(
   if (objectUri) {
     usedUris.add(objectUri);
     objectLabel = objectLabel || extractDisplayHost(objectUri) || 'View Item Source';
+  } else if (plate.object.nativeInstrument) {
+    // Native Mimi instruments route directly to Mimi chambers (Darkroom, Foundry, Wardrobe, Doll Passport)
+    // rather than falling back to generic external web search URLs.
+    objectUri = undefined;
+    objectLabel = plate.object.nativeInstrument.badgeLabel || objectLabel;
   } else {
     const matched = findBestMatchingGroundingSource(
       `${plate.object.title} ${plate.object.category} ${plate.object.provenanceOrPrice || ''}`,

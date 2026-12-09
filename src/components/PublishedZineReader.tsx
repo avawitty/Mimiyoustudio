@@ -39,6 +39,9 @@ import {
   BookAudio,
   Globe,
   Bookmark,
+  ChevronDown,
+  Sliders,
+  Sparkles,
 } from 'lucide-react';
 import { useUser } from '../contexts/UserContext';
 import { addToPocket } from '../services/firebase';
@@ -58,10 +61,25 @@ import { SemioticTouchpointsPlate } from './SemioticTouchpointsPlate';
 import { CelestialCalibrationPlate } from './CelestialCalibrationPlate';
 import { BiosemioticsPlateComponent } from './BiosemioticsPlateComponent';
 import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
+import { TreatmentDossierDrawer } from './TreatmentEmblemSystem';
+import { BrandSpaceColophonSection } from './BrandSpaceColophon';
+import { MonographEnclosurePanel } from './MonographEnclosurePanel';
+import {
+  buildEnclosedInstrumentsSummary,
+  buildEnclosureHandoffPayload,
+  buildMonographEnclosureManifest,
+  resolveEditionPublicationStatus,
+} from '../utils/monographEnclosure';
+import { createUniversalReference } from '../utils/universalReferenceCompiler';
 import { buildIssueCreationCelestialPlate } from '../utils/celestialReadingEngine';
 import { isAuthorizedCelestialPlate } from '../utils/celestialProvider';
 import { enrichSemioticTouchpointsWithGroundingLinks } from '../utils/semioticGrounding';
-import { StudioFieldGuideActionKind, ZineMetadata, ZinePublication } from '../types';
+import {
+  NativeSemioticInstrumentRef,
+  StudioFieldGuideActionKind,
+  ZineMetadata,
+  ZinePublication,
+} from '../types';
 import { executeZineWebShare } from '../utils/zineShare';
 import {
   downloadA4MonographHtml,
@@ -101,7 +119,7 @@ import {
 interface PublishedZineReaderProps {
   slugOrToken: string;
   onExitReader?: () => void;
-  onOpenFieldGuide?: () => void;
+  onOpenFieldGuide?: (suiteSlug?: string) => void;
   onNavigateToSlug?: (slug: string) => void;
   onNavigateToChamber?: (action: StudioFieldGuideActionKind) => void;
 }
@@ -128,9 +146,30 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [isSavingPocket, setIsSavingPocket] = useState(false);
   const [savedCollectibleIds, setSavedCollectibleIds] = useState<Record<string, boolean>>({});
   const [lexiconRegister, setLexiconRegister] = useState<'exterior' | 'interior'>('exterior');
+  const [isTreatmentDossierOpen, setIsTreatmentDossierOpen] = useState(false);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const exportMenuRef = React.useRef<HTMLDivElement | null>(null);
   const { user } = useUser();
   const uid = user?.uid || 'ghost_user';
   const { targetLanguage, isTranslating, openTranslationModal } = useLiveTranslation();
+
+  useEffect(() => {
+    if (!isExportMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setIsExportMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isExportMenuOpen]);
 
 
   const urlParams =
@@ -527,7 +566,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             {onOpenFieldGuide && (
               <button
                 type="button"
-                onClick={onOpenFieldGuide}
+                onClick={() => onOpenFieldGuide()}
                 className="px-5 py-2.5 bg-[#109E6C] text-white font-mono text-[10px] uppercase tracking-widest flex items-center gap-1.5 hover:bg-[#0D7A53] transition-colors cursor-pointer"
               >
                 <Compass size={13} />
@@ -854,6 +893,180 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     );
   }
 
+  const publicationStatus = resolveEditionPublicationStatus({
+    rawZine,
+    effectiveVisibility,
+  });
+  const activeEmblem = zine.content.editorialEmblem || null;
+  const activeEmblemRecipe = activeEmblem?.recipeId
+    ? getCuratedTreatmentRecipeById(activeEmblem.recipeId) || null
+    : null;
+  const isActiveEmblemCollected = Boolean(
+    activeEmblem &&
+      (savedCollectibleIds[activeEmblem.id] ||
+        (activeEmblem.recipeId && savedCollectibleIds[activeEmblem.recipeId]))
+  );
+  const enclosedSummary = buildEnclosedInstrumentsSummary(zine, manifest.plates.length);
+  const enclosureManifest = buildMonographEnclosureManifest(zine);
+  const enclosureRecipes = enclosureManifest.treatmentRecipeIds
+    .map((id) => getCuratedTreatmentRecipeById(id))
+    .filter((r): r is NonNullable<typeof r> => Boolean(r));
+  const isEnclosureInstrumentsAcquired = Boolean(
+    savedCollectibleIds[`enclosure_acquired_${enclosureManifest.id}`] ||
+      (enclosureRecipes.length > 0 &&
+        enclosureRecipes.every((r) => Boolean(savedCollectibleIds[r.id])))
+  );
+
+  const handleCollectEmblemTreatment = async () => {
+    if (!activeEmblem) return;
+    if (activeEmblemRecipe) {
+      await saveCompleteTreatmentRecipe(uid, activeEmblemRecipe);
+    }
+    setSavedCollectibleIds((prev) => ({
+      ...prev,
+      [activeEmblem.id]: true,
+      ...(activeEmblem.recipeId ? { [activeEmblem.recipeId]: true } : {}),
+    }));
+  };
+
+  const handleAcquireAllEnclosureInstruments = async () => {
+    const recipesToSave = new Map<string, NonNullable<ReturnType<typeof getCuratedTreatmentRecipeById>>>();
+    for (const r of enclosureRecipes) {
+      recipesToSave.set(r.id, r);
+    }
+    for (const packId of enclosureManifest.treatmentPackIds || []) {
+      for (const r of getCuratedTreatmentRecipesForPack(packId)) {
+        recipesToSave.set(r.id, r);
+      }
+    }
+    for (const recipe of recipesToSave.values()) {
+      await saveCompleteTreatmentRecipe(uid, recipe);
+    }
+    try {
+      const storedRaw = localStorage.getItem('mimi_acquired_enclosures_v1');
+      const stored: Record<string, { urn: string; acquiredAt: string }> = storedRaw
+        ? JSON.parse(storedRaw)
+        : {};
+      stored[enclosureManifest.id] = {
+        urn: enclosureManifest.urn,
+        acquiredAt: new Date().toISOString(),
+      };
+      localStorage.setItem('mimi_acquired_enclosures_v1', JSON.stringify(stored));
+    } catch {
+      // ignore storage quota
+    }
+    setSavedCollectibleIds((prev) => {
+      const next: Record<string, boolean> = {
+        ...prev,
+        [`enclosure_acquired_${enclosureManifest.id}`]: true,
+      };
+      for (const recipeId of recipesToSave.keys()) {
+        next[recipeId] = true;
+      }
+      if (activeEmblem) next[activeEmblem.id] = true;
+      for (const obj of zine.content.embeddedCollectibleObjects || []) {
+        next[obj.id] = true;
+      }
+      return next;
+    });
+  };
+
+  const stageStudioEnclosureHandoff = (mode: 'reinterpret' | 'fork_edition') => {
+    try {
+      const handoff = buildEnclosureHandoffPayload({
+        mode,
+        zine,
+        enclosure: enclosureManifest,
+      });
+      const resolvedPrompt = handoff.promptSeed.replace(
+        /\{\{DOLL_TAG\}\}/g,
+        zine.content.dollCastingPlate?.defaultDollPlaceholder || '*Mimi'
+      );
+      localStorage.setItem('mimi_pending_studio_prompt', resolvedPrompt);
+      sessionStorage.setItem('mimi_pending_enclosure_handoff', JSON.stringify(handoff));
+      if (activeEmblem?.recipeId) {
+        const recipeRef = createUniversalReference({
+          sourceType: 'darkroom_treatment',
+          sourceId: activeEmblem.recipeId,
+          sourceVersion: activeEmblem.version || 1,
+          displayLabel: activeEmblem.title,
+          aliasToken: `@${activeEmblem.title.replace(/[^a-zA-Z0-9]+/g, '')}`,
+          intent: 'styling',
+          fidelity: 'interpretive',
+          authorizedFields: ['directives', 'metadata'],
+          publicationPermission: true,
+        });
+        sessionStorage.setItem(
+          'mimi_pending_studio_concordance_refs',
+          JSON.stringify([recipeRef])
+        );
+      }
+    } catch {
+      // storage unavailable; still navigate
+    }
+    if (onNavigateToChamber) {
+      onNavigateToChamber('open_edit_plates');
+    } else {
+      onExitReader?.();
+    }
+  };
+
+  const handleReinterpretInStudio = () => {
+    stageStudioEnclosureHandoff('reinterpret');
+  };
+
+  const handleForkEdition = () => {
+    if (!enclosureManifest.permissions.forkable) return;
+    stageStudioEnclosureHandoff('fork_edition');
+  };
+
+  const handleJumpToCasting = () => {
+    if (viewStyle !== 'monograph') {
+      setViewStyle('monograph');
+    }
+    window.setTimeout(() => {
+      const el = document.getElementById('doll-passport-casting-plate');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
+  };
+
+  const handleJumpToEnclosure = () => {
+    if (viewStyle !== 'monograph') {
+      setViewStyle('monograph');
+    }
+    window.setTimeout(() => {
+      const el = document.getElementById('monograph-enclosure-manifest');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
+  };
+
+  const handleOpenNativeSemioticInstrument = (inst: NativeSemioticInstrumentRef) => {
+    if (
+      inst.chamber === 'darkroom' &&
+      activeEmblem &&
+      (inst.recipeId === activeEmblem.recipeId || inst.targetId === activeEmblem.recipeId)
+    ) {
+      setIsTreatmentDossierOpen(true);
+      return;
+    }
+    if (onNavigateToChamber) {
+      const actionMap: Record<NativeSemioticInstrumentRef['chamber'], StudioFieldGuideActionKind> = {
+        darkroom: 'open_darkroom',
+        foundry: 'open_foundry',
+        doll_passport: 'open_doll_passport',
+        wardrobe: 'open_edit_plates',
+        studio: 'open_edit_plates',
+      };
+      onNavigateToChamber(actionMap[inst.chamber]);
+    } else {
+      onExitReader?.();
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#141413] pb-28">
       <SonicDecouplingPlayer isActive={true} />
@@ -866,8 +1079,11 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         />
       )}
 
-      {/* Dedicated Reader Top Bar */}
-      <header className="no-print sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#D8D3CA] px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      {/* Condensed Four-Group Reader Top Bar (Read · Presentation · Collect · Export) */}
+      <header
+        data-testid="reader-top-bar"
+        className="no-print sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#D8D3CA] px-3 sm:px-6 lg:px-8 py-2 sm:py-2.5"
+      >
         {/* Reading Progress Bar */}
         <div className="absolute top-0 left-0 w-full h-[2px] bg-[#D8D3CA]/30">
           <div
@@ -876,281 +1092,410 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           />
         </div>
 
-        <div className="flex items-center gap-3">
-          {onOpenFieldGuide && (
-            <button
-              type="button"
-              onClick={onOpenFieldGuide}
-              className="px-3.5 py-1.5 border border-[#109E6C]/50 bg-white hover:border-[#109E6C] text-[#0D7A53] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Compass size={12} />
-              <span>FIELD GUIDE</span>
-            </button>
-          )}
-          {onExitReader && (
-            <button
-              type="button"
-              onClick={onExitReader}
-              className="px-3.5 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <ArrowLeft size={12} />
-              <span>STUDIO</span>
-            </button>
-          )}
-          <MimiWordmark height={26} variant="ink" className="shrink-0 hidden sm:block" />
-          <div>
-            <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-[#0D7A53] font-bold block">
-              PROSCENIUM · {(zine.edition || 'published').toUpperCase()} EDITION READER
-            </span>
-            <span className="font-serif italic text-base sm:text-lg text-[#141413]">
-              {toEditorialTitleCase(zine.title)} · @{zine.userHandle || 'avawitty'}
-            </span>
+        <div className="max-w-[1400px] mx-auto flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap sm:items-center sm:justify-between sm:gap-2.5">
+          {/* Left Identity & Navigation */}
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            {onOpenFieldGuide && (
+              <button
+                type="button"
+                onClick={() => onOpenFieldGuide()}
+                aria-label="Field Guide"
+                className="px-2 sm:px-2.5 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Compass size={12} className="text-[#0D7A53]" />
+                <span className="hidden sm:inline">Field Guide</span>
+              </button>
+            )}
+            {onExitReader && (
+              <button
+                type="button"
+                onClick={onExitReader}
+                aria-label="Studio"
+                className="px-2 sm:px-2.5 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft size={12} />
+                <span className="hidden sm:inline">Studio</span>
+              </button>
+            )}
+            <MimiWordmark height={20} variant="ink" className="shrink-0 hidden md:block ml-0.5" />
+            <div className="min-w-0 pl-0.5 sm:pl-1">
+              <span
+                data-testid="reader-header-status"
+                className="font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.2em] text-[#0D7A53] font-semibold block truncate"
+              >
+                {publicationStatus.headerLabel}
+              </span>
+              <span className="font-serif italic text-sm sm:text-base text-[#141413] block truncate">
+                {toEditorialTitleCase(zine.title)}
+              </span>
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {manifest.coverComposite && (
-            <button
-              type="button"
-              onClick={() => setViewStyle('composite')}
-              className={`px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-wider transition-all cursor-pointer ${
-                viewStyle === 'composite'
-                  ? 'bg-[#141413] text-white border-[#141413] font-bold'
-                  : 'bg-white border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413]'
-              }`}
+          {/* Right Four Functional Toolbar Groups */}
+          <div className="flex items-center justify-between sm:justify-end sm:flex-wrap gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0">
+            {/* Group 1: Read Mode */}
+            <div
+              role="group"
+              aria-label="Read mode"
+              data-testid="toolbar-group-read"
+              className="flex items-center border border-[#D8D3CA] bg-white divide-x divide-[#D8D3CA] shrink-0"
             >
-              Cover Poster (3:4)
-            </button>
-          )}
-
-          <button
-            type="button"
-            data-testid="reader-mode-scroll"
-            onClick={() => setViewStyle('monograph')}
-            className={`px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-wider transition-all cursor-pointer ${
-              viewStyle === 'monograph'
-                ? 'bg-[#141413] text-white border-[#141413] font-bold'
-                : 'bg-white border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413]'
-            }`}
-          >
-            Scroll
-          </button>
-
-          <button
-            type="button"
-            data-testid="reader-mode-spread"
-            onClick={() => setViewStyle('spread')}
-            className={`px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
-              viewStyle === 'spread'
-                ? 'bg-[#141413] text-white border-[#141413] font-bold'
-                : 'bg-white border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413]'
-            }`}
-          >
-            <BookOpen size={11} />
-            <span>Spread / Flip</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewStyle('lightbox')}
-            className={`px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-wider transition-all cursor-pointer ${
-              viewStyle === 'lightbox'
-                ? 'bg-[#141413] text-white border-[#141413] font-bold'
-                : 'bg-white border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413]'
-            }`}
-          >
-            Plate Lightbox ({manifest.plates.length})
-          </button>
-
-          {/* Editorial Invariant Archival Grammar Switcher (restyling without regeneration) */}
-          <div
-            role="group"
-            aria-label="Presentation grammar"
-            data-testid="reader-grammar-switcher"
-            className="flex items-center border border-[#D8D3CA] bg-white divide-x divide-[#D8D3CA]"
-          >
-            {ORDERED_ARCHIVAL_GRAMMARS.map((grammar) => {
-              const isSelected = activeGrammarOverride === grammar.id;
-              return (
+              {manifest.coverComposite && (
                 <button
-                  key={grammar.id}
                   type="button"
-                  data-testid={`reader-grammar-${grammar.id}`}
-                  onClick={() =>
-                    setActiveGrammarOverride((prev) => (prev === grammar.id ? null : grammar.id))
-                  }
-                  title={`Apply ${grammar.name} grammar (${grammar.eraLabel}) without altering approved text or semantic identity`}
-                  className={`px-2.5 py-1.5 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer ${
-                    isSelected
+                  onClick={() => setViewStyle('composite')}
+                  className={`hidden sm:inline-flex px-2 py-1.5 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                    viewStyle === 'composite'
                       ? 'bg-[#141413] text-white font-semibold'
                       : 'text-[#6E6A63] hover:text-[#141413]'
                   }`}
                 >
-                  {grammar.name}
+                  Cover
                 </button>
-              );
-            })}
-          </div>
+              )}
+              <button
+                type="button"
+                data-testid="reader-mode-scroll"
+                onClick={() => setViewStyle('monograph')}
+                className={`px-2 py-1 sm:py-1.5 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                  viewStyle === 'monograph'
+                    ? 'bg-[#141413] text-white font-semibold'
+                    : 'text-[#6E6A63] hover:text-[#141413]'
+                }`}
+              >
+                Scroll
+              </button>
+              <button
+                type="button"
+                data-testid="reader-mode-spread"
+                onClick={() => setViewStyle('spread')}
+                className={`px-2 py-1 sm:py-1.5 font-mono text-[9px] uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  viewStyle === 'spread'
+                    ? 'bg-[#141413] text-white font-semibold'
+                    : 'text-[#6E6A63] hover:text-[#141413]'
+                }`}
+              >
+                <BookOpen size={11} className="hidden sm:inline" />
+                <span>Spread</span>
+              </button>
+              <button
+                type="button"
+                data-testid="reader-mode-lightbox"
+                onClick={() => setViewStyle('lightbox')}
+                className={`px-2 py-1 sm:py-1.5 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                  viewStyle === 'lightbox'
+                    ? 'bg-[#141413] text-white font-semibold'
+                    : 'text-[#6E6A63] hover:text-[#141413]'
+                }`}
+              >
+                <span className="hidden sm:inline">Lightbox</span>
+                <span className="sm:hidden">Plates</span> ({manifest.plates.length})
+              </button>
+            </div>
 
-          {effectiveAudioUrl && (
-            <button
-              type="button"
-              onClick={handleToggleTrackAudio}
-              className="px-3 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            {/* Group 2: Presentation Grammar */}
+            <div
+              role="group"
+              aria-label="Presentation grammar"
+              data-testid="reader-grammar-switcher"
+              className="hidden sm:flex items-center border border-[#D8D3CA] bg-white divide-x divide-[#D8D3CA]"
             >
-              {isPlayingTrack ? <Volume2 size={12} className="text-[#109E6C]" /> : <VolumeX size={12} />}
-              <span>{isPlayingTrack ? 'PAUSE AUDIO' : 'SCORE'}</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            data-testid="reader-save-pocket"
-            onClick={handleSaveToPocket}
-            disabled={isSavingPocket}
-            aria-pressed={isSavedToPocket}
-            className={`px-3.5 py-1.5 border font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors ${
-              isSavedToPocket
-                ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
-                : 'border-[#0D7A53] bg-[#E6F7F0] text-[#0D7A53] hover:bg-[#0D7A53] hover:text-white'
-            }`}
-            title="Save this zine edition directly to your Pocket"
-          >
-            {isSavedToPocket ? <Check size={12} /> : <Bookmark size={12} />}
-            <span>{isSavedToPocket ? 'SAVED IN POCKET' : 'SAVE TO POCKET'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCopyReaderLink}
-            className="px-3.5 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-          >
-            {copiedUrl ? <Check size={12} className="text-[#109E6C]" /> : <Share2 size={12} />}
-            <span>{copiedUrl ? 'COPIED' : 'SHARE'}</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="published-read-aloud-btn"
-            onClick={() => setIsReadAloudOpen((prev) => !prev)}
-            className={`px-3.5 py-1.5 border font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors ${
-              isReadAloudOpen
-                ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
-                : 'border-[#109E6C]/60 bg-[#E6F7F0] text-[#0D7A53] hover:border-[#0D7A53]'
-            }`}
-            title="Read the entire zine aloud from cover to colophon"
-          >
-            <BookAudio size={12} />
-            <span>{isReadAloudOpen ? 'READING ALOUD' : 'READ ALOUD'}</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="published-live-translate-btn"
-            data-no-translate="true"
-            onClick={() => openTranslationModal('app')}
-            className={`px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors ${
-              targetLanguage !== 'en'
-                ? 'border-[#0D7A53] bg-[#E6F7F0] text-[#0D7A53] font-semibold'
-                : 'border-[#D8D3CA] bg-white hover:border-[#141413]'
-            }`}
-            title="Live Translation & Voice Interpreter"
-          >
-            {isTranslating ? <Loader2 size={12} className="animate-spin" /> : <Globe size={12} />}
-            <span>{targetLanguage.toUpperCase()}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowEmbedModal(true)}
-            className="px-3.5 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-            title="Generate iframe embed code"
-          >
-            <Code2 size={12} />
-            <span>EMBED</span>
-          </button>
-
-          {(publication?.allowDownload ?? true) && (
-            <>
-              <button
-                type="button"
-                data-testid="reader-a4-pdf-btn"
-                disabled={isExportingPdf}
-                onClick={async () => {
-                  setIsExportingPdf(true);
-                  try {
-                    const outcome = await exportZineAsPrintReadyPdf({ manifest, zine });
-                    if (!outcome.ok) {
-                      triggerA4PdfPrint(manifest, zine);
+              {ORDERED_ARCHIVAL_GRAMMARS.map((grammar) => {
+                const isSelected = activeGrammarOverride === grammar.id;
+                return (
+                  <button
+                    key={grammar.id}
+                    type="button"
+                    data-testid={`reader-grammar-${grammar.id}`}
+                    onClick={() =>
+                      setActiveGrammarOverride((prev) => (prev === grammar.id ? null : grammar.id))
                     }
-                  } finally {
-                    setIsExportingPdf(false);
-                  }
-                }}
-                className="px-3 py-1.5 border border-[#109E6C]/50 bg-[#E6F7F0]/70 hover:border-[#109E6C] text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                title="Export Print-Ready PDF (choose A4/Letter & Portrait/Landscape)"
+                    title={`Apply ${grammar.name} grammar (${grammar.eraLabel}) without altering approved text or semantic identity`}
+                    className={`px-2 py-1.5 font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                      isSelected
+                        ? 'bg-[#141413] text-white font-semibold'
+                        : 'text-[#6E6A63] hover:text-[#141413]'
+                    }`}
+                  >
+                    {grammar.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Group 3 + Group 4 Container (stays aligned cleanly on mobile & desktop) */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Group 3: Collect & Participate */}
+              <div
+                role="group"
+                aria-label="Collect and participate"
+                data-testid="toolbar-group-collect"
+                className="flex items-center gap-1.5"
               >
-                {isExportingPdf ? <Loader2 size={12} className="animate-spin" /> : <Printer size={12} />}
-                <span>{isExportingPdf ? 'PDF…' : 'PDF'}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="reader-plate-png-btn"
-                onClick={() =>
-                  void exportSinglePlatePng({
-                    manifest,
-                    zine,
-                    plateIndex: activePlateIdx,
-                    format: 'plate-a4',
-                    preferSheet: true,
-                  })
-                }
-                className="px-3 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-                title="Export or Share Active Plate as Archival PNG (choose A4/Letter & Portrait/Landscape)"
-              >
-                <ImageIcon size={12} />
-                <span>PNG</span>
-              </button>
-              <button
-                type="button"
-                data-testid="reader-share-9x16-btn"
-                onClick={() =>
-                  openSocialShareCard9x16(buildZineSocialShareSpec(zine, manifest))
-                }
-                className="px-3 py-1.5 border border-[#109E6C]/50 bg-[#FAF8F5] hover:border-[#109E6C] text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-                title="Generate 9:16 Social Share Card with Public Aperture provenance"
-              >
-                <Smartphone size={12} />
-                <span>STORY 9:16</span>
-              </button>
-              <button
-                type="button"
-                data-testid="reader-9x16-png-btn"
-                onClick={() =>
-                  void exportSinglePlatePng({
-                    manifest,
-                    zine,
-                    plateIndex: activePlateIdx,
-                    format: '9:16',
-                    preferSheet: true,
-                  })
-                }
-                className="px-3 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-                title="Export or Share Active Plate as Story PNG (Portrait 9:16 or Landscape 16:9)"
-              >
-                <Smartphone size={12} />
-                <span>PLATE 9:16</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadMonograph}
-                className="px-3.5 py-1.5 bg-[#141413] text-white font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:opacity-90 cursor-pointer"
-              >
-                <Download size={12} />
-                <span>A4 SHEET</span>
-              </button>
-            </>
-          )}
+                <button
+                  type="button"
+                  data-testid="reader-save-pocket"
+                  onClick={handleSaveToPocket}
+                  disabled={isSavingPocket}
+                  aria-pressed={isSavedToPocket}
+                  className={`px-2 sm:px-2.5 py-1 sm:py-1.5 border font-mono text-[9px] font-semibold uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                    isSavedToPocket
+                      ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                      : 'border-[#0D7A53] bg-[#E6F7F0] text-[#0D7A53] hover:bg-[#0D7A53] hover:text-white'
+                  }`}
+                  title="Save this edition directly to your Pocket"
+                >
+                  {isSavedToPocket ? <Check size={11} /> : <Bookmark size={11} />}
+                  <span>{isSavedToPocket ? 'Saved' : 'Pocket'}</span>
+                </button>
+
+                {activeEmblem && (
+                  <button
+                    type="button"
+                    data-testid="toolbar-instruments-btn"
+                    onClick={() => setIsTreatmentDossierOpen(true)}
+                    className="hidden md:flex px-2 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[9px] uppercase tracking-wider items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                    title="Inspect enclosed Darkroom treatment and instruments"
+                  >
+                    <Sliders size={11} className="text-[#0D7A53]" />
+                    <span>Instruments</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-testid="toolbar-reinterpret-btn"
+                  onClick={handleReinterpretInStudio}
+                  className="hidden lg:flex px-2.5 py-1.5 bg-[#141413] hover:bg-black text-white font-mono text-[9px] font-semibold uppercase tracking-wider items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                  title="Open a private Studio draft conditioned by this edition"
+                >
+                  <Sparkles size={11} />
+                  <span>Reinterpret</span>
+                </button>
+              </div>
+
+              {/* Group 4: Export & Utilities Dropdown */}
+              <div ref={exportMenuRef} className="relative" data-testid="toolbar-group-export">
+                <button
+                  type="button"
+                  data-testid="toolbar-export-menu-btn"
+                  aria-expanded={isExportMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setIsExportMenuOpen((prev) => !prev)}
+                  className="px-2 sm:px-2.5 py-1 sm:py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[9px] uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Download size={11} />
+                  <span>Export</span>
+                  <ChevronDown size={10} />
+                </button>
+
+              {isExportMenuOpen && (
+                <div
+                  role="menu"
+                  data-testid="toolbar-export-menu"
+                  className="absolute right-0 mt-1.5 w-60 bg-white border border-[#D8D3CA] shadow-md z-50 py-1.5 text-left"
+                >
+                  {(publication?.allowDownload ?? true) && (
+                    <>
+                      <div className="px-3.5 py-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-[#6E6A63]">
+                        Archival Export
+                      </div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="reader-a4-pdf-btn"
+                        disabled={isExportingPdf}
+                        onClick={async () => {
+                          setIsExportMenuOpen(false);
+                          setIsExportingPdf(true);
+                          try {
+                            const outcome = await exportZineAsPrintReadyPdf({ manifest, zine });
+                            if (!outcome.ok) {
+                              triggerA4PdfPrint(manifest, zine);
+                            }
+                          } finally {
+                            setIsExportingPdf(false);
+                          }
+                        }}
+                        className="w-full px-3.5 py-2 hover:bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50"
+                      >
+                        <span className="flex items-center gap-2">
+                          {isExportingPdf ? (
+                            <Loader2 size={12} className="animate-spin text-[#0D7A53]" />
+                          ) : (
+                            <Printer size={12} className="text-[#0D7A53]" />
+                          )}
+                          <span>Print-Ready PDF</span>
+                        </span>
+                        <span className="text-[#6E6A63]">A4</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="reader-plate-png-btn"
+                        onClick={() => {
+                          setIsExportMenuOpen(false);
+                          void exportSinglePlatePng({
+                            manifest,
+                            zine,
+                            plateIndex: activePlateIdx,
+                            format: 'plate-a4',
+                            preferSheet: true,
+                          });
+                        }}
+                        className="w-full px-3.5 py-2 hover:bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                      >
+                        <ImageIcon size={12} className="text-[#6E6A63]" />
+                        <span>Active Plate PNG</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="reader-share-9x16-btn"
+                        onClick={() => {
+                          setIsExportMenuOpen(false);
+                          openSocialShareCard9x16(buildZineSocialShareSpec(zine, manifest));
+                        }}
+                        className="w-full px-3.5 py-2 hover:bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                      >
+                        <Smartphone size={12} className="text-[#0D7A53]" />
+                        <span>Story Card (9:16)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="reader-9x16-png-btn"
+                        onClick={() => {
+                          setIsExportMenuOpen(false);
+                          void exportSinglePlatePng({
+                            manifest,
+                            zine,
+                            plateIndex: activePlateIdx,
+                            format: '9:16',
+                            preferSheet: true,
+                          });
+                        }}
+                        className="w-full px-3.5 py-2 hover:bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                      >
+                        <Smartphone size={12} className="text-[#6E6A63]" />
+                        <span>Plate Story PNG</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsExportMenuOpen(false);
+                          handleDownloadMonograph();
+                        }}
+                        className="w-full px-3.5 py-2 hover:bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                      >
+                        <Download size={12} className="text-[#6E6A63]" />
+                        <span>Download A4 Sheet</span>
+                      </button>
+
+                      <div className="my-1.5 border-t border-[#E5E0D8]" />
+                    </>
+                  )}
+
+                  <div className="px-3.5 py-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-[#6E6A63]">
+                    Share &amp; Reading Tools
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      handleCopyReaderLink();
+                      setIsExportMenuOpen(false);
+                    }}
+                    className="w-full px-3.5 py-2 hover:bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                  >
+                    {copiedUrl ? (
+                      <Check size={12} className="text-[#109E6C]" />
+                    ) : (
+                      <Share2 size={12} className="text-[#6E6A63]" />
+                    )}
+                    <span>{copiedUrl ? 'Link Copied' : 'Copy Edition Link'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsExportMenuOpen(false);
+                      setShowEmbedModal(true);
+                    }}
+                    className="w-full px-3.5 py-2 hover:bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                  >
+                    <Code2 size={12} className="text-[#6E6A63]" />
+                    <span>Embed Code</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="published-read-aloud-btn"
+                    onClick={() => {
+                      setIsExportMenuOpen(false);
+                      setIsReadAloudOpen((prev) => !prev);
+                    }}
+                    className="w-full px-3.5 py-2 hover:bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                  >
+                    <BookAudio size={12} className="text-[#0D7A53]" />
+                    <span>{isReadAloudOpen ? 'Close Read Aloud' : 'Read Aloud'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="published-live-translate-btn"
+                    data-no-translate="true"
+                    onClick={() => {
+                      setIsExportMenuOpen(false);
+                      openTranslationModal('app');
+                    }}
+                    className="w-full px-3.5 py-2 hover:bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      {isTranslating ? (
+                        <Loader2 size={12} className="animate-spin text-[#0D7A53]" />
+                      ) : (
+                        <Globe size={12} className="text-[#6E6A63]" />
+                      )}
+                      <span>Translate Edition</span>
+                    </span>
+                    <span className="text-[#0D7A53] font-semibold">
+                      {targetLanguage.toUpperCase()}
+                    </span>
+                  </button>
+
+                  {effectiveAudioUrl && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        handleToggleTrackAudio();
+                        setIsExportMenuOpen(false);
+                      }}
+                      className="w-full px-3.5 py-2 hover:bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                    >
+                      {isPlayingTrack ? (
+                        <Volume2 size={12} className="text-[#109E6C]" />
+                      ) : (
+                        <VolumeX size={12} className="text-[#6E6A63]" />
+                      )}
+                      <span>{isPlayingTrack ? 'Pause Score' : 'Play Audio Score'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+              </div>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -1455,29 +1800,37 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           data-presentation-preset={editionPresentationTokens.presentation.preset}
           className={`max-w-5xl mx-auto px-4 sm:px-8 pt-10 ${editionPresentationTokens.spacing.sectionGapClass}`}
         >
-          {rawZine && (!rawZine.isPublic || rawZine.visibility === 'private') && (
+          {publicationStatus.noticeText && (
             <div
               data-testid="reader-unpublished-draft-banner"
-              className="rounded-xl border border-amber-500/50 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2"
+              className="border-b border-[#D8D3CA] pb-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] tracking-[0.14em] text-[#524E48]"
             >
-              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-amber-800">
-                UNPUBLISHED EDITORIAL DRAFT · FOR REVIEW ONLY (NOT LIVE IN PUBLIC PROSCENIUM)
+              <span className="uppercase font-semibold text-[#141413]">
+                {publicationStatus.badgeLabel}
               </span>
-              <span className="font-sans text-xs text-amber-900/80">
-                Public Aperture protections remain active in this preview.
+              <span className="font-sans text-xs text-[#524E48]">
+                {publicationStatus.noticeText}
               </span>
             </div>
           )}
 
-          {/* Edition Masthead + Narrative Essay (or Classic Museum Accession Frontispiece when authored) */}
+          {/* Edition Masthead + Narrative Essay (or Image-Forward Monograph Threshold when authored) */}
           {zine.content.archiveFrontispiece ? (
             <EditorialArchiveFrontispieceCard
               title={zine.title}
               subtitle={manifest.subtitle || zine.subtitle}
+              publisherHeader={zine.content.publisherHeader}
+              issueFraction={zine.content.issueFraction}
               episodeCode={zine.content.episodeCode}
               editorialRegister={zine.content.editorialRegister}
               userHandle={zine.userHandle || 'omni_loop'}
-              isDraft={Boolean(rawZine && !rawZine.isPublic)}
+              statusBadgeLabel={publicationStatus.badgeLabel}
+              coverImageUrl={customCoverUrl || manifest.coverMediaUrl || zine.coverImageUrl || undefined}
+              emblem={activeEmblem || undefined}
+              isTreatmentCollected={isActiveEmblemCollected}
+              enclosedSummaryLine={enclosedSummary.formattedLine}
+              hasCastingScene={Boolean(zine.content.dollCastingPlate)}
+              isSavedToPocket={isSavedToPocket}
               platesCount={manifest.plates.length}
               tombstone={zine.content.tombstone}
               oracularMirror={zine.content.oracular_mirror}
@@ -1486,6 +1839,13 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               frontispiece={zine.content.archiveFrontispiece}
               bodyFontFamily={editionPresentationTokens.fonts.body}
               bodyFontClass={editionPresentationTokens.fonts.bodyClass}
+              onOpenTreatmentDossier={
+                activeEmblem ? () => setIsTreatmentDossierOpen(true) : undefined
+              }
+              onReinterpretInStudio={handleReinterpretInStudio}
+              onSaveToPocket={handleSaveToPocket}
+              onJumpToCasting={handleJumpToCasting}
+              onInspectEnclosure={handleJumpToEnclosure}
             />
           ) : (
             <>
@@ -1947,6 +2307,26 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               />
             )}
 
+          {/* Versioned Monograph Enclosure Manifest & Distinct Four-Action Ledger */}
+          <MonographEnclosurePanel
+            enclosure={enclosureManifest}
+            emblem={activeEmblem || undefined}
+            recipes={enclosureRecipes}
+            isSavedToPocket={isSavedToPocket}
+            isInstrumentsAcquired={isEnclosureInstrumentsAcquired}
+            onCollectEdition={handleSaveToPocket}
+            onAcquireInstruments={handleAcquireAllEnclosureInstruments}
+            onReinterpret={handleReinterpretInStudio}
+            onForkEdition={handleForkEdition}
+            onInspectTreatment={
+              activeEmblem ? () => setIsTreatmentDossierOpen(true) : undefined
+            }
+            onJumpToCasting={zine.content.dollCastingPlate ? handleJumpToCasting : undefined}
+            onOpenFoundry={
+              onNavigateToChamber ? () => onNavigateToChamber('open_foundry') : undefined
+            }
+          />
+
           {/* Generalized Embedded Collectible Instruments & Edit Objects */}
           {Array.isArray(zine?.content?.embeddedCollectibleObjects) &&
             zine.content.embeddedCollectibleObjects.length > 0 && (
@@ -2171,13 +2551,14 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               );
             })()}
 
-          {/* Semiotic Touchpoints (Item to Buy/Observe, Word to Learn, Concept to Learn with external grounding links) */}
+          {/* Semiotic Touchpoints (Native Mimi Instrument links or verified external grounding links) */}
           <SemioticTouchpointsPlate
             plate={semioticTouchpoints}
             zineId={zine.id}
             zineTitle={zine.title}
             canLinkWardrobeCommerce={false}
             isReadingMode={true}
+            onOpenNativeInstrument={handleOpenNativeSemioticInstrument}
           />
 
           {/* Optional Biosemiotic Reading (only when opted in for this issue) */}
@@ -2252,8 +2633,21 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             )
           )}
 
-          {/* Minimalist Colophon Drawer + Sonic Colophon */}
-          <footer className="pt-8 border-t border-[#D8D3CA] space-y-5">
+          {/* House Press / Brand Space Colophon + Minimalist Archival Colophon Drawer */}
+          <footer className="pt-8 border-t border-[#D8D3CA] space-y-6">
+            <BrandSpaceColophonSection
+              spec={zine.content.brandSpaceColophon}
+              onOpenSuite={
+                onOpenFieldGuide
+                  ? () =>
+                      onOpenFieldGuide(
+                        enclosureManifest.suiteSlug ||
+                          zine.content.brandSpaceColophon?.suiteSlug
+                      )
+                  : undefined
+              }
+            />
+
             <SonicColophonBar
               spec={manifest.sonicSignature}
               editionCode={manifest.provenanceCode}
@@ -2335,6 +2729,22 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           }
         }}
       />
+
+      {/* Functional Darkroom Treatment Dossier Drawer */}
+      {activeEmblem && (
+        <TreatmentDossierDrawer
+          isOpen={isTreatmentDossierOpen}
+          emblem={activeEmblem}
+          recipe={activeEmblemRecipe}
+          isCollected={isActiveEmblemCollected}
+          onClose={() => setIsTreatmentDossierOpen(false)}
+          onCollectTreatment={handleCollectEmblemTreatment}
+          onApplyInStudio={handleReinterpretInStudio}
+          onOpenDarkroom={
+            onNavigateToChamber ? () => onNavigateToChamber('open_darkroom') : undefined
+          }
+        />
+      )}
     </div>
   );
 };

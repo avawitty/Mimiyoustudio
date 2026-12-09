@@ -1750,10 +1750,15 @@ const AppRoutes: React.FC = () => {
             window.dispatchEvent(new PopStateEvent('popstate'));
           }
         }}
-        onOpenFieldGuide={() => {
+        onOpenFieldGuide={(suiteSlug) => {
           if (typeof window !== 'undefined') {
             window.location.hash = '';
-            window.history.pushState({}, '', '/field-guide');
+            const target = suiteSlug
+              ? `/field-guide?suite=${encodeURIComponent(suiteSlug)}`
+              : '/field-guide';
+            window.history.pushState({}, '', target);
+            setPathname('/field-guide');
+            setSearchQuery(suiteSlug ? `?suite=${encodeURIComponent(suiteSlug)}` : '');
             window.dispatchEvent(new PopStateEvent('popstate'));
           }
         }}

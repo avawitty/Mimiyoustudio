@@ -22,6 +22,16 @@ export interface ZineAnalysis {
   vibeIndex: string[];
 }
 
+export interface NativeSemioticInstrumentRef {
+  chamber: 'darkroom' | 'foundry' | 'doll_passport' | 'wardrobe' | 'studio';
+  targetId: string;
+  targetUrn?: string;
+  badgeLabel: string;
+  actionLabel: string;
+  secondaryLabel?: string;
+  recipeId?: string;
+}
+
 export interface SemioticTouchpointObject {
   id?: string;
   name?: string;
@@ -39,6 +49,7 @@ export interface SemioticTouchpointObject {
   signifiedRealm?: string;
   materialSubstrate?: string;
   provocationNote?: string;
+  nativeInstrument?: NativeSemioticInstrumentRef;
 }
 
 export interface SemioticTouchpointLexicon {
@@ -485,6 +496,18 @@ export interface ZineContent {
   continuumDispatches?: ContinuumGossipDispatch[];
   /** Optional interactive image plate template pre-referencing a user's Doll Passport entry for Studio casting */
   dollCastingPlate?: DollPassportCastingPlate;
+  /** Optional publisher or house imprint header shown at the Monograph Threshold */
+  publisherHeader?: string;
+  /** Optional serialized issue fraction (e.g. "001 / 003") */
+  issueFraction?: string;
+  /** Explicit reader staging classification to keep header and threshold badges consistent */
+  previewClassification?: 'preview_edition' | 'private_draft' | 'published_edition';
+  /** Optional functional Darkroom treatment or publishing imprint emblem displayed at the threshold */
+  editorialEmblem?: EditorialEmblemSpec;
+  /** Optional House Press / Brand Space colophon configuration */
+  brandSpaceColophon?: BrandSpaceColophonSpec;
+  /** Optional versioned Monograph Enclosure manifest bundling collectible treatments, casting scenes, wardrobe cues, and permissions */
+  enclosure?: MonographEnclosureManifest;
 }
 
 export interface ZinePage {
@@ -1629,6 +1652,118 @@ export interface DollPassportCastingPlate {
   recommendedRecipeId?: string;
 }
 
+export type EditorialEmblemSymbolKey =
+  | 'biopraxis_origin'
+  | 'haute_simulation'
+  | 'biofragment_merge'
+  | 'house_press_aperture'
+  | 'custom_brand_mark';
+
+export interface EditorialEmblemSpec {
+  id: string;
+  title: string;
+  code: string;
+  version: number;
+  symbolKind: 'geometric_seal' | 'brand_asset';
+  symbolKey?: EditorialEmblemSymbolKey;
+  brandAssetUrl?: string;
+  opticalRegister: string;
+  materialNote: string;
+  attribution: string;
+  applicationState: 'applied' | 'recommended';
+  collectible: boolean;
+  recipeId?: string;
+  packId?: string;
+  accentHex?: string;
+  preservationSummary?: string;
+}
+
+export type BrandSpacePermissionTier = 'viewable' | 'collectible' | 'composable';
+
+export interface BrandSpaceColophonSpec {
+  imprintName: string;
+  editionClassification: 'house_press_demo' | 'brand_enclosure' | 'artist_press';
+  headline: string;
+  statement: string;
+  permissions: Array<{
+    tier: BrandSpacePermissionTier;
+    label: string;
+    summary: string;
+  }>;
+  disclosureNote: string;
+  emblemSymbolKey?: EditorialEmblemSymbolKey;
+  emblemAssetUrl?: string;
+  suiteSlug?: string;
+  suiteLabel?: string;
+  primaryCtaLabel?: string;
+}
+
+export interface MonographEnclosurePermissions {
+  viewable: boolean;
+  collectible: boolean;
+  composable: boolean;
+  forkable: boolean;
+}
+
+export interface MonographEnclosureWardrobeCue {
+  id: string;
+  label: string;
+  materialNote?: string;
+}
+
+export interface MonographEnclosureManifest {
+  id: string;
+  version: number;
+  urn: string;
+  title: string;
+  imprintName: string;
+  sourceEditionSlug?: string;
+  suiteSlug?: string;
+  permissions: MonographEnclosurePermissions;
+  treatmentRecipeIds: string[];
+  treatmentPackIds?: string[];
+  foundryPresetIds?: string[];
+  wardrobeCues?: MonographEnclosureWardrobeCue[];
+  castingSceneIds?: string[];
+  semioticTouchpointCount?: number;
+  attributionNote: string;
+}
+
+export type MonographReaderActionKind =
+  | 'collect'
+  | 'acquire_instruments'
+  | 'reinterpret'
+  | 'fork_edition';
+
+export interface MonographReaderActionDescriptor {
+  kind: MonographReaderActionKind;
+  label: string;
+  completedLabel?: string;
+  summary: string;
+  enabled: boolean;
+  isCompleted?: boolean;
+  disabledReason?: string;
+}
+
+export interface MonographEnclosureHandoffPayload {
+  version: 1;
+  mode: 'reinterpret' | 'fork_edition';
+  sourceEditionId: string;
+  sourceEditionSlug: string;
+  sourceEditionTitle: string;
+  imprintName: string;
+  enclosureUrn: string;
+  attributionNote: string;
+  createdAtIso: string;
+  promptSeed: string;
+  treatmentRecipeIds: string[];
+  foundryPresetIds: string[];
+  wardrobeCues: MonographEnclosureWardrobeCue[];
+  castingScenePrompt?: string;
+  forkedDraftTitle?: string;
+  plateOutline?: Array<{ plateNumber: number; headline: string; caption?: string }>;
+}
+
 export interface CuratedCollectionManifest {
   id: string;
   version: number;
@@ -1638,12 +1773,16 @@ export interface CuratedCollectionManifest {
   premise: string;
   /** Draft collections remain strictly unpublished until explicitly approved & published by editorial review. */
   publicationState: 'draft' | 'published';
+  previewClassification?: 'preview_edition' | 'private_draft' | 'published_edition';
   isFictionalWorld?: boolean;
   housePersonaLabel?: string;
+  emblemSymbolKey?: EditorialEmblemSymbolKey;
   editionIds: string[];
   treatmentPackIds?: string[];
   foundryPresetIds?: string[];
   editorialReviewNote?: string;
+  brandSpaceColophon?: BrandSpaceColophonSpec;
+  suiteEnclosure?: MonographEnclosureManifest;
 }
 
 export interface TreatmentNegativeStamp {

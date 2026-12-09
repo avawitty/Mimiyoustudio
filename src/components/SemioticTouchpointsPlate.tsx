@@ -7,6 +7,7 @@ import {
   sanitizePngFilename,
 } from '../utils/pngExportEngine';
 import {
+  NativeSemioticInstrumentRef,
   SavedSemioticSlip,
   SavedSemioticSlipColor,
   SemioticActionDestination,
@@ -15,6 +16,7 @@ import {
   TriplicateSlipState,
   WardrobeItem,
 } from '../types';
+import { resolveSemioticObjectDestination } from '../utils/monographEnclosure';
 import {
   ExternalLink,
   Bookmark,
@@ -201,6 +203,7 @@ interface SemioticTouchpointsPlateProps {
   onSaveObjectToPocket?: (object: SemioticPlateType['object']) => void;
   onSaveLexiconToPocket?: (lexicon: SemioticPlateType['lexicon']) => void;
   onExploreInScry?: (inquiry: SemioticPlateType['inquiry']) => void;
+  onOpenNativeInstrument?: (instrument: NativeSemioticInstrumentRef) => void;
 }
 
 const ARCHETYPE_PRESETS: Array<{ label: string; seed: string; tone: string }> = [
@@ -244,6 +247,7 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
   onSaveObjectToPocket,
   onSaveLexiconToPocket,
   onExploreInScry,
+  onOpenNativeInstrument,
 }) => {
   const { user } = useUser();
   const uid = user?.uid || 'ghost_user';
@@ -1010,14 +1014,51 @@ export const SemioticTouchpointsPlate: React.FC<SemioticTouchpointsPlateProps> =
               </p>
             )}
 
-            {objectExternalUrl && (
-              <SemioticLinkPreviewCard
-                url={objectExternalUrl}
-                fallbackLabel={objectExternalLabel}
-                variant="yellow"
-                testId="touchpoint-object-link"
-              />
-            )}
+            {(() => {
+              const resolvedDest = resolveSemioticObjectDestination(
+                enrichedPlate.object,
+                objectExternalUrl,
+                objectExternalLabel
+              );
+              if (resolvedDest.kind === 'native_mimi') {
+                const inst = resolvedDest.instrument;
+                return (
+                  <button
+                    type="button"
+                    data-testid="touchpoint-native-instrument-btn"
+                    onClick={() => onOpenNativeInstrument?.(inst)}
+                    className="group w-full text-left rounded-xl border border-[#0D7A53]/35 bg-white hover:border-[#0D7A53] p-3 transition-colors cursor-pointer space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#0D7A53] font-semibold">
+                      <span className="truncate">{inst.badgeLabel}</span>
+                      <ArrowRight
+                        size={11}
+                        className="shrink-0 group-hover:translate-x-0.5 transition-transform"
+                      />
+                    </div>
+                    <div className="font-serif italic text-[15px] text-[#141413] leading-snug">
+                      {inst.actionLabel}
+                    </div>
+                    {inst.secondaryLabel && (
+                      <div className="font-mono text-[9.5px] text-[#6E6A63]">
+                        {inst.secondaryLabel}
+                      </div>
+                    )}
+                  </button>
+                );
+              }
+              if (resolvedDest.kind === 'external_url') {
+                return (
+                  <SemioticLinkPreviewCard
+                    url={resolvedDest.url}
+                    fallbackLabel={resolvedDest.label}
+                    variant="yellow"
+                    testId="touchpoint-object-link"
+                  />
+                );
+              }
+              return null;
+            })()}
 
             {attachedWardrobeLabel && (
               <p

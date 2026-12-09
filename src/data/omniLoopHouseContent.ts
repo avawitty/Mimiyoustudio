@@ -1,8 +1,11 @@
 import type {
+  BrandSpaceColophonSpec,
   CraftVocabularyEntry,
   CuratedCollectionManifest,
   EditorialComparisonTable,
+  EditorialEmblemSpec,
   EmbeddedCollectibleObject,
+  MonographEnclosureManifest,
   SemioticTouchpointsPlate,
   TreatmentPackDefinition,
   TreatmentRecipe,
@@ -484,6 +487,19 @@ const EDITION_001_TOUCHPOINTS: SemioticTouchpointsPlate = {
     signified: 'Authored resemblance without surrendering your geometry',
     provocationNote: 'Test it on a quiet portrait in Darkroom before touching a single filter slider elsewhere.',
     imageUrl: OMNI_LOOP_MEDIA.originCover,
+    nativeInstrument: {
+      chamber: 'darkroom',
+      targetId: 'omni_biopraxis_origin',
+      targetUrn: buildCanonicalUrn({
+        entityType: 'treatment_recipe',
+        entityId: 'omni_biopraxis_origin',
+        version: 1,
+      }),
+      badgeLabel: 'MIMI DARKROOM · TN-OL-01 · V1',
+      actionLabel: 'Inspect in Darkroom',
+      secondaryLabel: 'Collectible · Editable Recipe',
+      recipeId: 'omni_biopraxis_origin',
+    },
   },
   lexicon: {
     term: 'Biofragment Merge',
@@ -522,6 +538,19 @@ const EDITION_002_TOUCHPOINTS: SemioticTouchpointsPlate = {
     signified: 'Jurisdiction over the lighting meter and the frame',
     provocationNote: 'Grade a sequence of five distinct silhouettes with one shared tonal discipline.',
     imageUrl: OMNI_LOOP_MEDIA.castingCover,
+    nativeInstrument: {
+      chamber: 'darkroom',
+      targetId: 'omni_haute_simulation',
+      targetUrn: buildCanonicalUrn({
+        entityType: 'treatment_recipe',
+        entityId: 'omni_haute_simulation',
+        version: 1,
+      }),
+      badgeLabel: 'MIMI DARKROOM · TN-OL-02 · V1',
+      actionLabel: 'Inspect in Darkroom',
+      secondaryLabel: 'Collectible · Editable Recipe',
+      recipeId: 'omni_haute_simulation',
+    },
   },
   lexicon: {
     term: 'Supermodelism',
@@ -560,6 +589,18 @@ const EDITION_003_TOUCHPOINTS: SemioticTouchpointsPlate = {
     signified: 'The reverse side of the salon where private research rests',
     provocationNote: 'Pair Bifocal Ivory Editorial and Bifocal Obsidian Dossier inside one monograph to show exterior and interior registers side by side.',
     imageUrl: OMNI_LOOP_MEDIA.interiorCover,
+    nativeInstrument: {
+      chamber: 'foundry',
+      targetId: 'foundry_bifocal_obsidian',
+      targetUrn: buildCanonicalUrn({
+        entityType: 'concordance_entry',
+        entityId: 'foundry_bifocal_obsidian',
+        version: 1,
+      }),
+      badgeLabel: 'MIMI FOUNDRY · STARTER PRESET',
+      actionLabel: 'Open in Foundry',
+      secondaryLabel: 'Reusable Bifocal Plate Grammar',
+    },
   },
   lexicon: {
     term: 'Editorial sovereignty',
@@ -666,6 +707,91 @@ function buildCollectibleRef(params: {
   };
 }
 
+const OMNI_LOOP_HOUSE_COLOPHON: BrandSpaceColophonSpec = {
+  imprintName: 'Omni Loop House Press · Mimi Brand Space Demonstration',
+  editionClassification: 'house_press_demo',
+  headline: 'Publish a living monograph your audience can inhabit.',
+  statement:
+    'The Doll Suite demonstrates Mimi’s participatory Brand Space architecture: a finished cultural monograph enclosing collectible Darkroom treatments, Foundry plate grammars, and Doll Passport casting scenes under explicit rights and attribution.',
+  permissions: [
+    {
+      tier: 'viewable',
+      label: 'Viewable',
+      summary: 'Read across Scroll, Spread, and Proof Lightbox modes and archive to Pocket.',
+    },
+    {
+      tier: 'collectible',
+      label: 'Collectible',
+      summary: 'Save signed Darkroom recipes and Bifocal Foundry presets into your own cabinet.',
+    },
+    {
+      tier: 'composable',
+      label: 'Composable',
+      summary: 'Reinterpret any casting scene privately in Studio using your own Doll Passport.',
+    },
+  ],
+  disclosureNote:
+    'Inaugural Mimi House Press demonstration (fictional editorial house) · Commercial Brand Space editions display mandatory provenance, permission boundaries, and sponsorship disclosure.',
+  emblemSymbolKey: 'house_press_aperture',
+  suiteSlug: COLLECTION_SLUG,
+  suiteLabel: 'Open Doll Suite Index',
+  primaryCtaLabel: 'Explore Brand Space',
+};
+
+const EDITION_001_EMBLEM: EditorialEmblemSpec = {
+  id: 'emblem_omni_biopraxis',
+  title: 'Biopraxis / Origin',
+  code: 'TN-OL-01',
+  version: 1,
+  symbolKind: 'geometric_seal',
+  symbolKey: 'biopraxis_origin',
+  opticalRegister: 'Porcelain · Blooming · North-Window Matte Bisque',
+  materialNote: 'Unglazed bisque porcelain diffusion, cast-resin luminance, fine 120mm grain.',
+  attribution: HOUSE_PERSONA,
+  applicationState: 'applied',
+  collectible: true,
+  recipeId: 'omni_biopraxis_origin',
+  packId: PACK_ID,
+  accentHex: '#0D7A53',
+  preservationSummary: 'Preserves exact facial geometry, framing, and proportions.',
+};
+
+const EDITION_002_EMBLEM: EditorialEmblemSpec = {
+  id: 'emblem_omni_haute_simulation',
+  title: 'Haute Simulation',
+  code: 'TN-OL-02',
+  version: 1,
+  symbolKind: 'geometric_seal',
+  symbolKey: 'haute_simulation',
+  opticalRegister: 'Couture · Burning · Medium-Format Silver Salon',
+  materialNote: 'Directional tungsten studio key, deep midnight shadows, antique gold highlights.',
+  attribution: HOUSE_PERSONA,
+  applicationState: 'applied',
+  collectible: true,
+  recipeId: 'omni_haute_simulation',
+  packId: PACK_ID,
+  accentHex: '#141413',
+  preservationSummary: 'Preserves sitter identity, silhouette, and garment architecture.',
+};
+
+const EDITION_003_EMBLEM: EditorialEmblemSpec = {
+  id: 'emblem_omni_biofragment_merge',
+  title: 'Biofragment / Merge',
+  code: 'TN-OL-03',
+  version: 1,
+  symbolKind: 'geometric_seal',
+  symbolKey: 'biofragment_merge',
+  opticalRegister: 'Obsidian · Frozen · Interior Lavender Rim Archive',
+  materialNote: 'Low-key obsidian shadow compression with restrained pale lavender (#B79CED) rim light.',
+  attribution: HOUSE_PERSONA,
+  applicationState: 'applied',
+  collectible: true,
+  recipeId: 'omni_biofragment_merge',
+  packId: PACK_ID,
+  accentHex: '#B79CED',
+  preservationSummary: 'Preserves subject composure with architectural, non-neon lavender edge light.',
+};
+
 export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
   {
     id: 'edition_omni_loop_001_origin',
@@ -689,6 +815,40 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
     revisionNumber: 3,
     content: {
       title: 'The Biofragment Merge',
+      publisherHeader: 'OMNI LOOP HOUSE PRESS',
+      issueFraction: '001 / 003',
+      previewClassification: 'preview_edition',
+      editorialEmblem: EDITION_001_EMBLEM,
+      brandSpaceColophon: OMNI_LOOP_HOUSE_COLOPHON,
+      enclosure: {
+        id: 'enclosure_omni_loop_001',
+        version: 1,
+        urn: 'urn:mimi:enclosure:omni-loop-001-origin-fragment@v1',
+        title: 'The Biofragment Merge Enclosure',
+        imprintName: 'OMNI LOOP HOUSE PRESS',
+        sourceEditionSlug: 'omni-loop-001-origin-fragment',
+        suiteSlug: COLLECTION_SLUG,
+        permissions: {
+          viewable: true,
+          collectible: true,
+          composable: true,
+          forkable: true,
+        },
+        treatmentRecipeIds: ['omni_biopraxis_origin'],
+        treatmentPackIds: [PACK_ID],
+        foundryPresetIds: ['foundry_bifocal_ivory'],
+        wardrobeCues: [
+          {
+            id: 'wardrobe_ol_001_ivory_shell',
+            label: 'Sleeveless matte-ivory mock-neck architectural shell',
+            materialNote: 'Clean unisex lines revealing articulated bisque porcelain shoulder and elbow joints',
+          },
+        ],
+        castingSceneIds: ['PLATE IV · PASSPORT CASTING · MIMI-IGIN'],
+        semioticTouchpointCount: 3,
+        attributionNote:
+          'Immutable source credit: The Biofragment Merge (Episode 001 · Omni Loop House Press).',
+      } as MonographEnclosureManifest,
       episodeCode: 'EPISODE 001 · MIMI-IGIN',
       editorialRegister: 'Intimate · Mythopoetic · Clinical glamour',
       narrativeHeading: 'The Narrative',
@@ -919,6 +1079,40 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
     revisionNumber: 3,
     content: {
       title: 'The Supermodel Cult',
+      publisherHeader: 'OMNI LOOP HOUSE PRESS',
+      issueFraction: '002 / 003',
+      previewClassification: 'preview_edition',
+      editorialEmblem: EDITION_002_EMBLEM,
+      brandSpaceColophon: OMNI_LOOP_HOUSE_COLOPHON,
+      enclosure: {
+        id: 'enclosure_omni_loop_002',
+        version: 1,
+        urn: 'urn:mimi:enclosure:omni-loop-002-supermodel-cult@v1',
+        title: 'The Supermodel Cult Enclosure',
+        imprintName: 'OMNI LOOP HOUSE PRESS',
+        sourceEditionSlug: 'omni-loop-002-supermodel-cult',
+        suiteSlug: COLLECTION_SLUG,
+        permissions: {
+          viewable: true,
+          collectible: true,
+          composable: true,
+          forkable: true,
+        },
+        treatmentRecipeIds: ['omni_haute_simulation'],
+        treatmentPackIds: [PACK_ID],
+        foundryPresetIds: ['foundry_bifocal_ivory'],
+        wardrobeCues: [
+          {
+            id: 'wardrobe_ol_002_salon_tailoring',
+            label: 'Architectural ivory-and-charcoal sculpted wool & satin tailoring',
+            materialNote: 'Unisex structured shoulders balanced with hammered antique gold accents',
+          },
+        ],
+        castingSceneIds: ['PLATE IV · PASSPORT CASTING · MIMI-AUTE'],
+        semioticTouchpointCount: 3,
+        attributionNote:
+          'Immutable source credit: The Supermodel Cult (Episode 002 · Omni Loop House Press).',
+      } as MonographEnclosureManifest,
       episodeCode: 'EPISODE 002 · MIMI-AUTE',
       editorialRegister: 'Chic · Camp · Intellectual glamour',
       narrativeHeading: 'The Narrative',
@@ -1136,6 +1330,40 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
     revisionNumber: 3,
     content: {
       title: 'The Interior',
+      publisherHeader: 'OMNI LOOP HOUSE PRESS',
+      issueFraction: '003 / 003',
+      previewClassification: 'preview_edition',
+      editorialEmblem: EDITION_003_EMBLEM,
+      brandSpaceColophon: OMNI_LOOP_HOUSE_COLOPHON,
+      enclosure: {
+        id: 'enclosure_omni_loop_003',
+        version: 1,
+        urn: 'urn:mimi:enclosure:omni-loop-003-the-interior@v1',
+        title: 'The Interior Enclosure',
+        imprintName: 'OMNI LOOP HOUSE PRESS',
+        sourceEditionSlug: 'omni-loop-003-the-interior',
+        suiteSlug: COLLECTION_SLUG,
+        permissions: {
+          viewable: true,
+          collectible: true,
+          composable: true,
+          forkable: true,
+        },
+        treatmentRecipeIds: ['omni_biofragment_merge'],
+        treatmentPackIds: [PACK_ID],
+        foundryPresetIds: ['foundry_bifocal_obsidian', 'foundry_bifocal_ivory'],
+        wardrobeCues: [
+          {
+            id: 'wardrobe_ol_003_obsidian_mockneck',
+            label: 'Unisex dark charcoal architectural mock-neck shell',
+            materialNote: 'Velvet obsidian tonal contrast framing glazed porcelain hands and joints',
+          },
+        ],
+        castingSceneIds: ['PLATE IV · PASSPORT CASTING · MIMI-MENT'],
+        semioticTouchpointCount: 3,
+        attributionNote:
+          'Immutable source credit: The Interior (Episode 003 · Omni Loop House Press).',
+      } as MonographEnclosureManifest,
       episodeCode: 'EPISODE 003 · MIMI-MENT',
       editorialRegister: 'Cryptic · Cinematic · Introspective',
       narrativeHeading: 'The Narrative',
@@ -1349,16 +1577,65 @@ export const OMNI_LOOP_COLLECTION_MANIFEST: CuratedCollectionManifest = {
   id: COLLECTION_ID,
   version: 2,
   slug: COLLECTION_SLUG,
-  title: 'Omni Loop',
+  title: 'Omni Loop — The Doll Suite',
   subtitle: 'An Introduction to the Cult of Mimi · Three Staple Monographs',
   premise:
-    'A fictional three-episode editorial universe—MIMI-IGIN, MIMI-AUTE, and MIMI-MENT—written to invite deliberate self-representation while pairing each story with grounded Darkroom recipes, Doll Passport workflows, and Bifocal Foundry presets. Optional and completely separate from everyday Studio work.',
+    'A fictional three-episode editorial universe—MIMI-IGIN, MIMI-AUTE, and MIMI-MENT—demonstrating Mimi’s participatory Monograph Enclosure format. Each monograph pairs narrative plates with signed Darkroom recipes, ready-to-cast Doll Passport scenes, and reusable Bifocal Foundry presets while remaining strictly separate from everyday Studio work.',
   publicationState: 'draft',
+  previewClassification: 'preview_edition',
   isFictionalWorld: true,
   housePersonaLabel: HOUSE_PERSONA,
+  emblemSymbolKey: 'house_press_aperture',
   editionIds: OMNI_LOOP_DRAFT_EDITIONS.map((e) => e.id),
   treatmentPackIds: [PACK_ID],
   foundryPresetIds: ['foundry_bifocal_ivory', 'foundry_bifocal_obsidian'],
   editorialReviewNote:
-    'Unpublished editorial review drafts (3 staple episodes). Not live in public Proscenium listings until explicitly approved and published.',
+    'Curated Preview Edition suite (3 staple monographs). Kept out of public Proscenium listings until explicitly published.',
+  brandSpaceColophon: OMNI_LOOP_HOUSE_COLOPHON,
+  suiteEnclosure: {
+    id: 'enclosure_suite_omni_loop_doll_suite',
+    version: 2,
+    urn: 'urn:mimi:enclosure:suite:omni-loop-cult@v2',
+    title: 'Omni Loop — The Doll Suite Complete Enclosure',
+    imprintName: 'OMNI LOOP HOUSE PRESS',
+    suiteSlug: COLLECTION_SLUG,
+    permissions: {
+      viewable: true,
+      collectible: true,
+      composable: true,
+      forkable: true,
+    },
+    treatmentRecipeIds: [
+      'omni_biopraxis_origin',
+      'omni_haute_simulation',
+      'omni_biofragment_merge',
+    ],
+    treatmentPackIds: [PACK_ID],
+    foundryPresetIds: ['foundry_bifocal_ivory', 'foundry_bifocal_obsidian'],
+    wardrobeCues: [
+      {
+        id: 'wardrobe_ol_001_ivory_shell',
+        label: 'Matte-ivory mock-neck architectural shell (MIMI-IGIN)',
+        materialNote: 'Porcelain blooming register',
+      },
+      {
+        id: 'wardrobe_ol_002_salon_tailoring',
+        label: 'Sculpted ivory & charcoal salon tailoring (MIMI-AUTE)',
+        materialNote: 'Couture burning register',
+      },
+      {
+        id: 'wardrobe_ol_003_obsidian_mockneck',
+        label: 'Dark charcoal architectural mock-neck (MIMI-MENT)',
+        materialNote: 'Obsidian archive register',
+      },
+    ],
+    castingSceneIds: [
+      'PLATE IV · PASSPORT CASTING · MIMI-IGIN',
+      'PLATE IV · PASSPORT CASTING · MIMI-AUTE',
+      'PLATE IV · PASSPORT CASTING · MIMI-MENT',
+    ],
+    semioticTouchpointCount: 9,
+    attributionNote:
+      'Complete Doll Suite enclosure authored by Omni Loop House Press. Immutable attribution preserved on all reinterpretations and private structural forks.',
+  },
 };

@@ -31,6 +31,17 @@ import {
   getCuratedTreatmentPackById,
   getCuratedTreatmentRecipes,
 } from '../src/data/editorialCollections';
+import {
+  buildBrandSpaceCommissionBrief,
+  buildCollectionSuiteEnclosure,
+  buildEnclosedInstrumentsSummary,
+  buildEnclosureHandoffPayload,
+  buildMonographEnclosureManifest,
+  resolveEditionPublicationStatus,
+  resolveReaderFourActions,
+  resolveSemioticObjectDestination,
+} from '../src/utils/monographEnclosure';
+import { enrichSemioticTouchpointsWithGroundingLinks } from '../src/utils/semioticGrounding';
 import type { DollRecord, ZineMetadata } from '../src/types';
 
 function makeLegacyDoll(): DollRecord {
@@ -481,5 +492,165 @@ describe('Generalized Mimi Capabilities & Omni Loop v1 Editorial Drafts', () => 
     assert.equal(manifResult.resolvedName, 'Anya Legacy (Biopraxis / Origin Study)');
     assert.ok(manifResult.prompt.includes('Anya Legacy (Biopraxis / Origin Study)'));
   });
+
+  it('9. Monograph Threshold emblems, consistent Preview Edition status, native Semiotic chamber routing, and Brand Space colophon work cleanly and survive Public Aperture', () => {
+    const ep1 = getCuratedEditionBySlug('omni-loop-001-origin-fragment', { includeDrafts: true })!;
+    const ep2 = getCuratedEditionBySlug('omni-loop-002-supermodel-cult', { includeDrafts: true })!;
+    const ep3 = getCuratedEditionBySlug('omni-loop-003-the-interior', { includeDrafts: true })!;
+
+    // 1. Publication status clarity: preview editions resolve consistently across header & threshold
+    const previewStatus = resolveEditionPublicationStatus({
+      rawZine: ep1,
+      effectiveVisibility: 'private',
+    });
+    assert.equal(previewStatus.statusKey, 'preview_edition');
+    assert.equal(previewStatus.headerLabel, 'PROSCENIUM · PREVIEW EDITION');
+    assert.equal(previewStatus.badgeLabel, 'PREVIEW EDITION');
+    assert.ok(previewStatus.noticeText?.includes('Curated preview edition'));
+
+    // Private draft without preview classification resolves as PRIVATE DRAFT
+    const privateDraftStatus = resolveEditionPublicationStatus({
+      rawZine: {
+        ...ep1,
+        content: { ...ep1.content, previewClassification: undefined },
+      },
+      effectiveVisibility: 'private',
+    });
+    assert.equal(privateDraftStatus.statusKey, 'private_draft');
+    assert.equal(privateDraftStatus.headerLabel, 'PROSCENIUM · PRIVATE DRAFT');
+
+    // 2. Enclosed instruments summary builds clean padded line
+    const summary1 = buildEnclosedInstrumentsSummary(ep1, 8);
+    assert.equal(summary1.castingScenesCount, 1);
+    assert.equal(summary1.platesCount, 8);
+    assert.ok(summary1.formattedLine.includes('01 Casting scene'));
+    assert.ok(summary1.formattedLine.includes('08 Editorial plates'));
+
+    // 3. Native Semiotic chamber links suppress generic Google search fallback
+    for (const [ep, expectedChamber] of [
+      [ep1, 'darkroom'],
+      [ep2, 'darkroom'],
+      [ep3, 'foundry'],
+    ] as const) {
+      const enriched = enrichSemioticTouchpointsWithGroundingLinks(ep.content.semioticTouchpoints!);
+      assert.equal(
+        enriched.object.sourceUri,
+        undefined,
+        `Expected native Mimi instrument on ${ep.slug} NOT to fall back to a Google search URL`
+      );
+      const dest = resolveSemioticObjectDestination(enriched.object, enriched.object.sourceUri);
+      assert.equal(dest.kind, 'native_mimi');
+      if (dest.kind === 'native_mimi') {
+        assert.equal(dest.instrument.chamber, expectedChamber);
+      }
+    }
+
+    // 4. Functional Treatment Emblems and Brand Space Colophon survive Public Aperture
+    assert.equal(ep1.content.editorialEmblem?.symbolKey, 'biopraxis_origin');
+    assert.equal(ep2.content.editorialEmblem?.symbolKey, 'haute_simulation');
+    assert.equal(ep3.content.editorialEmblem?.symbolKey, 'biofragment_merge');
+    assert.equal(ep1.content.issueFraction, '001 / 003');
+    assert.equal(ep2.content.issueFraction, '002 / 003');
+    assert.equal(ep3.content.issueFraction, '003 / 003');
+
+    const projected1 = projectPublicAperture(ep1, { visibility: 'public' }).zine;
+    assert.equal(projected1.content.editorialEmblem?.code, 'TN-OL-01');
+    assert.equal(projected1.content.brandSpaceColophon?.permissions.length, 3);
+    assert.equal(projected1.content.publisherHeader, 'OMNI LOOP HOUSE PRESS');
+    assert.equal(projected1.content.issueFraction, '001 / 003');
+
+    // 5. Brand Space Commission Brief generator formats cleanly
+    const brief = buildBrandSpaceCommissionBrief({
+      houseName: 'Atelier Solstice',
+      seasonOrRelease: 'AW 2026',
+      modules: ['Signature Monograph', 'Darkroom Treatment Pack'],
+      permissionPosture: 'full_composable',
+      notes: 'Custom porcelain monogram emblem',
+    });
+    assert.match(brief, /Atelier Solstice/);
+    assert.match(brief, /AW 2026/);
+    assert.match(brief, /Viewable · Collectible · Composable/);
+    assert.match(brief, /Custom porcelain monogram emblem/);
+  });
+
+  it('10. Versioned MonographEnclosureManifest, suite enclosure aggregation, four-action vocabulary, and Studio handoff payloads work cleanly and survive Public Aperture', () => {
+    const collections = getCuratedCollections({ includeDrafts: true });
+    const dollSuite = collections.find((c) => c.slug === 'omni-loop-cult')!;
+    assert.ok(dollSuite, 'Expected omni-loop-cult Doll Suite collection');
+    assert.equal(dollSuite.previewClassification, 'preview_edition');
+    assert.equal(dollSuite.emblemSymbolKey, 'house_press_aperture');
+
+    const editions = getCuratedCollectionEditions(dollSuite.id, { includeDrafts: true });
+    assert.equal(editions.length, 3);
+    const ep1 = editions[0];
+
+    // 1. Edition enclosure manifest + Public Aperture survival
+    const enc1 = buildMonographEnclosureManifest(ep1);
+    assert.equal(enc1.urn, 'urn:mimi:enclosure:omni-loop-001-origin-fragment@v1');
+    assert.equal(enc1.permissions.viewable, true);
+    assert.equal(enc1.permissions.collectible, true);
+    assert.equal(enc1.permissions.composable, true);
+    assert.equal(enc1.permissions.forkable, true);
+    assert.ok(enc1.treatmentRecipeIds.includes('omni_biopraxis_origin'));
+    assert.ok((enc1.wardrobeCues?.length || 0) >= 1);
+
+    const projected1 = projectPublicAperture(ep1, { visibility: 'public' }).zine;
+    assert.equal(projected1.content.enclosure?.urn, enc1.urn);
+    assert.equal(projected1.content.enclosure?.permissions.forkable, true);
+
+    // 2. Suite-level complete enclosure aggregates all 3 treatments, 3 casting scenes, and 2 Foundry presets
+    const recipes = getCuratedTreatmentRecipes();
+    const suiteEnc = buildCollectionSuiteEnclosure({
+      collection: dollSuite,
+      editions,
+      packRecipes: recipes,
+    });
+    assert.equal(suiteEnc.urn, 'urn:mimi:enclosure:suite:omni-loop-cult@v2');
+    assert.equal(suiteEnc.treatmentRecipeIds.length, 3);
+    assert.equal(suiteEnc.castingSceneIds?.length, 3);
+    assert.equal(suiteEnc.foundryPresetIds?.length, 2);
+
+    // 3. Four-action vocabulary honors permission locks cleanly
+    const actionsEnabled = resolveReaderFourActions({
+      enclosure: enc1,
+      isSavedToPocket: true,
+      isInstrumentsAcquired: false,
+    });
+    assert.deepEqual(
+      actionsEnabled.map((a) => a.kind),
+      ['collect', 'acquire_instruments', 'reinterpret', 'fork_edition']
+    );
+    assert.equal(actionsEnabled[0].isCompleted, true);
+    assert.equal(actionsEnabled[3].enabled, true);
+
+    const readOnlyEnc = {
+      ...enc1,
+      permissions: { ...enc1.permissions, forkable: false },
+    };
+    const actionsLocked = resolveReaderFourActions({ enclosure: readOnlyEnc });
+    assert.equal(actionsLocked[3].enabled, false);
+    assert.ok(actionsLocked[3].disabledReason?.includes('read-only'));
+
+    // 4. Reinterpret & Fork Edition handoff payloads retain immutable attribution and plate outline
+    const reinterpretPayload = buildEnclosureHandoffPayload({
+      mode: 'reinterpret',
+      zine: ep1,
+      enclosure: enc1,
+    });
+    assert.equal(reinterpretPayload.mode, 'reinterpret');
+    assert.equal(reinterpretPayload.enclosureUrn, enc1.urn);
+    assert.ok(reinterpretPayload.attributionNote.includes('The Biofragment Merge'));
+
+    const forkPayload = buildEnclosureHandoffPayload({
+      mode: 'fork_edition',
+      zine: ep1,
+      enclosure: enc1,
+    });
+    assert.equal(forkPayload.mode, 'fork_edition');
+    assert.equal(forkPayload.forkedDraftTitle, 'The Biofragment Merge (Private Fork)');
+    assert.ok((forkPayload.plateOutline?.length || 0) >= 3);
+  });
 });
+
+
 

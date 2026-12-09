@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowRight,
+  Bookmark,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Copy,
   Sparkles,
   UserCheck,
@@ -13,6 +17,7 @@ import type {
   DollRecord,
   EditorialArchiveFrontispiece,
   EditorialDispatchRibbon,
+  EditorialEmblemSpec,
   ZineTombstone,
 } from '../types';
 import { fetchCompleteDolls } from '../services/workspaceRecords';
@@ -24,6 +29,7 @@ import {
 import { createUniversalReference } from '../utils/universalReferenceCompiler';
 import { sanitizeEditorialCopy } from '../utils/zineReaderHelpers';
 import { normalizeEditorialSentenceCase } from '../utils/zineLogic';
+import { TreatmentEmblemTrigger } from './TreatmentEmblemSystem';
 
 /**
  * 1. Classic Broadsheet Dispatch Ticker (Gossip Girl × Mimi Salon Report)
@@ -51,15 +57,19 @@ export const EditorialDispatchTicker: React.FC<{
     <div
       data-testid="reader-gossip-ticker"
       aria-label={ribbon.stampLabel}
-      className="no-print w-full bg-[#141413] text-[#FAF8F5] border-b border-[#2A2927]"
+      className="no-print w-full bg-[#F4F0E8] text-[#262523] border-b border-[#D8D3CA]"
     >
-      <div className="max-w-6xl mx-auto flex items-center gap-0">
-        <span className="shrink-0 bg-[#B91C1C] text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.22em] px-3.5 py-2.5 whitespace-nowrap">
+      <div className="max-w-5xl mx-auto px-4 sm:px-8 flex items-center gap-3 py-1.5">
+        <span className="shrink-0 font-mono text-[9.5px] font-semibold uppercase tracking-[0.2em] text-[#8B1E24] whitespace-nowrap">
           {ribbon.stampLabel}
         </span>
 
-        <div className="flex-1 min-w-0 px-4 py-2 overflow-hidden">
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#F2EFE9]/95 truncate">
+        <span aria-hidden="true" className="text-[#C6C0B6] shrink-0">
+          ·
+        </span>
+
+        <div className="flex-1 min-w-0 overflow-hidden">
+          <div className="font-serif italic text-xs sm:text-[13px] text-[#3E3B36] truncate">
             {currentHeadline}
           </div>
         </div>
@@ -69,13 +79,13 @@ export const EditorialDispatchTicker: React.FC<{
             type="button"
             onClick={() => setActiveIdx((prev) => (prev + 1) % headlines.length)}
             aria-label="Next salon dispatch"
-            className="shrink-0 px-3 py-2.5 text-[#A19D95] hover:text-white border-l border-[#2A2927] font-mono text-[9.5px] tabular-nums flex items-center gap-1 transition-colors cursor-pointer"
+            className="shrink-0 pl-2 text-[#6E6A63] hover:text-[#141413] font-mono text-[9.5px] tabular-nums flex items-center gap-1 transition-colors cursor-pointer"
           >
             <span>
               {String((activeIdx % headlines.length) + 1).padStart(2, '0')}/
               {String(headlines.length).padStart(2, '0')}
             </span>
-            <ChevronRight size={12} />
+            <ChevronRight size={11} />
           </button>
         )}
       </div>
@@ -84,16 +94,24 @@ export const EditorialDispatchTicker: React.FC<{
 };
 
 /**
- * 2. Classic Mimi Museum Accession Frontispiece + Oracular Refraction + Vibe Index & Palette Calibration
- * Inspired directly by classic Mimi broadsheet archive cards.
+ * 2. Image-Forward Monograph Threshold + Collapsible Accession Record + Oracular Refraction + Opening Narrative
+ * Leads with atmosphere and hero artwork before museum administration.
  */
 export const EditorialArchiveFrontispieceCard: React.FC<{
   title: string;
   subtitle?: string;
+  publisherHeader?: string;
+  issueFraction?: string;
   episodeCode?: string;
   editorialRegister?: string;
   userHandle?: string;
-  isDraft?: boolean;
+  statusBadgeLabel?: string;
+  coverImageUrl?: string;
+  emblem?: EditorialEmblemSpec;
+  isTreatmentCollected?: boolean;
+  enclosedSummaryLine?: string;
+  hasCastingScene?: boolean;
+  isSavedToPocket?: boolean;
   platesCount: number;
   tombstone?: ZineTombstone;
   oracularMirror: string;
@@ -102,13 +120,26 @@ export const EditorialArchiveFrontispieceCard: React.FC<{
   frontispiece: EditorialArchiveFrontispiece;
   bodyFontFamily?: string;
   bodyFontClass?: string;
+  onOpenTreatmentDossier?: () => void;
+  onReinterpretInStudio?: () => void;
+  onSaveToPocket?: () => void;
+  onJumpToCasting?: () => void;
+  onInspectEnclosure?: () => void;
 }> = ({
   title,
   subtitle,
+  publisherHeader,
+  issueFraction,
   episodeCode,
   editorialRegister,
   userHandle = 'omni_loop',
-  isDraft = true,
+  statusBadgeLabel = 'PREVIEW EDITION',
+  coverImageUrl,
+  emblem,
+  isTreatmentCollected = false,
+  enclosedSummaryLine,
+  hasCastingScene = false,
+  isSavedToPocket = false,
   platesCount,
   tombstone,
   oracularMirror,
@@ -117,188 +148,359 @@ export const EditorialArchiveFrontispieceCard: React.FC<{
   frontispiece,
   bodyFontFamily,
   bodyFontClass = 'font-serif',
+  onOpenTreatmentDossier,
+  onReinterpretInStudio,
+  onSaveToPocket,
+  onJumpToCasting,
+  onInspectEnclosure,
 }) => {
+  const [accessionOpen, setAccessionOpen] = useState(false);
+
   const paragraphs = expandedReflection
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean);
 
+  const handleScrollToNarrative = () => {
+    const el = document.getElementById('monograph-opening-essay');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   return (
-    <div data-testid="reader-archive-frontispiece" className="space-y-10">
-      {/* Classic Museum Accession Tombstone Box */}
-      <section className="bg-white border border-[#E2DDD5] p-6 sm:p-10 space-y-8">
-        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
-          <div className="flex items-center gap-2 text-[#B91C1C] font-semibold">
-            <span className="w-2 h-2 rounded-full bg-[#B91C1C] inline-block" aria-hidden="true" />
-            <span>{frontispiece.provenanceLabel || 'PROVENANCE VALIDATED'}</span>
-          </div>
-          <span className="text-[#8A857D] tabular-nums">
-            {frontispiece.accessionCode} · {isDraft ? 'DRAFT REVIEW' : 'PUBLISHED'} · {platesCount}{' '}
-            PLATES
-          </span>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-2.5 max-w-3xl">
-            {(frontispiece.sectionKicker || episodeCode) && (
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#6E6A63] block">
-                {episodeCode || frontispiece.sectionKicker}
-                {editorialRegister ? ` · ${editorialRegister}` : ''}
+    <div data-testid="reader-archive-frontispiece" className="space-y-12">
+      {/* Image-Forward Monograph Threshold */}
+      <section
+        data-testid="monograph-threshold-hero"
+        className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch border-b border-[#D8D3CA] pb-10"
+      >
+        {/* Left: Dominant 4:5 Hero Artwork Anchor */}
+        {coverImageUrl && (
+          <figure className="lg:col-span-5 flex flex-col justify-between gap-2.5">
+            <div className="flex-1 overflow-hidden border border-[#D8D3CA] bg-[#141413] aspect-[4/5] lg:aspect-auto lg:min-h-[460px]">
+              <img
+                src={coverImageUrl}
+                alt={title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-center block"
+              />
+            </div>
+            <figcaption className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#6E6A63] tabular-nums">
+              <span>{frontispiece.accessionCode}</span>
+              <span>
+                {platesCount} {platesCount === 1 ? 'Plate' : 'Plates'}
               </span>
-            )}
-            <h1 className="font-serif italic text-4xl sm:text-6xl text-[#141413] leading-[1.04] tracking-tight">
-              {title}
-            </h1>
-            {subtitle && (
-              <p className="font-serif italic text-lg sm:text-xl text-[#524E48] leading-snug">
-                {subtitle}
-              </p>
+            </figcaption>
+          </figure>
+        )}
+
+        {/* Right: Monumental Editorial Title, Treatment Emblem, Primary Actions & Enclosed Instruments */}
+        <div
+          className={`${
+            coverImageUrl ? 'lg:col-span-7' : 'lg:col-span-12'
+          } flex flex-col justify-between gap-7 py-1`}
+        >
+          <div className="space-y-5">
+            {/* Unboxed Publisher Header & Issue Fraction */}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-2">
+                <span className="text-[#141413] font-semibold">
+                  {publisherHeader || tombstone?.source || 'MIMI EDITORIAL PRESS'}
+                </span>
+                {issueFraction && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{issueFraction}</span>
+                  </>
+                )}
+              </div>
+              <span className="text-[#0D7A53] font-semibold">{statusBadgeLabel}</span>
+            </div>
+
+            {/* Monumental Display Title */}
+            <div className="space-y-3">
+              {(episodeCode || editorialRegister) && (
+                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E6A63]">
+                  {episodeCode}
+                  {editorialRegister ? ` · ${editorialRegister}` : ''}
+                </div>
+              )}
+              <h1 className="font-serif italic text-4xl sm:text-5xl lg:text-[56px] text-[#141413] leading-[1.03] tracking-tight [text-wrap:balance]">
+                {title}
+              </h1>
+              {subtitle && (
+                <p className="font-serif italic text-lg sm:text-xl text-[#524E48] leading-snug max-w-xl">
+                  {subtitle}
+                </p>
+              )}
+            </div>
+
+            {/* Functional Darkroom Treatment Emblem */}
+            {emblem && onOpenTreatmentDossier && (
+              <div className="pt-1">
+                <TreatmentEmblemTrigger
+                  emblem={emblem}
+                  isCollected={isTreatmentCollected}
+                  onOpenDossier={onOpenTreatmentDossier}
+                />
+              </div>
             )}
           </div>
 
-          <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E6A63] sm:text-right shrink-0 space-y-0.5">
-            <div>BY @{userHandle}</div>
-            <div>[{episodeCode ? episodeCode.split('·').pop()?.trim() : 'ARCHIVE'}]</div>
-          </div>
-        </div>
+          {/* Primary Actions + Quiet Enclosed Instruments Strip */}
+          <div className="space-y-4 pt-2 border-t border-[#E5E0D8]">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="threshold-read-monograph-btn"
+                onClick={handleScrollToNarrative}
+                className="px-3.5 py-2.5 bg-[#141413] hover:bg-black text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>Read monograph</span>
+                <ArrowDown size={12} />
+              </button>
 
-        {/* Two-Column Museum Accession Ledger */}
-        <div className="pt-6 border-t border-[#E8E3DB] grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8">
-          <dl className="md:col-span-5 space-y-4">
-            <div>
-              <dt className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#8A857D]">
-                DATE / SEASON
-              </dt>
-              <dd className="font-sans text-xs sm:text-sm text-[#141413] mt-0.5">
-                {tombstone?.temporal_range || 'Contemporary Archive'}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#8A857D]">
-                MEDIUM / MATERIALS
-              </dt>
-              <dd className="font-serif italic text-sm text-[#141413] mt-0.5">
-                {tombstone?.materials || 'Digital Monograph'}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#8A857D]">
-                SOURCE
-              </dt>
-              <dd className="font-sans text-xs sm:text-sm text-[#141413] mt-0.5">
-                {tombstone?.source || 'Omni Loop House Press'}
-              </dd>
-            </div>
-          </dl>
+              {onReinterpretInStudio && (
+                <button
+                  type="button"
+                  data-testid="threshold-reinterpret-btn"
+                  onClick={onReinterpretInStudio}
+                  className="px-3.5 py-2.5 bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Sparkles size={12} />
+                  <span>Reinterpret in Studio</span>
+                </button>
+              )}
 
-          <div className="md:col-span-7 md:border-l md:border-[#E8E3DB] md:pl-8 space-y-2">
-            <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#8A857D] block">
-              ACCESSION NOTE
-            </span>
-            <p className="font-serif italic text-sm sm:text-base text-[#3E3B36] leading-relaxed">
-              {tombstone?.accession_note}
-            </p>
+              {onSaveToPocket && (
+                <button
+                  type="button"
+                  data-testid="threshold-collect-pocket-btn"
+                  onClick={onSaveToPocket}
+                  aria-pressed={isSavedToPocket}
+                  className={`px-3.5 py-2.5 border font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    isSavedToPocket
+                      ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                      : 'border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413]'
+                  }`}
+                >
+                  {isSavedToPocket ? <Check size={12} /> : <Bookmark size={12} />}
+                  <span>{isSavedToPocket ? 'Saved in Pocket' : 'Save to Pocket'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[#6E6A63] tabular-nums">
+              {onInspectEnclosure ? (
+                <button
+                  type="button"
+                  data-testid="threshold-inspect-enclosure-btn"
+                  onClick={onInspectEnclosure}
+                  className="text-left text-[#6E6A63] hover:text-[#141413] transition-colors cursor-pointer"
+                >
+                  {enclosedSummaryLine ||
+                    `${String(platesCount).padStart(2, '0')} Editorial plates`}
+                  <span className="text-[#0D7A53] ml-1.5">· Enclosure ↓</span>
+                </button>
+              ) : (
+                <span>
+                  {enclosedSummaryLine ||
+                    `${String(platesCount).padStart(2, '0')} Editorial plates`}
+                </span>
+              )}
+              {hasCastingScene && onJumpToCasting && (
+                <button
+                  type="button"
+                  data-testid="threshold-inhabit-edition-btn"
+                  onClick={onJumpToCasting}
+                  className="text-[#0D7A53] hover:text-[#141413] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>Inhabit this edition</span>
+                  <ArrowRight size={11} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Centered Oracular Refraction Quote */}
+      {/* Collapsible Museum Accession Record Drawer (Metadata Preserved, Never Dominant) */}
+      <section className="border border-[#E2DDD5] bg-white">
+        <button
+          type="button"
+          data-testid="accession-record-toggle"
+          aria-expanded={accessionOpen}
+          onClick={() => setAccessionOpen((prev) => !prev)}
+          className="w-full px-5 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-[#FAF8F5] transition-colors cursor-pointer"
+        >
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E6A63] tabular-nums">
+            <span className="text-[#141413] font-semibold">Accession Record</span>
+            <span aria-hidden="true">·</span>
+            <span>{frontispiece.accessionCode}</span>
+            <span aria-hidden="true">·</span>
+            <span>By @{userHandle}</span>
+            {tombstone?.temporal_range && (
+              <>
+                <span aria-hidden="true" className="hidden sm:inline">
+                  ·
+                </span>
+                <span className="hidden sm:inline">{tombstone.temporal_range}</span>
+              </>
+            )}
+          </div>
+          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] flex items-center gap-1 whitespace-nowrap">
+            <span>{accessionOpen ? 'Hide ledger' : 'Inspect ledger'}</span>
+            {accessionOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </span>
+        </button>
+
+        {accessionOpen && (
+          <div
+            data-testid="accession-record-panel"
+            className="px-5 sm:px-6 pb-6 pt-5 border-t border-[#E8E3DB] space-y-6"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8">
+              <dl className="md:col-span-5 space-y-3.5">
+                <div>
+                  <dt className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E6A63]">
+                    Date / Season
+                  </dt>
+                  <dd className="font-sans text-xs sm:text-sm text-[#141413] mt-0.5">
+                    {tombstone?.temporal_range || 'Contemporary Archive'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E6A63]">
+                    Medium / Materials
+                  </dt>
+                  <dd className="font-serif italic text-sm text-[#141413] mt-0.5">
+                    {tombstone?.materials || 'Digital Monograph'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E6A63]">
+                    Source &amp; Provenance
+                  </dt>
+                  <dd className="font-sans text-xs sm:text-sm text-[#141413] mt-0.5">
+                    {tombstone?.source || 'Omni Loop House Press'}
+                    {frontispiece.provenanceLabel ? ` · ${frontispiece.provenanceLabel}` : ''}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="md:col-span-7 md:border-l md:border-[#E8E3DB] md:pl-8 space-y-4">
+                {tombstone?.accession_note && (
+                  <div className="space-y-1">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E6A63] block">
+                      Accession Note
+                    </span>
+                    <p className="font-serif italic text-sm sm:text-base text-[#3E3B36] leading-relaxed">
+                      {tombstone.accession_note}
+                    </p>
+                  </div>
+                )}
+
+                {frontispiece.internalLogicTrace && (
+                  <div className="space-y-1 pt-2 border-t border-[#E8E3DB]">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E6A63] block">
+                      Internal Logic Trace
+                    </span>
+                    <p className="font-sans text-xs text-[#524E48] leading-relaxed">
+                      {frontispiece.internalLogicTrace}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Quiet Unboxed Vibe Index & Palette Calibration */}
+            {(frontispiece.vibeIndex?.length || frontispiece.paletteSwatches?.length) && (
+              <div className="pt-5 border-t border-[#E8E3DB] grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+                {frontispiece.vibeIndex && frontispiece.vibeIndex.length > 0 && (
+                  <div className="md:col-span-6 space-y-2">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E6A63] block">
+                      Vibe Index
+                    </span>
+                    <p className="font-mono text-[11px] text-[#3E3B36] leading-relaxed">
+                      {frontispiece.vibeIndex.join(' · ')}
+                    </p>
+                  </div>
+                )}
+
+                {frontispiece.paletteSwatches && frontispiece.paletteSwatches.length > 0 && (
+                  <div className="md:col-span-6 space-y-2.5">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E6A63] block">
+                      Palette Calibration
+                    </span>
+                    <div className="flex flex-wrap items-center gap-4">
+                      {frontispiece.paletteSwatches.map((swatch) => (
+                        <div
+                          key={swatch.hex + swatch.label}
+                          className="flex items-center gap-2"
+                        >
+                          <span
+                            title={`${swatch.label} (${swatch.hex})`}
+                            className="w-5 h-5 border border-[#D8D3CA] block shrink-0"
+                            style={{ backgroundColor: swatch.hex }}
+                          />
+                          <span className="font-mono text-[10px] text-[#524E48]">
+                            {swatch.label}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    {frontispiece.paletteNote && (
+                      <p className="font-serif italic text-xs text-[#6E6A63] leading-relaxed">
+                        {frontispiece.paletteNote}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Centered Oracular Refraction Epigraph */}
       <section
+        id="monograph-opening-essay"
         data-testid="reader-threshold-quote"
-        className="text-center max-w-2xl mx-auto py-4 border-b border-[#E5E0D8] pb-8 space-y-3"
+        className="text-center max-w-2xl mx-auto py-4 border-b border-[#E5E0D8] pb-8 space-y-3 scroll-mt-24"
       >
-        <span className="font-mono text-[9.5px] uppercase tracking-[0.26em] text-[#8A857D] block">
-          ORACULAR REFRACTION
+        <span className="font-mono text-[9.5px] uppercase tracking-[0.26em] text-[#6E6A63] block">
+          Oracular Refraction
         </span>
-        <blockquote className="font-serif italic text-xl sm:text-2xl text-[#141413] leading-relaxed">
+        <blockquote className="font-serif italic text-2xl sm:text-[26px] text-[#141413] leading-relaxed">
           “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(oracularMirror))}”
         </blockquote>
       </section>
 
-      {/* Classic 2-Column Editorial Insights + Vibe Index & Palette Calibration */}
+      {/* Book-Measure Narrative Essay */}
       <section
         data-testid="reader-narrative-essay"
-        className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start"
+        className="max-w-2xl mx-auto space-y-5"
       >
-        <div className="lg:col-span-7 space-y-4">
-          <div className="flex items-center justify-between border-b border-[#E5E0D8] pb-2 font-mono text-[10px] uppercase tracking-[0.24em] text-[#8A857D]">
-            <span>{narrativeHeading || 'EDITORIAL INSIGHTS'}</span>
-            {episodeCode && <span>{episodeCode}</span>}
-          </div>
-          <div className="space-y-4 pt-1">
-            {paragraphs.map((paragraph, pIdx) => (
-              <p
-                key={pIdx}
-                style={bodyFontFamily ? { fontFamily: bodyFontFamily } : undefined}
-                className={`${bodyFontClass} text-base sm:text-[18px] text-[#262523] leading-[1.85] ${
-                  pIdx === 0
-                    ? 'first-letter:text-5xl first-letter:font-serif first-letter:float-left first-letter:mr-3 first-letter:leading-none first-letter:text-[#141413]'
-                    : ''
-                }`}
-              >
-                {sanitizeEditorialCopy(paragraph)}
-              </p>
-            ))}
-          </div>
+        <div className="flex items-center justify-between border-b border-[#E5E0D8] pb-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63]">
+          <span>{narrativeHeading || 'Editorial Essay'}</span>
+          {episodeCode && <span>{episodeCode}</span>}
         </div>
-
-        <aside className="lg:col-span-5 space-y-7 pt-1">
-          {frontispiece.vibeIndex && frontispiece.vibeIndex.length > 0 && (
-            <div className="space-y-3">
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#8A857D] block">
-                VIBE INDEX
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {frontispiece.vibeIndex.map((tag) => (
-                  <span
-                    key={tag}
-                    className="px-2.5 py-1 border border-[#D8D3CA] bg-white font-mono text-[10px] uppercase tracking-[0.14em] text-[#3E3B36]"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {frontispiece.paletteSwatches && frontispiece.paletteSwatches.length > 0 && (
-            <div className="space-y-3">
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#8A857D] block">
-                PALETTE CALIBRATION
-              </span>
-              <div className="flex items-center gap-3">
-                {frontispiece.paletteSwatches.map((swatch) => (
-                  <div key={swatch.hex + swatch.label} className="flex flex-col items-center gap-1">
-                    <span
-                      title={`${swatch.label} (${swatch.hex})`}
-                      className="w-8 h-8 rounded-full border border-[#D8D3CA] shadow-xs block"
-                      style={{ backgroundColor: swatch.hex }}
-                    />
-                    <span className="font-mono text-[8.5px] uppercase tracking-wider text-[#6E6A63] max-w-[66px] text-center leading-tight">
-                      {swatch.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              {frontispiece.paletteNote && (
-                <p className="font-serif italic text-xs text-[#6E6A63] leading-relaxed">
-                  {frontispiece.paletteNote}
-                </p>
-              )}
-            </div>
-          )}
-
-          {frontispiece.internalLogicTrace && (
-            <div className="border border-[#E5E0D8] bg-[#FBF9F6] p-4 space-y-1.5">
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#8A857D] block">
-                INTERNAL LOGIC TRACE
-              </span>
-              <p className="font-sans text-xs text-[#524E48] leading-relaxed">
-                {frontispiece.internalLogicTrace}
-              </p>
-            </div>
-          )}
-        </aside>
+        <div className="space-y-5 pt-1">
+          {paragraphs.map((paragraph, pIdx) => (
+            <p
+              key={pIdx}
+              style={bodyFontFamily ? { fontFamily: bodyFontFamily } : undefined}
+              className={`${bodyFontClass} text-base sm:text-[18px] text-[#262523] leading-[1.85] ${
+                pIdx === 0
+                  ? 'first-letter:text-5xl first-letter:font-serif first-letter:float-left first-letter:mr-3 first-letter:leading-none first-letter:text-[#141413]'
+                  : ''
+              }`}
+            >
+              {sanitizeEditorialCopy(paragraph)}
+            </p>
+          ))}
+        </div>
       </section>
     </div>
   );
@@ -447,8 +649,9 @@ export const DollPassportCastingPlateCard: React.FC<{
 
   return (
     <section
+      id="doll-passport-casting-plate"
       data-testid="reader-doll-casting-plate"
-      className="rounded-[15px] border border-[#141413] bg-white overflow-hidden"
+      className="rounded-[15px] border border-[#141413] bg-white overflow-hidden scroll-mt-24"
     >
       <div className="px-6 sm:px-8 py-4 bg-[#FAF8F5] border-b border-[#D8D3CA] flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
         <span className="text-[#0D7A53] font-semibold">{plate.plateCode}</span>

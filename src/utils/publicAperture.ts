@@ -697,6 +697,77 @@ export function projectPublicAperture(
     ...(baseSanitizedContent.celestialCalibration && !isEmbed
       ? { celestialCalibration: baseSanitizedContent.celestialCalibration }
       : {}),
+    ...(baseSanitizedContent.publisherHeader && !isEmbed
+      ? { publisherHeader: String(baseSanitizedContent.publisherHeader) }
+      : {}),
+    ...(baseSanitizedContent.issueFraction && !isEmbed
+      ? { issueFraction: String(baseSanitizedContent.issueFraction) }
+      : {}),
+    ...(baseSanitizedContent.previewClassification && !isEmbed
+      ? { previewClassification: baseSanitizedContent.previewClassification }
+      : {}),
+    ...(baseSanitizedContent.editorialEmblem && !isEmbed
+      ? { editorialEmblem: baseSanitizedContent.editorialEmblem }
+      : {}),
+    ...(baseSanitizedContent.brandSpaceColophon && !isEmbed
+      ? { brandSpaceColophon: baseSanitizedContent.brandSpaceColophon }
+      : {}),
+    ...(baseSanitizedContent.enclosure && !isEmbed
+      ? {
+          enclosure: {
+            id: String(baseSanitizedContent.enclosure.id || ''),
+            version: Number(baseSanitizedContent.enclosure.version || 1),
+            urn: String(baseSanitizedContent.enclosure.urn || ''),
+            title: String(baseSanitizedContent.enclosure.title || ''),
+            imprintName: String(baseSanitizedContent.enclosure.imprintName || ''),
+            ...(baseSanitizedContent.enclosure.sourceEditionSlug
+              ? { sourceEditionSlug: String(baseSanitizedContent.enclosure.sourceEditionSlug) }
+              : {}),
+            ...(baseSanitizedContent.enclosure.suiteSlug
+              ? { suiteSlug: String(baseSanitizedContent.enclosure.suiteSlug) }
+              : {}),
+            permissions: {
+              viewable: Boolean(baseSanitizedContent.enclosure.permissions?.viewable ?? true),
+              collectible: Boolean(baseSanitizedContent.enclosure.permissions?.collectible ?? false),
+              composable: Boolean(baseSanitizedContent.enclosure.permissions?.composable ?? false),
+              forkable: Boolean(baseSanitizedContent.enclosure.permissions?.forkable ?? false),
+            },
+            treatmentRecipeIds: Array.isArray(baseSanitizedContent.enclosure.treatmentRecipeIds)
+              ? baseSanitizedContent.enclosure.treatmentRecipeIds.map(String)
+              : [],
+            ...(Array.isArray(baseSanitizedContent.enclosure.treatmentPackIds)
+              ? {
+                  treatmentPackIds: baseSanitizedContent.enclosure.treatmentPackIds.map(String),
+                }
+              : {}),
+            ...(Array.isArray(baseSanitizedContent.enclosure.foundryPresetIds)
+              ? {
+                  foundryPresetIds: baseSanitizedContent.enclosure.foundryPresetIds.map(String),
+                }
+              : {}),
+            ...(Array.isArray(baseSanitizedContent.enclosure.wardrobeCues)
+              ? {
+                  wardrobeCues: baseSanitizedContent.enclosure.wardrobeCues.map((cue: any) => ({
+                    id: String(cue.id || ''),
+                    label: String(cue.label || ''),
+                    ...(cue.materialNote ? { materialNote: String(cue.materialNote) } : {}),
+                  })),
+                }
+              : {}),
+            ...(Array.isArray(baseSanitizedContent.enclosure.castingSceneIds)
+              ? {
+                  castingSceneIds: baseSanitizedContent.enclosure.castingSceneIds.map(String),
+                }
+              : {}),
+            ...(typeof baseSanitizedContent.enclosure.semioticTouchpointCount === 'number'
+              ? {
+                  semioticTouchpointCount: baseSanitizedContent.enclosure.semioticTouchpointCount,
+                }
+              : {}),
+            attributionNote: String(baseSanitizedContent.enclosure.attributionNote || ''),
+          },
+        }
+      : {}),
     ...(baseSanitizedContent.semioticTouchpoints && !isEmbed
       ? { semioticTouchpoints: baseSanitizedContent.semioticTouchpoints }
       : {}),
