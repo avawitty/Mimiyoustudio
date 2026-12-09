@@ -833,43 +833,90 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
               Existing approved image will remain unchanged during text regeneration.
             </span>
           </div>
-          {page.studioPlateBinding && (
-            <div
-              data-testid="edit-plate-studio-binding-summary"
-              className="mt-2 pt-2 border-t border-black/10 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-sans text-zinc-700"
-            >
-              {page.studioPlateBinding.includeSubject && page.studioPlateBinding.subjectImageUrl && (
-                <img
-                  src={page.studioPlateBinding.subjectImageUrl}
-                  alt={page.studioPlateBinding.subjectLabel || 'Bound Doll Passport'}
-                  referrerPolicy="no-referrer"
-                  className="w-7 h-7 rounded-md object-cover object-top border border-[#109E6C] shrink-0"
-                />
-              )}
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#0D7A53] font-semibold">
-                Studio Binding ({page.studioPlateBinding.label})
-              </span>
-              {page.studioPlateBinding.includeSubject && page.studioPlateBinding.subjectLabel && (
-                <span>
-                  Subject: <strong>{page.studioPlateBinding.subjectLabel}</strong>
-                  {page.studioPlateBinding.subjectImageUrl ? ' (Verified Image)' : ' (Text Cue)'}
+          {page.studioPlateBinding && (() => {
+            const boundRefs =
+              page.studioPlateBinding.includeSubject &&
+              Array.isArray(page.studioPlateBinding.subjectRefs) &&
+              page.studioPlateBinding.subjectRefs.length > 0
+                ? page.studioPlateBinding.subjectRefs
+                : [];
+            const verifiedThumbs = boundRefs.filter(
+              (r) => r.isVerifiedImageBound && Boolean(r.conditioningImageUrl)
+            );
+            const fallbackSingleThumb =
+              verifiedThumbs.length === 0 &&
+              page.studioPlateBinding.includeSubject &&
+              page.studioPlateBinding.subjectImageUrl
+                ? page.studioPlateBinding.subjectImageUrl
+                : null;
+            const subjectDisplayLabel =
+              boundRefs.length > 0
+                ? boundRefs
+                    .map((r) => (r.manifestationLabel ? `${r.dollName} · ${r.manifestationLabel}` : r.dollName))
+                    .join(' + ')
+                : page.studioPlateBinding.subjectLabel;
+            const verifiedCount =
+              boundRefs.length > 0
+                ? verifiedThumbs.length
+                : fallbackSingleThumb
+                ? 1
+                : 0;
+
+            return (
+              <div
+                data-testid="edit-plate-studio-binding-summary"
+                className="mt-2 pt-2 border-t border-black/10 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-sans text-zinc-700"
+              >
+                {verifiedThumbs.length > 0 ? (
+                  <div className="flex items-center -space-x-1.5 shrink-0">
+                    {verifiedThumbs.slice(0, 4).map((ref) => (
+                      <img
+                        key={ref.manifestationId ? `${ref.dollId}::${ref.manifestationId}` : ref.dollId}
+                        src={ref.conditioningImageUrl}
+                        alt={ref.dollName}
+                        referrerPolicy="no-referrer"
+                        className="w-7 h-7 rounded-md object-cover object-top border border-[#109E6C] ring-1 ring-white shrink-0"
+                      />
+                    ))}
+                  </div>
+                ) : fallbackSingleThumb ? (
+                  <img
+                    src={fallbackSingleThumb}
+                    alt={page.studioPlateBinding.subjectLabel || 'Bound Doll Passport'}
+                    referrerPolicy="no-referrer"
+                    className="w-7 h-7 rounded-md object-cover object-top border border-[#109E6C] shrink-0"
+                  />
+                ) : null}
+                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#0D7A53] font-semibold">
+                  Studio Binding ({page.studioPlateBinding.label})
                 </span>
-              )}
-              {page.studioPlateBinding.wardrobeLabel && (
+                {page.studioPlateBinding.includeSubject && subjectDisplayLabel && (
+                  <span>
+                    {boundRefs.length > 1 ? `Subjects (${boundRefs.length}): ` : 'Subject: '}
+                    <strong>{subjectDisplayLabel}</strong>
+                    {verifiedCount > 0
+                      ? verifiedCount > 1
+                        ? ` (${verifiedCount} Verified Images)`
+                        : ' (Verified Image)'
+                      : ' (Text Cue)'}
+                  </span>
+                )}
+                {page.studioPlateBinding.wardrobeLabel && (
+                  <span>
+                    · Wardrobe: <strong>{page.studioPlateBinding.wardrobeLabel}</strong>
+                  </span>
+                )}
                 <span>
-                  · Wardrobe: <strong>{page.studioPlateBinding.wardrobeLabel}</strong>
+                  · Treatment:{' '}
+                  <strong>
+                    {page.studioPlateBinding.treatmentMode === 'none'
+                      ? 'Raw (None)'
+                      : page.studioPlateBinding.treatmentLabel || 'Inherit Studio'}
+                  </strong>
                 </span>
-              )}
-              <span>
-                · Treatment:{' '}
-                <strong>
-                  {page.studioPlateBinding.treatmentMode === 'none'
-                    ? 'Raw (None)'
-                    : page.studioPlateBinding.treatmentLabel || 'Inherit Studio'}
-                </strong>
-              </span>
-            </div>
-          )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Plate Prompt with @Specimen, #Scry & *Name-Tag Autocomplete */}

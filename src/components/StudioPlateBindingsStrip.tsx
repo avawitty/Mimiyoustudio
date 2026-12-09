@@ -1,5 +1,5 @@
 import React, { useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, RotateCcw, ShieldCheck, Upload, UserCheck } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, RotateCcw, ShieldCheck, Upload, UserCheck, X } from 'lucide-react';
 import type {
   DollRecord,
   MonographEnclosureWardrobeCue,
@@ -9,7 +9,14 @@ import type {
   VerifiedDollConditioningBinding,
 } from '../types';
 import { getApprovedManifestations, resolveDollConditioningImageUrl } from '../utils/dollPassport';
-import { STUDIO_PLATE_SLOTS } from '../utils/studioInheritance';
+import {
+  buildPlateBindingSubjectPatch,
+  formatDollSubjectDisplayName,
+  getDollSubjectBindingKey,
+  resolvePlateBindingSubjects,
+  resolveVerifiedDollConditioning,
+  STUDIO_PLATE_SLOTS,
+} from '../utils/studioInheritance';
 
 interface StudioPlateBindingsStripProps {
   bindings: StudioPlateBinding[];
@@ -82,13 +89,43 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
       : dollBinding.dollId
     : '';
 
-  const boundSubjectsCount = bindings.filter(
-    (b) => b.includeSubject && Boolean(dollBinding?.isVerifiedImageBound)
-  ).length;
+  const resolvedSubjectsBySlot = useMemo(() => {
+    const map: Record<StudioPlateSlotKey, VerifiedDollConditioningBinding[]> = {
+      cover: [],
+      act_1: [],
+      act_2: [],
+      conclusion: [],
+    };
+    for (const { slot, label } of STUDIO_PLATE_SLOTS) {
+      const binding =
+        bindings.find((b) => b.slot === slot) || {
+          slot,
+          label,
+          includeSubject: false,
+          treatmentMode: 'inherit' as const,
+        };
+      map[slot] = resolvePlateBindingSubjects(binding, dollBinding, availableDolls);
+    }
+    return map;
+  }, [bindings, dollBinding, availableDolls]);
+
+  const totalBoundSubjectRefs = STUDIO_PLATE_SLOTS.reduce((acc, { slot }) => {
+    const b = bindings.find((item) => item.slot === slot);
+    if (!b?.includeSubject) return acc;
+    return acc + resolvedSubjectsBySlot[slot].length;
+  }, 0);
+
+  const verifiedSubjectPlatesCount = STUDIO_PLATE_SLOTS.filter(({ slot }) => {
+    const b = bindings.find((item) => item.slot === slot);
+    if (!b?.includeSubject) return false;
+    return resolvedSubjectsBySlot[slot].some((s) => s.isVerifiedImageBound);
+  }).length;
+
   const enabledSubjectsCount = bindings.filter((b) => b.includeSubject).length;
   const customizedPlatesCount = bindings.filter(
     (b) =>
       b.includeSubject ||
+      (Array.isArray(b.subjectRefs) && b.subjectRefs.length > 0) ||
       Boolean(b.wardrobeLabel) ||
       b.treatmentMode !== 'inherit' ||
       Boolean(b.sceneNote?.trim())
@@ -103,22 +140,49 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
   const handleToggleAllSubjects = () => {
     const nextEnabled = !allSubjectsEnabled;
     for (const { slot } of STUDIO_PLATE_SLOTS) {
-      onUpdateSlot(slot, {
-        includeSubject: nextEnabled,
-        ...(dollBinding && nextEnabled
-          ? {
-              subjectDollId: dollBinding.dollId,
-              subjectManifestationId: dollBinding.manifestationId,
-              subjectLabel: dollBinding.manifestationLabel
-                ? `${dollBinding.dollName} · ${dollBinding.manifestationLabel}`
-                : dollBinding.dollName,
-              subjectImageUrl: dollBinding.isVerifiedImageBound
-                ? dollBinding.conditioningImageUrl
-                : undefined,
-            }
-          : {}),
-      });
+      const existing = bindings.find((b) => b.slot === slot);
+      const currentRefs = existing
+        ? resolvePlateBindingSubjects(existing, dollBinding, availableDolls)
+        : dollBinding
+        ? [dollBinding]
+        : [];
+      const targetRefs =
+        nextEnabled && currentRefs.length === 0 && dollBinding ? [dollBinding] : currentRefs;
+      onUpdateSlot(slot, buildPlateBindingSubjectPatch(targetRefs, nextEnabled));
     }
+  };
+
+  const handleAddSubjectToSlot = (slot: StudioPlateSlotKey, rawOptionValue: string) => {
+    if (!rawOptionValue) return;
+    const existing = bindings.find((b) => b.slot === slot);
+    const currentRefs = existing
+      ? resolvePlateBindingSubjects(existing, existing.includeSubject ? dollBinding : null, availableDolls)
+      : [];
+
+    let resolved: VerifiedDollConditioningBinding | null = null;
+    if (rawOptionValue === '__uploaded__' && dollBinding?.dollId === 'custom_passport_portrait') {
+      resolved = dollBinding;
+    } else {
+      const [dId, mId] = rawOptionValue.split('::');
+      const matchedDoll = availableDolls.find((d) => d.id === dId) || null;
+      if (matchedDoll) {
+        resolved = resolveVerifiedDollConditioning(matchedDoll, mId || null);
+      } else if (dollBinding && dollBinding.dollId === dId) {
+        resolved = dollBinding;
+      }
+    }
+
+    if (!resolved) return;
+    onUpdateSlot(slot, buildPlateBindingSubjectPatch([...currentRefs, resolved], true));
+  };
+
+  const handleRemoveSubjectFromSlot = (slot: StudioPlateSlotKey, subjectKey: string) => {
+    const existing = bindings.find((b) => b.slot === slot);
+    const currentRefs = existing
+      ? resolvePlateBindingSubjects(existing, dollBinding, availableDolls)
+      : [];
+    const remaining = currentRefs.filter((r) => getDollSubjectBindingKey(r) !== subjectKey);
+    onUpdateSlot(slot, buildPlateBindingSubjectPatch(remaining, remaining.length > 0));
   };
 
   const handlePortraitFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -156,12 +220,12 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
             <span className="tabular-nums">
               {customizedPlatesCount}/4 slots configured
             </span>
-            {boundSubjectsCount > 0 ? (
+            {verifiedSubjectPlatesCount > 0 ? (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="text-[#0D7A53] dark:text-emerald-400 tabular-nums">
-                  {boundSubjectsCount} verified subject plate
-                  {boundSubjectsCount === 1 ? '' : 's'}
+                  {totalBoundSubjectRefs} doll ref{totalBoundSubjectRefs === 1 ? '' : 's'} across{' '}
+                  {verifiedSubjectPlatesCount} plate{verifiedSubjectPlatesCount === 1 ? '' : 's'}
                 </span>
               </>
             ) : enabledSubjectsCount > 0 ? (
@@ -175,7 +239,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
             ) : null}
           </div>
           <p className="font-sans text-[11px] text-[#6E6A63] dark:text-stone-400 truncate">
-            Cover · Act I · Act II · Conclusion — bind subject, wardrobe, treatment, and scene before Lift
+            Cover · Act I · Act II · Conclusion — reference one or multiple Doll Passport subjects, wardrobe, treatment, and scene per plate
           </p>
         </div>
         <span className="text-[#6E6A63] dark:text-stone-400 shrink-0">
@@ -185,7 +249,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
 
       {isExpanded && (
         <>
-          {/* Subject Doll & Slot Quick Controls */}
+          {/* Studio Default Subject Doll & Slot Quick Controls */}
           {(onSelectDoll || onUploadConditioningPortrait || onResetBindings) && (
             <div
               data-testid="studio-plate-bindings-toolbar"
@@ -210,7 +274,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                       htmlFor={`${instanceId}-subject-select`}
                       className="font-mono text-[10px] tracking-[0.1em] text-[#6E6A63] dark:text-stone-400 whitespace-nowrap shrink-0"
                     >
-                      Subject
+                      Default Subject
                     </label>
                     <select
                       id={`${instanceId}-subject-select`}
@@ -228,7 +292,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                       }}
                       className="h-8 min-w-[165px] max-w-[260px] flex-1 sm:flex-initial px-2 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] text-[11px] font-sans text-[#141413] dark:text-stone-100 focus:outline-none focus:border-[#109E6C]"
                     >
-                      <option value="">No subject doll</option>
+                      <option value="">No default doll</option>
                       {dollBinding?.dollId === 'custom_passport_portrait' && (
                         <option value="__uploaded__">
                           {dollBinding.dollName} (Uploaded Portrait)
@@ -300,8 +364,20 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                   includeSubject: false,
                   treatmentMode: 'inherit' as const,
                 };
-              const hasVerifiedThumb =
-                binding.includeSubject && Boolean(dollBinding?.isVerifiedImageBound);
+              const slotSubjects = resolvedSubjectsBySlot[slot];
+              const activeSlotSubjects = binding.includeSubject ? slotSubjects : [];
+              const boundKeySet = new Set(
+                activeSlotSubjects.map((s) => getDollSubjectBindingKey(s))
+              );
+              const verifiedSlotThumbs = activeSlotSubjects.filter(
+                (s) => s.isVerifiedImageBound && Boolean(s.conditioningImageUrl)
+              );
+              const hasAnyVerifiedThumb = activeSlotSubjects.some((s) => s.isVerifiedImageBound);
+
+              const availableToAdd = passportOptions.filter((opt) => !boundKeySet.has(opt.value));
+              const canAddUploaded =
+                dollBinding?.dollId === 'custom_passport_portrait' &&
+                !boundKeySet.has('custom_passport_portrait');
 
               const treatmentSelectValue =
                 binding.treatmentMode === 'none'
@@ -333,43 +409,157 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                     <button
                       type="button"
                       data-testid={`studio-plate-subject-toggle-${slot}`}
-                      onClick={() =>
-                        onUpdateSlot(slot, {
-                          includeSubject: !binding.includeSubject,
-                          ...(dollBinding && !binding.includeSubject
-                            ? {
-                                subjectDollId: dollBinding.dollId,
-                                subjectManifestationId: dollBinding.manifestationId,
-                                subjectLabel: dollBinding.manifestationLabel
-                                  ? `${dollBinding.dollName} · ${dollBinding.manifestationLabel}`
-                                  : dollBinding.dollName,
-                                subjectImageUrl: dollBinding.isVerifiedImageBound
-                                  ? dollBinding.conditioningImageUrl
-                                  : undefined,
-                              }
-                            : {}),
-                        })
-                      }
+                      onClick={() => {
+                        const nextEnabled = !binding.includeSubject;
+                        const nextRefs =
+                          nextEnabled && slotSubjects.length === 0 && dollBinding
+                            ? [dollBinding]
+                            : slotSubjects;
+                        onUpdateSlot(
+                          slot,
+                          buildPlateBindingSubjectPatch(nextRefs, nextEnabled)
+                        );
+                      }}
                       className={`min-h-[30px] px-2.5 inline-flex items-center gap-1.5 rounded-md border font-mono text-[9.5px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         binding.includeSubject
                           ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
                           : 'border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 text-[#6E6A63] dark:text-stone-400 hover:text-[#141413] dark:hover:text-stone-200'
                       }`}
                     >
-                      {hasVerifiedThumb && dollBinding?.conditioningImageUrl ? (
-                        <img
-                          src={dollBinding.conditioningImageUrl}
-                          alt={dollBinding.dollName}
-                          referrerPolicy="no-referrer"
-                          className="w-3.5 h-3.5 rounded-full object-cover object-top"
-                        />
-                      ) : hasVerifiedThumb ? (
+                      {verifiedSlotThumbs.length > 0 ? (
+                        <span className="inline-flex items-center -space-x-1">
+                          {verifiedSlotThumbs.slice(0, 2).map((ref) => (
+                            <img
+                              key={getDollSubjectBindingKey(ref)}
+                              src={ref.conditioningImageUrl}
+                              alt={ref.dollName}
+                              referrerPolicy="no-referrer"
+                              className="w-3.5 h-3.5 rounded-full object-cover object-top ring-1 ring-white dark:ring-[#141413]"
+                            />
+                          ))}
+                        </span>
+                      ) : hasAnyVerifiedThumb ? (
                         <ShieldCheck size={11} aria-hidden="true" />
                       ) : (
                         <UserCheck size={11} aria-hidden="true" />
                       )}
-                      <span>{binding.includeSubject ? 'Subject On' : 'Subject Off'}</span>
+                      <span>
+                        {binding.includeSubject
+                          ? activeSlotSubjects.length > 1
+                            ? `${activeSlotSubjects.length} Subjects On`
+                            : 'Subject On'
+                          : 'Subject Off'}
+                      </span>
                     </button>
+                  </div>
+
+                  {/* Per-Plate Doll Passport Subject References (Supports Multiple Dolls per Plate) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor={`${instanceId}-plate-add-doll-${slot}`}
+                        className="block font-mono text-[9.5px] tracking-[0.1em] text-[#6E6A63] dark:text-stone-400"
+                      >
+                        Subjects · Doll Passport
+                      </label>
+                      {activeSlotSubjects.length > 0 && (
+                        <span className="font-mono text-[9px] tabular-nums text-[#0D7A53] dark:text-emerald-400">
+                          {activeSlotSubjects.length} bound
+                        </span>
+                      )}
+                    </div>
+
+                    {activeSlotSubjects.length > 0 && (
+                      <div
+                        data-testid={`studio-plate-subject-list-${slot}`}
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        {activeSlotSubjects.map((ref) => {
+                          const key = getDollSubjectBindingKey(ref);
+                          const displayName = formatDollSubjectDisplayName(ref);
+                          return (
+                            <span
+                              key={key}
+                              data-testid={`studio-plate-subject-chip-${slot}-${ref.dollId}`}
+                              className="inline-flex items-center gap-1.5 max-w-full pl-1 pr-1.5 py-0.5 rounded-md border border-[#109E6C]/35 bg-[#FAF8F5] dark:bg-stone-900 text-[10.5px] font-sans text-[#141413] dark:text-stone-100"
+                            >
+                              {ref.isVerifiedImageBound && ref.conditioningImageUrl ? (
+                                <img
+                                  src={ref.conditioningImageUrl}
+                                  alt={displayName}
+                                  referrerPolicy="no-referrer"
+                                  className="w-4 h-4 rounded-sm object-cover object-top shrink-0 border border-[#109E6C]/40"
+                                />
+                              ) : (
+                                <UserCheck
+                                  size={11}
+                                  className="text-[#6E6A63] dark:text-stone-400 shrink-0 ml-0.5"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="truncate max-w-[145px]" title={displayName}>
+                                {displayName}
+                              </span>
+                              {ref.isVerifiedImageBound && (
+                                <ShieldCheck
+                                  size={10}
+                                  className="text-[#0D7A53] dark:text-emerald-400 shrink-0"
+                                  aria-label="Verified portrait bound"
+                                />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSubjectFromSlot(slot, key)}
+                                aria-label={`Remove ${displayName} from ${label}`}
+                                className="p-0.5 text-[#6E6A63] hover:text-rose-600 dark:text-stone-400 dark:hover:text-rose-400 transition-colors cursor-pointer shrink-0"
+                              >
+                                <X size={10} aria-hidden="true" />
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="relative flex items-center">
+                      <Plus
+                        size={11}
+                        className="absolute left-2 text-[#6E6A63] dark:text-stone-400 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <select
+                        id={`${instanceId}-plate-add-doll-${slot}`}
+                        data-testid={`studio-plate-add-doll-${slot}`}
+                        value=""
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val) {
+                            handleAddSubjectToSlot(slot, val);
+                          }
+                        }}
+                        className="w-full h-8 pl-6 pr-2 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 text-[11px] font-sans text-[#141413] dark:text-stone-100 focus:outline-none focus:border-[#109E6C]"
+                      >
+                        <option value="">
+                          {availableToAdd.length > 0 || canAddUploaded
+                            ? activeSlotSubjects.length > 0
+                              ? 'Add another Doll from Passport…'
+                              : 'Select Doll from Passport…'
+                            : passportOptions.length > 0 || dollBinding
+                            ? 'All Passport dolls bound to this plate'
+                            : 'No dolls in Passport yet — upload above'}
+                        </option>
+                        {canAddUploaded && dollBinding && (
+                          <option value="__uploaded__">
+                            {dollBinding.dollName} (Uploaded Portrait)
+                          </option>
+                        )}
+                        {availableToAdd.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
 
                   {/* Treatment Binding */}

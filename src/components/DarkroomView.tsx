@@ -105,9 +105,10 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   incomingPocketHandoff,
   onClearPocketHandoff,
 }) => {
-  const { user } = useUser();
+  const { user, login } = useUser();
   const { currentPalette } = useTheme();
   const uid = user?.uid || 'ghost_user';
+  const isSignedInAccount = Boolean(user && !user.isAnonymous && !user.uid.startsWith('ghost_'));
 
   // Primary Tabs
   const [activeTab, setActiveTab] = useState<DarkroomTab>('extraction');
@@ -135,6 +136,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   const [synthIsSample, setSynthIsSample] = useState(true);
   const [synthCatalystIsSample, setSynthCatalystIsSample] = useState(true);
   const [synthError, setSynthError] = useState<string | null>(null);
+  const [synthNeedsSignIn, setSynthNeedsSignIn] = useState(false);
   const [consoleLogs, setConsoleLogs] = useState<string[]>([
     'Idle — displaying illustrative sample specimen until you dispatch synthesis.',
   ]);
@@ -182,6 +184,13 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
     setActiveArtDirectionDraft(deriveArtDirectionFromRecipe(activeRecipe));
     setActiveChromaticDraft(deriveChromaticCalibrationFromRecipe(activeRecipe));
   }, [activeRecipe?.id, activeRecipe?.version]);
+
+  useEffect(() => {
+    if (isSignedInAccount && synthNeedsSignIn) {
+      setSynthNeedsSignIn(false);
+      setSynthError(null);
+    }
+  }, [isSignedInAccount, synthNeedsSignIn]);
 
   const handleSaveCompareLabTreatmentEdits = () => {
     if (!activeRecipe) return;
@@ -1069,12 +1078,21 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                 </div>
 
                 {synthError && (
-                  <p
+                  <div
                     role="alert"
-                    className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 font-sans text-xs text-rose-700 dark:text-rose-300"
+                    className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 font-sans text-xs text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-2.5"
                   >
-                    {synthError}
-                  </p>
+                    <span className="min-w-0 flex-1">{synthError}</span>
+                    {synthNeedsSignIn && (
+                      <button
+                        type="button"
+                        onClick={() => void login()}
+                        className="px-3 py-1.5 rounded-lg bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-[0.16em] hover:opacity-90 whitespace-nowrap cursor-pointer shrink-0"
+                      >
+                        Sign in with Google
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 <button
@@ -1082,6 +1100,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                   onClick={async () => {
                     setIsSynthVideoLoading(true);
                     setSynthError(null);
+                    setSynthNeedsSignIn(false);
                     setConsoleLogs((prev) => [
                       ...prev,
                       `[${new Date().toLocaleTimeString()}] Dispatching synthesis request (${synthVideoRatio})...`,
@@ -1097,13 +1116,21 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                         ...prev,
                         `[${new Date().toLocaleTimeString()}] Session derivative ready (temporary preview; download to preserve).`,
                       ]);
-                    } catch (error) {
-                      const reason =
-                        error instanceof Error && error.message
-                          ? error.message
-                          : 'Provider did not return a generated stream.';
+                    } catch (error: any) {
+                      const isAuthErr =
+                        error?.code === 'AUTH_REQUIRED' ||
+                        error?.status === 401 ||
+                        /missing firebase id token|sign in with google/i.test(String(error?.message || ''));
+                      setSynthNeedsSignIn(isAuthErr);
+                      const reason = isAuthErr
+                        ? 'Sign in with Google to synthesize Volumetric Video in Darkroom (your session token is missing or expired).'
+                        : error instanceof Error && error.message
+                        ? error.message
+                        : 'Provider did not return a generated stream.';
                       setSynthError(
-                        `Video synthesis failed (${reason}). Your directive is preserved and local treatment inspection remains available.`
+                        isAuthErr
+                          ? reason
+                          : `Video synthesis failed (${reason}). Your directive is preserved and local treatment inspection remains available.`
                       );
                       setConsoleLogs((prev) => [
                         ...prev,

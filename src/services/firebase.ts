@@ -1,5 +1,5 @@
 import { saveCompleteIssue, fetchCompleteIssues, saveCompletePocketItem, fetchCompletePocket, workspaceRecords } from './workspaceRecords';
-import { initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
@@ -19,6 +19,7 @@ import {
 import {
   initializeFirestore,
   getFirestore,
+  type FirestoreSettings,
   setLogLevel,
   doc,
   getDoc,
@@ -231,20 +232,39 @@ export function handleFirestoreError(
 setLogLevel('error');
 
 const firebaseConfig = resolveFirebaseConfig(defaultFirebaseConfig, import.meta.env);
-const app = initializeApp(firebaseConfig);
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
-const dbSettings = {
-  experimentalAutoDetectLongPolling: true,
+type BrowserFirestoreSettings = FirestoreSettings & {
+  useFetchStreams?: boolean;
 };
+
+// In sandboxed preview iframes and buffering proxies, HTTP/2 Fetch streaming + auto-detect
+// WebChannel probes can stall past Firestore's 10s online-state timeout. Forcing XHR
+// long-polling in browsers connects reliably without passing browser-only flags to Node gRPC.
+const dbSettings: BrowserFirestoreSettings =
+  typeof window !== 'undefined'
+    ? {
+        experimentalForceLongPolling: true,
+        useFetchStreams: false,
+      }
+    : {};
 
 const databaseId =
   firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'
     ? firebaseConfig.firestoreDatabaseId
     : undefined;
 
-export const db = databaseId
-  ? initializeFirestore(app, dbSettings, databaseId)
-  : initializeFirestore(app, dbSettings);
+function createFirestoreInstance() {
+  try {
+    return databaseId
+      ? initializeFirestore(app, dbSettings, databaseId)
+      : initializeFirestore(app, dbSettings);
+  } catch {
+    return databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+  }
+}
+
+export const db = createFirestoreInstance();
 
 export const auth = getAuth(app);
 export const storage = getStorage(
@@ -256,6 +276,7 @@ export const storage = getStorage(
 
 async function testConnection() {
   if (typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

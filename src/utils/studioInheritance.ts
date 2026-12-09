@@ -198,6 +198,145 @@ export function resolveVerifiedDollConditioning(
   };
 }
 
+export function getDollSubjectBindingKey(
+  ref: Pick<import('../types').VerifiedDollConditioningBinding, 'dollId' | 'manifestationId'>
+): string {
+  return ref.manifestationId ? `${ref.dollId}::${ref.manifestationId}` : ref.dollId;
+}
+
+export function formatDollSubjectDisplayName(
+  ref: Pick<import('../types').VerifiedDollConditioningBinding, 'dollName' | 'manifestationLabel'>
+): string {
+  return ref.manifestationLabel ? `${ref.dollName} · ${ref.manifestationLabel}` : ref.dollName;
+}
+
+/**
+ * Normalizes a list of Doll Passport subject bindings on a plate (deduplicated by
+ * `dollId::manifestationId`) and keeps legacy single-subject metadata fields synced
+ * for backwards compatibility with older readers and saved drafts.
+ */
+export function buildPlateBindingSubjectPatch(
+  refs: import('../types').VerifiedDollConditioningBinding[],
+  includeSubject?: boolean
+): Pick<
+  StudioPlateBinding,
+  | 'includeSubject'
+  | 'subjectRefs'
+  | 'subjectDollId'
+  | 'subjectManifestationId'
+  | 'subjectLabel'
+  | 'subjectImageUrl'
+> {
+  const seen = new Set<string>();
+  const uniqueRefs: import('../types').VerifiedDollConditioningBinding[] = [];
+  for (const ref of refs) {
+    const key = getDollSubjectBindingKey(ref);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueRefs.push(ref);
+  }
+  const primary = uniqueRefs[0];
+  const combinedLabel =
+    uniqueRefs.length === 0
+      ? undefined
+      : uniqueRefs.map((r) => formatDollSubjectDisplayName(r)).join(' + ');
+  return {
+    includeSubject: includeSubject ?? uniqueRefs.length > 0,
+    subjectRefs: uniqueRefs,
+    subjectDollId: primary?.dollId,
+    subjectManifestationId: primary?.manifestationId,
+    subjectLabel: combinedLabel,
+    subjectImageUrl: primary?.isVerifiedImageBound ? primary.conditioningImageUrl : undefined,
+  };
+}
+
+/**
+ * Resolves the effective list of Doll Passport subject bindings for a single plate slot.
+ * Priority:
+ * 1. Explicit `binding.subjectRefs` (1 or multiple dolls/manifestations chosen for this plate).
+ * 2. Legacy single-subject fields (`binding.subjectDollId`), re-verified against `availableDolls` when present.
+ * 3. Studio-level `fallbackDollBinding` when `binding.includeSubject` is enabled.
+ */
+export function resolvePlateBindingSubjects(
+  binding: StudioPlateBinding,
+  fallbackDollBinding?: import('../types').VerifiedDollConditioningBinding | null,
+  availableDolls?: DollRecord[]
+): import('../types').VerifiedDollConditioningBinding[] {
+  const reverify = (
+    ref: import('../types').VerifiedDollConditioningBinding
+  ): import('../types').VerifiedDollConditioningBinding => {
+    if (!availableDolls || availableDolls.length === 0 || ref.dollId === 'custom_passport_portrait') {
+      return ref;
+    }
+    const matchedDoll = availableDolls.find((d) => d.id === ref.dollId);
+    if (!matchedDoll) return ref;
+    const fresh = resolveVerifiedDollConditioning(
+      matchedDoll,
+      ref.manifestationId || null,
+      ref.conditioningImageUrl
+    );
+    return fresh || ref;
+  };
+
+  if (Array.isArray(binding.subjectRefs) && binding.subjectRefs.length > 0) {
+    const seen = new Set<string>();
+    const resolved: import('../types').VerifiedDollConditioningBinding[] = [];
+    for (const ref of binding.subjectRefs) {
+      const verified = reverify(ref);
+      const key = getDollSubjectBindingKey(verified);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      resolved.push(verified);
+    }
+    return resolved;
+  }
+
+  if (binding.subjectDollId) {
+    if (
+      fallbackDollBinding &&
+      fallbackDollBinding.dollId === binding.subjectDollId &&
+      (fallbackDollBinding.manifestationId || undefined) ===
+        (binding.subjectManifestationId || undefined)
+    ) {
+      return [fallbackDollBinding];
+    }
+    const matchedDoll = availableDolls?.find((d) => d.id === binding.subjectDollId) || null;
+    if (matchedDoll) {
+      const resolved = resolveVerifiedDollConditioning(
+        matchedDoll,
+        binding.subjectManifestationId || null,
+        binding.subjectImageUrl
+      );
+      if (resolved) return [resolved];
+    }
+    if (binding.subjectLabel || binding.subjectImageUrl) {
+      const imageBound = isResolvableConditioningImageUrl(binding.subjectImageUrl);
+      return [
+        {
+          dollId: binding.subjectDollId,
+          dollName: binding.subjectLabel || binding.subjectDollId,
+          starTag: `*${(binding.subjectLabel || binding.subjectDollId).replace(/\s+/g, '')}`,
+          manifestationId: binding.subjectManifestationId,
+          conditioningImageUrl: imageBound ? binding.subjectImageUrl : undefined,
+          isVerifiedImageBound: imageBound,
+          allowInImageGeneration: true,
+          allowPublication: false,
+          verificationStatus: imageBound ? 'verified_image_bound' : 'missing_image_asset',
+          reason: imageBound
+            ? `Bound Doll Passport subject "${binding.subjectLabel || binding.subjectDollId}" for plate visual conditioning.`
+            : `Text-cue Doll Passport subject "${binding.subjectLabel || binding.subjectDollId}".`,
+        },
+      ];
+    }
+  }
+
+  if (binding.includeSubject && fallbackDollBinding) {
+    return [fallbackDollBinding];
+  }
+
+  return [];
+}
+
 /**
  * Creates the 4 canonical pre-generation plate binding slots
  * (Cover · Act I · Act II · Conclusion).
@@ -221,13 +360,9 @@ export function createDefaultPlateBindings(options?: {
   const includeTreatment = options?.includeTreatment ?? true;
   const outline = options?.plateOutline || [];
 
-  const subjectLabel = doll
-    ? doll.manifestationLabel
-      ? `${doll.dollName} · ${doll.manifestationLabel}`
-      : doll.dollName
-    : undefined;
+  const subjectLabel = doll ? formatDollSubjectDisplayName(doll) : undefined;
 
-  return STUDIO_PLATE_SLOTS.map(({ slot, label }, idx) => {
+  return STUDIO_PLATE_SLOTS.map(({ slot, label }) => {
     const cueForSlot =
       slot === 'cover' || slot === 'act_1'
         ? primaryCue
@@ -249,18 +384,23 @@ export function createDefaultPlateBindings(options?: {
             (options?.castingScenePrompt ? options.castingScenePrompt.slice(0, 96) : ''))
         : outlineScene || '';
 
+    const slotIncludesSubject = includeSubject && slot !== 'conclusion';
+
     return {
       slot,
       label,
-      includeSubject: includeSubject && slot !== 'conclusion',
+      includeSubject: slotIncludesSubject,
       ...(doll
         ? {
+            subjectRefs: [doll],
             subjectDollId: doll.dollId,
             subjectManifestationId: doll.manifestationId,
             subjectLabel,
             subjectImageUrl: doll.isVerifiedImageBound ? doll.conditioningImageUrl : undefined,
           }
-        : {}),
+        : {
+            subjectRefs: [],
+          }),
       ...(cueForSlot
         ? {
             wardrobeCueId: cueForSlot.id,
@@ -420,12 +560,14 @@ export function compileStudioInheritanceDirectives(params: {
   inheritanceState: StudioInheritedEnclosureState | null;
   standalonePlateBindings?: StudioPlateBinding[];
   standaloneDollBinding?: import('../types').VerifiedDollConditioningBinding | null;
+  availableDolls?: DollRecord[];
   activeTreatment?: TreatmentRecipe | null;
 }): CompiledStudioInheritanceDirectives {
   const {
     inheritanceState,
     standalonePlateBindings = [],
     standaloneDollBinding = null,
+    availableDolls = [],
     activeTreatment = null,
   } = params;
 
@@ -542,37 +684,7 @@ export function compileStudioInheritanceDirectives(params: {
     }
   }
 
-  // Verified Doll Passport visual conditioning directives + double-treatment check
-  const subjectLayerActive = inheritanceState ? inheritanceState.layers.subject : Boolean(effectiveDollBinding?.isVerifiedImageBound);
-  const dollPlateRef =
-    subjectLayerActive && effectiveDollBinding
-      ? buildDollPlateReference(effectiveDollBinding)
-      : null;
-
-  if (subjectLayerActive && effectiveDollBinding) {
-    if (effectiveDollBinding.isVerifiedImageBound) {
-      sections.push(
-        `[VERIFIED DOLL PASSPORT VISUAL CONDITIONING]\nSubject: ${effectiveDollBinding.dollName} (${effectiveDollBinding.starTag})${
-          effectiveDollBinding.manifestationLabel
-            ? ` · Manifestation: ${effectiveDollBinding.manifestationLabel}`
-            : ''
-        }\nConditioning Status: Native raster portrait image bound (private-by-default; allowPublication=false).`
-      );
-    }
-
-    if (effectiveDollBinding.manifestationId && activeTreatment) {
-      doubleTreatmentCautions.push({
-        title: `Already-treated manifestation + ${activeTreatment.name}`,
-        summary: `"${effectiveDollBinding.manifestationLabel || 'Selected manifestation'}" already carries an applied Darkroom look${
-          effectiveDollBinding.manifestationRecipeName
-            ? ` (${effectiveDollBinding.manifestationRecipeName})`
-            : ''
-        }. Running "${activeTreatment.name}" on top may double-treat plates unless individual plates are set to Raw.`,
-      });
-    }
-  }
-
-  // Per-plate bindings
+  // Per-plate bindings (supports selecting any Doll Passport subject or multiple dolls per plate)
   const plateReferencesBySlot: Record<StudioPlateSlotKey, PlateReference[]> = {
     cover: [],
     act_1: [],
@@ -580,17 +692,52 @@ export function compileStudioInheritanceDirectives(params: {
     conclusion: [],
   };
 
+  const fallbackSubjectBinding =
+    !inheritanceState || inheritanceState.layers.subject ? effectiveDollBinding : null;
+
+  const uniqueActiveSubjects = new Map<string, import('../types').VerifiedDollConditioningBinding>();
+  if (
+    (!inheritanceState || inheritanceState.layers.subject) &&
+    effectiveDollBinding?.isVerifiedImageBound
+  ) {
+    uniqueActiveSubjects.set(getDollSubjectBindingKey(effectiveDollBinding), effectiveDollBinding);
+  }
+
   const activeSlotSummaries: string[] = [];
+  const slotLines: string[] = [];
+
   if (effectivePlateBindings.length > 0) {
-    const slotLines: string[] = [];
     for (const binding of effectivePlateBindings) {
       const parts: string[] = [];
-      if (binding.includeSubject && dollPlateRef) {
-        plateReferencesBySlot[binding.slot].push(dollPlateRef);
-        parts.push(`Subject=${dollPlateRef.displayName} [verified image]`);
-      } else if (binding.includeSubject && effectiveDollBinding) {
-        parts.push(`Subject=${effectiveDollBinding.dollName} [text only]`);
+      const resolvedSubjects = binding.includeSubject
+        ? resolvePlateBindingSubjects(binding, fallbackSubjectBinding, availableDolls)
+        : [];
+
+      const slotVerifiedNames: string[] = [];
+      const slotTextOnlyNames: string[] = [];
+      const seenSpecimenIds = new Set<string>();
+
+      for (const subject of resolvedSubjects) {
+        uniqueActiveSubjects.set(getDollSubjectBindingKey(subject), subject);
+        const plateRef = buildDollPlateReference(subject);
+        if (plateRef && !seenSpecimenIds.has(plateRef.specimenId)) {
+          seenSpecimenIds.add(plateRef.specimenId);
+          plateReferencesBySlot[binding.slot].push(plateRef);
+          slotVerifiedNames.push(`${plateRef.displayName} [verified image]`);
+        } else if (!plateRef) {
+          slotTextOnlyNames.push(`${formatDollSubjectDisplayName(subject)} [text only]`);
+        }
       }
+
+      if (slotVerifiedNames.length > 0 || slotTextOnlyNames.length > 0) {
+        const subjectList = [...slotVerifiedNames, ...slotTextOnlyNames].join(' + ');
+        parts.push(
+          resolvedSubjects.length > 1
+            ? `Subjects(${resolvedSubjects.length})=${subjectList}`
+            : `Subject=${subjectList}`
+        );
+      }
+
       if (binding.wardrobeLabel) {
         parts.push(`Wardrobe="${binding.wardrobeLabel}"`);
       }
@@ -607,18 +754,60 @@ export function compileStudioInheritanceDirectives(params: {
 
       if (parts.length > 0) {
         slotLines.push(`- ${binding.label}: ${parts.join(' · ')}`);
+        const subjectBadge =
+          plateReferencesBySlot[binding.slot].length > 1
+            ? `${plateReferencesBySlot[binding.slot].length} Subjects+`
+            : plateReferencesBySlot[binding.slot].length === 1
+            ? 'Subject+'
+            : '';
         activeSlotSummaries.push(
-          `${binding.label} (${
-            binding.includeSubject && dollPlateRef ? 'Subject+' : ''
-          }${binding.treatmentMode === 'none' ? 'Raw' : binding.treatmentLabel || 'Studio'}${
-            binding.wardrobeLabel ? ' · Wardrobe' : ''
-          })`
+          `${binding.label} (${subjectBadge}${
+            binding.treatmentMode === 'none' ? 'Raw' : binding.treatmentLabel || 'Studio'
+          }${binding.wardrobeLabel ? ' · Wardrobe' : ''})`
         );
       }
     }
-    if (slotLines.length > 0) {
-      sections.push(`[PRE-GENERATION PLATE BINDINGS]\n${slotLines.join('\n')}`);
+  }
+
+  // Verified Doll Passport visual conditioning directives + double-treatment check across all bound subjects
+  const allActiveSubjects = Array.from(uniqueActiveSubjects.values());
+  const verifiedSubjects = allActiveSubjects.filter((s) => s.isVerifiedImageBound);
+
+  if (verifiedSubjects.length > 0) {
+    const subjectManifestLines = verifiedSubjects.map(
+      (s) =>
+        `- ${s.dollName} (${s.starTag})${
+          s.manifestationLabel ? ` · Manifestation: ${s.manifestationLabel}` : ''
+        } — Native raster portrait bound (private-by-default; allowPublication=false)`
+    );
+    sections.push(
+      `[VERIFIED DOLL PASSPORT VISUAL CONDITIONING]\n${
+        verifiedSubjects.length === 1
+          ? `Subject: ${verifiedSubjects[0].dollName} (${verifiedSubjects[0].starTag})${
+              verifiedSubjects[0].manifestationLabel
+                ? ` · Manifestation: ${verifiedSubjects[0].manifestationLabel}`
+                : ''
+            }\nConditioning Status: Native raster portrait image bound (private-by-default; allowPublication=false).`
+          : `Bound Subjects (${verifiedSubjects.length}):\n${subjectManifestLines.join('\n')}`
+      }`
+    );
+  }
+
+  if (activeTreatment) {
+    for (const subject of allActiveSubjects) {
+      if (subject.manifestationId) {
+        doubleTreatmentCautions.push({
+          title: `Already-treated manifestation + ${activeTreatment.name}`,
+          summary: `"${subject.manifestationLabel || 'Selected manifestation'}" on ${subject.dollName} already carries an applied Darkroom look${
+            subject.manifestationRecipeName ? ` (${subject.manifestationRecipeName})` : ''
+          }. Running "${activeTreatment.name}" on top may double-treat plates unless individual plates are set to Raw.`,
+        });
+      }
     }
+  }
+
+  if (slotLines.length > 0) {
+    sections.push(`[PRE-GENERATION PLATE BINDINGS]\n${slotLines.join('\n')}`);
   }
 
   const inheritedEnclosureSummary = inheritanceState
@@ -632,14 +821,12 @@ export function compileStudioInheritanceDirectives(params: {
     : undefined;
 
   const dollConditioningSummary =
-    subjectLayerActive && effectiveDollBinding
-      ? effectiveDollBinding.isVerifiedImageBound
-        ? `${effectiveDollBinding.dollName}${
-            effectiveDollBinding.manifestationLabel
-              ? ` · ${effectiveDollBinding.manifestationLabel}`
-              : ''
-          } — Verified raster image bound (private-by-default)`
-        : `${effectiveDollBinding.dollName} — ${effectiveDollBinding.verificationStatus.replace(/_/g, ' ')}`
+    verifiedSubjects.length > 1
+      ? `${verifiedSubjects.map((s) => formatDollSubjectDisplayName(s)).join(' + ')} — ${verifiedSubjects.length} verified Doll Passport portraits bound (private-by-default)`
+      : verifiedSubjects.length === 1
+      ? `${formatDollSubjectDisplayName(verifiedSubjects[0])} — Verified raster image bound (private-by-default)`
+      : allActiveSubjects.length > 0
+      ? `${allActiveSubjects[0].dollName} — ${allActiveSubjects[0].verificationStatus.replace(/_/g, ' ')}`
       : undefined;
 
   const plateBindingsSummary =
@@ -673,6 +860,7 @@ export function applyStudioBindingsToZineContent(params: {
   inheritanceState?: StudioInheritedEnclosureState | null;
   standalonePlateBindings?: StudioPlateBinding[];
   standaloneDollBinding?: import('../types').VerifiedDollConditioningBinding | null;
+  availableDolls?: DollRecord[];
   availableTreatments?: TreatmentRecipe[];
   activeTreatment?: TreatmentRecipe | null;
 }): ZineContent {
@@ -681,6 +869,7 @@ export function applyStudioBindingsToZineContent(params: {
     inheritanceState = null,
     standalonePlateBindings = [],
     standaloneDollBinding = null,
+    availableDolls = [],
     availableTreatments = [],
     activeTreatment = null,
   } = params;
@@ -689,6 +878,7 @@ export function applyStudioBindingsToZineContent(params: {
     inheritanceState,
     standalonePlateBindings,
     standaloneDollBinding,
+    availableDolls,
     activeTreatment,
   });
 
@@ -700,7 +890,14 @@ export function applyStudioBindingsToZineContent(params: {
   const next: ZineContent = {
     ...content,
     ...(compiled.attribution ? { inheritedEnclosureAttribution: compiled.attribution } : {}),
-    ...(bindings.length > 0 ? { studioPlateBindings: bindings.map((b) => ({ ...b })) } : {}),
+    ...(bindings.length > 0
+      ? {
+          studioPlateBindings: bindings.map((b) => ({
+            ...b,
+            ...(b.subjectRefs ? { subjectRefs: b.subjectRefs.map((r) => ({ ...r })) } : {}),
+          })),
+        }
+      : {}),
     ...(compiled.plateReferencesBySlot.cover.length > 0
       ? { coverConditioningReferences: compiled.plateReferencesBySlot.cover }
       : {}),
@@ -769,7 +966,12 @@ export function applyStudioBindingsToZineContent(params: {
         ...(mergedRefs.length > 0 ? { references: mergedRefs } : {}),
         ...(resolvedTreatmentOverride ? { treatmentOverride: resolvedTreatmentOverride } : {}),
         ...(slotRefs.length > 0 ? { translationMode: 'translation' as const } : {}),
-        studioPlateBinding: { ...slotBinding },
+        studioPlateBinding: {
+          ...slotBinding,
+          ...(slotBinding.subjectRefs
+            ? { subjectRefs: slotBinding.subjectRefs.map((r) => ({ ...r })) }
+            : {}),
+        },
       };
     });
   }

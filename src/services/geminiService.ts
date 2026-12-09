@@ -270,11 +270,20 @@ async function buildAiRequestHeaders(
 async function canRetryWithFreshFirebaseToken(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   try {
-    const { hasSignedInFirebaseSession } = await import('./commerceClient');
-    return hasSignedInFirebaseSession();
+    const { waitForSignedInFirebaseSession } = await import('./commerceClient');
+    return await waitForSignedInFirebaseSession();
   } catch {
     return false;
   }
+}
+
+function createAuthRequiredError(
+  message: string
+): Error & { code: 'AUTH_REQUIRED'; status: number } {
+  const err = new Error(message) as Error & { code: 'AUTH_REQUIRED'; status: number };
+  err.code = 'AUTH_REQUIRED';
+  err.status = 401;
+  return err;
 }
 
 function isUnauthenticatedAiResponse(status: number, errCode: string, message: string): boolean {
@@ -375,6 +384,7 @@ export const createZine = async (
     inheritedEnclosureState?: import('../types').StudioInheritedEnclosureState | null;
     standalonePlateBindings?: import('../types').StudioPlateBinding[];
     standaloneDollBinding?: import('../types').VerifiedDollConditioningBinding | null;
+    availableDolls?: import('../types').DollRecord[];
     availableTreatments?: TreatmentRecipe[];
   } = {}
 ): Promise<ZineContent> => {
@@ -1032,6 +1042,7 @@ export const createZine = async (
     inheritanceState: options.inheritedEnclosureState ?? null,
     standalonePlateBindings: options.standalonePlateBindings,
     standaloneDollBinding: options.standaloneDollBinding ?? null,
+    availableDolls: options.availableDolls,
     availableTreatments: options.availableTreatments,
     activeTreatment: options.activeTreatment ?? null,
   });
@@ -1295,6 +1306,7 @@ export const createExplicitFallbackDraft = (
     inheritanceState: options.inheritedEnclosureState ?? null,
     standalonePlateBindings: options.standalonePlateBindings,
     standaloneDollBinding: options.standaloneDollBinding ?? null,
+    availableDolls: options.availableDolls,
     availableTreatments: options.availableTreatments,
     activeTreatment: options.activeTreatment ?? null,
   });
@@ -1704,19 +1716,36 @@ export const generateZineImage = async (
   const customApiKey = readIsolatedGeminiByokKey();
   let hasActiveByok = Boolean(customApiKey);
   try {
-    const headers = await buildAiRequestHeaders(customApiKey);
+    const bodyString = JSON.stringify({ prompt, aspectRatio, size, studioQuality, customApiKey });
+    let headers = await buildAiRequestHeaders(customApiKey);
     hasActiveByok = headers['x-mimi-funding-mode'] === 'byok';
-    const response = await fetch('/api/gemini/generate-image', {
+    let response = await fetch('/api/gemini/generate-image', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ prompt, aspectRatio, size, studioQuality, customApiKey }),
+      body: bodyString,
     });
+    if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+      headers = await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true });
+      hasActiveByok = headers['x-mimi-funding-mode'] === 'byok';
+      response = await fetch('/api/gemini/generate-image', {
+        method: 'POST',
+        headers,
+        body: bodyString,
+      });
+    }
     if (!response.ok) {
       const errPayload = await response.json().catch(() => ({}));
-      if (hasActiveByok && (response.status === 400 || response.status === 401 || response.status === 402 || response.status === 403 || response.status === 429)) {
-        throw new Error(redactGeminiSecrets(errPayload?.error || `BYOK image generation rejected (${response.status})`));
+      const errMsg = redactGeminiSecrets(errPayload?.error || '');
+      const errCode = String(errPayload?.code || '');
+      if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+        throw createAuthRequiredError(
+          'Sign in with Google to synthesize images (your session token is missing or expired).'
+        );
       }
-      throw new Error(redactGeminiSecrets(errPayload?.error || 'Image generation failed'));
+      if (hasActiveByok && (response.status === 400 || response.status === 401 || response.status === 402 || response.status === 403 || response.status === 429)) {
+        throw new Error(errMsg || `BYOK image generation rejected (${response.status})`);
+      }
+      throw new Error(errMsg || 'Image generation failed');
     }
     const data = await response.json();
     if (typeof data.imageUrl !== 'string' || !/^data:image\/(png|jpeg|webp|gif);base64,/.test(data.imageUrl)) {
@@ -1763,26 +1792,39 @@ export const translateVisualAssetWithProvider = async (params: {
   allowFallbackToInterpretation?: boolean;
 }): Promise<VisualTranslationProviderResult> => {
   const customApiKey = readIsolatedGeminiByokKey();
-  const response = await fetch('/api/gemini/generate-image', {
+  const payloadString = JSON.stringify({
+    prompt: params.prompt,
+    aspectRatio: params.aspectRatio,
+    size: params.size || '1K',
+    studioQuality: Boolean(params.studioQuality),
+    translationMode: params.translationMode,
+    referenceImages: params.referenceImages || [],
+    allowFallbackToInterpretation: Boolean(params.allowFallbackToInterpretation),
+    customApiKey,
+  });
+  let response = await fetch('/api/gemini/generate-image', {
     method: 'POST',
     headers: await buildAiRequestHeaders(customApiKey),
-    body: JSON.stringify({
-      prompt: params.prompt,
-      aspectRatio: params.aspectRatio,
-      size: params.size || '1K',
-      studioQuality: Boolean(params.studioQuality),
-      translationMode: params.translationMode,
-      referenceImages: params.referenceImages || [],
-      allowFallbackToInterpretation: Boolean(params.allowFallbackToInterpretation),
-      customApiKey,
-    }),
+    body: payloadString,
   });
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch('/api/gemini/generate-image', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+      body: payloadString,
+    });
+  }
   if (!response.ok) {
     const errPayload = await response.json().catch(() => ({}));
+    const errMsg = redactGeminiSecrets(errPayload?.error || '');
+    const errCode = String(errPayload?.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+      throw createAuthRequiredError(
+        'Sign in with Google to run Darkroom Synthesis (your session token is missing or expired).'
+      );
+    }
     const err = new Error(
-      redactGeminiSecrets(
-        errPayload?.error || `Asset translation failed (${response.status})`
-      )
+      errMsg || `Asset translation failed (${response.status})`
     ) as Error & { code?: string; status?: number; rejectedRefs?: any[] };
     err.code = errPayload?.code;
     err.status = response.status;
@@ -1810,14 +1852,29 @@ export const translateVisualAssetWithProvider = async (params: {
 
 export const editZineImage = async (base64Image: string, prompt: string): Promise<string> => {
   const customApiKey = readIsolatedGeminiByokKey();
-  const response = await fetch('/api/gemini/edit-image', {
+  const payloadString = JSON.stringify({ base64Image, prompt, customApiKey });
+  let response = await fetch('/api/gemini/edit-image', {
     method: 'POST',
     headers: await buildAiRequestHeaders(customApiKey),
-    body: JSON.stringify({ base64Image, prompt, customApiKey }),
+    body: payloadString,
   });
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch('/api/gemini/edit-image', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+      body: payloadString,
+    });
+  }
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
-    throw new Error(redactGeminiSecrets(err.error || 'Image refraction failed'));
+    const errMsg = redactGeminiSecrets(err.error || '');
+    const errCode = String(err.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+      throw createAuthRequiredError(
+        'Sign in with Google to edit images in Darkroom (your session token is missing or expired).'
+      );
+    }
+    throw new Error(errMsg || 'Image refraction failed');
   }
   const data = await response.json();
   return data.imageUrl;
@@ -1830,14 +1887,29 @@ export const generateEditorialVideo = async (params: {
   aspectRatio: '16:9' | '9:16';
 }): Promise<string> => {
   const customApiKey = readIsolatedGeminiByokKey();
-  const response = await fetch('/api/gemini/generate-video', {
+  const payloadString = JSON.stringify({ ...params, customApiKey });
+  let response = await fetch('/api/gemini/generate-video', {
     method: 'POST',
     headers: await buildAiRequestHeaders(customApiKey),
-    body: JSON.stringify({ ...params, customApiKey }),
+    body: payloadString,
   });
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch('/api/gemini/generate-video', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+      body: payloadString,
+    });
+  }
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
-    throw new Error(redactGeminiSecrets(err.error || 'Video generation failed'));
+    const errMsg = redactGeminiSecrets(err.error || '');
+    const errCode = String(err.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+      throw createAuthRequiredError(
+        'Sign in with Google to synthesize Volumetric Video in Darkroom (your session token is missing or expired).'
+      );
+    }
+    throw new Error(errMsg || 'Video generation failed');
   }
   const data = await response.json();
   return data.videoUrl;
@@ -2210,11 +2282,19 @@ async function requestEditorial<T>(route: string, body: unknown): Promise<T> {
     body && typeof body === 'object' && !Array.isArray(body)
       ? { ...(body as Record<string, unknown>), customApiKey }
       : body;
-  const response = await fetch(`/api/gemini/${route}`, {
+  const payloadString = JSON.stringify(payloadObj);
+  let response = await fetch(`/api/gemini/${route}`, {
     method: 'POST',
     headers: await buildAiRequestHeaders(customApiKey),
-    body: JSON.stringify(payloadObj),
+    body: payloadString,
   });
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch(`/api/gemini/${route}`, {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+      body: payloadString,
+    });
+  }
   const latencyMs = Math.max(8, Date.now() - startedAt);
   const ownerId =
     (body && typeof body === 'object' && ('ownerId' in body || 'userId' in body)
@@ -2228,7 +2308,14 @@ async function requestEditorial<T>(route: string, body: unknown): Promise<T> {
   });
   if (!response.ok) {
     const errBody = await response.json().catch(() => ({}));
-    throw new Error(redactGeminiSecrets(errBody?.error || `${route} returned ${response.status}`));
+    const errMsg = redactGeminiSecrets(errBody?.error || '');
+    const errCode = String(errBody?.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+      throw createAuthRequiredError(
+        'Sign in with Google to use AI analysis and synthesis (your session token is missing or expired).'
+      );
+    }
+    throw new Error(errMsg || `${route} returned ${response.status}`);
   }
   return response.json();
 }
@@ -2582,23 +2669,38 @@ export const editImageWithTreatmentSpec = async (params: {
   }
 
   const customApiKey = readIsolatedGeminiByokKey();
+  const payloadString = JSON.stringify({
+    base64Image: base64Input,
+    prompt: promptText,
+    aspectRatio: params.aspectRatio,
+    preferredModel: compiledSpec.targetModel,
+    customApiKey,
+  });
 
-  const response = await fetch('/api/gemini/edit-image', {
+  let response = await fetch('/api/gemini/edit-image', {
     method: 'POST',
     headers: await buildAiRequestHeaders(customApiKey),
-    body: JSON.stringify({
-      base64Image: base64Input,
-      prompt: promptText,
-      aspectRatio: params.aspectRatio,
-      preferredModel: compiledSpec.targetModel,
-      customApiKey,
-    }),
+    body: payloadString,
   });
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch('/api/gemini/edit-image', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+      body: payloadString,
+    });
+  }
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || !payload.imageUrl) {
+    const errMsg = redactGeminiSecrets(payload?.error || '');
+    const errCode = String(payload?.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+      throw createAuthRequiredError(
+        'Sign in with Google to apply Darkroom AI treatments (your session token is missing or expired).'
+      );
+    }
     throw new Error(
-      redactGeminiSecrets(payload?.error || `Nano Banana edit pass failed (${response.status})`)
+      errMsg || `Nano Banana edit pass failed (${response.status})`
     );
   }
 
@@ -2715,20 +2817,28 @@ export const analyzeTreatmentBatchCoherence = async (params: {
   if (completedWithImg.length > 0) {
     const customApiKey = readIsolatedGeminiByokKey();
     try {
-      const response = await fetch('/api/gemini/treatment-coherence', {
+      const payloadString = JSON.stringify({
+        treatmentTitle: params.treatmentTitle,
+        treatmentSpec: params.treatmentSpec,
+        items: completedWithImg.map((i) => ({
+          id: i.id,
+          name: i.name,
+          imageUrl: i.imageUrl,
+        })),
+        customApiKey,
+      });
+      let response = await fetch('/api/gemini/treatment-coherence', {
         method: 'POST',
         headers: await buildAiRequestHeaders(customApiKey),
-        body: JSON.stringify({
-          treatmentTitle: params.treatmentTitle,
-          treatmentSpec: params.treatmentSpec,
-          items: completedWithImg.map((i) => ({
-            id: i.id,
-            name: i.name,
-            imageUrl: i.imageUrl,
-          })),
-          customApiKey,
-        }),
+        body: payloadString,
       });
+      if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+        response = await fetch('/api/gemini/treatment-coherence', {
+          method: 'POST',
+          headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+          body: payloadString,
+        });
+      }
       if (response.ok) {
         return await response.json();
       }

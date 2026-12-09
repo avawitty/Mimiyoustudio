@@ -131,6 +131,46 @@ test('createZine and generateAmbientMusic map 401 Missing Firebase ID token into
       /Voice memo recorded locally/i.test(err.message) &&
       !/Missing Firebase ID token/i.test(err.message)
   );
+
+  const {
+    translateVisualAssetWithProvider,
+    generateEditorialVideo,
+    generateZineImage,
+  } = await import('./geminiService');
+
+  await assert.rejects(
+    translateVisualAssetWithProvider({
+      prompt: 'Darkroom standalone study',
+      aspectRatio: '3:4',
+      translationMode: 'interpretation',
+    }),
+    (err: unknown) =>
+      err instanceof Error &&
+      (err as Error & { code?: string }).code === 'AUTH_REQUIRED' &&
+      /Sign in with Google/i.test(err.message) &&
+      !/Missing Firebase ID token/i.test(err.message)
+  );
+
+  await assert.rejects(
+    generateEditorialVideo({
+      prompt: 'Volumetric fog monolith',
+      aspectRatio: '16:9',
+    }),
+    (err: unknown) =>
+      err instanceof Error &&
+      (err as Error & { code?: string }).code === 'AUTH_REQUIRED' &&
+      /Sign in with Google/i.test(err.message) &&
+      !/Missing Firebase ID token/i.test(err.message)
+  );
+
+  await assert.rejects(
+    generateZineImage('Archival travertine plinth', '3:4', '1K', false),
+    (err: unknown) =>
+      err instanceof Error &&
+      (err as Error & { code?: string }).code === 'AUTH_REQUIRED' &&
+      /Sign in with Google/i.test(err.message) &&
+      !/Missing Firebase ID token/i.test(err.message)
+  );
 });
 
 test('generateSemanticEmbeddings never caches deterministic fallback responses as neural vectors', async (t) => {

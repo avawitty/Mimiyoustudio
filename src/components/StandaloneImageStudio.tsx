@@ -26,6 +26,7 @@ import {
 import { MAX_NATIVE_VISUAL_REFERENCES } from '../utils/providerTranslationAdapter';
 import { useArchiveReferenceCatalog } from '../hooks/useArchiveReferenceCatalog';
 import { SpecimenMatrixCorrelationPanel } from './SpecimenMatrixCorrelationPanel';
+import { useUser } from '../contexts/UserContext';
 
 export interface StandaloneImageStudioProps {
   uid: string;
@@ -115,13 +116,25 @@ export const StandaloneImageStudio: React.FC<StandaloneImageStudioProps> = ({
   const [studioQuality, setStudioQuality] = useState<boolean>(true);
   const [selectedTreatmentId, setSelectedTreatmentId] = useState<string>(initialTreatmentId || '');
 
+  const { user, login } = useUser();
+  const isSignedInAccount = Boolean(user && !user.isAnonymous && !user.uid.startsWith('ghost_'));
+
   const [isGenerating, setIsGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
+  const [genRequiresSignIn, setGenRequiresSignIn] = useState(false);
+  const [isSigningIn, setIsSigningIn] = useState(false);
   const [result, setResult] = useState<GeneratedPlateResult | null>(null);
   const [history, setHistory] = useState<GeneratedPlateResult[]>([]);
   const [isSavingPocket, setIsSavingPocket] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  useEffect(() => {
+    if (isSignedInAccount && genRequiresSignIn) {
+      setGenRequiresSignIn(false);
+      setGenError(null);
+    }
+  }, [isSignedInAccount, genRequiresSignIn]);
 
   useEffect(() => {
     if (externalPrompt && externalPrompt.trim()) {
@@ -267,6 +280,7 @@ export const StandaloneImageStudio: React.FC<StandaloneImageStudioProps> = ({
     }
     setIsGenerating(true);
     setGenError(null);
+    setGenRequiresSignIn(false);
     setSavedNotice(null);
     try {
       const compiled = compileStandaloneImageRequest({
@@ -320,7 +334,16 @@ export const StandaloneImageStudio: React.FC<StandaloneImageStudioProps> = ({
         window.dispatchEvent(new CustomEvent('mimi:meaningful-creation'));
       }
     } catch (err: any) {
-      setGenError(err?.message || 'Standalone image synthesis failed.');
+      const isAuthErr =
+        err?.code === 'AUTH_REQUIRED' ||
+        err?.status === 401 ||
+        /missing firebase id token|sign in with google/i.test(String(err?.message || ''));
+      setGenRequiresSignIn(isAuthErr);
+      setGenError(
+        isAuthErr
+          ? 'Sign in with Google to run Darkroom Synthesis (your session token is missing or expired).'
+          : err?.message || 'Standalone image synthesis failed.'
+      );
     } finally {
       setIsGenerating(false);
     }
@@ -606,12 +629,30 @@ export const StandaloneImageStudio: React.FC<StandaloneImageStudioProps> = ({
           </div>
 
           {genError && (
-            <p
+            <div
               role="alert"
-              className="p-2.5 border border-rose-500/30 bg-rose-500/8 text-[11px] font-mono text-rose-700 dark:text-rose-300"
+              className="p-3 border border-rose-500/30 bg-rose-500/8 text-[11px] font-mono text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-2.5"
             >
-              {genError}
-            </p>
+              <span className="min-w-0 flex-1">{genError}</span>
+              {genRequiresSignIn && (
+                <button
+                  type="button"
+                  data-testid="standalone-synthesis-signin-btn"
+                  disabled={isSigningIn}
+                  onClick={async () => {
+                    setIsSigningIn(true);
+                    try {
+                      await login();
+                    } finally {
+                      setIsSigningIn(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-black text-white dark:bg-white dark:text-black text-[9.5px] font-mono uppercase tracking-[0.16em] hover:opacity-90 disabled:opacity-50 whitespace-nowrap cursor-pointer shrink-0"
+                >
+                  {isSigningIn ? 'Signing in…' : 'Sign in with Google'}
+                </button>
+              )}
+            </div>
           )}
         </div>
 

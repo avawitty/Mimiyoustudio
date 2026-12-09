@@ -1892,6 +1892,8 @@ export interface StudioPlateBinding {
   slot: StudioPlateSlotKey;
   label: string;
   includeSubject: boolean;
+  /** Multiple Doll Passport subject references bound specifically to this plate. */
+  subjectRefs?: VerifiedDollConditioningBinding[];
   subjectDollId?: string;
   subjectManifestationId?: string;
   subjectLabel?: string;

@@ -170,6 +170,7 @@ import { StudioInheritedEnclosurePanel } from './StudioInheritedEnclosurePanel';
 import { StudioPlateBindingsStrip } from './StudioPlateBindingsStrip';
 import { fetchCompleteDolls } from '../services/workspaceRecords';
 import {
+  buildPlateBindingSubjectPatch,
   compileStudioInheritanceDirectives,
   createDefaultPlateBindings,
   createInitialInheritanceState,
@@ -397,6 +398,7 @@ interface InputStudioProps {
       inheritedEnclosureState?: StudioInheritedEnclosureState | null;
       standalonePlateBindings?: StudioPlateBinding[];
       standaloneDollBinding?: VerifiedDollConditioningBinding | null;
+      availableDolls?: DollRecord[];
       availableTreatments?: TreatmentRecipe[];
     }
   ) => void;
@@ -1378,19 +1380,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           setStandaloneDollBinding((prev) => prev || defaultResolved);
           if (defaultResolved) {
             setStandalonePlateBindings((prev) => {
-              const alreadyHasSubjectMeta = prev.some((pb) => Boolean(pb.subjectDollId));
+              const alreadyHasSubjectMeta = prev.some(
+                (pb) =>
+                  Boolean(pb.subjectDollId) ||
+                  (Array.isArray(pb.subjectRefs) && pb.subjectRefs.length > 0)
+              );
               if (alreadyHasSubjectMeta) return prev;
-              const label = defaultResolved.manifestationLabel
-                ? `${defaultResolved.dollName} · ${defaultResolved.manifestationLabel}`
-                : defaultResolved.dollName;
               return prev.map((pb) => ({
                 ...pb,
-                subjectDollId: defaultResolved.dollId,
-                subjectManifestationId: defaultResolved.manifestationId,
-                subjectLabel: label,
-                subjectImageUrl: defaultResolved.isVerifiedImageBound
-                  ? defaultResolved.conditioningImageUrl
-                  : undefined,
+                ...buildPlateBindingSubjectPatch([defaultResolved], pb.includeSubject),
               }));
             });
           }
@@ -1412,19 +1410,19 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 ...prev.layers,
                 subject: prev.layers.subject || resolved.isVerifiedImageBound,
               },
-              plateBindings: prev.plateBindings.map((pb) => ({
-                ...pb,
-                includeSubject:
-                  pb.slot !== 'conclusion' ? pb.includeSubject || resolved.isVerifiedImageBound : pb.includeSubject,
-                subjectDollId: resolved.dollId,
-                subjectManifestationId: resolved.manifestationId,
-                subjectLabel: resolved.manifestationLabel
-                  ? `${resolved.dollName} · ${resolved.manifestationLabel}`
-                  : resolved.dollName,
-                subjectImageUrl: resolved.isVerifiedImageBound
-                  ? resolved.conditioningImageUrl
-                  : undefined,
-              })),
+              plateBindings: prev.plateBindings.map((pb) => {
+                if (Array.isArray(pb.subjectRefs) && pb.subjectRefs.length > 0) {
+                  return pb;
+                }
+                const nextInclude =
+                  pb.slot !== 'conclusion'
+                    ? pb.includeSubject || resolved.isVerifiedImageBound
+                    : pb.includeSubject;
+                return {
+                  ...pb,
+                  ...buildPlateBindingSubjectPatch([resolved], nextInclude),
+                };
+              }),
             };
           });
         }
@@ -1441,12 +1439,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         inheritanceState: inheritedEnclosureState,
         standalonePlateBindings,
         standaloneDollBinding,
+        availableDolls: studioDolls,
         activeTreatment: activeTreatment || accountDefaultTreatment,
       }),
     [
       inheritedEnclosureState,
       standalonePlateBindings,
       standaloneDollBinding,
+      studioDolls,
       activeTreatment,
       accountDefaultTreatment,
     ]
@@ -1536,11 +1536,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             },
             plateBindings: prev.plateBindings.map((pb) => ({
               ...pb,
-              includeSubject: false,
-              subjectDollId: undefined,
-              subjectManifestationId: undefined,
-              subjectLabel: undefined,
-              subjectImageUrl: undefined,
+              ...buildPlateBindingSubjectPatch([], false),
             })),
           };
         });
@@ -1549,11 +1545,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         setStandalonePlateBindings((prev) =>
           prev.map((pb) => ({
             ...pb,
-            includeSubject: false,
-            subjectDollId: undefined,
-            subjectManifestationId: undefined,
-            subjectLabel: undefined,
-            subjectImageUrl: undefined,
+            ...buildPlateBindingSubjectPatch([], false),
           }))
         );
       }
@@ -1562,15 +1554,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
     const matched = studioDolls.find((d) => d.id === dollId) || null;
     const resolved = resolveVerifiedDollConditioning(matched, manifestationId || null);
-    const resolvedLabel = resolved
-      ? resolved.manifestationLabel
-        ? `${resolved.dollName} · ${resolved.manifestationLabel}`
-        : resolved.dollName
-      : undefined;
 
     if (inheritedEnclosureState) {
       setInheritedEnclosureState((prev) => {
         if (!prev) return prev;
+        const prevDefaultDollId = prev.dollBinding?.dollId;
         return {
           ...prev,
           dollBinding: resolved,
@@ -1578,33 +1566,42 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             ...prev.layers,
             subject: true,
           },
-          plateBindings: prev.plateBindings.map((pb) => ({
-            ...pb,
-            subjectDollId: resolved?.dollId,
-            subjectManifestationId: resolved?.manifestationId,
-            subjectLabel: resolvedLabel,
-            subjectImageUrl: resolved?.isVerifiedImageBound
-              ? resolved.conditioningImageUrl
-              : undefined,
-          })),
+          plateBindings: prev.plateBindings.map((pb) => {
+            const existingRefs = Array.isArray(pb.subjectRefs) ? pb.subjectRefs : [];
+            const isCustomMultiOrDifferent =
+              existingRefs.length > 1 ||
+              (existingRefs.length === 1 &&
+                prevDefaultDollId &&
+                existingRefs[0].dollId !== prevDefaultDollId);
+            if (isCustomMultiOrDifferent) return pb;
+            return {
+              ...pb,
+              ...buildPlateBindingSubjectPatch(resolved ? [resolved] : [], pb.includeSubject),
+            };
+          }),
         };
       });
     } else {
+      const prevDefaultDollId = standaloneDollBinding?.dollId;
       setStandaloneDollBinding(resolved);
       setStandalonePlateBindings((prev) => {
         const hasAnyEnabled = prev.some((pb) => pb.includeSubject);
-        return prev.map((pb) => ({
-          ...pb,
-          includeSubject: hasAnyEnabled
+        return prev.map((pb) => {
+          const existingRefs = Array.isArray(pb.subjectRefs) ? pb.subjectRefs : [];
+          const isCustomMultiOrDifferent =
+            existingRefs.length > 1 ||
+            (existingRefs.length === 1 &&
+              prevDefaultDollId &&
+              existingRefs[0].dollId !== prevDefaultDollId);
+          if (isCustomMultiOrDifferent) return pb;
+          const nextInclude = hasAnyEnabled
             ? pb.includeSubject
-            : Boolean(resolved) && pb.slot !== 'conclusion',
-          subjectDollId: resolved?.dollId,
-          subjectManifestationId: resolved?.manifestationId,
-          subjectLabel: resolvedLabel,
-          subjectImageUrl: resolved?.isVerifiedImageBound
-            ? resolved.conditioningImageUrl
-            : undefined,
-        }));
+            : Boolean(resolved) && pb.slot !== 'conclusion';
+          return {
+            ...pb,
+            ...buildPlateBindingSubjectPatch(resolved ? [resolved] : [], nextInclude),
+          };
+        });
       });
     }
   };
@@ -1639,30 +1636,32 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             ...prev.layers,
             subject: true,
           },
-          plateBindings: prev.plateBindings.map((pb) => ({
-            ...pb,
-            includeSubject: pb.slot !== 'conclusion' ? true : pb.includeSubject,
-            subjectDollId: finalBinding?.dollId,
-            subjectManifestationId: finalBinding?.manifestationId,
-            subjectLabel: finalBinding?.dollName,
-            subjectImageUrl: finalBinding?.conditioningImageUrl,
-          })),
+          plateBindings: prev.plateBindings.map((pb) => {
+            const existingRefs = Array.isArray(pb.subjectRefs) ? pb.subjectRefs : [];
+            if (existingRefs.length > 1) return pb;
+            const nextInclude = pb.slot !== 'conclusion' ? true : pb.includeSubject;
+            return {
+              ...pb,
+              ...buildPlateBindingSubjectPatch(finalBinding ? [finalBinding] : [], nextInclude),
+            };
+          }),
         };
       });
     } else {
       setStandaloneDollBinding(finalBinding);
       setStandalonePlateBindings((prev) => {
         const hasAnyEnabled = prev.some((pb) => pb.includeSubject);
-        return prev.map((pb) => ({
-          ...pb,
-          includeSubject: hasAnyEnabled
+        return prev.map((pb) => {
+          const existingRefs = Array.isArray(pb.subjectRefs) ? pb.subjectRefs : [];
+          if (existingRefs.length > 1) return pb;
+          const nextInclude = hasAnyEnabled
             ? pb.includeSubject
-            : Boolean(finalBinding) && pb.slot !== 'conclusion',
-          subjectDollId: finalBinding?.dollId,
-          subjectManifestationId: finalBinding?.manifestationId,
-          subjectLabel: finalBinding?.dollName,
-          subjectImageUrl: finalBinding?.conditioningImageUrl,
-        }));
+            : Boolean(finalBinding) && pb.slot !== 'conclusion';
+          return {
+            ...pb,
+            ...buildPlateBindingSubjectPatch(finalBinding ? [finalBinding] : [], nextInclude),
+          };
+        });
       });
     }
   };
@@ -3862,6 +3861,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         inheritedEnclosureState,
         standalonePlateBindings,
         standaloneDollBinding,
+        availableDolls: studioDolls,
         availableTreatments: availableStudioTreatments,
       });
     } finally {

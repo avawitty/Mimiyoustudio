@@ -13,22 +13,60 @@ import type {
   UserCommerceSnapshot,
 } from '../types/commerce';
 
-async function waitForAuthReady(timeoutMs = 2500): Promise<void> {
+import { onAuthStateChanged } from 'firebase/auth';
+
+async function waitForAuthReady(timeoutMs = 3500): Promise<void> {
   const readyFn = (auth as { authStateReady?: () => Promise<void> }).authStateReady;
-  if (typeof readyFn !== 'function') return;
-  try {
-    await Promise.race([
-      readyFn.call(auth),
-      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
-    ]);
-  } catch {
-    // Non-fatal: fall back to current auth.currentUser state
+  if (typeof readyFn === 'function') {
+    try {
+      await Promise.race([
+        readyFn.call(auth),
+        new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+      ]);
+    } catch {
+      // Non-fatal: fall back to current auth.currentUser state
+    }
+  }
+  if (!auth.currentUser && typeof window !== 'undefined') {
+    try {
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try {
+            unsubscribe();
+          } catch {
+            // ignore
+          }
+          resolve();
+        };
+        const timer = setTimeout(done, 450);
+        const unsubscribe = onAuthStateChanged(
+          auth,
+          () => {
+            done();
+          },
+          () => {
+            done();
+          }
+        );
+      });
+    } catch {
+      // Non-fatal in unit tests or non-Firebase environments
+    }
   }
 }
 
 export function hasSignedInFirebaseSession(): boolean {
   const currentUser = auth.currentUser;
   return Boolean(currentUser && !currentUser.isAnonymous);
+}
+
+export async function waitForSignedInFirebaseSession(): Promise<boolean> {
+  await waitForAuthReady();
+  return hasSignedInFirebaseSession();
 }
 
 export async function getAuthenticatedBearerHeaders(
