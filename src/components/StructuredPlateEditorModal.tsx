@@ -80,6 +80,10 @@ interface StructuredPlateEditorModalProps {
   zineTailorGuide?: TailorStudioGuideConfig | null;
   zineBrandLikeness?: BrandLikenessOverlayConfig | null;
   zineTreatment?: TreatmentRecipe | null;
+  /** Optional custom header label (e.g. "COVER PLATE" or "SCREENWRITE PLATE"). */
+  plateBadgeLabel?: string;
+  /** Optional custom label for the plate's main write-up field. */
+  bodyCopyLabel?: string;
   onSavePage: (updatedPage: ZinePage, revisionNote: string) => void;
 }
 
@@ -103,8 +107,11 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
   zineTailorGuide = null,
   zineBrandLikeness = null,
   zineTreatment = null,
+  plateBadgeLabel,
+  bodyCopyLabel,
   onSavePage,
 }) => {
+  const displayPlateCode = plateBadgeLabel || `PLATE 0${pageIndex + 1}`;
   const { user, profile } = useUser();
   const activeUid = user?.uid || profile?.uid || 'ghost_user';
   const [headline, setHeadline] = useState(page.headline || 'THE THRESHOLD OF OBSOLESCENCE');
@@ -827,7 +834,7 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
               id="structured-editor-title"
               className="font-mono text-xs sm:text-sm font-bold uppercase tracking-[0.16em] text-[#141413]"
             >
-              PLATE 0{pageIndex + 1} — {headline || 'THE THRESHOLD OF OBSOLESCENCE'}
+              {displayPlateCode} — {headline || 'THE THRESHOLD OF OBSOLESCENCE'}
             </h2>
             <span className="font-mono text-[11px] text-zinc-600">
               Existing approved image will remain unchanged during text regeneration.
@@ -1722,6 +1729,28 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
               </label>
             )}
           </div>
+
+          {/* Live Pre-Generation Compiled Image Prompt Preview */}
+          <details
+            open
+            data-testid="plate-compiled-image-prompt-preview"
+            className="rounded-xl border border-black/15 bg-white p-3.5 space-y-2"
+          >
+            <summary className="cursor-pointer font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#141413] flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5">
+                <Eye size={12} className="text-[#0D7A53]" aria-hidden="true" />
+                <span>Pre-Generation Image Prompt Preview</span>
+              </span>
+              <span className="text-zinc-500 font-normal">
+                {compiledTranslation.activeVisualInputs.length} native image ref
+                {compiledTranslation.activeVisualInputs.length === 1 ? '' : 's'}
+                {effectiveTreatment ? ` · ${effectiveTreatment.name}` : ''}
+              </span>
+            </summary>
+            <p className="pt-2 border-t border-black/10 font-mono text-[11px] leading-relaxed text-zinc-700 whitespace-pre-wrap break-words max-h-40 overflow-y-auto">
+              {compiledTranslation.compiledPrompt || resolvedStarScene.enrichedPrompt || platePrompt}
+            </p>
+          </details>
         </section>
 
         {/* Candidate Comparison Drawer (Appears when a Text or Image Candidate is generated) */}
@@ -1900,10 +1929,10 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
           </div>
         )}
 
-        {/* Direct Manual Copy & Layout Controls (Collapsible / Clean) */}
-        <details className="group rounded-xl border border-black/15 bg-white/60 p-3.5">
+        {/* Direct Manual Copy & Layout Controls (Open by default so plate write-ups are immediately editable) */}
+        <details open className="group rounded-xl border border-black/15 bg-white/60 p-3.5">
           <summary className="cursor-pointer font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-700 flex items-center justify-between">
-            <span>Direct Copy, Headline & Layout Overrides</span>
+            <span>Direct Plate Write-Up, Headline &amp; Layout Overrides</span>
             <span className="text-zinc-500 group-open:rotate-180 transition-transform">▼</span>
           </summary>
           <div className="pt-4 space-y-4">
@@ -1934,10 +1963,10 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
 
             <div>
               <label className="block font-mono text-[9px] uppercase tracking-wider text-zinc-600 mb-1">
-                APPROVED PLATE BODY COPY
+                {bodyCopyLabel || 'APPROVED PLATE BODY COPY'}
               </label>
               <textarea
-                rows={3}
+                rows={4}
                 value={bodyCopy}
                 onChange={(e) => setBodyCopy(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-white border border-black/15 font-serif italic text-sm text-zinc-900"
@@ -2009,9 +2038,9 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
           <button
             type="button"
             onClick={handleSavePromptOnly}
-            className="px-4 py-2.5 rounded-lg border border-black/25 bg-[#FAF8F5] hover:bg-white text-[#141413] font-sans text-xs font-semibold transition-all"
+            className="px-4 py-2.5 rounded-lg border border-black/25 bg-[#FAF8F5] hover:bg-white text-[#141413] font-sans text-xs font-semibold transition-all cursor-pointer"
           >
-            Save Prompt Only
+            Save Prompt &amp; Write-Up
           </button>
 
           <button

@@ -22,6 +22,8 @@ import {
   X,
   Edit3,
   Upload,
+  Eye,
+  FileText,
 } from 'lucide-react';
 import {
   AspectRatio,
@@ -84,6 +86,8 @@ interface VisualizerProps {
   translationMode?: TranslationMode;
   derivativeLineage?: Record<string, any> | null;
   onOpenPlateTranslation?: () => void;
+  onOpenPlateStudio?: () => void;
+  onPromptChange?: (nextPrompt: string) => void;
   readerModeCollapsed?: boolean;
   canUpscale4K?: boolean;
   onEditPlateText?: () => void;
@@ -125,6 +129,8 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   translationMode,
   derivativeLineage,
   onOpenPlateTranslation,
+  onOpenPlateStudio,
+  onPromptChange,
   readerModeCollapsed = false,
   canUpscale4K = true,
   onEditPlateText,
@@ -138,7 +144,11 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   const { user } = useUser();
   const uid = user?.uid || 'ghost_user';
   const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
+  const [isPromptPreviewOpen, setIsPromptPreviewOpen] = useState(false);
+  const [draftPrompt, setDraftPrompt] = useState(prompt);
+  const [promptSavedNotice, setPromptSavedNotice] = useState(false);
   const showStudioControls = !readerModeCollapsed || isEditDrawerOpen;
+  const openFullPlateStudio = onOpenPlateStudio || onOpenPlateTranslation || onEditPlateText;
   const [imageSrc, setImageSrc] = useState<string | null>(initialImageUrl || null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -159,6 +169,10 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   const [videoAspectRatio, setVideoAspectRatio] = useState<'16:9' | '9:16'>('16:9');
   const [isSaving, setIsSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
+
+  React.useEffect(() => {
+    setDraftPrompt(prompt);
+  }, [prompt]);
 
   React.useEffect(() => {
     setImageSrc(initialImageUrl || null);
@@ -284,7 +298,21 @@ export const Visualizer: React.FC<VisualizerProps> = ({
     }>;
   }, [plateReferences, uid]);
 
-  const handleDevelop = async () => {
+  const effectivePrompt = draftPrompt.trim() || prompt;
+
+  const handleCommitDraftPrompt = () => {
+    const trimmed = draftPrompt.trim();
+    if (!trimmed) return;
+    onPromptChange?.(trimmed);
+    setPromptSavedNotice(true);
+    window.setTimeout(() => setPromptSavedNotice(false), 2000);
+  };
+
+  const handleDevelop = async (promptOverride?: string) => {
+    const runPrompt = (promptOverride ?? effectivePrompt).trim() || prompt;
+    if (runPrompt !== prompt) {
+      onPromptChange?.(runPrompt);
+    }
     setIsLoading(true);
     setStatusMsg(null);
     setTreatmentPassError(null);
@@ -307,7 +335,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
       // Multimodal Reference-Conditioned Translation path when authorized visual refs are bound
       if (activeVisualPlateRefs.length > 0 && translationMode !== 'interpretation') {
         const translated = await translateVisualAssetWithProvider({
-          prompt,
+          prompt: runPrompt,
           aspectRatio,
           size,
           studioQuality: studioPro,
@@ -354,7 +382,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
 
       if (effectiveResolution.appliesToTarget && effectiveResolution.treatment) {
         const res = await generateAndTreatZineImage({
-          prompt,
+          prompt: runPrompt,
           aspectRatio,
           size,
           studioQuality: studioPro,
@@ -363,6 +391,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
           executionMode: effectiveResolution.executionMode,
         });
         setImageSrc(res.imageUrl);
+        onImageChange?.(res.imageUrl);
         setVideoUrl(null);
         setIsSaved(false);
         setBakedWithNanoBanana(res.treatedApplied);
@@ -396,7 +425,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
           });
         }
       } else {
-        const generated = await generateZineImage(prompt, aspectRatio, size, studioPro);
+        const generated = await generateZineImage(runPrompt, aspectRatio, size, studioPro);
         setImageSrc(generated);
         onImageChange?.(generated);
         setVideoUrl(null);
@@ -475,7 +504,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
     setStatusMsg(null);
     try {
       const url = await generateEditorialVideo({
-        prompt: `${prompt}. Slow cinematic gallery camera movement.`,
+        prompt: `${effectivePrompt}. Slow cinematic gallery camera movement.`,
         imageBase64: imageSrc && imageSrc.startsWith('data:image/png') ? imageSrc : undefined,
         aspectRatio: videoAspectRatio,
       });
@@ -651,7 +680,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
       {!imageSrc && !videoUrl ? (
         <div className="bg-white dark:bg-zinc-900 border border-black/10 dark:border-white/10 shadow-xl p-10 md:p-14 flex flex-col items-center justify-center text-center min-h-[360px] space-y-8">
           <p className="font-serif italic text-xl md:text-2xl text-zinc-800 dark:text-zinc-200 max-w-md leading-relaxed">
-            “{prompt}”
+            “{effectivePrompt}”
           </p>
 
           {effectiveResolution.appliesToTarget && effectiveResolution.treatment && (
@@ -675,12 +704,31 @@ export const Visualizer: React.FC<VisualizerProps> = ({
             <div className="flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
-                onClick={handleDevelop}
+                onClick={() => void handleDevelop()}
                 className="px-6 py-2.5 rounded-lg border border-zinc-400 dark:border-zinc-600 hover:border-black dark:hover:border-white text-zinc-900 dark:text-white font-sans text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <Sparkles size={13} />
                 <span>Generate Plate</span>
               </button>
+              <button
+                type="button"
+                data-testid={`visualizer-pregen-edit-prompt-${plateNumber || 'cover'}`}
+                onClick={() => setIsPromptPreviewOpen((prev) => !prev)}
+                className="px-4 py-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 hover:border-black dark:hover:border-white text-zinc-800 dark:text-zinc-100 font-sans text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Eye size={13} />
+                <span>{isPromptPreviewOpen ? 'Hide Prompt' : 'Edit Prompt'}</span>
+              </button>
+              {openFullPlateStudio && (
+                <button
+                  type="button"
+                  onClick={openFullPlateStudio}
+                  className="px-4 py-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:border-[#0D7A53] text-zinc-900 dark:text-zinc-100 font-sans text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <FileText size={13} className="text-[#0D7A53]" />
+                  <span>Tailor Prompt &amp; Write-Up</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => plateFileUploadRef.current?.click()}
@@ -911,7 +959,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
 
               <button
                 type="button"
-                onClick={handleDevelop}
+                onClick={() => void handleDevelop()}
                 disabled={isLoading}
                 title="Re-synthesize Plate"
                 aria-label="Re-synthesize Plate"
@@ -925,7 +973,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
         </div>
       )}
 
-      {/* Always-visible Plate Caption & Save / Upload Plate Bar */}
+      {/* Always-visible Plate Caption, Prompt & Write-Up Studio, Upload & Save Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-nous-border/60 bg-nous-surface/40">
         <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle truncate min-w-0">
           {plateCaptionFooter ||
@@ -933,13 +981,40 @@ export const Visualizer: React.FC<VisualizerProps> = ({
               ? `Plate ${String(plateNumber).padStart(2, '0')}`
               : 'Visual Plate')}
         </span>
-        <div className="no-print flex items-center gap-2 shrink-0">
+        <div className="no-print flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid={`visualizer-prompt-preview-toggle-${plateNumber || 'cover'}`}
+            aria-expanded={isPromptPreviewOpen}
+            onClick={() => setIsPromptPreviewOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
+              isPromptPreviewOpen
+                ? 'border-[#141413] bg-[#141413] text-white dark:border-[#FAF8F5] dark:bg-[#FAF8F5] dark:text-[#141413]'
+                : 'border-nous-border bg-white dark:bg-zinc-900 hover:border-[#0D7A53] text-nous-text'
+            }`}
+            title="Preview and edit the image generation prompt before generating"
+          >
+            <Eye size={11} />
+            <span>Prompt</span>
+          </button>
+          {openFullPlateStudio && (
+            <button
+              type="button"
+              data-testid={`visualizer-open-plate-studio-${plateNumber || 'cover'}`}
+              onClick={openFullPlateStudio}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#0D7A53]/45 bg-[#E6F7F0]/75 dark:bg-[#0D7A53]/20 hover:border-[#0D7A53] text-[#0D7A53] dark:text-emerald-300 font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap"
+              title="Open full Plate Prompt, Native Reference & Write-Up Studio"
+            >
+              <Edit3 size={11} />
+              <span>Tailor Plate</span>
+            </button>
+          )}
           <button
             type="button"
             data-testid={`visualizer-upload-plate-${plateNumber || 'cover'}`}
             onClick={() => plateFileUploadRef.current?.click()}
             disabled={isUploadingPlate}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#0D7A53] text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer disabled:opacity-45"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#0D7A53] text-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
             title="Upload your own photo onto this plate"
           >
             {isUploadingPlate ? (
@@ -960,7 +1035,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
               }
             }}
             disabled={isSaving || (!onSavePlate && !imageSrc)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer disabled:opacity-45 ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap ${
               isPlateSaved || isSaved
                 ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
                 : 'border-nous-border bg-white dark:bg-zinc-900 hover:border-[#0D7A53] text-nous-text'
@@ -977,6 +1052,101 @@ export const Visualizer: React.FC<VisualizerProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Inline Pre-Generation Image Prompt Preview & Quick Customization Drawer */}
+      {isPromptPreviewOpen && (
+        <div
+          data-testid={`visualizer-prompt-preview-drawer-${plateNumber || 'cover'}`}
+          className="no-print mx-3 mb-2 p-3.5 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900/90 space-y-3 text-left"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+              <span className="font-semibold text-[#141413] dark:text-[#FAF8F5]">
+                Image Generation Prompt
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {activeVisualPlateRefs.length > 0
+                  ? `${activeVisualPlateRefs.length} Native Ref${activeVisualPlateRefs.length === 1 ? '' : 's'}`
+                  : 'Text-Directed'}
+              </span>
+              {effectiveResolution.appliesToTarget && effectiveResolution.treatment && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[#0D7A53] dark:text-emerald-400">
+                    Look: {effectiveResolution.treatment.name}
+                  </span>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsPromptPreviewOpen(false)}
+              aria-label="Close prompt preview"
+              className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+            >
+              <X size={13} />
+            </button>
+          </div>
+
+          <textarea
+            rows={4}
+            data-testid={`visualizer-prompt-textarea-${plateNumber || 'cover'}`}
+            value={draftPrompt}
+            onChange={(e) => setDraftPrompt(e.target.value)}
+            placeholder="Describe subject, framing, materials, lighting, and atmosphere..."
+            className="w-full rounded-lg bg-white dark:bg-zinc-950 border border-nous-border px-3 py-2 font-serif text-sm leading-relaxed text-nous-text focus:outline-none focus:border-[#0D7A53]"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid={`visualizer-prompt-generate-btn-${plateNumber || 'cover'}`}
+                disabled={isLoading || !draftPrompt.trim()}
+                onClick={() => void handleDevelop(draftPrompt)}
+                className="px-3.5 py-1.5 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] hover:bg-[#0D7A53] dark:hover:bg-[#34D399] text-white dark:text-[#141413] font-mono text-[10px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
+              >
+                {isLoading ? (
+                  <Loader2 size={11} className="animate-spin" />
+                ) : (
+                  <Sparkles size={11} />
+                )}
+                <span>{imageSrc ? 'Re-synthesize with Prompt' : 'Generate with Prompt'}</span>
+              </button>
+
+              {onPromptChange && (
+                <button
+                  type="button"
+                  data-testid={`visualizer-prompt-save-btn-${plateNumber || 'cover'}`}
+                  disabled={!draftPrompt.trim() || draftPrompt.trim() === prompt.trim()}
+                  onClick={handleCommitDraftPrompt}
+                  className="px-3 py-1.5 rounded-lg border border-nous-border bg-white dark:bg-zinc-950 hover:border-[#0D7A53] text-nous-text font-mono text-[10px] uppercase tracking-[0.14em] flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
+                >
+                  {promptSavedNotice ? (
+                    <>
+                      <Check size={11} className="text-[#0D7A53]" />
+                      <span>Saved</span>
+                    </>
+                  ) : (
+                    <span>Save Prompt</span>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {openFullPlateStudio && (
+              <button
+                type="button"
+                onClick={openFullPlateStudio}
+                className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Open Full Plate &amp; Write-Up Studio →
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Resolution (1K / 2K / 4K), Aspect Ratio & Per-Image Treatment Override Strip */}
       {showStudioControls && (
@@ -1124,13 +1294,13 @@ export const Visualizer: React.FC<VisualizerProps> = ({
               </span>
             )}
           </div>
-          {onOpenPlateTranslation && (
+          {openFullPlateStudio && (
             <button
               type="button"
-              onClick={onOpenPlateTranslation}
+              onClick={openFullPlateStudio}
               className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
             >
-              Inspect / Translate Reference →
+              Tailor Prompt &amp; Write-Up →
             </button>
           )}
         </div>

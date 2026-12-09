@@ -247,6 +247,7 @@ const ActSpread: React.FC<{
   treatmentScope?: TreatmentStudioScope;
   treatmentSelectedPlates?: number[];
   onImageChange?: (targetIndex: number, newImageUrl: string) => void;
+  onPromptChange?: (targetIndex: number, nextPrompt: string) => void;
   onProvenanceRecorded?: (
     targetIndex: number,
     record: ProcessedAssetProvenance,
@@ -286,6 +287,7 @@ const ActSpread: React.FC<{
   treatmentScope,
   treatmentSelectedPlates,
   onImageChange,
+  onPromptChange,
   onProvenanceRecorded,
   onOpenComposer,
   onDeleteAnnotation,
@@ -351,7 +353,8 @@ const ActSpread: React.FC<{
               onSavePlate={onSavePlateToPocket ? () => onSavePlateToPocket(page, index) : undefined}
               isPlateSaved={isPlateSaved}
               isBatchGenerating={isBatchGenerating}
-              onEditPlateText={!isReadingMode ? () => onEdit(index) : undefined}
+              onEditPlateText={() => onEdit(index)}
+              onOpenPlateStudio={() => onEdit(index)}
               plateCaptionFooter={plateCaptionFooter}
               treatmentPresentation={treatmentPresentation}
               treatment={treatment}
@@ -366,7 +369,8 @@ const ActSpread: React.FC<{
               sourceAssetRef={page.sourceAssetRef}
               translationMode={page.translationMode}
               derivativeLineage={page.derivativeLineage}
-              onOpenPlateTranslation={isReadingMode ? undefined : () => onEdit(index)}
+              onOpenPlateTranslation={() => onEdit(index)}
+              onPromptChange={(nextPrompt) => onPromptChange?.(index, nextPrompt)}
               onImageChange={(url) => onImageChange?.(index, url)}
               onProvenanceRecorded={(rec, url, imgOverride) =>
                 onProvenanceRecorded?.(index, rec, url, imgOverride)
@@ -690,7 +694,9 @@ export const AnalysisDisplay: React.FC<{
   }, [initialMetadata]);
 
   const [editingPageIndex, setEditingPageIndex] = useState<number | null>(null);
-  const [structuredEditingIndex, setStructuredEditingIndex] = useState<number | null>(null);
+  const [structuredEditingTarget, setStructuredEditingTarget] = useState<
+    'cover' | 'screenwrite' | number | null
+  >(null);
   const [isEditingScreenwrite, setIsEditingScreenwrite] = useState(false);
   const [rubricDecision, setRubricDecision] = useState<CalibratedDecisionResult | null>(null);
   const [rubricLoading, setRubricLoading] = useState(false);
@@ -1326,7 +1332,7 @@ export const AnalysisDisplay: React.FC<{
       'conclusion',
     ];
     const handleArrowTurn = (e: KeyboardEvent) => {
-      if (editingPageIndex !== null || structuredEditingIndex !== null) return;
+      if (editingPageIndex !== null || structuredEditingTarget !== null) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowRight') {
@@ -1343,7 +1349,7 @@ export const AnalysisDisplay: React.FC<{
     };
     window.addEventListener('keydown', handleArrowTurn);
     return () => window.removeEventListener('keydown', handleArrowTurn);
-  }, [metadata.content.pages, editingPageIndex, structuredEditingIndex]);
+  }, [metadata.content.pages, editingPageIndex, structuredEditingTarget]);
 
   const toggleVoiceover = async () => {
     if (isPlayingVoiceover) {
@@ -1906,10 +1912,84 @@ export const AnalysisDisplay: React.FC<{
   };
 
   const handleStructuredSavePage = async (updatedPage: ZinePage, note: string) => {
-    if (structuredEditingIndex === null) return;
-    const pages = [...metadata.content.pages]; pages[structuredEditingIndex] = updatedPage;
+    if (structuredEditingTarget === null) return;
+
+    if (structuredEditingTarget === 'cover') {
+      const nextTitle = updatedPage.headline?.trim() || metadata.title;
+      const nextCoverPrompt = updatedPage.imagePrompt?.trim() || metadata.coverImagePrompt || metadata.content.coverImagePrompt;
+      const nextCoverImage = updatedPage.originalMediaUrl || metadata.coverImageUrl || metadata.content.coverMediaUrl;
+      const nextContent: ZineContent = {
+        ...metadata.content,
+        title: nextTitle,
+        coverImagePrompt: nextCoverPrompt,
+        ...(nextCoverImage ? { coverMediaUrl: nextCoverImage } : {}),
+        oracular_mirror: updatedPage.subhead ?? metadata.content.oracular_mirror,
+        expanded_reflection: updatedPage.bodyCopy ?? metadata.content.expanded_reflection,
+        coverConditioningReferences: updatedPage.references,
+        ...(updatedPage.treatmentOverride !== undefined
+          ? { activeTreatment: updatedPage.treatmentOverride }
+          : {}),
+        ...(metadata.content.editorialDocument && nextCoverImage
+          ? {
+              editorialDocument: {
+                ...metadata.content.editorialDocument,
+                cover: {
+                  ...metadata.content.editorialDocument.cover,
+                  sourceAssetUrl: nextCoverImage,
+                  isUserSelectedFacade:
+                    metadata.content.editorialDocument.cover?.isUserSelectedFacade ?? true,
+                },
+              },
+            }
+          : {}),
+        semioticTouchpoints,
+        celestialCalibration,
+      };
+      const nextMeta: ZineMetadata = {
+        ...metadata,
+        title: nextTitle,
+        coverImagePrompt: nextCoverPrompt,
+        ...(nextCoverImage ? { coverImageUrl: nextCoverImage } : {}),
+        content: nextContent,
+      };
+      setMetadata(nextMeta);
+      persistUpdatedPlateMetadata(nextMeta);
+      await saveCheckpoint(note, nextContent);
+      return;
+    }
+
+    if (structuredEditingTarget === 'screenwrite') {
+      const currentSw = metadata.content.screenwritePlate || screenwritePlate;
+      const updatedSw = {
+        ...currentSw,
+        sceneHeading: updatedPage.headline?.trim() || currentSw.sceneHeading,
+        setting: updatedPage.subhead ?? currentSw.setting,
+        action: updatedPage.bodyCopy ?? currentSw.action,
+        visualPrompt: updatedPage.imagePrompt?.trim() || currentSw.visualPrompt,
+        ...(updatedPage.originalMediaUrl ? { imageUrl: updatedPage.originalMediaUrl } : {}),
+        references: updatedPage.references,
+        translationMode: updatedPage.translationMode,
+      };
+      const nextContent: ZineContent = {
+        ...metadata.content,
+        screenwritePlate: updatedSw,
+        semioticTouchpoints,
+        celestialCalibration,
+        conclusionPlate,
+      };
+      const nextMeta: ZineMetadata = { ...metadata, content: nextContent };
+      setMetadata(nextMeta);
+      persistUpdatedPlateMetadata(nextMeta);
+      await saveCheckpoint(note, nextContent);
+      return;
+    }
+
+    const pages = [...metadata.content.pages];
+    pages[structuredEditingTarget] = updatedPage;
     const content = { ...metadata.content, pages, semioticTouchpoints, celestialCalibration };
-    setMetadata(previous => ({ ...previous, content }));
+    const nextMeta: ZineMetadata = { ...metadata, content };
+    setMetadata(nextMeta);
+    persistUpdatedPlateMetadata(nextMeta);
     await saveCheckpoint(note, content);
   };
   const handleSaveScreenwritePlate = async (updatedScreenwrite: typeof screenwritePlate, note: string) => {
@@ -1924,6 +2004,56 @@ export const AnalysisDisplay: React.FC<{
     if (user && nextMeta.userId === uid) {
       issuePersistence.saveNow(nextMeta).catch(() => {});
     }
+  };
+
+  const handlePlatePromptUpdated = (
+    target: 'cover' | 'screenwrite' | number,
+    nextPrompt: string
+  ) => {
+    const trimmed = nextPrompt.trim();
+    if (!trimmed) return;
+    setMetadata((prev) => {
+      let nextMeta: ZineMetadata;
+      if (target === 'cover') {
+        nextMeta = {
+          ...prev,
+          coverImagePrompt: trimmed,
+          content: {
+            ...prev.content,
+            coverImagePrompt: trimmed,
+          },
+        };
+      } else if (target === 'screenwrite') {
+        const currentSw = prev.content.screenwritePlate || screenwritePlate;
+        nextMeta = {
+          ...prev,
+          content: {
+            ...prev.content,
+            screenwritePlate: {
+              ...currentSw,
+              visualPrompt: trimmed,
+            },
+          },
+        };
+      } else {
+        const nextPages = [...prev.content.pages];
+        if (nextPages[target]) {
+          nextPages[target] = {
+            ...nextPages[target],
+            imagePrompt: trimmed,
+          };
+        }
+        nextMeta = {
+          ...prev,
+          content: {
+            ...prev.content,
+            pages: nextPages,
+          },
+        };
+      }
+      persistUpdatedPlateMetadata(nextMeta);
+      return nextMeta;
+    });
   };
 
   const handlePlateImageUpdated = (
@@ -2360,20 +2490,90 @@ export const AnalysisDisplay: React.FC<{
         />
       )}
 
-      {/* Structured Plate Editor Modal */}
-      {structuredEditingIndex !== null && (
-        <StructuredPlateEditorModal
-          isOpen={structuredEditingIndex !== null}
-          onClose={() => setStructuredEditingIndex(null)}
-          page={metadata.content.pages[structuredEditingIndex]}
-          pageIndex={structuredEditingIndex}
-          zineId={metadata.id}
-          zineTitle={metadata.title}
-          zineSeedPrompt={metadata.content.seedPrompt || metadata.content.oracular_mirror}
-          zineTreatment={metadata.content.activeTreatment || accountDefaultTreatment || null}
-          onSavePage={handleStructuredSavePage}
-        />
-      )}
+      {/* Structured Plate Editor Modal (Cover, Act, and Screenwrite Plates) */}
+      {structuredEditingTarget !== null && (() => {
+        const modalPage: ZinePage =
+          structuredEditingTarget === 'cover'
+            ? {
+                pageNumber: 0,
+                headline: metadata.title,
+                subhead: metadata.content.oracular_mirror || '',
+                bodyCopy: metadata.content.expanded_reflection || '',
+                imagePrompt:
+                  metadata.coverImagePrompt ||
+                  metadata.content.coverImagePrompt ||
+                  metadata.content.pages[0]?.imagePrompt ||
+                  metadata.title,
+                originalMediaUrl:
+                  metadata.coverImageUrl ||
+                  metadata.content.coverMediaUrl ||
+                  metadata.content.pages[0]?.originalMediaUrl ||
+                  '',
+                layoutType: 'full-bleed-image',
+                references: metadata.content.coverConditioningReferences || [],
+                translationMode:
+                  metadata.content.coverConditioningReferences &&
+                  metadata.content.coverConditioningReferences.length > 0
+                    ? 'translation'
+                    : 'interpretation',
+                treatmentOverride: metadata.content.activeTreatment || null,
+                studioPlateBinding: metadata.content.studioPlateBindings?.find(
+                  (b) => b.slot === 'cover'
+                ),
+              }
+            : structuredEditingTarget === 'screenwrite'
+              ? {
+                  pageNumber: 0,
+                  headline: screenwritePlate.sceneHeading,
+                  subhead: screenwritePlate.setting || '',
+                  bodyCopy: screenwritePlate.action || '',
+                  imagePrompt: screenwritePlate.visualPrompt || screenwritePlate.sceneHeading,
+                  originalMediaUrl: screenwritePlate.imageUrl || '',
+                  layoutType: 'minimal-script',
+                  references:
+                    screenwritePlate.references ||
+                    metadata.content.coverConditioningReferences ||
+                    [],
+                  translationMode:
+                    screenwritePlate.translationMode ||
+                    ((screenwritePlate.references?.length || 0) > 0
+                      ? 'translation'
+                      : 'interpretation'),
+                  treatmentOverride: metadata.content.activeTreatment || null,
+                }
+              : metadata.content.pages[structuredEditingTarget];
+
+        if (!modalPage) return null;
+
+        return (
+          <StructuredPlateEditorModal
+            key={String(structuredEditingTarget)}
+            isOpen={structuredEditingTarget !== null}
+            onClose={() => setStructuredEditingTarget(null)}
+            page={modalPage}
+            pageIndex={typeof structuredEditingTarget === 'number' ? structuredEditingTarget : 0}
+            plateBadgeLabel={
+              structuredEditingTarget === 'cover'
+                ? 'COVER PLATE'
+                : structuredEditingTarget === 'screenwrite'
+                  ? 'SCREENWRITE PLATE'
+                  : undefined
+            }
+            bodyCopyLabel={
+              structuredEditingTarget === 'cover'
+                ? 'Cover Reflection / Lead Write-Up'
+                : structuredEditingTarget === 'screenwrite'
+                  ? 'Stage Action & Blocking'
+                  : undefined
+            }
+            zineId={metadata.id}
+            zineTitle={metadata.title}
+            zineSeedPrompt={metadata.content.seedPrompt || metadata.content.oracular_mirror}
+            zineTreatment={metadata.content.activeTreatment || accountDefaultTreatment || null}
+            onSavePage={handleStructuredSavePage}
+          />
+        );
+      })()}
 
       {/* Dedicated Screenwrite Editor Modal */}
       {isEditingScreenwrite && (
@@ -4048,6 +4248,10 @@ export const AnalysisDisplay: React.FC<{
                       treatmentExecutionMode={metadata.content.treatmentExecutionMode}
                       treatmentScope={metadata.content.treatmentScope}
                       treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                      onOpenPlateStudio={() => setStructuredEditingTarget('cover')}
+                      onOpenPlateTranslation={() => setStructuredEditingTarget('cover')}
+                      onEditPlateText={() => setStructuredEditingTarget('cover')}
+                      onPromptChange={(nextPrompt) => handlePlatePromptUpdated('cover', nextPrompt)}
                       onImageChange={(url) => handlePlateImageUpdated('cover', url)}
                       onProvenanceRecorded={(rec, url, imgOverride) =>
                         handleRecordAssetProvenance('cover', rec, url, imgOverride)
@@ -4438,6 +4642,12 @@ export const AnalysisDisplay: React.FC<{
                   treatmentExecutionMode={metadata.content.treatmentExecutionMode}
                   treatmentScope={metadata.content.treatmentScope}
                   treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                  plateReferences={screenwritePlate.references}
+                  translationMode={screenwritePlate.translationMode}
+                  onOpenPlateStudio={() => setStructuredEditingTarget('screenwrite')}
+                  onOpenPlateTranslation={() => setStructuredEditingTarget('screenwrite')}
+                  onEditPlateText={() => setStructuredEditingTarget('screenwrite')}
+                  onPromptChange={(nextPrompt) => handlePlatePromptUpdated('screenwrite', nextPrompt)}
                   onImageChange={(url) => handlePlateImageUpdated('screenwrite', url)}
                   onProvenanceRecorded={(rec, url, imgOverride) =>
                     handleRecordAssetProvenance('screenwrite', rec, url, imgOverride)
@@ -4550,7 +4760,7 @@ export const AnalysisDisplay: React.FC<{
                   isReadingMode={isReadingMode}
                   editorialPresentation={activePresentation}
                   activeCustomFont={activeCustomFont}
-                  onEdit={(idx) => setStructuredEditingIndex(idx)}
+                  onEdit={(idx) => setStructuredEditingTarget(idx)}
                   onSavePlateToPocket={handleSavePlateToPocket}
                   isPlateSaved={savedPlateIndices.has(spreadPageCursor)}
                   onSaveTextPlate={handleSaveActTextPlate}
@@ -4564,6 +4774,7 @@ export const AnalysisDisplay: React.FC<{
                   treatmentExecutionMode={metadata.content.treatmentExecutionMode}
                   treatmentScope={metadata.content.treatmentScope}
                   treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                  onPromptChange={(idx, nextPrompt) => handlePlatePromptUpdated(idx, nextPrompt)}
                   onImageChange={(idx, url) => handlePlateImageUpdated(idx, url)}
                   onProvenanceRecorded={(idx, rec, url, imgOverride) =>
                     handleRecordAssetProvenance(idx, rec, url, imgOverride)
@@ -4592,7 +4803,7 @@ export const AnalysisDisplay: React.FC<{
                     isReadingMode={isReadingMode}
                     editorialPresentation={activePresentation}
                     activeCustomFont={activeCustomFont}
-                    onEdit={(idx) => setStructuredEditingIndex(idx)}
+                    onEdit={(idx) => setStructuredEditingTarget(idx)}
                     onSavePlateToPocket={handleSavePlateToPocket}
                     isPlateSaved={savedPlateIndices.has(i)}
                     onSaveTextPlate={handleSaveActTextPlate}
@@ -4606,6 +4817,7 @@ export const AnalysisDisplay: React.FC<{
                     treatmentExecutionMode={metadata.content.treatmentExecutionMode}
                     treatmentScope={metadata.content.treatmentScope}
                     treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                    onPromptChange={(idx, nextPrompt) => handlePlatePromptUpdated(idx, nextPrompt)}
                     onImageChange={(idx, url) => handlePlateImageUpdated(idx, url)}
                     onProvenanceRecorded={(idx, rec, url, imgOverride) =>
                       handleRecordAssetProvenance(idx, rec, url, imgOverride)
@@ -4627,7 +4839,7 @@ export const AnalysisDisplay: React.FC<{
             zineTitle={sanitizeEditorialCopy(metadata.title)}
             canLinkWardrobeCommerce={entitlements.canLinkWardrobeCommerce}
             isReadingMode={isReadingMode}
-            onEdit={() => setStructuredEditingIndex(0)}
+            onEdit={() => setStructuredEditingTarget(0)}
             onUpdatePlate={handleUpdateSemioticPlate}
             onSaveObjectToPocket={handleSaveTouchpointObject}
             onSaveLexiconToPocket={handleSaveTouchpointLexicon}

@@ -294,6 +294,8 @@ export interface ScreenwritePlate {
   dialogue: ScreenwriteDialogueLine[];
   visualPrompt?: string;
   imageUrl?: string;
+  references?: PlateReference[];
+  translationMode?: TranslationMode;
 }
 
 export interface ConclusionPlate {
