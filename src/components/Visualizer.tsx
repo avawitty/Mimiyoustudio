@@ -28,6 +28,7 @@ import {
 import {
   AspectRatio,
   ImageSize,
+  PlatePromptVersion,
   PlateReference,
   ProcessedAssetProvenance,
   ToneTag,
@@ -37,6 +38,13 @@ import {
   TreatmentStudioScope,
   ZinePage,
 } from '../types';
+import {
+  buildPlatePromptStorageKey,
+  loadPlatePromptHistory,
+  recordPromptVersion,
+  savePlatePromptHistory,
+} from '../utils/platePromptHistory';
+import { PlateTailorPopover, PlateWriteUpDraft } from './PlateTailorPopover';
 import {
   CanonicalSourceCollection,
   isServerResolvableVisualInput,
@@ -88,6 +96,16 @@ interface VisualizerProps {
   onOpenPlateTranslation?: () => void;
   onOpenPlateStudio?: () => void;
   onPromptChange?: (nextPrompt: string) => void;
+  plateKey?: string;
+  plateWriteUp?: PlateWriteUpDraft;
+  promptHistory?: PlatePromptVersion[];
+  onSavePlateTailor?: (updates: {
+    prompt: string;
+    headline?: string;
+    subhead?: string;
+    bodyCopy?: string;
+    promptHistory: PlatePromptVersion[];
+  }) => void;
   readerModeCollapsed?: boolean;
   canUpscale4K?: boolean;
   onEditPlateText?: () => void;
@@ -131,6 +149,10 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   onOpenPlateTranslation,
   onOpenPlateStudio,
   onPromptChange,
+  plateKey,
+  plateWriteUp,
+  promptHistory,
+  onSavePlateTailor,
   readerModeCollapsed = false,
   canUpscale4K = true,
   onEditPlateText,
@@ -144,9 +166,23 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   const { user } = useUser();
   const uid = user?.uid || 'ghost_user';
   const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
-  const [isPromptPreviewOpen, setIsPromptPreviewOpen] = useState(false);
+  const [isTailorPopoverOpen, setIsTailorPopoverOpen] = useState(false);
+  const [tailorAnchorEl, setTailorAnchorEl] = useState<HTMLElement | null>(null);
   const [draftPrompt, setDraftPrompt] = useState(prompt);
-  const [promptSavedNotice, setPromptSavedNotice] = useState(false);
+  const plateTestKey = plateKey || String(plateNumber ?? 'cover');
+  const promptHistoryStorageKey = useMemo(
+    () => buildPlatePromptStorageKey(zineId, plateKey ?? plateNumber ?? 'cover'),
+    [zineId, plateKey, plateNumber]
+  );
+  const [promptVersions, setPromptVersions] = useState<PlatePromptVersion[]>(() =>
+    loadPlatePromptHistory(promptHistoryStorageKey, promptHistory, {
+      prompt,
+      headline: plateWriteUp?.headline || plateHeadline,
+      subhead: plateWriteUp?.subhead,
+      bodyCopy: plateWriteUp?.bodyCopy,
+      source: 'initial',
+    })
+  );
   const showStudioControls = !readerModeCollapsed || isEditDrawerOpen;
   const openFullPlateStudio = onOpenPlateStudio || onOpenPlateTranslation || onEditPlateText;
   const [imageSrc, setImageSrc] = useState<string | null>(initialImageUrl || null);
@@ -173,6 +209,17 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   React.useEffect(() => {
     setDraftPrompt(prompt);
   }, [prompt]);
+
+  React.useEffect(() => {
+    const merged = loadPlatePromptHistory(promptHistoryStorageKey, promptHistory, {
+      prompt,
+      headline: plateWriteUp?.headline || plateHeadline,
+      subhead: plateWriteUp?.subhead,
+      bodyCopy: plateWriteUp?.bodyCopy,
+      source: 'initial',
+    });
+    setPromptVersions(merged);
+  }, [promptHistoryStorageKey, promptHistory, prompt]);
 
   React.useEffect(() => {
     setImageSrc(initialImageUrl || null);
@@ -300,19 +347,120 @@ export const Visualizer: React.FC<VisualizerProps> = ({
 
   const effectivePrompt = draftPrompt.trim() || prompt;
 
-  const handleCommitDraftPrompt = () => {
-    const trimmed = draftPrompt.trim();
-    if (!trimmed) return;
-    onPromptChange?.(trimmed);
-    setPromptSavedNotice(true);
-    window.setTimeout(() => setPromptSavedNotice(false), 2000);
+  const openTailorPopoverFrom = (el: HTMLElement | null) => {
+    if (isTailorPopoverOpen && tailorAnchorEl === el) {
+      setIsTailorPopoverOpen(false);
+      return;
+    }
+    setTailorAnchorEl(el);
+    setIsTailorPopoverOpen(true);
   };
 
-  const handleDevelop = async (promptOverride?: string) => {
-    const runPrompt = (promptOverride ?? effectivePrompt).trim() || prompt;
-    if (runPrompt !== prompt) {
-      onPromptChange?.(runPrompt);
+  const commitTailorSnapshot = (
+    payload: {
+      prompt: string;
+      headline?: string;
+      subhead?: string;
+      bodyCopy?: string;
+    },
+    source: PlatePromptVersion['source'],
+    label?: string
+  ) => {
+    const trimmed = payload.prompt.trim();
+    if (!trimmed) return promptVersions;
+    const nextVersions = recordPromptVersion(promptVersions, {
+      prompt: trimmed,
+      headline: payload.headline ?? plateWriteUp?.headline,
+      subhead: payload.subhead ?? plateWriteUp?.subhead,
+      bodyCopy: payload.bodyCopy ?? plateWriteUp?.bodyCopy,
+      source,
+      label,
+    });
+    setPromptVersions(nextVersions);
+    savePlatePromptHistory(promptHistoryStorageKey, nextVersions);
+    if (onSavePlateTailor) {
+      onSavePlateTailor({
+        prompt: trimmed,
+        headline: payload.headline,
+        subhead: payload.subhead,
+        bodyCopy: payload.bodyCopy,
+        promptHistory: nextVersions,
+      });
+    } else if (trimmed !== prompt.trim()) {
+      onPromptChange?.(trimmed);
     }
+    return nextVersions;
+  };
+
+  const handleSelectHistoryVersion = (
+    version: PlatePromptVersion,
+    includeWriteUp: boolean
+  ) => {
+    // Stash current unsaved draft so the user can always swap back
+    let nextVersions = recordPromptVersion(promptVersions, {
+      prompt: effectivePrompt,
+      headline: plateWriteUp?.headline,
+      subhead: plateWriteUp?.subhead,
+      bodyCopy: plateWriteUp?.bodyCopy,
+      source: 'tailor_popover',
+    });
+    setDraftPrompt(version.prompt);
+    setPromptVersions(nextVersions);
+    savePlatePromptHistory(promptHistoryStorageKey, nextVersions);
+
+    if (onSavePlateTailor) {
+      onSavePlateTailor({
+        prompt: version.prompt,
+        ...(includeWriteUp
+          ? {
+              headline: version.headline,
+              subhead: version.subhead,
+              bodyCopy: version.bodyCopy,
+            }
+          : {}),
+        promptHistory: nextVersions,
+      });
+    } else {
+      onPromptChange?.(version.prompt);
+    }
+  };
+
+  const handleSnapshotCurrentPrompt = () => {
+    const trimmed = draftPrompt.trim();
+    if (!trimmed) return;
+    const nextVersions = recordPromptVersion(promptVersions, {
+      prompt: trimmed,
+      headline: plateWriteUp?.headline,
+      subhead: plateWriteUp?.subhead,
+      bodyCopy: plateWriteUp?.bodyCopy,
+      source: 'tailor_popover',
+      label: 'Manual snapshot',
+    });
+    setPromptVersions(nextVersions);
+    savePlatePromptHistory(promptHistoryStorageKey, nextVersions);
+    if (onSavePlateTailor) {
+      onSavePlateTailor({
+        prompt: trimmed,
+        promptHistory: nextVersions,
+      });
+    }
+  };
+
+  const handleDevelop = async (
+    promptOverride?: string,
+    writeUpOverride?: { headline?: string; subhead?: string; bodyCopy?: string }
+  ) => {
+    const runPrompt = (promptOverride ?? effectivePrompt).trim() || prompt;
+    commitTailorSnapshot(
+      {
+        prompt: runPrompt,
+        headline: writeUpOverride?.headline,
+        subhead: writeUpOverride?.subhead,
+        bodyCopy: writeUpOverride?.bodyCopy,
+      },
+      'render',
+      'Before render'
+    );
     setIsLoading(true);
     setStatusMsg(null);
     setTreatmentPassError(null);
@@ -712,21 +860,22 @@ export const Visualizer: React.FC<VisualizerProps> = ({
               </button>
               <button
                 type="button"
-                data-testid={`visualizer-pregen-edit-prompt-${plateNumber || 'cover'}`}
-                onClick={() => setIsPromptPreviewOpen((prev) => !prev)}
-                className="px-4 py-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 hover:border-black dark:hover:border-white text-zinc-800 dark:text-zinc-100 font-sans text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                data-testid={`visualizer-pregen-edit-prompt-${plateTestKey}`}
+                aria-expanded={isTailorPopoverOpen}
+                onClick={(e) => openTailorPopoverFrom(e.currentTarget)}
+                className="px-4 py-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 hover:border-[#0D7A53] text-zinc-900 dark:text-zinc-100 font-sans text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Eye size={13} />
-                <span>{isPromptPreviewOpen ? 'Hide Prompt' : 'Edit Prompt'}</span>
+                <Eye size={13} className="text-[#0D7A53]" />
+                <span>Tailor Prompt &amp; Write-Up</span>
               </button>
               {openFullPlateStudio && (
                 <button
                   type="button"
                   onClick={openFullPlateStudio}
-                  className="px-4 py-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:border-[#0D7A53] text-zinc-900 dark:text-zinc-100 font-sans text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="px-4 py-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:border-black dark:hover:border-white text-zinc-800 dark:text-zinc-100 font-sans text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <FileText size={13} className="text-[#0D7A53]" />
-                  <span>Tailor Prompt &amp; Write-Up</span>
+                  <FileText size={13} />
+                  <span>Full Studio</span>
                 </button>
               )}
               <button
@@ -852,6 +1001,23 @@ export const Visualizer: React.FC<VisualizerProps> = ({
                 onStateChange={(state) => setIsSaved(state.inPocket)}
               />
             )}
+
+            {/* Floating Plate-Level Tailor Popover Trigger directly on every plate card */}
+            <button
+              type="button"
+              data-testid={`visualizer-floating-tailor-btn-${plateTestKey}`}
+              aria-expanded={isTailorPopoverOpen}
+              aria-label="Tailor plate prompt and write-up"
+              onClick={(e) => openTailorPopoverFrom(e.currentTarget)}
+              className={`no-print absolute top-3 left-3 z-20 px-2.5 py-1.5 rounded-full backdrop-blur-md border font-mono text-[9.5px] uppercase tracking-[0.16em] flex items-center gap-1.5 shadow-md transition-all cursor-pointer whitespace-nowrap ${
+                isTailorPopoverOpen
+                  ? 'bg-[#0D7A53] text-white border-[#34D399]/60'
+                  : 'bg-black/72 hover:bg-black/90 text-white border-white/20'
+              }`}
+            >
+              <Edit3 size={11} />
+              <span>Tailor</span>
+            </button>
 
             {/* Single Corner Edit Plate Toggle when Reader Mode is active */}
             {readerModeCollapsed && (
@@ -984,15 +1150,15 @@ export const Visualizer: React.FC<VisualizerProps> = ({
         <div className="no-print flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
-            data-testid={`visualizer-prompt-preview-toggle-${plateNumber || 'cover'}`}
-            aria-expanded={isPromptPreviewOpen}
-            onClick={() => setIsPromptPreviewOpen((prev) => !prev)}
+            data-testid={`visualizer-prompt-preview-toggle-${plateTestKey}`}
+            aria-expanded={isTailorPopoverOpen}
+            onClick={(e) => openTailorPopoverFrom(e.currentTarget)}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
-              isPromptPreviewOpen
+              isTailorPopoverOpen
                 ? 'border-[#141413] bg-[#141413] text-white dark:border-[#FAF8F5] dark:bg-[#FAF8F5] dark:text-[#141413]'
                 : 'border-nous-border bg-white dark:bg-zinc-900 hover:border-[#0D7A53] text-nous-text'
             }`}
-            title="Preview and edit the image generation prompt before generating"
+            title="Open floating prompt, write-up, and version history popover for this plate"
           >
             <Eye size={11} />
             <span>Prompt</span>
@@ -1000,7 +1166,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
           {openFullPlateStudio && (
             <button
               type="button"
-              data-testid={`visualizer-open-plate-studio-${plateNumber || 'cover'}`}
+              data-testid={`visualizer-open-plate-studio-${plateTestKey}`}
               onClick={openFullPlateStudio}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#0D7A53]/45 bg-[#E6F7F0]/75 dark:bg-[#0D7A53]/20 hover:border-[#0D7A53] text-[#0D7A53] dark:text-emerald-300 font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap"
               title="Open full Plate Prompt, Native Reference & Write-Up Studio"
@@ -1053,100 +1219,42 @@ export const Visualizer: React.FC<VisualizerProps> = ({
         </div>
       </div>
 
-      {/* Inline Pre-Generation Image Prompt Preview & Quick Customization Drawer */}
-      {isPromptPreviewOpen && (
-        <div
-          data-testid={`visualizer-prompt-preview-drawer-${plateNumber || 'cover'}`}
-          className="no-print mx-3 mb-2 p-3.5 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900/90 space-y-3 text-left"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
-              <span className="font-semibold text-[#141413] dark:text-[#FAF8F5]">
-                Image Generation Prompt
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {activeVisualPlateRefs.length > 0
-                  ? `${activeVisualPlateRefs.length} Native Ref${activeVisualPlateRefs.length === 1 ? '' : 's'}`
-                  : 'Text-Directed'}
-              </span>
-              {effectiveResolution.appliesToTarget && effectiveResolution.treatment && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[#0D7A53] dark:text-emerald-400">
-                    Look: {effectiveResolution.treatment.name}
-                  </span>
-                </>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsPromptPreviewOpen(false)}
-              aria-label="Close prompt preview"
-              className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
-            >
-              <X size={13} />
-            </button>
-          </div>
-
-          <textarea
-            rows={4}
-            data-testid={`visualizer-prompt-textarea-${plateNumber || 'cover'}`}
-            value={draftPrompt}
-            onChange={(e) => setDraftPrompt(e.target.value)}
-            placeholder="Describe subject, framing, materials, lighting, and atmosphere..."
-            className="w-full rounded-lg bg-white dark:bg-zinc-950 border border-nous-border px-3 py-2 font-serif text-sm leading-relaxed text-nous-text focus:outline-none focus:border-[#0D7A53]"
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-testid={`visualizer-prompt-generate-btn-${plateNumber || 'cover'}`}
-                disabled={isLoading || !draftPrompt.trim()}
-                onClick={() => void handleDevelop(draftPrompt)}
-                className="px-3.5 py-1.5 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] hover:bg-[#0D7A53] dark:hover:bg-[#34D399] text-white dark:text-[#141413] font-mono text-[10px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
-              >
-                {isLoading ? (
-                  <Loader2 size={11} className="animate-spin" />
-                ) : (
-                  <Sparkles size={11} />
-                )}
-                <span>{imageSrc ? 'Re-synthesize with Prompt' : 'Generate with Prompt'}</span>
-              </button>
-
-              {onPromptChange && (
-                <button
-                  type="button"
-                  data-testid={`visualizer-prompt-save-btn-${plateNumber || 'cover'}`}
-                  disabled={!draftPrompt.trim() || draftPrompt.trim() === prompt.trim()}
-                  onClick={handleCommitDraftPrompt}
-                  className="px-3 py-1.5 rounded-lg border border-nous-border bg-white dark:bg-zinc-950 hover:border-[#0D7A53] text-nous-text font-mono text-[10px] uppercase tracking-[0.14em] flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
-                >
-                  {promptSavedNotice ? (
-                    <>
-                      <Check size={11} className="text-[#0D7A53]" />
-                      <span>Saved</span>
-                    </>
-                  ) : (
-                    <span>Save Prompt</span>
-                  )}
-                </button>
-              )}
-            </div>
-
-            {openFullPlateStudio && (
-              <button
-                type="button"
-                onClick={openFullPlateStudio}
-                className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
-              >
-                Open Full Plate &amp; Write-Up Studio →
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Floating Plate-Level Tailor Popover (Prompt, Write-Up & Localized Version History) */}
+      <PlateTailorPopover
+        isOpen={isTailorPopoverOpen}
+        anchorEl={tailorAnchorEl}
+        plateTitle={
+          plateHeadline ||
+          plateCaptionFooter ||
+          (plateNumber !== undefined ? `Plate ${String(plateNumber).padStart(2, '0')}` : 'Cover Plate')
+        }
+        plateTestKey={plateTestKey}
+        hasExistingImage={Boolean(imageSrc)}
+        isRendering={isLoading || isBatchGenerating}
+        activeRefCount={activeVisualPlateRefs.length}
+        activeTreatmentName={
+          effectiveResolution.appliesToTarget && effectiveResolution.treatment
+            ? effectiveResolution.treatment.name
+            : null
+        }
+        draftPrompt={draftPrompt}
+        onDraftPromptChange={setDraftPrompt}
+        writeUp={plateWriteUp}
+        canEditWriteUp={Boolean(onSavePlateTailor && plateWriteUp)}
+        versions={promptVersions}
+        onSelectVersion={handleSelectHistoryVersion}
+        onSnapshotCurrent={handleSnapshotCurrentPrompt}
+        onSaveDraft={(payload) => commitTailorSnapshot(payload, 'tailor_popover', 'Tailor draft')}
+        onRenderWithPrompt={(payload) =>
+          void handleDevelop(payload.prompt, {
+            headline: payload.headline,
+            subhead: payload.subhead,
+            bodyCopy: payload.bodyCopy,
+          })
+        }
+        onOpenFullStudio={openFullPlateStudio}
+        onClose={() => setIsTailorPopoverOpen(false)}
+      />
 
       {/* Resolution (1K / 2K / 4K), Aspect Ratio & Per-Image Treatment Override Strip */}
       {showStudioControls && (

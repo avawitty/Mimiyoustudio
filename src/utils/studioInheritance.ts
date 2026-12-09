@@ -748,6 +748,11 @@ export function compileStudioInheritanceDirectives(params: {
       } else if (activeTreatment) {
         parts.push(`Treatment=Inherit (${activeTreatment.name})`);
       }
+      if (binding.imagePrompt?.trim()) {
+        const modeTag =
+          binding.promptMode === 'oracle_seed' ? 'OraclePromptSeed' : 'DirectImagePrompt';
+        parts.push(`${modeTag}="${binding.imagePrompt.trim()}"`);
+      }
       if (binding.sceneNote?.trim()) {
         parts.push(`Scene="${binding.sceneNote.trim()}"`);
       }
@@ -763,7 +768,9 @@ export function compileStudioInheritanceDirectives(params: {
         activeSlotSummaries.push(
           `${binding.label} (${subjectBadge}${
             binding.treatmentMode === 'none' ? 'Raw' : binding.treatmentLabel || 'Studio'
-          }${binding.wardrobeLabel ? ' · Wardrobe' : ''})`
+          }${binding.wardrobeLabel ? ' · Wardrobe' : ''}${
+            binding.imagePrompt?.trim() ? ' · Prompt' : ''
+          })`
         );
       }
     }
@@ -887,6 +894,49 @@ export function applyStudioBindingsToZineContent(params: {
     return content;
   }
 
+  const resolveBoundPlatePrompt = (
+    slotBinding: StudioPlateBinding | undefined,
+    existingPrompt?: string
+  ): string | undefined => {
+    if (!slotBinding) return existingPrompt;
+    const customPrompt = slotBinding.imagePrompt?.trim() || '';
+    const promptMode = slotBinding.promptMode || (customPrompt ? 'direct' : 'oracle_seed');
+    const basePrompt =
+      customPrompt && promptMode === 'direct'
+        ? customPrompt
+        : customPrompt
+        ? existingPrompt?.trim() && !existingPrompt.includes(customPrompt)
+          ? `${customPrompt} · ${existingPrompt.trim()}`
+          : customPrompt
+        : existingPrompt?.trim() || '';
+
+    const directionFragments: string[] = [];
+    if (
+      slotBinding.wardrobeLabel?.trim() &&
+      !basePrompt.includes(slotBinding.wardrobeLabel.trim())
+    ) {
+      directionFragments.push(`Wardrobe: ${slotBinding.wardrobeLabel.trim()}`);
+    }
+    if (
+      slotBinding.sceneNote?.trim() &&
+      !basePrompt.includes(slotBinding.sceneNote.trim())
+    ) {
+      directionFragments.push(`Scene direction: ${slotBinding.sceneNote.trim()}`);
+    }
+
+    if (directionFragments.length === 0) {
+      return basePrompt || existingPrompt;
+    }
+    return `${basePrompt}${basePrompt ? ' · ' : ''}${directionFragments.join(' · ')}`.trim();
+  };
+
+  const coverBinding = bindings.find((b) => b.slot === 'cover');
+  const resolvedCoverPrompt = resolveBoundPlatePrompt(
+    coverBinding,
+    content.coverImagePrompt || content.pages?.[0]?.imagePrompt
+  );
+  const nowTs = Date.now();
+
   const next: ZineContent = {
     ...content,
     ...(compiled.attribution ? { inheritedEnclosureAttribution: compiled.attribution } : {}),
@@ -900,6 +950,22 @@ export function applyStudioBindingsToZineContent(params: {
       : {}),
     ...(compiled.plateReferencesBySlot.cover.length > 0
       ? { coverConditioningReferences: compiled.plateReferencesBySlot.cover }
+      : {}),
+    ...(resolvedCoverPrompt ? { coverImagePrompt: resolvedCoverPrompt } : {}),
+    ...(coverBinding?.imagePrompt?.trim() && resolvedCoverPrompt
+      ? {
+          coverPromptHistory: [
+            {
+              id: `pv_binding_cover_${nowTs}`,
+              prompt: resolvedCoverPrompt,
+              headline: content.title,
+              label: 'Pre-Gen Plate Binding',
+              source: 'initial' as const,
+              createdAt: nowTs,
+            },
+            ...(content.coverPromptHistory || []),
+          ],
+        }
       : {}),
   };
 
@@ -942,27 +1008,28 @@ export function applyStudioBindingsToZineContent(params: {
         if (matched) resolvedTreatmentOverride = matched;
       }
 
-      const directionFragments: string[] = [];
-      if (
-        slotBinding.wardrobeLabel?.trim() &&
-        !(page.imagePrompt || '').includes(slotBinding.wardrobeLabel.trim())
-      ) {
-        directionFragments.push(`Wardrobe: ${slotBinding.wardrobeLabel.trim()}`);
-      }
-      if (
-        slotBinding.sceneNote?.trim() &&
-        !(page.imagePrompt || '').includes(slotBinding.sceneNote.trim())
-      ) {
-        directionFragments.push(`Scene direction: ${slotBinding.sceneNote.trim()}`);
-      }
-      const sceneBoost =
-        directionFragments.length > 0
-          ? `${page.imagePrompt || ''}${page.imagePrompt ? ' · ' : ''}${directionFragments.join(' · ')}`.trim()
-          : page.imagePrompt;
+      const resolvedPlatePrompt = resolveBoundPlatePrompt(slotBinding, page.imagePrompt);
 
       return {
         ...page,
-        imagePrompt: sceneBoost || page.imagePrompt,
+        imagePrompt: resolvedPlatePrompt || page.imagePrompt,
+        ...(slotBinding.imagePrompt?.trim() && resolvedPlatePrompt
+          ? {
+              promptHistory: [
+                {
+                  id: `pv_binding_${slotKey}_${nowTs}`,
+                  prompt: resolvedPlatePrompt,
+                  headline: page.headline,
+                  subhead: page.subhead,
+                  bodyCopy: page.bodyCopy,
+                  label: 'Pre-Gen Plate Binding',
+                  source: 'initial' as const,
+                  createdAt: nowTs,
+                },
+                ...(page.promptHistory || []),
+              ],
+            }
+          : {}),
         ...(mergedRefs.length > 0 ? { references: mergedRefs } : {}),
         ...(resolvedTreatmentOverride ? { treatmentOverride: resolvedTreatmentOverride } : {}),
         ...(slotRefs.length > 0 ? { translationMode: 'translation' as const } : {}),

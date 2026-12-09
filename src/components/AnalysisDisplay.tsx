@@ -22,6 +22,7 @@ import {
   EditorialTitleStyle,
   PublicationStatus,
   PublicationVisibility,
+  PlatePromptVersion,
 } from '../types';
 import { BiosemioticsPlateComponent } from './BiosemioticsPlateComponent';
 import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
@@ -248,6 +249,16 @@ const ActSpread: React.FC<{
   treatmentSelectedPlates?: number[];
   onImageChange?: (targetIndex: number, newImageUrl: string) => void;
   onPromptChange?: (targetIndex: number, nextPrompt: string) => void;
+  onSavePlateTailor?: (
+    targetIndex: number,
+    updates: {
+      prompt: string;
+      headline?: string;
+      subhead?: string;
+      bodyCopy?: string;
+      promptHistory: PlatePromptVersion[];
+    }
+  ) => void;
   onProvenanceRecorded?: (
     targetIndex: number,
     record: ProcessedAssetProvenance,
@@ -288,6 +299,7 @@ const ActSpread: React.FC<{
   treatmentSelectedPlates,
   onImageChange,
   onPromptChange,
+  onSavePlateTailor,
   onProvenanceRecorded,
   onOpenComposer,
   onDeleteAnnotation,
@@ -370,6 +382,15 @@ const ActSpread: React.FC<{
               translationMode={page.translationMode}
               derivativeLineage={page.derivativeLineage}
               onOpenPlateTranslation={() => onEdit(index)}
+              plateKey={`plate_${page.pageNumber || index + 1}`}
+              plateWriteUp={{
+                headline: page.headline || '',
+                subhead: page.subhead || '',
+                bodyCopy: page.bodyCopy || '',
+                bodyCopyLabel: 'Plate Write-Up',
+              }}
+              promptHistory={page.promptHistory}
+              onSavePlateTailor={(updates) => onSavePlateTailor?.(index, updates)}
               onPromptChange={(nextPrompt) => onPromptChange?.(index, nextPrompt)}
               onImageChange={(url) => onImageChange?.(index, url)}
               onProvenanceRecorded={(rec, url, imgOverride) =>
@@ -1572,11 +1593,22 @@ export const AnalysisDisplay: React.FC<{
         typeof target.target === 'number'
           ? currentMeta.content.pages?.[target.target]
           : undefined;
-      const targetBinding = targetPlate?.studioPlateBinding;
+      const targetBinding =
+        target.target === 'cover'
+          ? currentMeta.content.studioPlateBindings?.find((b) => b.slot === 'cover')
+          : targetPlate?.studioPlateBinding;
+      const coverBoundTreatment =
+        target.target === 'cover' &&
+        targetBinding?.treatmentMode === 'override' &&
+        targetBinding.treatmentRecipeId
+          ? [...getLocalTreatmentRecipes(uid), ...CANONICAL_TREATMENT_SETS].find(
+              (t) => t.id === targetBinding.treatmentRecipeId
+            ) || null
+          : null;
       const plateLevelTreatment =
         targetBinding?.treatmentMode === 'none'
           ? null
-          : targetPlate?.treatmentOverride ?? zineTreatmentObject;
+          : coverBoundTreatment ?? targetPlate?.treatmentOverride ?? zineTreatmentObject;
 
       const rawTargetRefs =
         target.target === 'cover'
@@ -1732,6 +1764,40 @@ export const AnalysisDisplay: React.FC<{
       setBatchActiveKeys(new Set());
     }
   };
+
+  // Oracle Auto-Reveal: when opening a zine with undeveloped plates, render them altogether like an oracle reveal
+  const autoRevealedZineIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const zineId = metadata.id;
+    if (!zineId || autoRevealedZineIdsRef.current.has(zineId)) return;
+    if (metadata.userId !== uid) return;
+    const savedOraclePref =
+      typeof window !== 'undefined' && window.localStorage
+        ? window.localStorage.getItem('mimi_oracle_auto_reveal_v1')
+        : null;
+    const oracleEnabled =
+      metadata.content.autoRevealImagesOnOpen !== undefined
+        ? metadata.content.autoRevealImagesOnOpen
+        : savedOraclePref !== 'false';
+    if (!oracleEnabled) return;
+
+    const allTargets = collectZineBatchImageTargets(metadata, {
+      includeAlreadyDeveloped: true,
+    });
+    const hasUndevelopedCorePlate = allTargets.some(
+      (t) => t.key !== 'screenwrite' && !t.hasDevelopedPhoto
+    );
+    if (!hasUndevelopedCorePlate) {
+      autoRevealedZineIdsRef.current.add(zineId);
+      return;
+    }
+
+    autoRevealedZineIdsRef.current.add(zineId);
+    const timer = window.setTimeout(() => {
+      void handleGenerateAllImages();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [metadata.id, metadata.userId, uid]);
 
   const restylableStandInCount = useMemo(
     () => countRestylableStandInPlates(metadata),
@@ -1926,6 +1992,7 @@ export const AnalysisDisplay: React.FC<{
         oracular_mirror: updatedPage.subhead ?? metadata.content.oracular_mirror,
         expanded_reflection: updatedPage.bodyCopy ?? metadata.content.expanded_reflection,
         coverConditioningReferences: updatedPage.references,
+        coverPromptHistory: updatedPage.promptHistory ?? metadata.content.coverPromptHistory,
         ...(updatedPage.treatmentOverride !== undefined
           ? { activeTreatment: updatedPage.treatmentOverride }
           : {}),
@@ -1969,6 +2036,7 @@ export const AnalysisDisplay: React.FC<{
         ...(updatedPage.originalMediaUrl ? { imageUrl: updatedPage.originalMediaUrl } : {}),
         references: updatedPage.references,
         translationMode: updatedPage.translationMode,
+        promptHistory: updatedPage.promptHistory ?? currentSw.promptHistory,
       };
       const nextContent: ZineContent = {
         ...metadata.content,
@@ -2041,6 +2109,76 @@ export const AnalysisDisplay: React.FC<{
           nextPages[target] = {
             ...nextPages[target],
             imagePrompt: trimmed,
+          };
+        }
+        nextMeta = {
+          ...prev,
+          content: {
+            ...prev.content,
+            pages: nextPages,
+          },
+        };
+      }
+      persistUpdatedPlateMetadata(nextMeta);
+      return nextMeta;
+    });
+  };
+
+  const handlePlateTailorUpdated = (
+    target: 'cover' | 'screenwrite' | number,
+    updates: {
+      prompt: string;
+      headline?: string;
+      subhead?: string;
+      bodyCopy?: string;
+      promptHistory: PlatePromptVersion[];
+    }
+  ) => {
+    const trimmedPrompt = updates.prompt.trim();
+    if (!trimmedPrompt) return;
+    setMetadata((prev) => {
+      let nextMeta: ZineMetadata;
+      if (target === 'cover') {
+        const nextTitle = updates.headline?.trim() || prev.title;
+        nextMeta = {
+          ...prev,
+          title: nextTitle,
+          coverImagePrompt: trimmedPrompt,
+          content: {
+            ...prev.content,
+            title: nextTitle,
+            coverImagePrompt: trimmedPrompt,
+            ...(updates.subhead !== undefined ? { oracular_mirror: updates.subhead } : {}),
+            ...(updates.bodyCopy !== undefined ? { expanded_reflection: updates.bodyCopy } : {}),
+            coverPromptHistory: updates.promptHistory,
+          },
+        };
+      } else if (target === 'screenwrite') {
+        const currentSw = prev.content.screenwritePlate || screenwritePlate;
+        nextMeta = {
+          ...prev,
+          content: {
+            ...prev.content,
+            screenwritePlate: {
+              ...currentSw,
+              visualPrompt: trimmedPrompt,
+              ...(updates.headline?.trim() ? { sceneHeading: updates.headline.trim() } : {}),
+              ...(updates.subhead !== undefined ? { setting: updates.subhead } : {}),
+              ...(updates.bodyCopy !== undefined ? { action: updates.bodyCopy } : {}),
+              promptHistory: updates.promptHistory,
+            },
+          },
+        };
+      } else {
+        const nextPages = [...prev.content.pages];
+        if (nextPages[target]) {
+          nextPages[target] = {
+            ...nextPages[target],
+            imagePrompt: trimmedPrompt,
+            ...(updates.headline !== undefined ? { headline: updates.headline } : {}),
+            ...(updates.subhead !== undefined ? { subhead: updates.subhead } : {}),
+            ...(updates.bodyCopy !== undefined ? { bodyCopy: updates.bodyCopy } : {}),
+            promptHistory: updates.promptHistory,
           };
         }
         nextMeta = {
@@ -2520,6 +2658,7 @@ export const AnalysisDisplay: React.FC<{
                 studioPlateBinding: metadata.content.studioPlateBindings?.find(
                   (b) => b.slot === 'cover'
                 ),
+                promptHistory: metadata.content.coverPromptHistory,
               }
             : structuredEditingTarget === 'screenwrite'
               ? {
@@ -2540,6 +2679,7 @@ export const AnalysisDisplay: React.FC<{
                       ? 'translation'
                       : 'interpretation'),
                   treatmentOverride: metadata.content.activeTreatment || null,
+                  promptHistory: screenwritePlate.promptHistory,
                 }
               : metadata.content.pages[structuredEditingTarget];
 
@@ -2552,6 +2692,13 @@ export const AnalysisDisplay: React.FC<{
             onClose={() => setStructuredEditingTarget(null)}
             page={modalPage}
             pageIndex={typeof structuredEditingTarget === 'number' ? structuredEditingTarget : 0}
+            plateKey={
+              structuredEditingTarget === 'cover'
+                ? 'cover'
+                : structuredEditingTarget === 'screenwrite'
+                  ? 'screenwrite'
+                  : `plate_${modalPage.pageNumber || structuredEditingTarget + 1}`
+            }
             plateBadgeLabel={
               structuredEditingTarget === 'cover'
                 ? 'COVER PLATE'
@@ -4248,6 +4395,15 @@ export const AnalysisDisplay: React.FC<{
                       treatmentExecutionMode={metadata.content.treatmentExecutionMode}
                       treatmentScope={metadata.content.treatmentScope}
                       treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                      plateKey="cover"
+                      plateWriteUp={{
+                        headline: metadata.title,
+                        subhead: metadata.content.oracular_mirror || '',
+                        bodyCopy: metadata.content.expanded_reflection || '',
+                        bodyCopyLabel: 'Cover Reflection / Lead Write-Up',
+                      }}
+                      promptHistory={metadata.content.coverPromptHistory}
+                      onSavePlateTailor={(updates) => handlePlateTailorUpdated('cover', updates)}
                       onOpenPlateStudio={() => setStructuredEditingTarget('cover')}
                       onOpenPlateTranslation={() => setStructuredEditingTarget('cover')}
                       onEditPlateText={() => setStructuredEditingTarget('cover')}
@@ -4644,6 +4800,15 @@ export const AnalysisDisplay: React.FC<{
                   treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
                   plateReferences={screenwritePlate.references}
                   translationMode={screenwritePlate.translationMode}
+                  plateKey="screenwrite"
+                  plateWriteUp={{
+                    headline: screenwritePlate.sceneHeading,
+                    subhead: screenwritePlate.setting || '',
+                    bodyCopy: screenwritePlate.action || '',
+                    bodyCopyLabel: 'Stage Action & Blocking',
+                  }}
+                  promptHistory={screenwritePlate.promptHistory}
+                  onSavePlateTailor={(updates) => handlePlateTailorUpdated('screenwrite', updates)}
                   onOpenPlateStudio={() => setStructuredEditingTarget('screenwrite')}
                   onOpenPlateTranslation={() => setStructuredEditingTarget('screenwrite')}
                   onEditPlateText={() => setStructuredEditingTarget('screenwrite')}
@@ -4775,6 +4940,7 @@ export const AnalysisDisplay: React.FC<{
                   treatmentScope={metadata.content.treatmentScope}
                   treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
                   onPromptChange={(idx, nextPrompt) => handlePlatePromptUpdated(idx, nextPrompt)}
+                  onSavePlateTailor={(idx, updates) => handlePlateTailorUpdated(idx, updates)}
                   onImageChange={(idx, url) => handlePlateImageUpdated(idx, url)}
                   onProvenanceRecorded={(idx, rec, url, imgOverride) =>
                     handleRecordAssetProvenance(idx, rec, url, imgOverride)
@@ -4818,6 +4984,7 @@ export const AnalysisDisplay: React.FC<{
                     treatmentScope={metadata.content.treatmentScope}
                     treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
                     onPromptChange={(idx, nextPrompt) => handlePlatePromptUpdated(idx, nextPrompt)}
+                    onSavePlateTailor={(idx, updates) => handlePlateTailorUpdated(idx, updates)}
                     onImageChange={(idx, url) => handlePlateImageUpdated(idx, url)}
                     onProvenanceRecorded={(idx, rec, url, imgOverride) =>
                       handleRecordAssetProvenance(idx, rec, url, imgOverride)

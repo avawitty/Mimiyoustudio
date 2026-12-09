@@ -1,5 +1,16 @@
 import React, { useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Plus, RotateCcw, ShieldCheck, Upload, UserCheck, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
 import type {
   DollRecord,
   MonographEnclosureWardrobeCue,
@@ -26,6 +37,8 @@ interface StudioPlateBindingsStripProps {
   availableTreatments: TreatmentRecipe[];
   activeTreatment: TreatmentRecipe | null;
   defaultExpanded?: boolean;
+  autoRevealImagesOnOpen?: boolean;
+  onToggleAutoRevealImagesOnOpen?: (enabled: boolean) => void;
   onSelectDoll?: (dollId: string, manifestationId?: string | null) => void;
   onUploadConditioningPortrait?: (dataUrl: string, fileName: string) => void;
   onResetBindings?: () => void;
@@ -43,12 +56,23 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
   availableTreatments,
   activeTreatment,
   defaultExpanded = true,
+  autoRevealImagesOnOpen = true,
+  onToggleAutoRevealImagesOnOpen,
   onSelectDoll,
   onUploadConditioningPortrait,
   onResetBindings,
   onUpdateSlot,
 }) => {
-  const [isExpanded, setIsExpanded] = useState<boolean>(defaultExpanded);
+  // Keep desktop expanded by default while starting compact on narrow mobile screens (< 640px)
+  const [isExpanded, setIsExpanded] = useState<boolean>(() => {
+    if (!defaultExpanded) return false;
+    if (typeof window !== 'undefined' && window.innerWidth < 640) return false;
+    return true;
+  });
+  const [activeMobileSlot, setActiveMobileSlot] = useState<StudioPlateSlotKey>('cover');
+  const [isStudioCastDrawerOpen, setIsStudioCastDrawerOpen] = useState(false);
+  const [openCastSlot, setOpenCastSlot] = useState<StudioPlateSlotKey | null>(null);
+  const [openStyleSlot, setOpenStyleSlot] = useState<StudioPlateSlotKey | null>(null);
   const instanceId = useId();
   const portraitInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -58,6 +82,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
       dollId: string;
       manifestationId?: string;
       label: string;
+      shortLabel: string;
       previewUrl?: string;
     }> = [];
     for (const d of availableDolls) {
@@ -66,6 +91,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
         value: d.id,
         dollId: d.id,
         label: `${d.name} (${d.starTag || `*${d.name}`}) · Passport`,
+        shortLabel: d.name,
         previewUrl: canonical,
       });
       for (const m of getApprovedManifestations(d)) {
@@ -74,6 +100,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
           dollId: d.id,
           manifestationId: m.id,
           label: `${d.name} · ${m.label}`,
+          shortLabel: `${d.name} · ${m.label}`,
           previewUrl: m.derivativeAssetUrl || canonical,
         });
       }
@@ -121,6 +148,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
     return resolvedSubjectsBySlot[slot].some((s) => s.isVerifiedImageBound);
   }).length;
 
+  const customPromptsCount = bindings.filter((b) => Boolean(b.imagePrompt?.trim())).length;
   const enabledSubjectsCount = bindings.filter((b) => b.includeSubject).length;
   const customizedPlatesCount = bindings.filter(
     (b) =>
@@ -128,6 +156,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
       (Array.isArray(b.subjectRefs) && b.subjectRefs.length > 0) ||
       Boolean(b.wardrobeLabel) ||
       b.treatmentMode !== 'inherit' ||
+      Boolean(b.imagePrompt?.trim()) ||
       Boolean(b.sceneNote?.trim())
   ).length;
 
@@ -152,28 +181,49 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
     }
   };
 
-  const handleAddSubjectToSlot = (slot: StudioPlateSlotKey, rawOptionValue: string) => {
-    if (!rawOptionValue) return;
+  const resolveOptionToBinding = (
+    rawOptionValue: string
+  ): VerifiedDollConditioningBinding | null => {
+    if (!rawOptionValue) return null;
+    if (rawOptionValue === '__uploaded__' && dollBinding?.dollId === 'custom_passport_portrait') {
+      return dollBinding;
+    }
+    const [dId, mId] = rawOptionValue.split('::');
+    const matchedDoll = availableDolls.find((d) => d.id === dId) || null;
+    if (matchedDoll) {
+      return resolveVerifiedDollConditioning(matchedDoll, mId || null);
+    }
+    if (dollBinding && dollBinding.dollId === dId) {
+      return dollBinding;
+    }
+    return null;
+  };
+
+  const handleToggleSubjectOnSlot = (slot: StudioPlateSlotKey, rawOptionValue: string) => {
     const existing = bindings.find((b) => b.slot === slot);
     const currentRefs = existing
-      ? resolvePlateBindingSubjects(existing, existing.includeSubject ? dollBinding : null, availableDolls)
+      ? resolvePlateBindingSubjects(
+          existing,
+          existing.includeSubject ? dollBinding : null,
+          availableDolls
+        )
       : [];
+    const targetKey =
+      rawOptionValue === '__uploaded__' ? 'custom_passport_portrait' : rawOptionValue;
+    const isAlreadyBound =
+      Boolean(existing?.includeSubject) &&
+      currentRefs.some((r) => getDollSubjectBindingKey(r) === targetKey);
 
-    let resolved: VerifiedDollConditioningBinding | null = null;
-    if (rawOptionValue === '__uploaded__' && dollBinding?.dollId === 'custom_passport_portrait') {
-      resolved = dollBinding;
-    } else {
-      const [dId, mId] = rawOptionValue.split('::');
-      const matchedDoll = availableDolls.find((d) => d.id === dId) || null;
-      if (matchedDoll) {
-        resolved = resolveVerifiedDollConditioning(matchedDoll, mId || null);
-      } else if (dollBinding && dollBinding.dollId === dId) {
-        resolved = dollBinding;
-      }
+    if (isAlreadyBound) {
+      const remaining = currentRefs.filter((r) => getDollSubjectBindingKey(r) !== targetKey);
+      onUpdateSlot(slot, buildPlateBindingSubjectPatch(remaining, remaining.length > 0));
+      return;
     }
 
+    const resolved = resolveOptionToBinding(rawOptionValue);
     if (!resolved) return;
-    onUpdateSlot(slot, buildPlateBindingSubjectPatch([...currentRefs, resolved], true));
+    const baseRefs = existing?.includeSubject ? currentRefs : [];
+    onUpdateSlot(slot, buildPlateBindingSubjectPatch([...baseRefs, resolved], true));
   };
 
   const handleRemoveSubjectFromSlot = (slot: StudioPlateSlotKey, subjectKey: string) => {
@@ -204,77 +254,165 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
       aria-label="Pre-Generation Plate Bindings"
       className="border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] rounded-xl overflow-hidden"
     >
+      {/* Hidden portrait upload input shared across mobile & desktop */}
+      {onUploadConditioningPortrait && (
+        <input
+          ref={portraitInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={handlePortraitFileChange}
+          className="hidden"
+          aria-label="Upload subject portrait for visual conditioning"
+        />
+      )}
+
+      {/* Strip Header (44px+ touch-friendly toggle) */}
       <button
         type="button"
         onClick={() => setIsExpanded((prev) => !prev)}
         data-testid="studio-plate-bindings-toggle"
         aria-expanded={isExpanded}
-        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#FAF8F5] dark:hover:bg-stone-900/60 transition-colors cursor-pointer"
+        className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#FAF8F5] dark:hover:bg-stone-900/60 transition-colors cursor-pointer"
       >
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] tracking-[0.12em] text-[#524E48] dark:text-stone-400">
             <span className="font-semibold text-[#141413] dark:text-stone-100">
-              Pre-Generation Plate Bindings
+              Pre-Generation Plate Prompts &amp; Bindings
             </span>
             <span aria-hidden="true">·</span>
-            <span className="tabular-nums">
-              {customizedPlatesCount}/4 slots configured
-            </span>
+            <span className="tabular-nums">{customizedPlatesCount}/4 configured</span>
+            {customPromptsCount > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#0D7A53] dark:text-emerald-400 tabular-nums">
+                  {customPromptsCount} prompt{customPromptsCount === 1 ? '' : 's'}
+                </span>
+              </>
+            )}
             {verifiedSubjectPlatesCount > 0 ? (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="text-[#0D7A53] dark:text-emerald-400 tabular-nums">
-                  {totalBoundSubjectRefs} doll ref{totalBoundSubjectRefs === 1 ? '' : 's'} across{' '}
-                  {verifiedSubjectPlatesCount} plate{verifiedSubjectPlatesCount === 1 ? '' : 's'}
+                  {totalBoundSubjectRefs} cast ref{totalBoundSubjectRefs === 1 ? '' : 's'}
                 </span>
               </>
             ) : enabledSubjectsCount > 0 ? (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="tabular-nums">
-                  {enabledSubjectsCount} subject slot
-                  {enabledSubjectsCount === 1 ? '' : 's'} active
+                  {enabledSubjectsCount} subject{enabledSubjectsCount === 1 ? '' : 's'}
                 </span>
               </>
             ) : null}
           </div>
           <p className="font-sans text-[11px] text-[#6E6A63] dark:text-stone-400 truncate">
-            Cover · Act I · Act II · Conclusion — reference one or multiple Doll Passport subjects, wardrobe, treatment, and scene per plate
+            Direct image prompts, cast, wardrobe, and treatment per plate — ready for Oracle reveal on open
           </p>
         </div>
         <span className="text-[#6E6A63] dark:text-stone-400 shrink-0">
-          {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
         </span>
       </button>
 
       {isExpanded && (
         <>
-          {/* Studio Default Subject Doll & Slot Quick Controls */}
-          {(onSelectDoll || onUploadConditioningPortrait || onResetBindings) && (
-            <div
-              data-testid="studio-plate-bindings-toolbar"
-              className="border-t border-[#E5E0D8] dark:border-stone-800 px-4 py-2.5 bg-[#FAF8F5]/75 dark:bg-stone-900/45 flex flex-wrap items-center justify-between gap-2.5"
-            >
-              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-                {dollBinding?.isVerifiedImageBound && dollBinding.conditioningImageUrl ? (
-                  <img
-                    src={dollBinding.conditioningImageUrl}
-                    alt={dollBinding.dollName}
-                    referrerPolicy="no-referrer"
-                    className="w-6 h-6 rounded-full object-cover object-top border border-[#109E6C]/50 shrink-0"
-                  />
-                ) : (
-                  <span className="w-6 h-6 rounded-full border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] flex items-center justify-center text-[#6E6A63] dark:text-stone-400 shrink-0">
-                    <UserCheck size={12} aria-hidden="true" />
-                  </span>
+          {/* Compact Toolbar: Oracle Auto-Reveal + Collapsible Passport Cast Controls */}
+          <div
+            data-testid="studio-plate-bindings-toolbar"
+            className="border-t border-[#E5E0D8] dark:border-stone-800 px-3.5 sm:px-4 py-2.5 bg-[#FAF8F5]/75 dark:bg-stone-900/45 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {onToggleAutoRevealImagesOnOpen && (
+                  <button
+                    type="button"
+                    data-testid="studio-plate-oracle-auto-reveal-toggle"
+                    aria-pressed={autoRevealImagesOnOpen}
+                    onClick={() => onToggleAutoRevealImagesOnOpen(!autoRevealImagesOnOpen)}
+                    title="Automatically render all zine plates together like an oracle reveal when opening the edition"
+                    className={`min-h-[36px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-sans font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      autoRevealImagesOnOpen
+                        ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
+                        : 'border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] text-[#524E48] dark:text-stone-300 hover:border-[#109E6C]'
+                    }`}
+                  >
+                    <Sparkles size={12} aria-hidden="true" />
+                    <span>
+                      Oracle Auto-Render: {autoRevealImagesOnOpen ? 'On' : 'Off'}
+                    </span>
+                  </button>
                 )}
+
+                {(onSelectDoll || onUploadConditioningPortrait) && (
+                  <button
+                    type="button"
+                    data-testid="studio-plate-cast-drawer-toggle"
+                    aria-expanded={isStudioCastDrawerOpen}
+                    onClick={() => setIsStudioCastDrawerOpen((prev) => !prev)}
+                    className={`min-h-[36px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-sans font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isStudioCastDrawerOpen
+                        ? 'border-[#141413] bg-[#141413] text-white dark:border-stone-100 dark:bg-stone-100 dark:text-[#141413]'
+                        : 'border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] text-[#524E48] dark:text-stone-300 hover:border-[#109E6C]'
+                    }`}
+                  >
+                    {dollBinding?.isVerifiedImageBound && dollBinding.conditioningImageUrl ? (
+                      <img
+                        src={dollBinding.conditioningImageUrl}
+                        alt={dollBinding.dollName}
+                        referrerPolicy="no-referrer"
+                        className="w-4 h-4 rounded-full object-cover object-top border border-[#109E6C]/50 shrink-0"
+                      />
+                    ) : (
+                      <Users size={12} aria-hidden="true" />
+                    )}
+                    <span className="truncate max-w-[140px]">
+                      {dollBinding ? `Passport: ${dollBinding.dollName}` : 'Passport Cast'}
+                    </span>
+                    <ChevronDown
+                      size={12}
+                      className={`transition-transform ${isStudioCastDrawerOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="studio-plate-toggle-all-subjects"
+                  onClick={handleToggleAllSubjects}
+                  className="min-h-[36px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] font-sans text-[11px] text-[#524E48] dark:text-stone-300 hover:border-[#109E6C] hover:text-[#141413] dark:hover:text-stone-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>{allSubjectsEnabled ? 'Cast Off All' : 'Cast On All'}</span>
+                </button>
+                {onResetBindings && customizedPlatesCount > 0 && (
+                  <button
+                    type="button"
+                    data-testid="studio-plate-reset-bindings"
+                    onClick={onResetBindings}
+                    title="Reset all 4 plate slots to Studio defaults"
+                    className="min-h-[36px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] font-sans text-[11px] text-[#6E6A63] dark:text-stone-400 hover:text-[#141413] dark:hover:text-stone-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw size={11} aria-hidden="true" />
+                    <span>Reset</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Collapsible Studio-Wide Passport Cast Picker (keeps mobile uncluttered until tapped) */}
+            {isStudioCastDrawerOpen && (onSelectDoll || onUploadConditioningPortrait) && (
+              <div
+                data-testid="studio-plate-cast-drawer"
+                className="pt-2.5 border-t border-[#E5E0D8] dark:border-stone-800 flex flex-col sm:flex-row sm:items-center gap-2"
+              >
                 {onSelectDoll && (
-                  <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
                     <label
                       htmlFor={`${instanceId}-subject-select`}
                       className="font-mono text-[10px] tracking-[0.1em] text-[#6E6A63] dark:text-stone-400 whitespace-nowrap shrink-0"
                     >
-                      Default Subject
+                      Default Doll
                     </label>
                     <select
                       id={`${instanceId}-subject-select`}
@@ -290,7 +428,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                         const [dId, mId] = raw.split('::');
                         onSelectDoll(dId, mId || null);
                       }}
-                      className="h-8 min-w-[165px] max-w-[260px] flex-1 sm:flex-initial px-2 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] text-[11px] font-sans text-[#141413] dark:text-stone-100 focus:outline-none focus:border-[#109E6C]"
+                      className="h-10 sm:h-8 min-w-0 flex-1 px-2.5 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] text-xs sm:text-[11px] font-sans text-[#141413] dark:text-stone-100 focus:outline-none focus:border-[#109E6C]"
                     >
                       <option value="">No default doll</option>
                       {dollBinding?.dollId === 'custom_passport_portrait' && (
@@ -306,55 +444,56 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                     </select>
                   </div>
                 )}
-                {onUploadConditioningPortrait && (
-                  <>
-                    <input
-                      ref={portraitInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={handlePortraitFileChange}
-                      className="hidden"
-                      aria-label="Upload subject portrait for visual conditioning"
-                    />
-                    <button
-                      type="button"
-                      data-testid="studio-plate-upload-portrait"
-                      onClick={() => portraitInputRef.current?.click()}
-                      className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] font-sans text-[11px] text-[#524E48] dark:text-stone-300 hover:border-[#109E6C] hover:text-[#141413] dark:hover:text-stone-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Upload size={11} aria-hidden="true" />
-                      <span>Upload Portrait</span>
-                    </button>
-                  </>
-                )}
-              </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  data-testid="studio-plate-toggle-all-subjects"
-                  onClick={handleToggleAllSubjects}
-                  className="h-8 px-2.5 inline-flex items-center gap-1 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] font-sans text-[11px] text-[#524E48] dark:text-stone-300 hover:border-[#109E6C] hover:text-[#141413] dark:hover:text-stone-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <span>{allSubjectsEnabled ? 'All Subject Off' : 'All Subject On'}</span>
-                </button>
-                {onResetBindings && customizedPlatesCount > 0 && (
+                {onUploadConditioningPortrait && (
                   <button
                     type="button"
-                    data-testid="studio-plate-reset-bindings"
-                    onClick={onResetBindings}
-                    title="Reset all 4 plate slots to Studio defaults"
-                    className="h-8 px-2.5 inline-flex items-center gap-1 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] font-sans text-[11px] text-[#6E6A63] dark:text-stone-400 hover:text-[#141413] dark:hover:text-stone-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    data-testid="studio-plate-upload-portrait"
+                    onClick={() => portraitInputRef.current?.click()}
+                    className="min-h-[40px] sm:min-h-[32px] px-3 inline-flex items-center justify-center gap-1.5 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] font-sans text-xs sm:text-[11px] text-[#524E48] dark:text-stone-300 hover:border-[#109E6C] hover:text-[#141413] dark:hover:text-stone-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <RotateCcw size={11} aria-hidden="true" />
-                    <span>Reset</span>
+                    <Upload size={12} aria-hidden="true" />
+                    <span>Upload Portrait</span>
                   </button>
                 )}
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
-          {/* 4-Slot Plate Bindings Grid */}
+          {/* Mobile Single-Plate Segmented Switcher (< 640px) to avoid a 4-card vertical wall */}
+          <div
+            data-testid="studio-plate-mobile-slot-tabs"
+            className="sm:hidden border-t border-[#E5E0D8] dark:border-stone-800 px-3 py-2 bg-[#FAF8F5] dark:bg-stone-950"
+          >
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-black/[0.05] dark:bg-white/[0.06]">
+              {STUDIO_PLATE_SLOTS.map(({ slot, label, code }) => {
+                const slotBinding = bindings.find((b) => b.slot === slot);
+                const hasPrompt = Boolean(slotBinding?.imagePrompt?.trim());
+                const isSelected = activeMobileSlot === slot;
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    data-testid={`studio-plate-mobile-tab-${slot}`}
+                    onClick={() => setActiveMobileSlot(slot)}
+                    className={`min-h-[38px] px-1.5 py-1 rounded-md text-[11px] font-sans font-medium transition-colors cursor-pointer flex flex-col items-center justify-center leading-tight ${
+                      isSelected
+                        ? 'bg-white dark:bg-zinc-900 text-[#141413] dark:text-white shadow-xs'
+                        : 'text-[#6E6A63] dark:text-stone-400'
+                    }`}
+                  >
+                    <span className="font-mono text-[9px] opacity-70 tabular-nums">{code}</span>
+                    <span className="truncate max-w-full">
+                      {label}
+                      {hasPrompt ? ' ·' : ''}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4-Slot Plate Bindings Grid (1 focused plate on mobile, 2x2 grid on sm+) */}
           <div className="border-t border-[#E5E0D8] dark:border-stone-800 grid grid-cols-1 sm:grid-cols-2 gap-px bg-[#E5E0D8] dark:bg-stone-800">
             {STUDIO_PLATE_SLOTS.map(({ slot, label, code }) => {
               const binding =
@@ -372,12 +511,10 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
               const verifiedSlotThumbs = activeSlotSubjects.filter(
                 (s) => s.isVerifiedImageBound && Boolean(s.conditioningImageUrl)
               );
-              const hasAnyVerifiedThumb = activeSlotSubjects.some((s) => s.isVerifiedImageBound);
 
-              const availableToAdd = passportOptions.filter((opt) => !boundKeySet.has(opt.value));
-              const canAddUploaded =
-                dollBinding?.dollId === 'custom_passport_portrait' &&
-                !boundKeySet.has('custom_passport_portrait');
+              const promptMode = binding.promptMode || 'direct';
+              const isCastOpen = openCastSlot === slot;
+              const isStyleOpen = openStyleSlot === slot;
 
               const treatmentSelectValue =
                 binding.treatmentMode === 'none'
@@ -390,40 +527,105 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                 Boolean(binding.wardrobeCueId) &&
                 !wardrobeCues.some((c) => c.id === binding.wardrobeCueId);
 
+              const styleSummaryParts: string[] = [];
+              if (binding.treatmentMode === 'none') {
+                styleSummaryParts.push('Raw');
+              } else if (binding.treatmentMode === 'override' && binding.treatmentLabel) {
+                styleSummaryParts.push(binding.treatmentLabel);
+              }
+              if (binding.wardrobeLabel) {
+                styleSummaryParts.push(binding.wardrobeLabel);
+              }
+
               return (
                 <div
                   key={slot}
                   data-testid={`studio-plate-slot-${slot}`}
-                  className="p-3.5 bg-white dark:bg-[#141413] space-y-2.5"
+                  className={`${
+                    activeMobileSlot === slot ? 'block' : 'hidden sm:block'
+                  } p-3.5 bg-white dark:bg-[#141413] space-y-3`}
                 >
-                  {/* Slot Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  {/* Slot Header: Title + Prompt Mode Toggle */}
+                  <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="font-mono text-[10px] tabular-nums text-[#6E6A63] dark:text-stone-400 shrink-0">
                         {code}
                       </span>
-                      <span className="font-serif italic text-[14.5px] leading-tight text-[#141413] dark:text-stone-100 truncate">
+                      <span className="font-serif italic text-[15px] leading-tight text-[#141413] dark:text-stone-100 truncate">
                         {label}
                       </span>
                     </div>
+
+                    <div
+                      className="inline-flex items-center p-0.5 rounded-md bg-black/[0.05] dark:bg-white/[0.06] shrink-0"
+                      role="group"
+                      aria-label={`${label} prompt mode`}
+                    >
+                      <button
+                        type="button"
+                        data-testid={`studio-plate-prompt-mode-direct-${slot}`}
+                        onClick={() => onUpdateSlot(slot, { promptMode: 'direct' })}
+                        className={`px-2 py-1 rounded text-[10px] font-sans font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          promptMode === 'direct'
+                            ? 'bg-white dark:bg-zinc-900 text-[#141413] dark:text-white shadow-xs'
+                            : 'text-[#6E6A63] dark:text-stone-400 hover:text-[#141413]'
+                        }`}
+                        title="Use this text directly as the plate's image generation prompt"
+                      >
+                        Direct Prompt
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`studio-plate-prompt-mode-seed-${slot}`}
+                        onClick={() => onUpdateSlot(slot, { promptMode: 'oracle_seed' })}
+                        className={`px-2 py-1 rounded text-[10px] font-sans font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          promptMode === 'oracle_seed'
+                            ? 'bg-white dark:bg-zinc-900 text-[#141413] dark:text-white shadow-xs'
+                            : 'text-[#6E6A63] dark:text-stone-400 hover:text-[#141413]'
+                        }`}
+                        title="Let the oracle weave this prompt with poetic editorial imagery"
+                      >
+                        Oracle Seed
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Primary Pre-Generation Image Prompt Input */}
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={`${instanceId}-plate-prompt-${slot}`}
+                      className="block font-sans text-[11px] font-medium text-[#524E48] dark:text-stone-300"
+                    >
+                      Image Generation Prompt
+                    </label>
+                    <textarea
+                      id={`${instanceId}-plate-prompt-${slot}`}
+                      data-testid={`studio-plate-image-prompt-${slot}`}
+                      rows={2}
+                      value={binding.imagePrompt || ''}
+                      onChange={(e) => onUpdateSlot(slot, { imagePrompt: e.target.value })}
+                      placeholder={
+                        promptMode === 'direct'
+                          ? `Describe the exact image to generate for ${label} (or leave blank for oracle)…`
+                          : `Optional visual seed to blend with the oracle for ${label}…`
+                      }
+                      className="w-full px-2.5 py-2 rounded-lg border border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 font-serif text-[13px] leading-snug text-[#141413] dark:text-stone-100 placeholder:text-[#969188] focus:outline-none focus:border-[#109E6C]"
+                    />
+                  </div>
+
+                  {/* Compact Action Row: Passport Cast Picker Toggle + Style (Treatment/Wardrobe/Scene) Toggle */}
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       data-testid={`studio-plate-subject-toggle-${slot}`}
-                      onClick={() => {
-                        const nextEnabled = !binding.includeSubject;
-                        const nextRefs =
-                          nextEnabled && slotSubjects.length === 0 && dollBinding
-                            ? [dollBinding]
-                            : slotSubjects;
-                        onUpdateSlot(
-                          slot,
-                          buildPlateBindingSubjectPatch(nextRefs, nextEnabled)
-                        );
-                      }}
-                      className={`min-h-[30px] px-2.5 inline-flex items-center gap-1.5 rounded-md border font-mono text-[9.5px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        binding.includeSubject
+                      aria-expanded={isCastOpen}
+                      onClick={() => setOpenCastSlot(isCastOpen ? null : slot)}
+                      className={`min-h-[38px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-sans font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        isCastOpen
+                          ? 'border-[#141413] bg-[#141413] text-white dark:border-stone-100 dark:bg-stone-100 dark:text-[#141413]'
+                          : binding.includeSubject && activeSlotSubjects.length > 0
                           ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
-                          : 'border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 text-[#6E6A63] dark:text-stone-400 hover:text-[#141413] dark:hover:text-stone-200'
+                          : 'border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 text-[#524E48] dark:text-stone-300 hover:border-[#109E6C]'
                       }`}
                     >
                       {verifiedSlotThumbs.length > 0 ? (
@@ -434,242 +636,337 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                               src={ref.conditioningImageUrl}
                               alt={ref.dollName}
                               referrerPolicy="no-referrer"
-                              className="w-3.5 h-3.5 rounded-full object-cover object-top ring-1 ring-white dark:ring-[#141413]"
+                              className="w-4 h-4 rounded-full object-cover object-top ring-1 ring-white dark:ring-[#141413]"
                             />
                           ))}
                         </span>
-                      ) : hasAnyVerifiedThumb ? (
-                        <ShieldCheck size={11} aria-hidden="true" />
                       ) : (
-                        <UserCheck size={11} aria-hidden="true" />
+                        <UserCheck size={12} aria-hidden="true" />
                       )}
                       <span>
-                        {binding.includeSubject
-                          ? activeSlotSubjects.length > 1
-                            ? `${activeSlotSubjects.length} Subjects On`
-                            : 'Subject On'
-                          : 'Subject Off'}
+                        {binding.includeSubject && activeSlotSubjects.length > 0
+                          ? activeSlotSubjects.length === 1
+                            ? activeSlotSubjects[0].dollName
+                            : `${activeSlotSubjects.length} Dolls`
+                          : 'Add Doll Cast'}
                       </span>
+                      <ChevronDown
+                        size={11}
+                        className={`transition-transform ${isCastOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid={`studio-plate-style-toggle-${slot}`}
+                      aria-expanded={isStyleOpen}
+                      onClick={() => setOpenStyleSlot(isStyleOpen ? null : slot)}
+                      className={`min-h-[38px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-sans font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        isStyleOpen
+                          ? 'border-[#141413] bg-[#141413] text-white dark:border-stone-100 dark:bg-stone-100 dark:text-[#141413]'
+                          : styleSummaryParts.length > 0 || binding.sceneNote?.trim()
+                          ? 'border-[#109E6C]/60 bg-[#FAF8F5] dark:bg-stone-900 text-[#141413] dark:text-stone-100'
+                          : 'border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 text-[#524E48] dark:text-stone-300 hover:border-[#109E6C]'
+                      }`}
+                    >
+                      <span className="truncate max-w-[160px]">
+                        {styleSummaryParts.length > 0
+                          ? styleSummaryParts.join(' · ')
+                          : 'Look, Wardrobe & Scene'}
+                      </span>
+                      <ChevronDown
+                        size={11}
+                        className={`transition-transform ${isStyleOpen ? 'rotate-180' : ''}`}
+                      />
                     </button>
                   </div>
 
-                  {/* Per-Plate Doll Passport Subject References (Supports Multiple Dolls per Plate) */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor={`${instanceId}-plate-add-doll-${slot}`}
-                        className="block font-mono text-[9.5px] tracking-[0.1em] text-[#6E6A63] dark:text-stone-400"
-                      >
-                        Subjects · Doll Passport
-                      </label>
-                      {activeSlotSubjects.length > 0 && (
-                        <span className="font-mono text-[9px] tabular-nums text-[#0D7A53] dark:text-emerald-400">
-                          {activeSlotSubjects.length} bound
-                        </span>
-                      )}
-                    </div>
-
-                    {activeSlotSubjects.length > 0 && (
-                      <div
-                        data-testid={`studio-plate-subject-list-${slot}`}
-                        className="flex flex-wrap gap-1.5"
-                      >
-                        {activeSlotSubjects.map((ref) => {
-                          const key = getDollSubjectBindingKey(ref);
-                          const displayName = formatDollSubjectDisplayName(ref);
-                          return (
-                            <span
-                              key={key}
-                              data-testid={`studio-plate-subject-chip-${slot}-${ref.dollId}`}
-                              className="inline-flex items-center gap-1.5 max-w-full pl-1 pr-1.5 py-0.5 rounded-md border border-[#109E6C]/35 bg-[#FAF8F5] dark:bg-stone-900 text-[10.5px] font-sans text-[#141413] dark:text-stone-100"
+                  {/* Active Bound Dolls Quiet Inline Summary (when cast picker is closed) */}
+                  {!isCastOpen && activeSlotSubjects.length > 0 && (
+                    <div
+                      data-testid={`studio-plate-subject-list-${slot}`}
+                      className="flex flex-wrap items-center gap-1.5"
+                    >
+                      {activeSlotSubjects.map((ref) => {
+                        const key = getDollSubjectBindingKey(ref);
+                        const displayName = formatDollSubjectDisplayName(ref);
+                        return (
+                          <span
+                            key={key}
+                            data-testid={`studio-plate-subject-chip-${slot}-${ref.dollId}`}
+                            className="inline-flex items-center gap-1 max-w-full pl-1 pr-1 py-0.5 rounded-md border border-[#109E6C]/30 bg-[#FAF8F5] dark:bg-stone-900 text-[10.5px] font-sans text-[#141413] dark:text-stone-100"
+                          >
+                            {ref.isVerifiedImageBound && ref.conditioningImageUrl ? (
+                              <img
+                                src={ref.conditioningImageUrl}
+                                alt={displayName}
+                                referrerPolicy="no-referrer"
+                                className="w-3.5 h-3.5 rounded-sm object-cover object-top shrink-0"
+                              />
+                            ) : (
+                              <UserCheck size={10} className="text-[#6E6A63] shrink-0" />
+                            )}
+                            <span className="truncate max-w-[130px]">{displayName}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSubjectFromSlot(slot, key)}
+                              aria-label={`Remove ${displayName} from ${label}`}
+                              className="p-0.5 text-[#6E6A63] hover:text-rose-600 transition-colors cursor-pointer"
                             >
-                              {ref.isVerifiedImageBound && ref.conditioningImageUrl ? (
-                                <img
-                                  src={ref.conditioningImageUrl}
-                                  alt={displayName}
-                                  referrerPolicy="no-referrer"
-                                  className="w-4 h-4 rounded-sm object-cover object-top shrink-0 border border-[#109E6C]/40"
-                                />
-                              ) : (
-                                <UserCheck
-                                  size={11}
-                                  className="text-[#6E6A63] dark:text-stone-400 shrink-0 ml-0.5"
-                                  aria-hidden="true"
-                                />
-                              )}
-                              <span className="truncate max-w-[145px]" title={displayName}>
-                                {displayName}
-                              </span>
-                              {ref.isVerifiedImageBound && (
-                                <ShieldCheck
-                                  size={10}
-                                  className="text-[#0D7A53] dark:text-emerald-400 shrink-0"
-                                  aria-label="Verified portrait bound"
-                                />
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveSubjectFromSlot(slot, key)}
-                                aria-label={`Remove ${displayName} from ${label}`}
-                                className="p-0.5 text-[#6E6A63] hover:text-rose-600 dark:text-stone-400 dark:hover:text-rose-400 transition-colors cursor-pointer shrink-0"
-                              >
-                                <X size={10} aria-hidden="true" />
-                              </button>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    <div className="relative flex items-center">
-                      <Plus
-                        size={11}
-                        className="absolute left-2 text-[#6E6A63] dark:text-stone-400 pointer-events-none"
-                        aria-hidden="true"
-                      />
-                      <select
-                        id={`${instanceId}-plate-add-doll-${slot}`}
-                        data-testid={`studio-plate-add-doll-${slot}`}
-                        value=""
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val) {
-                            handleAddSubjectToSlot(slot, val);
-                          }
-                        }}
-                        className="w-full h-8 pl-6 pr-2 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 text-[11px] font-sans text-[#141413] dark:text-stone-100 focus:outline-none focus:border-[#109E6C]"
-                      >
-                        <option value="">
-                          {availableToAdd.length > 0 || canAddUploaded
-                            ? activeSlotSubjects.length > 0
-                              ? 'Add another Doll from Passport…'
-                              : 'Select Doll from Passport…'
-                            : passportOptions.length > 0 || dollBinding
-                            ? 'All Passport dolls bound to this plate'
-                            : 'No dolls in Passport yet — upload above'}
-                        </option>
-                        {canAddUploaded && dollBinding && (
-                          <option value="__uploaded__">
-                            {dollBinding.dollName} (Uploaded Portrait)
-                          </option>
-                        )}
-                        {availableToAdd.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                              <X size={10} aria-hidden="true" />
+                            </button>
+                          </span>
+                        );
+                      })}
                     </div>
-                  </div>
+                  )}
 
-                  {/* Treatment Binding */}
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={`${instanceId}-plate-treatment-${slot}`}
-                      className="block font-mono text-[9.5px] tracking-[0.1em] text-[#6E6A63] dark:text-stone-400"
+                  {/* Progressive-Disclosure Passport Character Checklist (clean 44px touch targets, never blocks mobile!) */}
+                  {isCastOpen && (
+                    <div
+                      data-testid={`studio-plate-cast-panel-${slot}`}
+                      className="rounded-lg border border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900/90 p-2.5 space-y-2"
                     >
-                      Treatment
-                    </label>
-                    <select
-                      id={`${instanceId}-plate-treatment-${slot}`}
-                      data-testid={`studio-plate-treatment-${slot}`}
-                      value={treatmentSelectValue}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === '__inherit__') {
-                          onUpdateSlot(slot, {
-                            treatmentMode: 'inherit',
-                            treatmentRecipeId: activeTreatment?.id,
-                            treatmentLabel: activeTreatment?.name,
-                          });
-                        } else if (val === '__none__') {
-                          onUpdateSlot(slot, {
-                            treatmentMode: 'none',
-                            treatmentRecipeId: undefined,
-                            treatmentLabel: undefined,
-                          });
-                        } else {
-                          const matched = availableTreatments.find((t) => t.id === val);
-                          onUpdateSlot(slot, {
-                            treatmentMode: 'override',
-                            treatmentRecipeId: val,
-                            treatmentLabel: matched?.name || val,
-                          });
-                        }
-                      }}
-                      className="w-full h-8 px-2 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 text-[11px] font-sans text-[#141413] dark:text-stone-100 focus:outline-none focus:border-[#109E6C]"
-                    >
-                      <option value="__inherit__">
-                        Inherit Studio{activeTreatment ? ` (${activeTreatment.name})` : ''}
-                      </option>
-                      <option value="__none__">Raw · No Treatment</option>
-                      {availableTreatments.slice(0, 16).map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                          {t.catalogueCode ? ` · ${t.catalogueCode}` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-sans font-semibold text-[#141413] dark:text-stone-100">
+                          Passport Characters for {label}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {activeSlotSubjects.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateSlot(slot, buildPlateBindingSubjectPatch([], false))
+                              }
+                              className="text-[11px] font-sans text-[#6E6A63] hover:text-rose-600 cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setOpenCastSlot(null)}
+                            className="text-[11px] font-sans font-medium text-[#0D7A53] dark:text-emerald-400 cursor-pointer"
+                          >
+                            Done
+                          </button>
+                        </div>
+                      </div>
 
-                  {/* Wardrobe Binding (always present across all Studio entries) */}
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={`${instanceId}-plate-wardrobe-${slot}`}
-                      className="block font-mono text-[9.5px] tracking-[0.1em] text-[#6E6A63] dark:text-stone-400"
-                    >
-                      Wardrobe
-                    </label>
-                    <select
-                      id={`${instanceId}-plate-wardrobe-${slot}`}
-                      data-testid={`studio-plate-wardrobe-${slot}`}
-                      value={binding.wardrobeCueId || ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const matched = wardrobeCues.find((c) => c.id === val);
-                        onUpdateSlot(slot, {
-                          wardrobeCueId: matched?.id,
-                          wardrobeLabel: matched?.label,
-                        });
-                      }}
-                      className="w-full h-8 px-2 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 text-[11px] font-sans text-[#141413] dark:text-stone-100 focus:outline-none focus:border-[#109E6C]"
-                    >
-                      <option value="">
-                        {wardrobeCues.length > 0
-                          ? 'No wardrobe cue'
-                          : 'No wardrobe cue (none saved yet)'}
-                      </option>
-                      {selectedWardrobeMissing && binding.wardrobeCueId && (
-                        <option value={binding.wardrobeCueId}>
-                          {binding.wardrobeLabel || binding.wardrobeCueId}
-                        </option>
+                      {passportOptions.length === 0 && !dollBinding ? (
+                        <div className="py-2 text-xs text-[#6E6A63] dark:text-stone-400 space-y-2">
+                          <p>No Doll Passport characters saved yet.</p>
+                          {onUploadConditioningPortrait && (
+                            <button
+                              type="button"
+                              onClick={() => portraitInputRef.current?.click()}
+                              className="min-h-[38px] px-3 inline-flex items-center gap-1.5 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] text-xs font-sans text-[#141413] dark:text-stone-100 cursor-pointer"
+                            >
+                              <Upload size={12} />
+                              <span>Upload Portrait</span>
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="max-h-48 overflow-y-auto divide-y divide-black/[0.06] dark:divide-white/[0.06] rounded-md border border-black/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#141413]">
+                          {dollBinding?.dollId === 'custom_passport_portrait' && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSubjectOnSlot(slot, '__uploaded__')}
+                              className="w-full min-h-[44px] px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#FAF8F5] dark:hover:bg-stone-900 transition-colors cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                {dollBinding.conditioningImageUrl ? (
+                                  <img
+                                    src={dollBinding.conditioningImageUrl}
+                                    alt={dollBinding.dollName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-7 h-7 rounded-md object-cover object-top shrink-0 border border-[#109E6C]/40"
+                                  />
+                                ) : (
+                                  <UserCheck size={14} className="text-[#6E6A63] shrink-0" />
+                                )}
+                                <span className="text-xs font-sans text-[#141413] dark:text-stone-100 truncate">
+                                  {dollBinding.dollName} (Uploaded Portrait)
+                                </span>
+                              </div>
+                              <span
+                                className={`w-5 h-5 rounded flex items-center justify-center border shrink-0 ${
+                                  boundKeySet.has('custom_passport_portrait')
+                                    ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                                    : 'border-[#D8D3CA] dark:border-stone-700'
+                                }`}
+                              >
+                                {boundKeySet.has('custom_passport_portrait') && <Check size={12} />}
+                              </span>
+                            </button>
+                          )}
+                          {passportOptions.map((opt) => {
+                            const isBound = boundKeySet.has(opt.value);
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                data-testid={`studio-plate-cast-option-${slot}-${opt.value}`}
+                                onClick={() => handleToggleSubjectOnSlot(slot, opt.value)}
+                                className="w-full min-h-[44px] px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-[#FAF8F5] dark:hover:bg-stone-900 transition-colors cursor-pointer"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {opt.previewUrl ? (
+                                    <img
+                                      src={opt.previewUrl}
+                                      alt={opt.shortLabel}
+                                      referrerPolicy="no-referrer"
+                                      className="w-7 h-7 rounded-md object-cover object-top shrink-0 border border-black/10"
+                                    />
+                                  ) : (
+                                    <span className="w-7 h-7 rounded-md bg-[#FAF8F5] dark:bg-stone-800 flex items-center justify-center text-[#6E6A63] shrink-0">
+                                      <UserCheck size={13} />
+                                    </span>
+                                  )}
+                                  <span className="text-xs font-sans text-[#141413] dark:text-stone-100 truncate">
+                                    {opt.shortLabel}
+                                  </span>
+                                  {opt.previewUrl && (
+                                    <ShieldCheck
+                                      size={11}
+                                      className="text-[#0D7A53] dark:text-emerald-400 shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                </div>
+                                <span
+                                  className={`w-5 h-5 rounded flex items-center justify-center border shrink-0 ${
+                                    isBound
+                                      ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                                      : 'border-[#D8D3CA] dark:border-stone-700'
+                                  }`}
+                                >
+                                  {isBound && <Check size={12} />}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       )}
-                      {wardrobeCues.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                    </div>
+                  )}
 
-                  {/* Scene Framing Note */}
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={`${instanceId}-plate-scene-${slot}`}
-                      className="block font-mono text-[9.5px] tracking-[0.1em] text-[#6E6A63] dark:text-stone-400"
+                  {/* Progressive-Disclosure Look, Wardrobe & Scene Controls */}
+                  {isStyleOpen && (
+                    <div
+                      data-testid={`studio-plate-style-panel-${slot}`}
+                      className="rounded-lg border border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900/90 p-2.5 space-y-2.5"
                     >
-                      Scene Direction
-                    </label>
-                    <input
-                      id={`${instanceId}-plate-scene-${slot}`}
-                      data-testid={`studio-plate-scene-${slot}`}
-                      type="text"
-                      value={binding.sceneNote || ''}
-                      onChange={(e) => onUpdateSlot(slot, { sceneNote: e.target.value })}
-                      placeholder={`Framing or scene cue for ${label}…`}
-                      className="w-full h-8 px-2.5 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 text-[11px] font-sans text-[#141413] dark:text-stone-100 placeholder:text-[#969188] focus:outline-none focus:border-[#109E6C]"
-                    />
-                  </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <label
+                            htmlFor={`${instanceId}-plate-treatment-${slot}`}
+                            className="block font-mono text-[9.5px] tracking-[0.1em] text-[#6E6A63] dark:text-stone-400"
+                          >
+                            Treatment
+                          </label>
+                          <select
+                            id={`${instanceId}-plate-treatment-${slot}`}
+                            data-testid={`studio-plate-treatment-${slot}`}
+                            value={treatmentSelectValue}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '__inherit__') {
+                                onUpdateSlot(slot, {
+                                  treatmentMode: 'inherit',
+                                  treatmentRecipeId: activeTreatment?.id,
+                                  treatmentLabel: activeTreatment?.name,
+                                });
+                              } else if (val === '__none__') {
+                                onUpdateSlot(slot, {
+                                  treatmentMode: 'none',
+                                  treatmentRecipeId: undefined,
+                                  treatmentLabel: undefined,
+                                });
+                              } else {
+                                const matched = availableTreatments.find((t) => t.id === val);
+                                onUpdateSlot(slot, {
+                                  treatmentMode: 'override',
+                                  treatmentRecipeId: val,
+                                  treatmentLabel: matched?.name || val,
+                                });
+                              }
+                            }}
+                            className="w-full h-9 sm:h-8 px-2 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] text-xs sm:text-[11px] font-sans text-[#141413] dark:text-stone-100 focus:outline-none focus:border-[#109E6C]"
+                          >
+                            <option value="__inherit__">
+                              Inherit Studio{activeTreatment ? ` (${activeTreatment.name})` : ''}
+                            </option>
+                            <option value="__none__">Raw · No Treatment</option>
+                            {availableTreatments.slice(0, 16).map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.name}
+                                {t.catalogueCode ? ` · ${t.catalogueCode}` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label
+                            htmlFor={`${instanceId}-plate-wardrobe-${slot}`}
+                            className="block font-mono text-[9.5px] tracking-[0.1em] text-[#6E6A63] dark:text-stone-400"
+                          >
+                            Wardrobe
+                          </label>
+                          <select
+                            id={`${instanceId}-plate-wardrobe-${slot}`}
+                            data-testid={`studio-plate-wardrobe-${slot}`}
+                            value={binding.wardrobeCueId || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const matched = wardrobeCues.find((c) => c.id === val);
+                              onUpdateSlot(slot, {
+                                wardrobeCueId: matched?.id,
+                                wardrobeLabel: matched?.label,
+                              });
+                            }}
+                            className="w-full h-9 sm:h-8 px-2 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] text-xs sm:text-[11px] font-sans text-[#141413] dark:text-stone-100 focus:outline-none focus:border-[#109E6C]"
+                          >
+                            <option value="">
+                              {wardrobeCues.length > 0
+                                ? 'No wardrobe cue'
+                                : 'No wardrobe cue (none saved yet)'}
+                            </option>
+                            {selectedWardrobeMissing && binding.wardrobeCueId && (
+                              <option value={binding.wardrobeCueId}>
+                                {binding.wardrobeLabel || binding.wardrobeCueId}
+                              </option>
+                            )}
+                            {wardrobeCues.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`${instanceId}-plate-scene-${slot}`}
+                          className="block font-mono text-[9.5px] tracking-[0.1em] text-[#6E6A63] dark:text-stone-400"
+                        >
+                          Scene &amp; Framing Note
+                        </label>
+                        <input
+                          id={`${instanceId}-plate-scene-${slot}`}
+                          data-testid={`studio-plate-scene-${slot}`}
+                          type="text"
+                          value={binding.sceneNote || ''}
+                          onChange={(e) => onUpdateSlot(slot, { sceneNote: e.target.value })}
+                          placeholder={`Optional framing or lighting note for ${label}…`}
+                          className="w-full h-9 sm:h-8 px-2.5 rounded-md border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] text-xs sm:text-[11px] font-sans text-[#141413] dark:text-stone-100 placeholder:text-[#969188] focus:outline-none focus:border-[#109E6C]"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

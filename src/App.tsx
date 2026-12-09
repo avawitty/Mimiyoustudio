@@ -451,6 +451,7 @@ const MainApp: React.FC = () => {
         outputType?: StudioOutputType;
         editorialPresentation?: EditorialPresentation;
         validatedInquiryId?: string;
+        autoRevealImagesOnOpen?: boolean;
       }
     ) => {
       setGenerationError(null);
@@ -506,6 +507,7 @@ const MainApp: React.FC = () => {
           ...(options.gatewayPacket || rawContent.gatewayPacket
             ? { gatewayPacket: options.gatewayPacket || rawContent.gatewayPacket }
             : {}),
+          autoRevealImagesOnOpen: options.autoRevealImagesOnOpen ?? true,
           editorialPresentation: resolvedPresentation,
         };
         const neutralHandle = profile?.handle || 'subject_01';
@@ -620,6 +622,7 @@ const MainApp: React.FC = () => {
         );
         const content = {
           ...rawContent,
+          autoRevealImagesOnOpen: resolvedOptions.autoRevealImagesOnOpen ?? true,
           editorialPresentation: preservedPresentation,
         };
         const neutralHandle = profile?.handle || 'subject_01';

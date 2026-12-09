@@ -8,6 +8,7 @@ import {
   NoveltyThreshold,
   PlateTextRevision,
   PlateImageCandidate,
+  PlatePromptVersion,
   Specimen,
   TreatmentRecipe,
   TranslationMode,
@@ -15,6 +16,13 @@ import {
   TailorStudioGuideConfig,
   BrandLikenessOverlayConfig,
 } from '../types';
+import {
+  buildPlatePromptStorageKey,
+  loadPlatePromptHistory,
+  recordPromptVersion,
+  savePlatePromptHistory,
+} from '../utils/platePromptHistory';
+import { PromptVersionHistoryDropdown } from './PromptVersionHistoryDropdown';
 import {
   searchSpecimensForMention,
   searchScryTagsForMention,
@@ -84,6 +92,8 @@ interface StructuredPlateEditorModalProps {
   plateBadgeLabel?: string;
   /** Optional custom label for the plate's main write-up field. */
   bodyCopyLabel?: string;
+  /** Optional stable plate key (e.g. "cover", "screenwrite", or "1") to sync localized prompt history */
+  plateKey?: string;
   onSavePage: (updatedPage: ZinePage, revisionNote: string) => void;
 }
 
@@ -109,6 +119,7 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
   zineTreatment = null,
   plateBadgeLabel,
   bodyCopyLabel,
+  plateKey,
   onSavePage,
 }) => {
   const displayPlateCode = plateBadgeLabel || `PLATE 0${pageIndex + 1}`;
@@ -120,6 +131,19 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
   const [platePrompt, setPlatePrompt] = useState(
     page.imagePrompt ||
       'Examine the tension between brutalist stone permanence and ephemeral digital presence. Reference @Mimi_001 and @LimestoneMonolith against #BrutalistThreshold *honed-travertine.'
+  );
+  const promptHistoryStorageKey = useMemo(
+    () => buildPlatePromptStorageKey(zineId, plateKey ?? page.pageNumber ?? pageIndex + 1),
+    [zineId, plateKey, page.pageNumber, pageIndex]
+  );
+  const [promptVersions, setPromptVersions] = useState<PlatePromptVersion[]>(() =>
+    loadPlatePromptHistory(promptHistoryStorageKey, page.promptHistory, {
+      prompt: page.imagePrompt || '',
+      headline: page.headline,
+      subhead: page.subhead,
+      bodyCopy: page.bodyCopy,
+      source: 'initial',
+    })
   );
   const [originalMediaUrl, setOriginalMediaUrl] = useState(page.originalMediaUrl || '');
   const [layoutType, setLayoutType] = useState<ZinePage['layoutType']>(
@@ -489,8 +513,59 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
     setScryTags((prev) => prev.filter((t) => t !== tag));
   };
 
-  // Action 1: Save Prompt Only (Does NOT regenerate text or image)
+  const capturePromptIteration = (
+    source: PlatePromptVersion['source'],
+    label?: string
+  ): PlatePromptVersion[] => {
+    const nextVersions = recordPromptVersion(promptVersions, {
+      prompt: platePrompt.trim(),
+      headline: headline.trim(),
+      subhead: subhead.trim(),
+      bodyCopy: bodyCopy.trim(),
+      source,
+      label,
+    });
+    setPromptVersions(nextVersions);
+    savePlatePromptHistory(promptHistoryStorageKey, nextVersions);
+    return nextVersions;
+  };
+
+  const handleSelectPromptVersion = (
+    version: PlatePromptVersion,
+    includeWriteUp: boolean
+  ) => {
+    // Stash current unsaved draft before rolling back so users can swap back freely
+    const nextVersions = recordPromptVersion(promptVersions, {
+      prompt: platePrompt.trim(),
+      headline: headline.trim(),
+      subhead: subhead.trim(),
+      bodyCopy: bodyCopy.trim(),
+      source: 'plate_studio',
+    });
+    setPromptVersions(nextVersions);
+    savePlatePromptHistory(promptHistoryStorageKey, nextVersions);
+
+    setPlatePrompt(version.prompt);
+    if (includeWriteUp) {
+      if (version.headline !== undefined) setHeadline(version.headline);
+      if (version.subhead !== undefined) setSubhead(version.subhead);
+      if (version.bodyCopy !== undefined) setBodyCopy(version.bodyCopy);
+    }
+    setStatusMessage(
+      includeWriteUp
+        ? 'Restored prompt and write-up from version history.'
+        : 'Restored prompt iteration from version history.'
+    );
+  };
+
+  const handleSnapshotCurrentPrompt = () => {
+    capturePromptIteration('plate_studio', 'Manual snapshot');
+    setStatusMessage('Saved current prompt snapshot to localized plate history.');
+  };
+
+  // Action 1: Save Prompt & Write-Up (Does NOT regenerate text or image)
   const handleSavePromptOnly = () => {
+    const nextVersions = capturePromptIteration('plate_studio', 'Studio save');
     const updated: ZinePage = {
       ...page,
       headline: headline.trim(),
@@ -508,6 +583,7 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
       brandLikenessConditioningEnabled,
       textRevisions: page.textRevisions || [],
       imageCandidates: page.imageCandidates || [],
+      promptHistory: nextVersions,
       tactileLedger: primarySubstrate.trim() || hardwareOrFinishes.trim() ? {
         primarySubstrate: primarySubstrate.trim() || page.tactileLedger?.primarySubstrate || 'Uncoated porcelain stock 300gsm',
         hardwareOrFinishes: hardwareOrFinishes.trim() || page.tactileLedger?.hardwareOrFinishes || 'Stepped reveal joinery',
@@ -516,7 +592,7 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
     };
     onSavePage(
       updated,
-      `Saved Plate 0${pageIndex + 1} Prompt & @References (${references.map((r) => `@${r.handle}`).join(', ') || 'none'})`
+      `Saved ${displayPlateCode} Prompt & @References (${references.map((r) => `@${r.handle}`).join(', ') || 'none'})`
     );
     onClose();
   };
@@ -657,6 +733,7 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
       return;
     }
 
+    capturePromptIteration('render', 'Before candidate render');
     setIsGeneratingImage(true);
     setStatusMessage(null);
     setDerivativeSavedToPocket(false);
@@ -780,6 +857,7 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
     setSourceAssetRef(nextSourceRef || null);
     setDerivativeLineage(approvedImg.lineage || derivativeLineage);
     setImageCandidate(null);
+    const nextVersions = capturePromptIteration('render', 'Approved visual');
     const updated: ZinePage = {
       ...page,
       headline: headline.trim(),
@@ -796,6 +874,7 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
       tailorConditioningEnabled,
       brandLikenessConditioningEnabled,
       imageCandidates: [approvedImg, ...(page.imageCandidates || [])],
+      promptHistory: nextVersions,
     };
     onSavePage(
       updated,
@@ -969,6 +1048,14 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
                 <Hash size={11} className="text-[#0D7A53]" />
                 <span>+ #Scry</span>
               </button>
+              <PromptVersionHistoryDropdown
+                versions={promptVersions}
+                currentPrompt={platePrompt}
+                onSelectVersion={handleSelectPromptVersion}
+                onSnapshotCurrent={handleSnapshotCurrentPrompt}
+                align="right"
+                testId="structured-editor-prompt-history"
+              />
             </div>
           </div>
 

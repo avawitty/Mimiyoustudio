@@ -296,6 +296,7 @@ export interface ScreenwritePlate {
   imageUrl?: string;
   references?: PlateReference[];
   translationMode?: TranslationMode;
+  promptHistory?: PlatePromptVersion[];
 }
 
 export interface ConclusionPlate {
@@ -518,6 +519,20 @@ export interface ZineContent {
   studioPlateBindings?: StudioPlateBinding[];
   /** Verified visual conditioning references bound specifically to the cover plate (private by default) */
   coverConditioningReferences?: PlateReference[];
+  coverPromptHistory?: PlatePromptVersion[];
+  /** When true (default), opening a zine with undeveloped plates triggers the Oracle full-spread image reveal. */
+  autoRevealImagesOnOpen?: boolean;
+}
+
+export interface PlatePromptVersion {
+  id: string;
+  prompt: string;
+  headline?: string;
+  subhead?: string;
+  bodyCopy?: string;
+  label?: string;
+  source: 'initial' | 'tailor_popover' | 'plate_studio' | 'render' | 'rollback';
+  createdAt: number;
 }
 
 export interface ZinePage {
@@ -580,6 +595,8 @@ export interface ZinePage {
   brandLikenessConditioningEnabled?: boolean;
   /** Optional pre-generation Studio plate binding carried into generated spreads and Edit Plate */
   studioPlateBinding?: StudioPlateBinding;
+  /** Localized prompt & write-up iteration history for quick rollback or comparison */
+  promptHistory?: PlatePromptVersion[];
   customLayout?: {
     elements: EditorElement[];
     backgroundColor?: string;
@@ -1906,6 +1923,10 @@ export interface StudioPlateBinding {
   treatmentLabel?: string;
   /** 'inherit' uses Studio's active Darkroom treatment; 'override' uses treatmentRecipeId; 'none' keeps plate raw. */
   treatmentMode: 'inherit' | 'override' | 'none';
+  /** Direct pre-generation image generation prompt for this plate (used on Oracle auto-reveal & plate rendering). */
+  imagePrompt?: string;
+  /** 'direct' uses imagePrompt directly as the plate's image prompt; 'oracle_seed' blends it with the generated editorial prompt. */
+  promptMode?: 'direct' | 'oracle_seed';
   sceneNote?: string;
 }
 

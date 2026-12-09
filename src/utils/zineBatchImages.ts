@@ -41,10 +41,13 @@ export function collectZineBatchImageTargets(
     ? ' Conceptual art-editorial photography, imaginative cinema staging, tactile material surrealism, rich atmosphere.'
     : '';
 
+  const coverBinding = metadata.content.studioPlateBindings?.find((b) => b.slot === 'cover');
   const coverUrl = metadata.coverImageUrl || metadata.content.coverMediaUrl;
   const coverPrompt = (
+    (coverBinding?.promptMode !== 'oracle_seed' && coverBinding?.imagePrompt?.trim()) ||
     metadata.coverImagePrompt ||
     metadata.content.coverImagePrompt ||
+    coverBinding?.imagePrompt?.trim() ||
     metadata.content.pages?.[0]?.imagePrompt ||
     `Editorial monograph cover artwork for "${metadata.title}": ${metadata.content.seedPrompt || metadata.content.oracular_mirror || metadata.title}`
   ).trim();
@@ -61,9 +64,15 @@ export function collectZineBatchImageTargets(
   const pages = Array.isArray(metadata.content.pages) ? metadata.content.pages : [];
   pages.forEach((page, idx) => {
     const pageUrl = page.originalMediaUrl || (page as any).imageUrl;
+    const directBindingPrompt =
+      page.studioPlateBinding?.promptMode !== 'oracle_seed'
+        ? page.studioPlateBinding?.imagePrompt?.trim()
+        : undefined;
     const prompt = (
+      directBindingPrompt ||
       page.imagePrompt ||
       (page as any).visualPrompt ||
+      page.studioPlateBinding?.imagePrompt?.trim() ||
       `Editorial visual plate for "${page.headline || `Plate ${idx + 1}`}" in "${metadata.title}": ${page.subhead || page.bodyCopy?.slice(0, 180) || ''}`
     ).trim();
     const aspectRatio =

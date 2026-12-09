@@ -231,3 +231,75 @@ test('each plate can reference any selected Doll Passport subject and multiple d
   assert.equal(enriched.pages[1].references, undefined);
 });
 
+test('pre-generation plate bindings serve directly as Cover & Act image generation prompts and seed prompt history', async () => {
+  const { collectZineBatchImageTargets } = await import('../src/utils/zineBatchImages');
+  const bindings = createDefaultPlateBindings({
+    wardrobeCues: [{ id: 'wardrobe_coat_01', label: 'Raw Silk Trench' }],
+  });
+
+  // Cover uses Direct Prompt mode (default when imagePrompt is provided)
+  bindings[0].imagePrompt = 'Porcelain portrait framed by rain-streaked greenhouse glass, soft daylight';
+  bindings[0].promptMode = 'direct';
+
+  // Act I uses Direct Prompt mode
+  bindings[1].imagePrompt = 'Empty travertine gallery bench with a single folded silk coat';
+  bindings[1].promptMode = 'direct';
+
+  // Act II uses Oracle Seed mode (blends with the generated prompt)
+  bindings[2].imagePrompt = 'Twilight reflection in shallow water';
+  bindings[2].promptMode = 'oracle_seed';
+
+  const compiled = compileStudioInheritanceDirectives({
+    inheritanceState: null,
+    standalonePlateBindings: bindings,
+  });
+  assert.match(compiled.promptAppendix, /DirectImagePrompt="Porcelain portrait framed by rain-streaked greenhouse glass, soft daylight"/);
+  assert.match(compiled.promptAppendix, /OraclePromptSeed="Twilight reflection in shallow water"/);
+
+  const baseZine: ZineContent = {
+    title: 'Oracle Zine',
+    subtitle: 'Fortune Study',
+    abstract: 'Abstract',
+    coverImagePrompt: 'Generic model-written cover prompt',
+    pages: [
+      { pageNumber: 1, headline: 'Act I', bodyCopy: 'Body 1', layoutType: 'editorial-spread', imagePrompt: 'Generic Act I prompt' },
+      { pageNumber: 2, headline: 'Act II', bodyCopy: 'Body 2', layoutType: 'editorial-spread', imagePrompt: 'Oracle woven architectural twilight' },
+    ],
+  } as unknown as ZineContent;
+
+  const enriched = applyStudioBindingsToZineContent({
+    content: baseZine,
+    standalonePlateBindings: bindings,
+  });
+
+  // Direct prompts replace generic prompts & seed localized promptHistory
+  assert.match(enriched.coverImagePrompt || '', /^Porcelain portrait framed by rain-streaked greenhouse glass, soft daylight/);
+  assert.doesNotMatch(enriched.coverImagePrompt || '', /Generic model-written cover prompt/);
+  assert.equal(enriched.coverPromptHistory?.[0]?.label, 'Pre-Gen Plate Binding');
+
+  assert.match(enriched.pages[0].imagePrompt, /^Empty travertine gallery bench with a single folded silk coat/);
+  assert.doesNotMatch(enriched.pages[0].imagePrompt, /Generic Act I prompt/);
+  assert.equal(enriched.pages[0].promptHistory?.[0]?.label, 'Pre-Gen Plate Binding');
+
+  // Oracle Seed mode blends user seed with oracle prompt
+  assert.match(enriched.pages[1].imagePrompt, /Twilight reflection in shallow water/);
+  assert.match(enriched.pages[1].imagePrompt, /Oracle woven architectural twilight/);
+
+  const targets = collectZineBatchImageTargets({
+    id: 'zine_oracle_1',
+    userId: 'user_1',
+    userHandle: 'subject_01',
+    title: 'Oracle Zine',
+    tone: 'Editorial' as any,
+    timestamp: Date.now(),
+    likes: 0,
+    content: enriched,
+    coverImagePrompt: enriched.coverImagePrompt,
+  });
+  const coverTarget = targets.find((t) => t.key === 'cover');
+  const act1Target = targets.find((t) => t.key === 'page_0');
+  assert.match(coverTarget?.prompt || '', /Porcelain portrait framed by rain-streaked greenhouse glass/);
+  assert.match(act1Target?.prompt || '', /Empty travertine gallery bench with a single folded silk coat/);
+});
+
+

@@ -400,6 +400,7 @@ interface InputStudioProps {
       standaloneDollBinding?: VerifiedDollConditioningBinding | null;
       availableDolls?: DollRecord[];
       availableTreatments?: TreatmentRecipe[];
+      autoRevealImagesOnOpen?: boolean;
     }
   ) => void;
   isThinking: boolean;
@@ -1312,6 +1313,21 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [standalonePlateBindings, setStandalonePlateBindings] = useState<StudioPlateBinding[]>(() =>
     createDefaultPlateBindings()
   );
+  const [autoRevealImagesOnOpen, setAutoRevealImagesOnOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.localStorage) return true;
+    const saved = window.localStorage.getItem('mimi_oracle_auto_reveal_v1');
+    return saved === null ? true : saved !== 'false';
+  });
+  const handleToggleAutoRevealImagesOnOpen = (enabled: boolean) => {
+    setAutoRevealImagesOnOpen(enabled);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem('mimi_oracle_auto_reveal_v1', enabled ? 'true' : 'false');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
 
   const availableStudioTreatments = useMemo(() => {
     const saved = getLocalTreatmentRecipes(uid).filter((r) => r.status !== 'archived');
@@ -3863,6 +3879,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         standaloneDollBinding,
         availableDolls: studioDolls,
         availableTreatments: availableStudioTreatments,
+        autoRevealImagesOnOpen,
       });
     } finally {
       submissionLock.current = false;
@@ -6309,6 +6326,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 availableTreatments={availableStudioTreatments}
                 activeTreatment={activeTreatment || accountDefaultTreatment}
                 defaultExpanded={true}
+                autoRevealImagesOnOpen={autoRevealImagesOnOpen}
+                onToggleAutoRevealImagesOnOpen={handleToggleAutoRevealImagesOnOpen}
                 onSelectDoll={handleSelectInheritedDoll}
                 onUploadConditioningPortrait={handleUploadConditioningPortrait}
                 onResetBindings={handleResetPlateBindings}
