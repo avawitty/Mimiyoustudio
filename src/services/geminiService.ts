@@ -2043,6 +2043,115 @@ export const sendSalonChatMessage = async (params: {
   return response.json();
 };
 
+export interface ArchivistOracleDialogueResult {
+  archivistReply: string;
+  oracleReply: string;
+  userInvitation: string;
+  referencedMaterials: string[];
+  suggestedReplies: string[];
+  model: string;
+}
+
+export const runArchivistOracleDialogue = async (params: {
+  pageContext: import('../types').ArchivistOracleContextSnapshot;
+  history: Array<{ speaker: import('../types').ArchivistOracleSpeaker; text: string }>;
+  userPrompt?: string;
+  addressTo?: 'both' | 'archivist' | 'oracle';
+}): Promise<ArchivistOracleDialogueResult> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const response = await fetch('/api/gemini/archivist-oracle', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify({
+      mode: 'dialogue',
+      pageContext: params.pageContext,
+      history: params.history,
+      userPrompt: params.userPrompt || '',
+      addressTo: params.addressTo || 'both',
+      customApiKey,
+    }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(redactGeminiSecrets(err.error || 'Archivist & Oracle dialogue failed'));
+  }
+  const payload = await response.json();
+  const d = payload?.data || {};
+  return {
+    archivistReply: String(d.archivistReply || ''),
+    oracleReply: String(d.oracleReply || ''),
+    userInvitation: String(d.userInvitation || ''),
+    referencedMaterials: Array.isArray(d.referencedMaterials)
+      ? d.referencedMaterials.map((s: unknown) => String(s)).filter(Boolean)
+      : [],
+    suggestedReplies: Array.isArray(d.suggestedReplies)
+      ? d.suggestedReplies.map((s: unknown) => String(s)).filter(Boolean)
+      : [],
+    model: String(payload?.model || 'gemini-4-hydrogen'),
+  };
+};
+
+export const synthesizeArchivistOracleVectors = async (params: {
+  pageContext: import('../types').ArchivistOracleContextSnapshot;
+  history: Array<{ speaker: import('../types').ArchivistOracleSpeaker; text: string }>;
+}): Promise<import('../types').AttractionCuriositySynthesis> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const response = await fetch('/api/gemini/archivist-oracle', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: JSON.stringify({
+      mode: 'synthesize',
+      pageContext: params.pageContext,
+      history: params.history,
+      customApiKey,
+    }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(redactGeminiSecrets(err.error || 'Attraction vector synthesis failed'));
+  }
+  const payload = await response.json();
+  const d = payload?.data || {};
+  return {
+    id: `ao-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    zineId: params.pageContext.zineId,
+    zineTitle: params.pageContext.title,
+    generatedAt: Date.now(),
+    summary: String(d.summary || ''),
+    aestheticTension: String(d.aestheticTension || ''),
+    uniqueContrast: String(d.uniqueContrast || ''),
+    archivistAnchor: String(d.archivistAnchor || ''),
+    oracleTrajectory: String(d.oracleTrajectory || ''),
+    attractionVectors: Array.isArray(d.attractionVectors)
+      ? d.attractionVectors.map((v: any) => ({
+          label: String(v?.label || ''),
+          dimension: String(v?.dimension || 'contrast'),
+          intensity: Number.isFinite(Number(v?.intensity))
+            ? Math.max(0, Math.min(1, Number(v.intensity)))
+            : 0.5,
+          evidence: String(v?.evidence || ''),
+          trajectory: String(v?.trajectory || ''),
+        }))
+      : [],
+    curiosityPoints: Array.isArray(d.curiosityPoints)
+      ? d.curiosityPoints.map((c: any) => ({
+          question: String(c?.question || ''),
+          referencedMaterial: String(c?.referencedMaterial || ''),
+          continuumSeed: String(c?.continuumSeed || ''),
+        }))
+      : [],
+    audienceSignal: d.audienceSignal
+      ? {
+          culturalArchetype: String(d.audienceSignal.culturalArchetype || ''),
+          consumerResonance: String(d.audienceSignal.consumerResonance || ''),
+          microtrendAnchor: String(d.audienceSignal.microtrendAnchor || ''),
+        }
+      : undefined,
+    suggestedContinuumPrompt: String(d.suggestedContinuumPrompt || ''),
+    tags: Array.isArray(d.tags) ? d.tags.map((t: unknown) => String(t)).filter(Boolean) : [],
+  };
+};
+
 export const generateSeasonReport = async (zines: ZineMetadata[]): Promise<SeasonReport> => {
   const customApiKey = readIsolatedGeminiByokKey();
   try {

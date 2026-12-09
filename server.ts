@@ -6789,6 +6789,263 @@ ${channelDescriptions}`;
     }
   });
 
+  // 10b. Dual-Persona Salon: The Archivist & The Oracle + Attraction/Curiosity Continuum Synthesis
+  app.post("/api/gemini/archivist-oracle", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const mode = req.body?.mode === "synthesize" ? "synthesize" : "dialogue";
+      const addressTo =
+        req.body?.addressTo === "archivist" || req.body?.addressTo === "oracle"
+          ? req.body.addressTo
+          : "both";
+      const rawHistory = Array.isArray(req.body?.history) ? req.body.history.slice(-20) : [];
+      const userPrompt =
+        typeof req.body?.userPrompt === "string"
+          ? req.body.userPrompt.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim().slice(0, 1200)
+          : "";
+      const pageContextRaw = req.body?.pageContext && typeof req.body.pageContext === "object"
+        ? req.body.pageContext
+        : {};
+      const serializedContext = JSON.stringify(pageContextRaw).slice(0, 8000);
+
+      const cleanHistory = rawHistory
+        .map((turn: any) => ({
+          speaker:
+            turn?.speaker === "archivist" || turn?.speaker === "oracle" || turn?.speaker === "user"
+              ? turn.speaker
+              : "user",
+          text: String(turn?.text ?? "")
+            .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+            .trim()
+            .slice(0, 900),
+        }))
+        .filter((t: { speaker: string; text: string }) => t.text.length > 0);
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const candidateModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+
+      const dualPersonaSystemInstruction = [
+        BASE_MIMI_PERSONA,
+        "You run Mimi's Dual-Persona Interrogation Salon between two distinct, sharp editorial minds who debate the user's loaded zine materials and actively invite the user into the conversation:",
+        "PERSONA 1 — THE ARCHIVIST: Cold, analytical, grounded. Strictly examines loaded page evidence, repeating motifs, surface aesthetics vs. structural mechanics, and historical/stylistic anchors the user is safely resting on.",
+        "PERSONA 2 — THE ORACLE: Ethereal, provocative, futuristic. Hunts for the breaking point, acknowledges macro/microtrends as real cultural touchpoints, and proposes the Unique Contrast — the divergent trajectory that elevates the user above the median while staying culturally resonant.",
+        "LEXICON DISCIPLINE: Rely on structural, material, cinematic, and psychological descriptors (e.g., high-entropy, directional lighting, clinical, tactile, load-bearing, feral). Avoid generic praise words like stunning, beautiful, or masterpiece unless used with rare, earned precision.",
+        "GROUNDING RULE: Always reference specific headlines, plates, material cues, semiotic touchpoints, or image prompts from the provided LOADED PAGE CONTEXT rather than speaking in vague generalities.",
+      ].join("\n\n");
+
+      const transcriptBlock =
+        cleanHistory.length > 0
+          ? cleanHistory
+              .map((t: { speaker: string; text: string }) => `[${t.speaker.toUpperCase()}]: ${t.text}`)
+              .join("\n")
+          : "(No prior turns yet — initiate the opening interrogation based on the loaded page materials.)";
+
+      const isSynthesize = mode === "synthesize";
+
+      const promptText = isSynthesize
+        ? [
+            "TASK: Distill the loaded zine materials AND the conversation between The Archivist, The Oracle, and the User into a strict Attraction & Curiosity Vector JSON packet that can seed the next Continuum issue.",
+            "Score each attractionVector intensity from 0.0 to 1.0 using Mimi's formal dimensions (entropy, severity, softness, romance, graphic contrast, bodily presence, temporal feel, material richness, editorial distance).",
+            "Also provide an audienceSignal mapping the cultural archetype, consumer resonance, and microtrend anchor revealed by these taste/curiosity points.",
+            `LOADED PAGE CONTEXT:\n${serializedContext}`,
+            `SALON TRANSCRIPT:\n${transcriptBlock}`,
+          ].join("\n\n")
+        : [
+            `TASK: Generate the next live Salon exchange referencing the LOADED PAGE CONTEXT. The user addressed: ${addressTo.toUpperCase()}.`,
+            userPrompt
+              ? `USER INTERJECTION: "${userPrompt}"`
+              : "OPENING EXCHANGE: Open with a taut, specific 2-voice reading of the currently loaded page/plate materials and invite the user directly into the debate.",
+            "Keep each persona reply concise, sharp, and conversational (2–4 sentences each) so the salon feels fast and alive.",
+            "Always produce a direct, open-ended `userInvitation` question inviting the user to weigh in, choose a tension, or pull a thread.",
+            `LOADED PAGE CONTEXT:\n${serializedContext}`,
+            `SALON TRANSCRIPT SO FAR:\n${transcriptBlock}`,
+          ].join("\n\n");
+
+      const dialogueSchema = {
+        type: Type.OBJECT,
+        properties: {
+          archivistReply: {
+            type: Type.STRING,
+            description: "The Archivist's cold, analytical observation citing loaded page evidence (2-4 concise sentences).",
+          },
+          oracleReply: {
+            type: Type.STRING,
+            description: "The Oracle's provocative counter-trajectory and Unique Contrast responding to The Archivist and the user (2-4 concise sentences).",
+          },
+          userInvitation: {
+            type: Type.STRING,
+            description: "A direct, intriguing 1-sentence question inviting the user into the conversation.",
+          },
+          referencedMaterials: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: "2 to 4 concrete items from the loaded zine/page cited in this turn (e.g. 'Plate 01 · Mechanical Truth', 'Glazed Bisque Porcelain').",
+          },
+          suggestedReplies: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: "2 to 3 short user follow-up prompts (under 9 words each) the user can click to continue the debate.",
+          },
+        },
+        required: [
+          "archivistReply",
+          "oracleReply",
+          "userInvitation",
+          "referencedMaterials",
+          "suggestedReplies",
+        ],
+      };
+
+      const synthesisSchema = {
+        type: Type.OBJECT,
+        properties: {
+          summary: {
+            type: Type.STRING,
+            description: "2-3 sentence synthesis of the user's attraction and curiosity vectors emerging from the loaded zine and dialogue.",
+          },
+          aestheticTension: {
+            type: Type.STRING,
+            description: "1-sentence analytical label for the core aesthetic tension (e.g., 'Clinical minimalism + feral femininity').",
+          },
+          uniqueContrast: {
+            type: Type.STRING,
+            description: "The divergent trajectory that elevates the user above the macro/microtrend median while staying culturally resonant.",
+          },
+          archivistAnchor: {
+            type: Type.STRING,
+            description: "What structural or archival patterns the user is anchored to based on the loaded page.",
+          },
+          oracleTrajectory: {
+            type: Type.STRING,
+            description: "The radical next horizon The Oracle proposes for the Continuum.",
+          },
+          attractionVectors: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                label: { type: Type.STRING },
+                dimension: { type: Type.STRING },
+                intensity: { type: Type.NUMBER },
+                evidence: { type: Type.STRING },
+                trajectory: { type: Type.STRING },
+              },
+              required: ["label", "dimension", "intensity", "evidence", "trajectory"],
+            },
+          },
+          curiosityPoints: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                question: { type: Type.STRING },
+                referencedMaterial: { type: Type.STRING },
+                continuumSeed: { type: Type.STRING },
+              },
+              required: ["question", "referencedMaterial", "continuumSeed"],
+            },
+          },
+          audienceSignal: {
+            type: Type.OBJECT,
+            properties: {
+              culturalArchetype: { type: Type.STRING },
+              consumerResonance: { type: Type.STRING },
+              microtrendAnchor: { type: Type.STRING },
+            },
+            required: ["culturalArchetype", "consumerResonance", "microtrendAnchor"],
+          },
+          suggestedContinuumPrompt: {
+            type: Type.STRING,
+            description: "A vivid, actionable 1-2 sentence Studio seed prompt to launch the next Continuum zine issue.",
+          },
+          tags: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+        },
+        required: [
+          "summary",
+          "aestheticTension",
+          "uniqueContrast",
+          "archivistAnchor",
+          "oracleTrajectory",
+          "attractionVectors",
+          "curiosityPoints",
+          "audienceSignal",
+          "suggestedContinuumPrompt",
+          "tags",
+        ],
+      };
+
+      let response: any = null;
+      let modelUsed = candidateModels[0];
+      let lastErr: any = null;
+
+      for (const candidateModel of candidateModels) {
+        try {
+          response = await ai.models.generateContent({
+            model: candidateModel,
+            contents: [{ role: "user", parts: [{ text: promptText }] }],
+            config: {
+              systemInstruction: dualPersonaSystemInstruction,
+              responseMimeType: "application/json",
+              responseSchema: isSynthesize ? synthesisSchema : dialogueSchema,
+            },
+          });
+          modelUsed = response.mimiRouting?.model || candidateModel;
+          break;
+        } catch (err: any) {
+          lastErr = err;
+          if (err instanceof GatewayManagedError && err.code !== "GATEWAY_UNSUPPORTED_INPUT") {
+            break;
+          }
+          if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(err)) {
+            throw err;
+          }
+          console.warn(
+            `Archivist/Oracle model ${candidateModel} failed, trying fallback:`,
+            redactSecrets(String(err?.message || err))
+          );
+        }
+      }
+
+      if (!response) {
+        throw lastErr || new Error("Archivist & Oracle salon request failed.");
+      }
+
+      const rawText = String(response.text || "").trim();
+      let parsed: any;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+        parsed = JSON.parse(cleaned);
+      }
+
+      aiCtx?.finalize("completed", {
+        usageMetadata: (response as any).usageMetadata,
+        model: modelUsed,
+      });
+
+      res.json({
+        mode,
+        model: modelUsed,
+        data: parsed,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error(
+        "Archivist/Oracle salon error:",
+        redactSecrets(String(error?.message || error))
+      );
+      res.status(500).json({
+        error: redactSecrets(error?.message || "Archivist & Oracle dialogue interrupted."),
+      });
+    }
+  });
+
   // 11. Season Report (legacy compatibility upgraded to gemini-4-hydrogen)
   app.post("/api/gemini/season-report", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;

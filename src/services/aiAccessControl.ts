@@ -527,6 +527,14 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
   },
+  '/api/gemini/archivist-oracle': {
+    endpointKey: '/api/gemini/archivist-oracle',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-4-hydrogen',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
   '/api/gemini/season-report': {
     endpointKey: '/api/gemini/season-report',
     requiredScope: 'studio:compose',

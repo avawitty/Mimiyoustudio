@@ -522,6 +522,83 @@ export interface ZineContent {
   coverPromptHistory?: PlatePromptVersion[];
   /** When true (default), opening a zine with undeveloped plates triggers the Oracle full-spread image reveal. */
   autoRevealImagesOnOpen?: boolean;
+  /** Saved Archivist & Oracle attraction/curiosity synthesis packets feeding The Continuum */
+  archivistOracleSyntheses?: AttractionCuriositySynthesis[];
+}
+
+export type ArchivistOracleSpeaker = 'archivist' | 'oracle' | 'user';
+
+export interface ArchivistOracleTurn {
+  id: string;
+  speaker: ArchivistOracleSpeaker;
+  text: string;
+  referencedMaterials?: string[];
+  createdAt: number;
+}
+
+export interface AttractionVector {
+  label: string;
+  dimension: string;
+  intensity: number;
+  evidence: string;
+  trajectory: string;
+}
+
+export interface CuriosityPoint {
+  question: string;
+  referencedMaterial: string;
+  continuumSeed: string;
+}
+
+export interface AttractionCuriositySynthesis {
+  id: string;
+  zineId: string;
+  zineTitle: string;
+  generatedAt: number;
+  summary: string;
+  aestheticTension: string;
+  uniqueContrast: string;
+  archivistAnchor: string;
+  oracleTrajectory: string;
+  attractionVectors: AttractionVector[];
+  curiosityPoints: CuriosityPoint[];
+  audienceSignal?: {
+    culturalArchetype: string;
+    consumerResonance: string;
+    microtrendAnchor: string;
+  };
+  suggestedContinuumPrompt: string;
+  tags: string[];
+}
+
+export interface ArchivistOracleContextSnapshot {
+  zineId: string;
+  title: string;
+  tone: string;
+  activeSectionLabel: string;
+  seedPrompt?: string;
+  oracularMirror?: string;
+  structuralConclusion?: string;
+  activePlate?: {
+    label: string;
+    headline: string;
+    subhead?: string;
+    bodyExcerpt: string;
+    imagePrompt?: string;
+  };
+  plateInventory: Array<{
+    label: string;
+    headline: string;
+    summary: string;
+  }>;
+  semioticTouchpoints: Array<{
+    category: string;
+    title: string;
+    note: string;
+  }>;
+  materialCues: string[];
+  referenceLinks: string[];
+  loadedSummaryChips: string[];
 }
 
 export interface PlatePromptVersion {

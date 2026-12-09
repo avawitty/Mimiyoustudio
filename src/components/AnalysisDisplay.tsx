@@ -23,6 +23,7 @@ import {
   PublicationStatus,
   PublicationVisibility,
   PlatePromptVersion,
+  AttractionCuriositySynthesis,
 } from '../types';
 import { BiosemioticsPlateComponent } from './BiosemioticsPlateComponent';
 import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
@@ -125,6 +126,8 @@ import { ExportChamber } from './ExportChamber';
 import { ZineOutputsSheet } from './ZineOutputsSheet';
 import { ZineBundleExportModal } from './ZineBundleExportModal';
 import { PrintableQrCodeModal } from './PrintableQrCodeModal';
+import { ArchivistOracleModal } from './ArchivistOracleModal';
+import { synthesisToContinuumDispatch } from '../utils/archivistOracleContext';
 import {
   AnimatedSpreadStage,
   ScrollRevealPlate,
@@ -132,6 +135,30 @@ import {
 } from './EditorialPlateMotion';
 import { triggerEditorialHaptic } from '../utils/editorialHaptics';
 import { FolderArchive, QrCode } from 'lucide-react';
+
+const AsterismIcon: React.FC<{ size?: number; className?: string }> = ({
+  size = 12,
+  className = '',
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    aria-hidden="true"
+    className={className}
+  >
+    {/* Top star */}
+    <path d="M12 2.7v6.2M9.3 4.25l5.4 3.1M14.7 4.25l-5.4 3.1" />
+    {/* Bottom-left star */}
+    <path d="M6.5 13.4v6.2M3.8 14.95l5.4 3.1M9.2 14.95l-5.4 3.1" />
+    {/* Bottom-right star */}
+    <path d="M17.5 13.4v6.2M14.8 14.95l5.4 3.1M20.2 14.95l-5.4 3.1" />
+  </svg>
+);
 import { EmbedDistributionModal } from './EmbedDistributionModal';
 import { CalibratedDecisionCard } from './CalibratedDecisionCard';
 import {
@@ -787,6 +814,7 @@ export const AnalysisDisplay: React.FC<{
   const [showCoverCovenantInspector, setShowCoverCovenantInspector] = useState(false);
   const [showRestyleDrawer, setShowRestyleDrawer] = useState(false);
   const [showZipBundleModal, setShowZipBundleModal] = useState(false);
+  const [showArchivistOracleModal, setShowArchivistOracleModal] = useState(false);
   const [spreadPageCursor, setSpreadPageCursor] = useState(0);
   const [spreadDirection, setSpreadDirection] = useState<1 | -1>(1);
   const [spreadBoundaryPulse, setSpreadBoundaryPulse] = useState(0);
@@ -2560,6 +2588,38 @@ export const AnalysisDisplay: React.FC<{
     }
   };
 
+  const handleSaveArchivistOracleSynthesis = (synthesis: AttractionCuriositySynthesis) => {
+    const existingSyntheses = Array.isArray(metadata.content.archivistOracleSyntheses)
+      ? metadata.content.archivistOracleSyntheses.filter((s) => s.id !== synthesis.id)
+      : [];
+    const dispatch = synthesisToContinuumDispatch(synthesis);
+    const existingDispatches = Array.isArray(metadata.content.continuumDispatches)
+      ? metadata.content.continuumDispatches.filter((d) => d.id !== dispatch.id)
+      : [];
+
+    const updatedZine: ZineMetadata = {
+      ...metadata,
+      content: {
+        ...metadata.content,
+        archivistOracleSyntheses: [synthesis, ...existingSyntheses].slice(0, 12),
+        continuumDispatches: [dispatch, ...existingDispatches].slice(0, 12),
+      },
+    };
+    const ownerKey = metadata.userId || profile?.uid || 'ghost_user';
+    setMetadata(updatedZine);
+    saveZineLocally(updatedZine, ownerKey);
+    saveZineToProfile(
+      uid,
+      updatedZine.userHandle || profile?.handle || 'subject_01',
+      updatedZine.userAvatar || profile?.photoURL,
+      updatedZine.content,
+      updatedZine.tone,
+      updatedZine.id,
+      updatedZine.isDeepThinking
+    ).catch(() => {});
+    setRevisionNotice('Saved Archivist × Oracle attraction vectors to Continuum lineage');
+  };
+
   return (
     <div
       className="w-full min-h-screen pb-48 bg-nous-base text-nous-text relative"
@@ -3052,6 +3112,20 @@ export const AnalysisDisplay: React.FC<{
                   }`}
                 >
                   {activePresentation.readingMode === 'spread' ? 'Spread' : 'Scroll'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="workbench-archivist-oracle-btn"
+                  onClick={() => setShowArchivistOracleModal(true)}
+                  title="Open The Archivist & The Oracle Salon"
+                  className={`px-2 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    showArchivistOracleModal
+                      ? 'bg-[#5C3A52] text-white'
+                      : 'text-[#5C3A52] dark:text-[#D5AECA] hover:bg-[#5C3A52]/10'
+                  }`}
+                >
+                  <AsterismIcon size={12} />
+                  <span>Archivist · Oracle</span>
                 </button>
                 <button
                   type="button"
@@ -5510,48 +5584,72 @@ export const AnalysisDisplay: React.FC<{
         )}
       </div>
 
-      {/* PERSISTENT BOTTOM FLOATING ACTION PILL (SHARE · VOICE · SAVE · CONTINUUM) */}
+      {/* PERSISTENT BOTTOM FLOATING ACTION PILL (READ · ORACLE · SCROLL · OUTPUTS · CONTINUUM) */}
       <nav
         aria-label="Zine Reader Quick Actions"
         data-testid="reader-floating-action-pill"
         className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1rem)]"
       >
-        <div className="flex items-center gap-0.5 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-[#141413]/92 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border border-white/15 shadow-2xl">
+        <div className="flex items-center gap-0.5 sm:gap-1 px-2 sm:px-3 py-1.5 sm:py-2 rounded-full bg-[#141413]/92 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border border-white/15 shadow-2xl">
+          {/* Condensed Audio / Read Cluster */}
+          <div className="inline-flex items-center rounded-full">
+            <button
+              type="button"
+              data-testid="dock-read-aloud-btn"
+              title="Open Read Aloud player"
+              onClick={() => {
+                if (isPlayingVoiceover) {
+                  void toggleVoiceover();
+                }
+                setIsReadAloudOpen((prev) => !prev);
+              }}
+              className={`px-2 sm:px-2.5 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                isReadAloudOpen
+                  ? 'bg-[#0D7A53] text-white'
+                  : 'hover:bg-white/12'
+              }`}
+            >
+              <BookAudio size={11} />
+              <span>{isReadAloudOpen ? 'Reading' : 'Read'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleVoiceover}
+              disabled={isLoadingVoiceover}
+              aria-label={isPlayingVoiceover ? 'Stop voiceover' : 'Play quick voiceover'}
+              title={isPlayingVoiceover ? 'Stop voiceover' : 'Quick voiceover'}
+              className={`hidden sm:inline-flex w-7 h-7 rounded-full items-center justify-center transition-colors cursor-pointer ${
+                isPlayingVoiceover ? 'bg-red-500/20 text-red-300' : 'hover:bg-white/12 text-white/80 hover:text-white'
+              }`}
+            >
+              {isLoadingVoiceover ? (
+                <Loader2 size={11} className="animate-spin" />
+              ) : isPlayingVoiceover ? (
+                <Square size={9} className="text-red-400" />
+              ) : (
+                <Volume2 size={11} />
+              )}
+            </button>
+          </div>
+
+          <span className="h-3.5 w-px bg-white/15" />
+
+          {/* The Archivist & The Oracle Salon */}
           <button
             type="button"
-            data-testid="dock-read-aloud-btn"
-            onClick={() => {
-              if (isPlayingVoiceover) {
-                void toggleVoiceover();
-              }
-              setIsReadAloudOpen((prev) => !prev);
-            }}
-            className={`px-2.5 sm:px-3 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-              isReadAloudOpen
-                ? 'bg-[#0D7A53] text-white'
-                : 'hover:bg-white/12'
+            data-testid="dock-archivist-oracle-btn"
+            onClick={() => setShowArchivistOracleModal(true)}
+            title="Converse with The Archivist & The Oracle about this edition"
+            className={`px-2 sm:px-2.5 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+              showArchivistOracleModal
+                ? 'bg-[#FAF8F5] text-[#141413] font-semibold'
+                : 'hover:bg-white/12 text-[#E5C6DC] hover:text-white'
             }`}
           >
-            <BookAudio size={11} />
-            <span>{isReadAloudOpen ? 'Reading' : 'Read Aloud'}</span>
-          </button>
-
-          <span className="hidden sm:inline-block h-3.5 w-px bg-white/15" />
-
-          <button
-            type="button"
-            onClick={toggleVoiceover}
-            disabled={isLoadingVoiceover}
-            className="hidden sm:inline-flex px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9.5px] uppercase tracking-[0.16em] items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            {isLoadingVoiceover ? (
-              <Loader2 size={11} className="animate-spin" />
-            ) : isPlayingVoiceover ? (
-              <Square size={10} className="text-red-400" />
-            ) : (
-              <Volume2 size={11} />
-            )}
-            <span>{isPlayingVoiceover ? 'Stop' : 'Voice'}</span>
+            <AsterismIcon size={12} />
+            <span className="hidden md:inline">Archivist · Oracle</span>
+            <span className="md:hidden">Oracle</span>
           </button>
 
           <span className="h-3.5 w-px bg-white/15" />
@@ -5636,6 +5734,34 @@ export const AnalysisDisplay: React.FC<{
         onClose={() => setShowQrModal(false)}
         zine={metadata}
         onOpenPublish={() => setShowCirculateModal(true)}
+      />
+
+      {/* Dual-Persona Archivist & Oracle Salon Modal */}
+      <ArchivistOracleModal
+        isOpen={showArchivistOracleModal}
+        onClose={() => setShowArchivistOracleModal(false)}
+        metadata={{
+          ...metadata,
+          content: {
+            ...metadata.content,
+            semioticTouchpoints,
+            screenwritePlate,
+            conclusionPlate,
+          },
+        }}
+        activeReaderTab={
+          activePresentation.readingMode === 'spread' && spreadPageCursor > 0
+            ? spreadPageCursor - 1
+            : readerTab
+        }
+        onSaveSynthesisToEdition={handleSaveArchivistOracleSynthesis}
+        onFeedToContinuum={
+          onBeginContinuum
+            ? (continuumPrompt) => {
+                onBeginContinuum(continuumPrompt, metadata.tone);
+              }
+            : undefined
+        }
       />
 
       {/* Dedicated Archival ZIP Bundle Modal (Zine Plates + High-Res Brand Identity Assets) */}

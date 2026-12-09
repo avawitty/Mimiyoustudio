@@ -1,5 +1,5 @@
 // Server-only AI Gateway adapter. No native Gemini base-URL substitution and no Groq calls.
-export const GATEWAY_ENDPOINTS = new Set(['/api/gemini/zine', '/api/gemini/chat', '/api/gemini/fast-spark']);
+export const GATEWAY_ENDPOINTS = new Set(['/api/gemini/zine', '/api/gemini/chat', '/api/gemini/archivist-oracle', '/api/gemini/fast-spark']);
 // Phase one deliberately excludes research agents/tools, embeddings, decisions, realtime,
 // music/video/transcription and image-generation routes handled by separate adapters.
 export const GATEWAY_PHASE_ONE_ENDPOINTS = new Set([
