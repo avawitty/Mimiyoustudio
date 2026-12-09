@@ -15,6 +15,7 @@ import {
   Link2,
   Loader2,
   Lock,
+  QrCode,
   Send,
   Share2,
   Shield,
@@ -24,6 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { PrintableQrCodeModal } from './PrintableQrCodeModal';
 import {
   PublicationStatus,
   type PublicationVisibility,
@@ -123,6 +125,7 @@ export interface ShareZineModalProps {
   zineMetadata: ZineMetadata;
   initialTab?: 'social' | 'public' | 'friends';
   onPublished?: (updated: ZineMetadata) => void;
+  onOpenQrCode?: () => void;
   onOpenEmbed?: () => void;
   onOpenPermissions?: () => void;
 }
@@ -179,6 +182,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
   zineMetadata,
   initialTab = 'social',
   onPublished,
+  onOpenQrCode,
   onOpenEmbed,
   onOpenPermissions,
 }) => {
@@ -187,6 +191,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
   const isCloudSignedIn = isCloudSocialReady(uid);
 
   const [activeTab, setActiveTab] = useState<'social' | 'public' | 'friends'>(initialTab);
+  const [showLocalQrModal, setShowLocalQrModal] = useState(false);
   const [linkVisibility, setLinkVisibility] = useState<'public' | 'unlisted'>(() => {
     const existingPub = getZinePublication(zineMetadata.id);
     if (existingPub?.visibility === 'unlisted') return 'unlisted';
@@ -1448,6 +1453,23 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                     <span>Share Sheet</span>
                   </button>
 
+                  <button
+                    type="button"
+                    data-testid="share-zine-qr-btn"
+                    onClick={() => {
+                      if (onOpenQrCode) {
+                        onClose();
+                        onOpenQrCode();
+                      } else {
+                        setShowLocalQrModal(true);
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <QrCode size={12} className="text-[#0D7A53] dark:text-emerald-400" />
+                    <span>Printable QR Code</span>
+                  </button>
+
                   {onOpenEmbed && (
                     <button
                       type="button"
@@ -1705,6 +1727,16 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
           )}
         </div>
       </div>
+
+      {!onOpenQrCode && (
+        <PrintableQrCodeModal
+          isOpen={showLocalQrModal}
+          onClose={() => setShowLocalQrModal(false)}
+          zine={zineMetadata}
+          slug={urlBundle.slug}
+          publishedUrl={urlBundle.canonicalPublicUrl}
+        />
+      )}
     </div>
   );
 };

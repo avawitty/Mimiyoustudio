@@ -12,6 +12,7 @@ import {
   Globe,
   Layers,
   Printer,
+  QrCode,
   Scissors,
   Share2,
   Smartphone,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { ZineBundleExportModal } from './ZineBundleExportModal';
+import { PrintableQrCodeModal } from './PrintableQrCodeModal';
 import { ZineMetadata } from '../types';
 import { buildEditionManifestFromZine, buildZineSlug } from '../services/localArchive';
 import {
@@ -51,6 +53,7 @@ interface ZineOutputsSheetProps {
   initialDestination?: ZineOutputDestination;
   onOpenPressProof?: () => void;
   onOpenZipBundle?: () => void;
+  onOpenQrCode?: () => void;
   onOpenShare?: () => void;
   onOpenEmbed?: () => void;
   onOpenPublish?: () => void;
@@ -75,6 +78,7 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
   initialDestination = 'print',
   onOpenPressProof,
   onOpenZipBundle,
+  onOpenQrCode,
   onOpenShare,
   onOpenEmbed,
   onOpenPublish,
@@ -86,6 +90,7 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [showLocalZipModal, setShowLocalZipModal] = useState(false);
+  const [showLocalQrModal, setShowLocalQrModal] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -464,6 +469,37 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
                 </div>
               </section>
 
+              {/* Printable QR Code Sheet */}
+              <section className="p-4 sm:p-5 bg-white dark:bg-zinc-900/80 border border-black/12 dark:border-white/12 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1 max-w-md">
+                  <div className="font-mono text-[9px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-emerald-400">
+                    Physical Print · Public Edition Link
+                  </div>
+                  <h3 className="font-serif text-lg leading-snug">
+                    Printable QR Code Sheet
+                  </h3>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                    Generate a scannable vector QR placard, 4-up insert cards, or 9-up sticker sheet linking directly to this zine’s public URL.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="outputs-open-qr-btn"
+                  onClick={() => {
+                    if (onOpenQrCode) {
+                      onClose();
+                      onOpenQrCode();
+                    } else {
+                      setShowLocalQrModal(true);
+                    }
+                  }}
+                  className="py-2.5 px-4 bg-[#141413] dark:bg-[#F4F0E8] text-white dark:text-[#141413] hover:bg-[#0D7A53] hover:text-white font-mono text-[10px] uppercase tracking-[0.16em] flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <QrCode size={13} />
+                  <span>Open QR Print Studio</span>
+                </button>
+              </section>
+
               {/* Full A4 / Letter Monograph */}
               <section className="p-4 sm:p-5 bg-white dark:bg-zinc-900/80 border border-black/12 dark:border-white/12 space-y-3.5">
                 <div className="space-y-1">
@@ -836,6 +872,14 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
           zine={zine}
           presentation={zine.editorialPresentation || zine.content?.editorialPresentation}
           canonicalUrl={canonicalUrl}
+        />
+      )}
+      {!onOpenQrCode && (
+        <PrintableQrCodeModal
+          isOpen={showLocalQrModal}
+          onClose={() => setShowLocalQrModal(false)}
+          zine={zine}
+          onOpenPublish={onOpenPublish}
         />
       )}
     </div>

@@ -41,11 +41,13 @@ import {
   Bookmark,
   ChevronDown,
   FolderArchive,
+  QrCode,
   Sliders,
   Sparkles,
   Type,
 } from 'lucide-react';
 import { ZineBundleExportModal } from './ZineBundleExportModal';
+import { PrintableQrCodeModal } from './PrintableQrCodeModal';
 import { EditorialPresentationControl } from './EditorialPresentationControl';
 import {
   AnimatedSpreadStage,
@@ -380,6 +382,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     useState<EditorialPresentation | null>(null);
   const [isTypographyPanelOpen, setIsTypographyPanelOpen] = useState(false);
   const [showZipBundleModal, setShowZipBundleModal] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
   const [spreadDirection, setSpreadDirection] = useState<1 | -1>(1);
   const [spreadBoundaryPulse, setSpreadBoundaryPulse] = useState(0);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
@@ -1431,6 +1434,26 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           <span>Print-Ready PDF</span>
                         </span>
                         <span className="text-[#6E6A63]">A4</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="reader-qr-code-btn"
+                        onClick={() => {
+                          setIsExportMenuOpen(false);
+                          triggerEditorialHaptic('ui_detent', {
+                            enabled: editionPresentationTokens.hapticsEnabled,
+                          });
+                          setShowQrModal(true);
+                        }}
+                        className="w-full px-3.5 py-2 hover:bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <QrCode size={12} className="text-[#0D7A53]" />
+                          <span>Printable QR Code</span>
+                        </span>
+                        <span className="text-[#6E6A63]">Print</span>
                       </button>
 
                       <button
@@ -2943,6 +2966,21 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         canonicalUrl={
           typeof window !== 'undefined'
             ? `${window.location.origin}/?zine=${encodeURIComponent(
+                manifest.slug || zine.slug || zine.id || 'edition'
+              )}`
+            : undefined
+        }
+      />
+
+      {/* Printable QR Code Modal linking directly to this zine's public URL */}
+      <PrintableQrCodeModal
+        isOpen={showQrModal}
+        onClose={() => setShowQrModal(false)}
+        zine={zine}
+        slug={manifest.slug || zine.slug}
+        publishedUrl={
+          typeof window !== 'undefined'
+            ? `${window.location.origin}/z/${encodeURIComponent(
                 manifest.slug || zine.slug || zine.id || 'edition'
               )}`
             : undefined

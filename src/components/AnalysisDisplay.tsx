@@ -123,13 +123,14 @@ import { ZineSignalModal } from './ZineSignalModal';
 import { ExportChamber } from './ExportChamber';
 import { ZineOutputsSheet } from './ZineOutputsSheet';
 import { ZineBundleExportModal } from './ZineBundleExportModal';
+import { PrintableQrCodeModal } from './PrintableQrCodeModal';
 import {
   AnimatedSpreadStage,
   ScrollRevealPlate,
   TactileEditorialButton,
 } from './EditorialPlateMotion';
 import { triggerEditorialHaptic } from '../utils/editorialHaptics';
-import { FolderArchive } from 'lucide-react';
+import { FolderArchive, QrCode } from 'lucide-react';
 import { EmbedDistributionModal } from './EmbedDistributionModal';
 import { CalibratedDecisionCard } from './CalibratedDecisionCard';
 import {
@@ -914,6 +915,7 @@ export const AnalysisDisplay: React.FC<{
   // Modals & Revealed Output Actions
   const [showSignalModal, setShowSignalModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
   const [showEmbedModal, setShowEmbedModal] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [showArtifactDrawer, setShowArtifactDrawer] = useState(false);
@@ -3010,6 +3012,22 @@ export const AnalysisDisplay: React.FC<{
             >
               <FolderArchive size={11} className="text-[#0D7A53] dark:text-[#34D399]" />
               <span>ZIP</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="revealed-action-qr"
+              onClick={() => {
+                triggerEditorialHaptic('ui_detent', {
+                  enabled: activePresentationTokens.hapticsEnabled,
+                });
+                setShowQrModal(true);
+              }}
+              title="Generate a printable QR code linking directly to this zine's public URL"
+              className="px-2.5 py-1.5 border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <QrCode size={11} className="text-[#0D7A53] dark:text-[#34D399]" />
+              <span>QR</span>
             </button>
 
             <button
@@ -5226,10 +5244,19 @@ export const AnalysisDisplay: React.FC<{
         }}
         onOpenPressProof={() => setShowExportModal(true)}
         onOpenZipBundle={() => setShowZipBundleModal(true)}
+        onOpenQrCode={() => setShowQrModal(true)}
         onOpenShare={() => setShowSocialFallbackMenu(true)}
         onOpenEmbed={() => setShowEmbedModal(true)}
         onOpenPublish={() => setShowCirculateModal(true)}
         onSendToLoom={onSendToLoom}
+      />
+
+      {/* Dedicated Printable QR Code Modal */}
+      <PrintableQrCodeModal
+        isOpen={showQrModal}
+        onClose={() => setShowQrModal(false)}
+        zine={metadata}
+        onOpenPublish={() => setShowCirculateModal(true)}
       />
 
       {/* Dedicated Archival ZIP Bundle Modal (Zine Plates + High-Res Brand Identity Assets) */}
@@ -5300,6 +5327,7 @@ export const AnalysisDisplay: React.FC<{
         onClose={() => setShowSocialFallbackMenu(false)}
         zineMetadata={metadata}
         onPublished={() => setPublicationVersion((v) => v + 1)}
+        onOpenQrCode={() => setShowQrModal(true)}
         onOpenEmbed={() => setShowEmbedModal(true)}
         onOpenPermissions={() => setShowExportModal(true)}
       />
