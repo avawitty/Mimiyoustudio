@@ -1305,12 +1305,52 @@ export interface TreatmentCalibrationParams {
   hsl?: TreatmentHslCalibration;
 }
 
+export type ChromaticSwatchRole =
+  | 'shadow'
+  | 'ground'
+  | 'surface'
+  | 'midtone'
+  | 'accent'
+  | 'highlight';
+
+export interface EditableChromaticSwatch {
+  id: string;
+  hex: string;
+  label: string;
+  role: ChromaticSwatchRole;
+  percentage: number; // 0-100 proportional weight
+}
+
+export interface ChromaticCalibrationProfile {
+  swatches: EditableChromaticSwatch[];
+  shadowCastHex: string;
+  highlightCastHex: string;
+  kelvinEstimate: number; // 2400..9500K
+  harmonyLabel: string;
+  saturationBias?: number; // 0-100 optional override synced with calibration
+  isCustomEdited?: boolean;
+}
+
+export interface TreatmentArtDirectionSpec {
+  artDirectionSummary: string;
+  compositionDirection: string;
+  materialsAndTexture: string;
+  lightingDirection: string;
+  cameraAndFraming?: string;
+  moodAndAtmosphere?: string;
+  analyzedSourceLabel?: string;
+  analysisOrigin?: 'optical' | 'ai_vision' | 'manual' | 'brief';
+  updatedAt?: number;
+}
+
 export interface TreatmentMachineSpec {
   positiveInstructions: string;
   preservationConstraints: string[];
   negativeConstraints: string[];
   compiledPrompt: string;
   targetModel?: 'gemini-nano-banana-2.1' | 'gemini-3.1-flash-lite-image';
+  artDirectionSpec?: TreatmentArtDirectionSpec;
+  chromaticCalibration?: ChromaticCalibrationProfile;
 }
 
 export interface TreatmentRevision {
@@ -1321,6 +1361,8 @@ export interface TreatmentRevision {
   editorialCommentary: string;
   machineEditSpec: TreatmentMachineSpec;
   calibration: TreatmentCalibrationParams;
+  artDirectionSpec?: TreatmentArtDirectionSpec;
+  chromaticCalibration?: ChromaticCalibrationProfile;
 }
 
 export interface ProcessedAssetProvenance {
@@ -1516,6 +1558,8 @@ export interface TreatmentRecipe {
   editorialCommentary?: string;
   machineEditSpec?: TreatmentMachineSpec;
   calibration?: TreatmentCalibrationParams;
+  artDirectionSpec?: TreatmentArtDirectionSpec;
+  chromaticCalibration?: ChromaticCalibrationProfile;
   revisions?: TreatmentRevision[];
   referenceThumbnailUrl?: string;
   palette?: string[];

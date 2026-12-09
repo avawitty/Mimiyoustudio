@@ -1,6 +1,8 @@
 import React, { useState, useRef, useMemo } from 'react';
 import {
+  ChromaticCalibrationProfile,
   ExtractedAesthetic,
+  TreatmentArtDirectionSpec,
   TreatmentCalibrationParams,
   TreatmentMachineSpec,
   TreatmentRecipe,
@@ -17,10 +19,15 @@ import {
   computeCalibrationCssPreview,
   buildTreatmentRecipeFromExtraction,
   createNewTreatmentRevision,
+  deriveArtDirectionFromRecipe,
+  deriveChromaticCalibrationFromRecipe,
   formatTreatmentNegativeCode,
+  kelvinToTemperatureScore,
+  normalizeChromaticCalibration,
   normalizeTreatmentCalibration,
   DEFAULT_HSL_CALIBRATION,
 } from '../utils/treatmentCompiler';
+import { DarkroomDirectionAndChromaticEditor } from './DarkroomDirectionAndChromaticEditor';
 import {
   getLocalTreatmentRecipes,
   saveLocalTreatmentDerivative,
@@ -169,6 +176,37 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
         })
   );
 
+  const [artDirectionSpec, setArtDirectionSpec] = useState<TreatmentArtDirectionSpec>(() =>
+    deriveArtDirectionFromRecipe(editingRecipe)
+  );
+  const [chromaticCalibration, setChromaticCalibration] = useState<ChromaticCalibrationProfile>(() =>
+    deriveChromaticCalibrationFromRecipe(
+      editingRecipe || {
+        palette: ['#0E1A24', '#38464F', '#8EA1A8', '#FAF8F5'],
+        calibration: { temperature: 36 } as TreatmentCalibrationParams,
+      }
+    )
+  );
+  const [measuredChromaticBaseline, setMeasuredChromaticBaseline] =
+    useState<ChromaticCalibrationProfile | null>(null);
+
+  const handleEditableChromaticChange = (next: ChromaticCalibrationProfile) => {
+    const normalized = normalizeChromaticCalibration(next);
+    setChromaticCalibration(normalized);
+    setPalette(normalized.swatches.map((s) => s.hex));
+    setCalibration((prev) =>
+      normalizeTreatmentCalibration({
+        ...prev,
+        temperature: kelvinToTemperatureScore(normalized.kelvinEstimate),
+        hsl: {
+          ...(prev.hsl || DEFAULT_HSL_CALIBRATION),
+          shadowTint: normalized.shadowCastHex,
+          highlightTint: normalized.highlightCastHex,
+        },
+      })
+    );
+  };
+
   const [positiveInstructions, setPositiveInstructions] = useState<string>(
     editingRecipe?.machineEditSpec?.positiveInstructions ||
       editingRecipe?.generativePrompt ||
@@ -251,6 +289,8 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
       });
     }
     setRevisionNote('');
+    setArtDirectionSpec(deriveArtDirectionFromRecipe(editingRecipe));
+    setChromaticCalibration(deriveChromaticCalibrationFromRecipe(editingRecipe));
     setNanoTestResult(null);
     setDerivativeReceipt(null);
   }, [editingRecipe]);
@@ -269,10 +309,24 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean),
+      artDirectionSpec,
+      chromaticCalibration,
     });
-  }, [title, editorialCommentary, calibration, positiveInstructions, preservationText, negativeText]);
+  }, [
+    title,
+    editorialCommentary,
+    calibration,
+    positiveInstructions,
+    preservationText,
+    negativeText,
+    artDirectionSpec,
+    chromaticCalibration,
+  ]);
 
-  const cssPreview = useMemo(() => computeCalibrationCssPreview(calibration), [calibration]);
+  const cssPreview = useMemo(
+    () => computeCalibrationCssPreview(calibration, chromaticCalibration),
+    [calibration, chromaticCalibration]
+  );
 
   // Run deterministic pixel-level CIELAB optical & chromatic analysis (zero AI, instant)
   const runLocalOpticalSpecExtraction = React.useCallback(
@@ -290,9 +344,38 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
         setFullArtSpec(synthesized.fullSpec);
         setPalette(synthesized.fullSpec.chromaticPalette.orderedHexes);
 
+        const measuredProfile = normalizeChromaticCalibration({
+          swatches: synthesized.fullSpec.chromaticPalette.swatches.map((sw, idx) => ({
+            id: `meas_${idx}_${sw.hex.slice(1)}`,
+            hex: sw.hex,
+            label: sw.label,
+            role: sw.role,
+            percentage: sw.percentage,
+          })),
+          shadowCastHex: synthesized.fullSpec.chromaticPalette.shadowCastHex,
+          highlightCastHex: synthesized.fullSpec.chromaticPalette.highlightCastHex,
+          kelvinEstimate: synthesized.fullSpec.chromaticPalette.kelvinEstimate,
+          harmonyLabel: synthesized.fullSpec.chromaticPalette.harmony,
+          saturationBias: synthesized.fullSpec.chromaticPalette.saturationIndex,
+          isCustomEdited: false,
+        });
+        setMeasuredChromaticBaseline(measuredProfile);
+
         if (!options?.preserveExistingCopy) {
           setExtractedAesthetic(synthesized.extracted);
           setCalibration(synthesized.calibration);
+          setChromaticCalibration(measuredProfile);
+          setArtDirectionSpec({
+            artDirectionSummary: synthesized.editorialCommentary,
+            compositionDirection: `${synthesized.fullSpec.compositionAndEditorial.layoutPacing}. ${synthesized.fullSpec.compositionAndEditorial.dimensionsLabel} (${synthesized.fullSpec.compositionAndEditorial.aspectRatioLabel}).`,
+            materialsAndTexture: `${synthesized.fullSpec.opticsAndSurface.filmStockAnalogue} · ${synthesized.fullSpec.opticsAndSurface.paperFinish}`,
+            lightingDirection: `${synthesized.fullSpec.lightingAndExposure.lightingCharacter} — ${synthesized.fullSpec.lightingAndExposure.lightDirection} (${synthesized.fullSpec.lightingAndExposure.dynamicRangeStops} EV)`,
+            cameraAndFraming: synthesized.fullSpec.compositionAndEditorial.typographyDirection,
+            moodAndAtmosphere: synthesized.fullSpec.chromaticPalette.harmony,
+            analyzedSourceLabel: target.name,
+            analysisOrigin: 'optical',
+            updatedAt: Date.now(),
+          });
           if (!editingRecipe) {
             setTitle(synthesized.suggestedTitle);
           }
@@ -444,6 +527,21 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
       if (ext.editorialCommentary) {
         setEditorialCommentary(ext.editorialCommentary);
       }
+      setArtDirectionSpec((prev) => ({
+        ...prev,
+        artDirectionSummary: ext.editorialCommentary || prev.artDirectionSummary,
+        compositionDirection: mergedExtracted.observed?.composition || prev.compositionDirection,
+        materialsAndTexture:
+          mergedExtracted.observed?.texture?.length
+            ? mergedExtracted.observed.texture.join(' · ')
+            : prev.materialsAndTexture,
+        lightingDirection: mergedExtracted.observed?.lighting || prev.lightingDirection,
+        moodAndAtmosphere:
+          ext.inferred?.atmosphere?.length ? ext.inferred.atmosphere.join(' · ') : prev.moodAndAtmosphere,
+        analyzedSourceLabel: referenceFile.name,
+        analysisOrigin: 'ai_vision',
+        updatedAt: Date.now(),
+      }));
       if (ext.machineEditSpec) {
         setPositiveInstructions(ext.machineEditSpec.positiveInstructions);
         setPreservationText(ext.machineEditSpec.preservationConstraints.join('\n'));
@@ -486,6 +584,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
   };
 
   const buildCurrentDraftRecipe = (): { recipe: TreatmentRecipe; isRevision: boolean } => {
+    const activePalette = chromaticCalibration.swatches.map((s) => s.hex);
     if (editingRecipe) {
       const revised = createNewTreatmentRevision(editingRecipe, {
         title,
@@ -493,11 +592,14 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
         sourceAnalysis: editorialCommentary,
         editInstructions: positiveInstructions,
         calibration,
+        artDirectionSpec,
+        chromaticCalibration,
+        palette: activePalette,
         machineEditSpec: compiledSpec,
         mode,
-        note: revisionNote.trim() || `Updated calibration & Nano Banana spec`,
+        note: revisionNote.trim() || `Updated calibration, art direction & chromatic spec`,
       });
-      return { recipe: { ...revised, applicationScope: scope, palette }, isRevision: true };
+      return { recipe: { ...revised, applicationScope: scope, palette: activePalette }, isRevision: true };
     }
     const existingCount = getLocalTreatmentRecipes(uid).length;
     const created = buildTreatmentRecipeFromExtraction({
@@ -510,9 +612,11 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
       editInstructions: positiveInstructions,
       editorialCommentary,
       calibration,
+      artDirectionSpec,
+      chromaticCalibration,
       machineEditSpec: compiledSpec,
       referenceThumbnailUrl: referenceFile?.url,
-      palette,
+      palette: activePalette,
       mode,
       applicationScope: scope,
     });
@@ -1038,140 +1142,97 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
 
             {/* Full Chromatic Palette & Art-Direction Spec Sheet (CIELAB Verified) */}
             <div data-testid="darkroom-chromatic-spec-sheet" className="space-y-5">
-              {/* Proportional Palette Bar */}
               {liveFullSpec && liveFullSpec.chromaticPalette.swatches.length > 0 && (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle">
-                      <span className="text-nous-text font-semibold uppercase tracking-[0.16em]">
-                        Exact Chromatic Palette
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{liveFullSpec.chromaticPalette.harmony}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">
-                        {liveFullSpec.chromaticPalette.kelvinEstimate}K ({liveFullSpec.chromaticPalette.kelvinLabel})
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(liveFullSpec.zineReplicationSpec.formattedMarkdown);
-                          setCopiedSpecFormat('md');
-                          setTimeout(() => setCopiedSpecFormat(null), 2000);
-                        }}
-                        className="font-mono text-[10px] text-nous-subtle hover:text-nous-text inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                      >
-                        {copiedSpecFormat === 'md' ? <Check size={11} /> : <Copy size={11} />}
-                        <span>{copiedSpecFormat === 'md' ? 'Copied Spec' : 'Copy Spec'}</span>
-                      </button>
-                      <span className="text-nous-border" aria-hidden="true">/</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(liveFullSpec.zineReplicationSpec.jsonSpec);
-                          setCopiedSpecFormat('json');
-                          setTimeout(() => setCopiedSpecFormat(null), 2000);
-                        }}
-                        className="font-mono text-[10px] text-nous-subtle hover:text-nous-text inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                      >
-                        {copiedSpecFormat === 'json' ? <Check size={11} /> : <Copy size={11} />}
-                        <span>{copiedSpecFormat === 'json' ? 'Copied JSON' : 'JSON'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Proportional coverage strip */}
-                  <div
-                    className="h-7 w-full rounded-xl overflow-hidden flex border border-nous-border"
-                    role="img"
-                    aria-label={`Measured chromatic palette: ${liveFullSpec.chromaticPalette.swatches.map((s) => `${s.label} ${s.hex}`).join(', ')}`}
-                  >
-                    {liveFullSpec.chromaticPalette.swatches.map((sw, idx) => (
-                      <div
-                        key={`${sw.hex}_bar_${idx}`}
-                        title={`${sw.role.toUpperCase()} · ${sw.label} · ${sw.hex} (${sw.percentage}%)`}
-                        style={{
-                          backgroundColor: sw.hex,
-                          flexGrow: Math.max(4, sw.percentage),
-                        }}
-                        className="h-full transition-all"
-                      />
-                    ))}
-                  </div>
-
-                  {/* Swatch Table / Role Cards */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    {liveFullSpec.chromaticPalette.swatches.map((sw, i) => (
-                      <button
-                        key={`${sw.hex}_${i}`}
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(sw.hex);
-                          setCopiedHex(sw.hex);
-                          setTimeout(() => setCopiedHex(null), 1600);
-                        }}
-                        className="text-left p-2.5 rounded-xl border border-nous-border bg-nous-base/60 hover:border-nous-text/50 transition-colors flex items-center gap-2.5 cursor-pointer"
-                        title="Click to copy exact HEX value"
-                      >
-                        <span
-                          className="w-8 h-8 rounded-lg border border-black/15 dark:border-white/15 shrink-0"
-                          style={{ backgroundColor: sw.hex }}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-mono text-[10px] font-semibold text-nous-text tabular-nums">
-                              {copiedHex === sw.hex ? 'Copied' : sw.hex}
-                            </span>
-                            <span className="font-mono text-[9.5px] text-nous-subtle tabular-nums">
-                              {sw.percentage}%
-                            </span>
-                          </div>
-                          <div className="text-[11px] font-serif italic text-nous-text truncate">
-                            {sw.label}
-                          </div>
-                          <div className="font-mono text-[9px] text-nous-subtle truncate tabular-nums">
-                            {sw.role} · HSL {sw.hsl[0]}°/{sw.hsl[1]}%/{sw.hsl[2]}%
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Split-Tone Cast & Zine Token Mapping */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-nous-border text-[11px] font-mono text-nous-subtle">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span
-                          className="w-3 h-3 rounded-sm border border-nous-border inline-block"
-                          style={{ backgroundColor: liveFullSpec.chromaticPalette.shadowCastHex }}
-                        />
-                        Shadow cast <strong className="text-nous-text tabular-nums">{liveFullSpec.chromaticPalette.shadowCastHex}</strong>
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span
-                          className="w-3 h-3 rounded-sm border border-nous-border inline-block"
-                          style={{ backgroundColor: liveFullSpec.chromaticPalette.highlightCastHex }}
-                        />
-                        Highlight cast <strong className="text-nous-text tabular-nums">{liveFullSpec.chromaticPalette.highlightCastHex}</strong>
-                      </span>
-                    </div>
-                    <span className="tabular-nums">
-                      Sat {liveFullSpec.chromaticPalette.saturationIndex}/100 · Contrast {liveFullSpec.lightingAndExposure.rmsContrast}/100
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle">
+                    <span className="text-nous-text font-semibold uppercase tracking-[0.16em]">
+                      Measured Telemetry
                     </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{chromaticCalibration.harmonyLabel}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      {chromaticCalibration.kelvinEstimate}K
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(liveFullSpec.zineReplicationSpec.formattedMarkdown);
+                        setCopiedSpecFormat('md');
+                        setTimeout(() => setCopiedSpecFormat(null), 2000);
+                      }}
+                      className="font-mono text-[10px] text-nous-subtle hover:text-nous-text inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      {copiedSpecFormat === 'md' ? <Check size={11} /> : <Copy size={11} />}
+                      <span>{copiedSpecFormat === 'md' ? 'Copied Spec' : 'Copy Spec'}</span>
+                    </button>
+                    <span className="text-nous-border" aria-hidden="true">/</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(liveFullSpec.zineReplicationSpec.jsonSpec);
+                        setCopiedSpecFormat('json');
+                        setTimeout(() => setCopiedSpecFormat(null), 2000);
+                      }}
+                      className="font-mono text-[10px] text-nous-subtle hover:text-nous-text inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      {copiedSpecFormat === 'json' ? <Check size={11} /> : <Copy size={11} />}
+                      <span>{copiedSpecFormat === 'json' ? 'Copied JSON' : 'JSON'}</span>
+                    </button>
                   </div>
                 </div>
               )}
 
-              {/* Full Art-Direction Spec Breakdown (Lighting / Optics / Zine Editorial Grammar) */}
-              {liveFullSpec && opticalAnalysis ? (
+              {/* Always-editable Chromatic Calibration Workbench */}
+              <DarkroomDirectionAndChromaticEditor
+                sections={['chromatic']}
+                activeImageUrl={referenceFile?.url}
+                activeImageLabel={referenceFile?.name}
+                artDirection={artDirectionSpec}
+                onArtDirectionChange={setArtDirectionSpec}
+                chromatic={chromaticCalibration}
+                onChromaticChange={handleEditableChromaticChange}
+                measuredChromaticBaseline={measuredChromaticBaseline}
+              />
+
+              {/* Editable Art Direction · Composition · Materials · Lighting Analyzer & Input Area */}
+              <DarkroomDirectionAndChromaticEditor
+                sections={['artDirection']}
+                activeImageUrl={referenceFile?.url}
+                activeImageLabel={referenceFile?.name}
+                artDirection={artDirectionSpec}
+                onArtDirectionChange={setArtDirectionSpec}
+                chromatic={chromaticCalibration}
+                onChromaticChange={handleEditableChromaticChange}
+                onApplySuggestedPalette={(hexes) => {
+                  const next = normalizeChromaticCalibration(
+                    {
+                      ...chromaticCalibration,
+                      swatches: hexes.slice(0, 6).map((hex, i) => ({
+                        id: `ai_sw_${i}_${Date.now().toString(36)}`,
+                        hex,
+                        label: `AI Tone ${i + 1}`,
+                        role: i === 0 ? 'shadow' : i === hexes.length - 1 ? 'highlight' : 'midtone',
+                        percentage: Math.max(10, Math.round(100 / Math.min(6, hexes.length))),
+                      })),
+                      isCustomEdited: true,
+                    },
+                    hexes,
+                    calibration.temperature
+                  );
+                  handleEditableChromaticChange(next);
+                }}
+              />
+
+              {/* Measured Optical Telemetry Reference (Histogram & Stock Readout) */}
+              {liveFullSpec && opticalAnalysis && (
                 <div className="grid sm:grid-cols-3 gap-4 pt-3 border-t border-nous-border text-xs">
                   {/* Column 1: Lighting & Histogram */}
                   <div className="space-y-2">
                     <span className="font-mono text-[10px] font-semibold text-nous-text block">
-                      Lighting &amp; Tonal Curve
+                      Measured Luminance Histogram
                     </span>
                     <div
                       className="h-10 flex items-end gap-[2px] pt-1"
@@ -1185,9 +1246,6 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
                         />
                       ))}
                     </div>
-                    <p className="font-serif italic text-nous-text leading-snug">
-                      {liveFullSpec.lightingAndExposure.lightingCharacter}
-                    </p>
                     <p className="font-mono text-[10px] text-nous-subtle tabular-nums">
                       {liveFullSpec.lightingAndExposure.lightDirection} · {liveFullSpec.lightingAndExposure.dynamicRangeStops} EV · S {liveFullSpec.lightingAndExposure.zones.shadowsPct}% / M {liveFullSpec.lightingAndExposure.zones.midtonesPct}% / H {liveFullSpec.lightingAndExposure.zones.highlightsPct}%
                     </p>
@@ -1196,49 +1254,28 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
                   {/* Column 2: Optics & Emulsion */}
                   <div className="space-y-2">
                     <span className="font-mono text-[10px] font-semibold text-nous-text block">
-                      Optics &amp; Film Surface
+                      Measured Optics &amp; Emulsion
                     </span>
                     <p className="font-serif italic text-nous-text leading-snug">
                       {liveFullSpec.opticsAndSurface.filmStockAnalogue}
-                    </p>
-                    <p className="text-[11px] text-nous-subtle leading-snug">
-                      {liveFullSpec.opticsAndSurface.paperFinish}
                     </p>
                     <p className="font-mono text-[10px] text-nous-subtle tabular-nums">
                       Grain {liveFullSpec.opticsAndSurface.grainEstimate} · Acutance {liveFullSpec.opticsAndSurface.sharpnessIndex} · Vignette {liveFullSpec.opticsAndSurface.vignetteEstimate}
                     </p>
                   </div>
 
-                  {/* Column 3: Zine Art-Direction Grammar */}
+                  {/* Column 3: Measured Geometry */}
                   <div className="space-y-2">
                     <span className="font-mono text-[10px] font-semibold text-nous-text block">
-                      Zine Art Direction
+                      Measured Plate Geometry
                     </span>
                     <p className="font-serif italic text-nous-text leading-snug">
                       {liveFullSpec.compositionAndEditorial.layoutPacing}
-                    </p>
-                    <p className="text-[11px] text-nous-subtle leading-snug">
-                      {liveFullSpec.compositionAndEditorial.typographyDirection}
                     </p>
                     <p className="font-mono text-[10px] text-nous-subtle tabular-nums">
                       {liveFullSpec.compositionAndEditorial.dimensionsLabel} · {liveFullSpec.compositionAndEditorial.aspectRatioLabel}
                     </p>
                   </div>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
-                    Palette:
-                  </span>
-                  {palette.map((hex, i) => (
-                    <div key={`${hex}_${i}`} className="flex items-center gap-1.5">
-                      <span
-                        className="w-4 h-4 rounded-full border border-nous-border inline-block"
-                        style={{ backgroundColor: hex }}
-                      />
-                      <span className="font-mono text-[10px] text-nous-text tabular-nums">{hex}</span>
-                    </div>
-                  ))}
                 </div>
               )}
             </div>

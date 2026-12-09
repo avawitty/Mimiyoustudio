@@ -1,6 +1,10 @@
 import {
+  ChromaticCalibrationProfile,
+  ChromaticSwatchRole,
+  EditableChromaticSwatch,
   ExtractedAesthetic,
   ProcessedAssetProvenance,
+  TreatmentArtDirectionSpec,
   TreatmentCalibrationParams,
   TreatmentDerivativeRecord,
   TreatmentExecutionMode,
@@ -145,6 +149,246 @@ export function calibrationFromExtractedAesthetic(
   });
 }
 
+export const CHROMATIC_SWATCH_ROLES: ChromaticSwatchRole[] = [
+  'shadow',
+  'ground',
+  'surface',
+  'midtone',
+  'accent',
+  'highlight',
+];
+
+export function normalizeHexColor(input: unknown, fallback = '#2D2A26'): string {
+  const raw = String(input || '').trim();
+  const shortMatch = /^#?([0-9a-fA-F]{3})$/.exec(raw);
+  if (shortMatch) {
+    const [r, g, b] = shortMatch[1].split('');
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  const fullMatch = /^#?([0-9a-fA-F]{6})$/.exec(raw);
+  if (fullMatch) {
+    return `#${fullMatch[1]}`.toUpperCase();
+  }
+  return fallback.toUpperCase();
+}
+
+export function kelvinToTemperatureScore(kelvin: number): number {
+  // 2600K (very warm tungsten = 92) .. 5500K (neutral = 50) .. 8800K (cool blue = 8)
+  const clamped = Math.max(2400, Math.min(9500, Math.round(kelvin)));
+  const normalized = ((5500 - clamped) / 3400) * 44 + 50;
+  return Math.max(0, Math.min(100, Math.round(normalized)));
+}
+
+export function temperatureScoreToKelvin(temperature: number): number {
+  const clamped = Math.max(0, Math.min(100, Math.round(temperature)));
+  return Math.max(2600, Math.min(9200, Math.round(5500 - ((clamped - 50) / 44) * 3400)));
+}
+
+export function normalizeChromaticCalibration(
+  input?: Partial<ChromaticCalibrationProfile> | null,
+  fallbackPalette?: string[],
+  fallbackTemp?: number
+): ChromaticCalibrationProfile {
+  const rawSwatches = Array.isArray(input?.swatches) ? input!.swatches : [];
+  let swatches: EditableChromaticSwatch[] = rawSwatches
+    .filter((s) => Boolean(s && (s.hex || s.label)))
+    .slice(0, 8)
+    .map((s, idx) => {
+      const role: ChromaticSwatchRole = CHROMATIC_SWATCH_ROLES.includes(s.role as ChromaticSwatchRole)
+        ? (s.role as ChromaticSwatchRole)
+        : idx === 0
+          ? 'shadow'
+          : idx === 1
+            ? 'ground'
+            : idx === rawSwatches.length - 1
+              ? 'highlight'
+              : 'midtone';
+      return {
+        id: String(s.id || `sw_${idx}_${normalizeHexColor(s.hex).slice(1)}`),
+        hex: normalizeHexColor(s.hex, '#3A3530'),
+        label: String(s.label || `Tone ${idx + 1}`).trim() || `Tone ${idx + 1}`,
+        role,
+        percentage: clamp(s.percentage, 1, 100, Math.max(8, Math.round(100 / Math.max(1, rawSwatches.length)))),
+      };
+    });
+
+  if (swatches.length === 0) {
+    const seedHexes =
+      Array.isArray(fallbackPalette) && fallbackPalette.length > 0
+        ? fallbackPalette.slice(0, 6)
+        : ['#171615', '#3D3A36', '#8C857B', '#EAE6DF'];
+    const defaultRoles: ChromaticSwatchRole[] = [
+      'shadow',
+      'ground',
+      'midtone',
+      'surface',
+      'accent',
+      'highlight',
+    ];
+    const evenPct = Math.max(10, Math.round(100 / seedHexes.length));
+    swatches = seedHexes.map((hex, idx) => ({
+      id: `sw_seed_${idx}`,
+      hex: normalizeHexColor(hex, '#2D2A26'),
+      label: idx === 0 ? 'Deep Ground' : idx === seedHexes.length - 1 ? 'Highlight Veil' : `Chromatic ${idx + 1}`,
+      role: defaultRoles[Math.min(idx, defaultRoles.length - 1)],
+      percentage: evenPct,
+    }));
+  }
+
+  const shadowCastHex = normalizeHexColor(
+    input?.shadowCastHex,
+    swatches.find((s) => s.role === 'shadow')?.hex || swatches[0]?.hex || '#1C1B1A'
+  );
+  const highlightCastHex = normalizeHexColor(
+    input?.highlightCastHex,
+    swatches.find((s) => s.role === 'highlight')?.hex || swatches[swatches.length - 1]?.hex || '#F3EFE8'
+  );
+  const kelvinEstimate = clamp(
+    input?.kelvinEstimate,
+    2400,
+    9500,
+    temperatureScoreToKelvin(typeof fallbackTemp === 'number' ? fallbackTemp : 48)
+  );
+
+  return {
+    swatches,
+    shadowCastHex,
+    highlightCastHex,
+    kelvinEstimate,
+    harmonyLabel: String(input?.harmonyLabel || 'Restrained Mineral Editorial').trim() || 'Restrained Mineral Editorial',
+    saturationBias: typeof input?.saturationBias === 'number' ? clamp(input.saturationBias, 0, 100, 46) : undefined,
+    isCustomEdited: Boolean(input?.isCustomEdited),
+  };
+}
+
+export function normalizeArtDirectionSpec(
+  input?: Partial<TreatmentArtDirectionSpec> | null
+): TreatmentArtDirectionSpec {
+  return {
+    artDirectionSummary: String(input?.artDirectionSummary || '').trim(),
+    compositionDirection: String(input?.compositionDirection || '').trim(),
+    materialsAndTexture: String(input?.materialsAndTexture || '').trim(),
+    lightingDirection: String(input?.lightingDirection || '').trim(),
+    cameraAndFraming: String(input?.cameraAndFraming || '').trim() || undefined,
+    moodAndAtmosphere: String(input?.moodAndAtmosphere || '').trim() || undefined,
+    analyzedSourceLabel: input?.analyzedSourceLabel ? String(input.analyzedSourceLabel).trim() : undefined,
+    analysisOrigin: input?.analysisOrigin || 'manual',
+    updatedAt: input?.updatedAt || Date.now(),
+  };
+}
+
+export function hasPopulatedArtDirection(spec?: Partial<TreatmentArtDirectionSpec> | null): boolean {
+  if (!spec) return false;
+  return Boolean(
+    spec.artDirectionSummary?.trim() ||
+      spec.compositionDirection?.trim() ||
+      spec.materialsAndTexture?.trim() ||
+      spec.lightingDirection?.trim() ||
+      spec.cameraAndFraming?.trim() ||
+      spec.moodAndAtmosphere?.trim()
+  );
+}
+
+/**
+ * Deterministic local analyzer for user-entered art-direction briefs or existing treatment notes.
+ * Populates structured Art Direction, Composition, Materials, and Lighting fields immediately
+ * (and can be refined further with AI Vision via `/api/gemini/darkroom-read`).
+ */
+export function parseArtDirectionBriefLocally(briefText: string): TreatmentArtDirectionSpec {
+  const clean = String(briefText || '').replace(/\s+/g, ' ').trim();
+  if (!clean) {
+    return normalizeArtDirectionSpec({
+      artDirectionSummary: 'Monastic gallery-monograph editorial direction with disciplined negative space.',
+      compositionDirection: 'Asymmetric architectural framing with quiet horizon margins and clear figure-ground separation.',
+      materialsAndTexture: 'Uncoated cotton rag paper grain, matte mineral plaster, brushed pewter, and raw linen weave.',
+      lightingDirection: 'Soft directional north-window sidelight with velvety highlight roll-off and open shadow detail.',
+      cameraAndFraming: 'Medium-format 80mm planar lens, eye-level orthographic poise.',
+      moodAndAtmosphere: 'Poised, archival, tactile stillness.',
+      analysisOrigin: 'brief',
+    });
+  }
+
+  const sentences = clean
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const pickByRegex = (rx: RegExp, fallback: string) => {
+    const matched = sentences.filter((s) => rx.test(s));
+    return matched.length > 0 ? matched.join(' ') : fallback;
+  };
+
+  const composition = pickByRegex(
+    /\b(compos|frame|framing|crop|angle|asymmetr|symmetr|negative space|margin|horizon|wide|close-up|portrait|full-length|perspective|grid|axis|focal|lens|mm)\b/i,
+    `Balanced editorial framing derived from brief: ${clean.slice(0, 140)}`
+  );
+  const materials = pickByRegex(
+    /\b(material|fabric|silk|wool|linen|velvet|leather|chrome|porcelain|glass|plaster|stone|concrete|grain|matte|gloss|lacquer|satin|metal|paper|surface|texture|obsidian|ivory|latex|cashmere|organza)\b/i,
+    'Tactile editorial surface fidelity preserving natural fabric weave, subtle emulsion grain, and authentic material specularity.'
+  );
+  const lighting = pickByRegex(
+    /\b(light|lit|shadow|key|rim|backlight|sidelight|tungsten|daylight|sun|overcast|chiaroscuro|flash|strobe|halation|glow|diffus|softbox|golden|neon|ambient|exposure|contrast|kelvin)\b/i,
+    'Controlled directional editorial illumination with sculpted tonal falloff and restrained highlight halation.'
+  );
+
+  return normalizeArtDirectionSpec({
+    artDirectionSummary: clean.slice(0, 420),
+    compositionDirection: composition.slice(0, 320),
+    materialsAndTexture: materials.slice(0, 320),
+    lightingDirection: lighting.slice(0, 320),
+    analysisOrigin: 'brief',
+    updatedAt: Date.now(),
+  });
+}
+
+export function deriveChromaticCalibrationFromRecipe(
+  recipe?: Partial<TreatmentRecipe> | null
+): ChromaticCalibrationProfile {
+  if (recipe?.chromaticCalibration?.swatches?.length) {
+    return normalizeChromaticCalibration(
+      recipe.chromaticCalibration,
+      recipe.palette,
+      recipe.calibration?.temperature
+    );
+  }
+  const cal = normalizeTreatmentCalibration(recipe?.calibration || recipe?.parameters);
+  return normalizeChromaticCalibration(
+    {
+      shadowCastHex: /^#?[0-9a-fA-F]{3,6}$/.test(cal.hsl?.shadowTint || '')
+        ? normalizeHexColor(cal.hsl?.shadowTint)
+        : undefined,
+      highlightCastHex: /^#?[0-9a-fA-F]{3,6}$/.test(cal.hsl?.highlightTint || '')
+        ? normalizeHexColor(cal.hsl?.highlightTint)
+        : undefined,
+      kelvinEstimate: temperatureScoreToKelvin(cal.temperature),
+      saturationBias: cal.saturation,
+    },
+    recipe?.palette,
+    cal.temperature
+  );
+}
+
+export function deriveArtDirectionFromRecipe(
+  recipe?: Partial<TreatmentRecipe> | null
+): TreatmentArtDirectionSpec {
+  if (recipe?.artDirectionSpec && hasPopulatedArtDirection(recipe.artDirectionSpec)) {
+    return normalizeArtDirectionSpec(recipe.artDirectionSpec);
+  }
+  const baseText = [
+    recipe?.editorialCommentary,
+    recipe?.sourceAnalysis,
+    recipe?.editInstructions,
+    recipe?.description,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return {
+    ...parseArtDirectionBriefLocally(baseText),
+    analyzedSourceLabel: recipe?.sourceImageLabel || recipe?.name || undefined,
+    analysisOrigin: 'optical',
+  };
+}
+
 function describeScale(value: number, lowLabel: string, midLabel: string, highLabel: string): string {
   if (value <= 33) return lowLabel;
   if (value >= 67) return highLabel;
@@ -160,10 +404,18 @@ export function compileTreatmentSpecFromCalibration(params: {
   negativeConstraints?: string[];
   intensity?: number;
   targetModel?: 'gemini-nano-banana-2.1' | 'gemini-3.1-flash-lite-image';
+  artDirectionSpec?: Partial<TreatmentArtDirectionSpec> | null;
+  chromaticCalibration?: Partial<ChromaticCalibrationProfile> | null;
 }): TreatmentMachineSpec {
   const cal = normalizeTreatmentCalibration(params.calibration);
   const hsl = normalizeHslCalibration(cal.hsl);
   const intensity = clamp(params.intensity, 15, 100, 80);
+  const artDir = hasPopulatedArtDirection(params.artDirectionSpec)
+    ? normalizeArtDirectionSpec(params.artDirectionSpec)
+    : undefined;
+  const chromatic = params.chromaticCalibration?.swatches?.length || params.chromaticCalibration?.shadowCastHex
+    ? normalizeChromaticCalibration(params.chromaticCalibration, undefined, cal.temperature)
+    : undefined;
 
   const grainDesc = describeScale(
     cal.grain,
@@ -246,10 +498,47 @@ export function compileTreatmentSpecFromCalibration(params: {
     ? `Editorial Direction (${params.title}): ${params.editorialCommentary.trim()}`
     : `Editorial Treatment: ${params.title}`;
 
+  const artDirectionLines: string[] = [];
+  if (artDir) {
+    artDirectionLines.push('Art Direction, Composition, Materials & Lighting Directive:');
+    if (artDir.artDirectionSummary) {
+      artDirectionLines.push(`- Art Direction Thesis: ${artDir.artDirectionSummary}`);
+    }
+    if (artDir.compositionDirection) {
+      artDirectionLines.push(`- Composition & Framing: ${artDir.compositionDirection}`);
+    }
+    if (artDir.materialsAndTexture) {
+      artDirectionLines.push(`- Materials & Surface Tactility: ${artDir.materialsAndTexture}`);
+    }
+    if (artDir.lightingDirection) {
+      artDirectionLines.push(`- Lighting Direction & Quality: ${artDir.lightingDirection}`);
+    }
+    if (artDir.cameraAndFraming) {
+      artDirectionLines.push(`- Camera & Optics: ${artDir.cameraAndFraming}`);
+    }
+    if (artDir.moodAndAtmosphere) {
+      artDirectionLines.push(`- Atmospheric Register: ${artDir.moodAndAtmosphere}`);
+    }
+  }
+
+  const chromaticLines: string[] = [];
+  if (chromatic) {
+    const swatchList = chromatic.swatches
+      .map((s) => `${s.label} (${s.role}: ${s.hex}, ${s.percentage}%)`)
+      .join(' · ');
+    chromaticLines.push(
+      `Chromatic Calibration (${chromatic.harmonyLabel}, ${chromatic.kelvinEstimate}K):`,
+      `- Target Palette Anchors: ${swatchList}`,
+      `- Shadow Cast Anchor: ${chromatic.shadowCastHex} · Highlight Cast Anchor: ${chromatic.highlightCastHex}`
+    );
+  }
+
   const compiledPrompt = [
     `NANO BANANA IMAGE EDITING SPECIFICATION — "${params.title}" (Target Intensity: ${intensity}%).`,
     commentaryLine,
     `Positive Directives: ${basePositive}`,
+    ...artDirectionLines,
+    ...chromaticLines,
     `Calibrated Visual Targets (interpret as artistic grading targets, not rigid pixel filters):`,
     `- Texture & Grain: ${grainDesc}`,
     `- Tonal Contrast: ${contrastDesc}`,
@@ -268,15 +557,20 @@ export function compileTreatmentSpecFromCalibration(params: {
     negativeConstraints: negatives,
     compiledPrompt,
     targetModel: params.targetModel || 'gemini-nano-banana-2.1',
+    ...(artDir ? { artDirectionSpec: artDir } : {}),
+    ...(chromatic ? { chromaticCalibration: chromatic } : {}),
   };
 }
 
 export function computeCalibrationCssPreview(
-  calibration?: Partial<TreatmentCalibrationParams> | null
+  calibration?: Partial<TreatmentCalibrationParams> | null,
+  chromaticCalibration?: Partial<ChromaticCalibrationProfile> | null
 ): {
   filter: string;
   grainOpacity: number;
   highlightOverlayOpacity: number;
+  shadowTintHex?: string;
+  highlightTintHex?: string;
   label: string;
 } {
   const cal = normalizeTreatmentCalibration(calibration);
@@ -286,7 +580,11 @@ export function computeCalibrationCssPreview(
   const contrastPct = Math.round(70 + (cal.contrast / 100) * 75);
   const brightnessPct = Math.round(72 + (cal.brightness / 100) * 56 + ((hsl.luminanceShift - 50) / 100) * 18);
   const satBlend = Math.round((cal.saturation * 0.75 + hsl.saturationShift * 0.25) * 1.45);
-  const tempOffset = cal.temperature - 50; // -50 cool .. +50 warm
+  const effectiveTemp =
+    typeof chromaticCalibration?.kelvinEstimate === 'number'
+      ? kelvinToTemperatureScore(chromaticCalibration.kelvinEstimate)
+      : cal.temperature;
+  const tempOffset = effectiveTemp - 50; // -50 cool .. +50 warm
   const sepiaPct = tempOffset > 0 ? Math.round((tempOffset / 50) * 28) : 0;
   const coolHue = tempOffset < 0 ? Math.round((tempOffset / 50) * 18) : 0;
   const totalHue = coolHue + hsl.hueShift - Math.round((cal.cyanToning || 0) * 0.16);
@@ -305,6 +603,12 @@ export function computeCalibrationCssPreview(
     filter: parts.join(' '),
     grainOpacity: Number(((cal.grain / 100) * 0.36).toFixed(2)),
     highlightOverlayOpacity: Number(((cal.highlightSoftness / 100) * 0.22).toFixed(2)),
+    shadowTintHex: chromaticCalibration?.shadowCastHex
+      ? normalizeHexColor(chromaticCalibration.shadowCastHex)
+      : undefined,
+    highlightTintHex: chromaticCalibration?.highlightCastHex
+      ? normalizeHexColor(chromaticCalibration.highlightCastHex)
+      : undefined,
     label: 'CSS Live Preview Approximation — Run Nano Banana Edit for true model render',
   };
 }
@@ -424,6 +728,8 @@ export function applyTreatmentNegativeToTargetImage(params: {
     negativeConstraints: normalizedNegative.machineEditSpec?.negativeConstraints,
     intensity,
     targetModel: normalizedNegative.machineEditSpec?.targetModel,
+    artDirectionSpec: normalizedNegative.artDirectionSpec,
+    chromaticCalibration: normalizedNegative.chromaticCalibration,
   });
 
   const ts = params.now ?? Date.now();
@@ -469,10 +775,21 @@ export function buildTreatmentRecipeFromExtraction(params: {
   sourceImageLabel?: string;
   sourceAnalysis?: string;
   editInstructions?: string;
+  artDirectionSpec?: Partial<TreatmentArtDirectionSpec> | null;
+  chromaticCalibration?: Partial<ChromaticCalibrationProfile> | null;
 }): TreatmentRecipe {
   const now = Date.now();
   const cal = normalizeTreatmentCalibration(params.calibration);
   const cleanTitle = params.title.trim() || 'Untitled Editorial Treatment';
+  const resolvedArtDirection = hasPopulatedArtDirection(params.artDirectionSpec)
+    ? normalizeArtDirectionSpec(params.artDirectionSpec)
+    : undefined;
+  const resolvedChromatic =
+    params.chromaticCalibration?.swatches?.length || params.palette?.length
+      ? normalizeChromaticCalibration(params.chromaticCalibration, params.palette, cal.temperature)
+      : undefined;
+  const resolvedPalette =
+    resolvedChromatic?.swatches?.map((s) => s.hex) || params.palette || [];
   const resolvedEditInstructions =
     (params.editInstructions || params.machineEditSpec?.positiveInstructions || '').trim();
   const compiledSpec = compileTreatmentSpecFromCalibration({
@@ -483,6 +800,8 @@ export function buildTreatmentRecipeFromExtraction(params: {
     preservationConstraints: params.machineEditSpec?.preservationConstraints,
     negativeConstraints: params.machineEditSpec?.negativeConstraints,
     targetModel: params.machineEditSpec?.targetModel,
+    artDirectionSpec: resolvedArtDirection,
+    chromaticCalibration: resolvedChromatic,
   });
 
   const initialRevision: TreatmentRevision = {
@@ -493,6 +812,8 @@ export function buildTreatmentRecipeFromExtraction(params: {
     editorialCommentary: params.editorialCommentary.trim(),
     machineEditSpec: compiledSpec,
     calibration: cal,
+    ...(resolvedArtDirection ? { artDirectionSpec: resolvedArtDirection } : {}),
+    ...(resolvedChromatic ? { chromaticCalibration: resolvedChromatic } : {}),
   };
 
   const slugTag = cleanTitle
@@ -538,11 +859,13 @@ export function buildTreatmentRecipeFromExtraction(params: {
     editorialCommentary: params.editorialCommentary.trim(),
     machineEditSpec: compiledSpec,
     calibration: cal,
+    ...(resolvedArtDirection ? { artDirectionSpec: resolvedArtDirection } : {}),
+    ...(resolvedChromatic ? { chromaticCalibration: resolvedChromatic } : {}),
     revisions: [initialRevision],
     referenceThumbnailUrl: params.referenceThumbnailUrl,
     previewUrl: params.referenceThumbnailUrl,
     sourceAssetIds: [sourceImageId],
-    palette: params.palette || [],
+    palette: resolvedPalette,
     parameters: {
       contrast: cal.contrast,
       saturation: cal.saturation,
@@ -576,6 +899,9 @@ export function createNewTreatmentRevision(
     editInstructions?: string;
     calibration?: Partial<TreatmentCalibrationParams>;
     machineEditSpec?: Partial<TreatmentMachineSpec>;
+    artDirectionSpec?: Partial<TreatmentArtDirectionSpec> | null;
+    chromaticCalibration?: Partial<ChromaticCalibrationProfile> | null;
+    palette?: string[];
     mode?: 'photographic' | 'generative' | 'hybrid';
     note?: string;
   }
@@ -618,6 +944,27 @@ export function createNewTreatmentRevision(
     updates.machineEditSpec?.negativeConstraints ??
     existingSpec?.negativeConstraints;
 
+  const nextArtDirection =
+    updates.artDirectionSpec !== undefined
+      ? hasPopulatedArtDirection(updates.artDirectionSpec)
+        ? normalizeArtDirectionSpec(updates.artDirectionSpec)
+        : undefined
+      : existing.artDirectionSpec;
+
+  const nextChromatic =
+    updates.chromaticCalibration !== undefined
+      ? updates.chromaticCalibration
+        ? normalizeChromaticCalibration(
+            updates.chromaticCalibration,
+            updates.palette || existing.palette,
+            nextCal.temperature
+          )
+        : undefined
+      : existing.chromaticCalibration;
+
+  const nextPalette =
+    nextChromatic?.swatches?.map((s) => s.hex) || updates.palette || existing.palette || [];
+
   const compiledSpec = compileTreatmentSpecFromCalibration({
     title: nextTitle,
     editorialCommentary: nextCommentary,
@@ -629,6 +976,8 @@ export function createNewTreatmentRevision(
       updates.machineEditSpec?.targetModel ||
       existingSpec?.targetModel ||
       'gemini-nano-banana-2.1',
+    artDirectionSpec: nextArtDirection,
+    chromaticCalibration: nextChromatic,
   });
 
   // Ensure prior v1 snapshot exists in revisions history before appending new revision
@@ -649,8 +998,12 @@ export function createNewTreatmentRevision(
                 editorialCommentary: existing.description,
                 calibration: priorCal,
                 positiveInstructions: existing.modelTransformPrompt || existing.description,
+                artDirectionSpec: existing.artDirectionSpec,
+                chromaticCalibration: existing.chromaticCalibration,
               }),
             calibration: priorCal,
+            ...(existing.artDirectionSpec ? { artDirectionSpec: existing.artDirectionSpec } : {}),
+            ...(existing.chromaticCalibration ? { chromaticCalibration: existing.chromaticCalibration } : {}),
           },
         ];
 
@@ -662,6 +1015,8 @@ export function createNewTreatmentRevision(
     editorialCommentary: nextCommentary,
     machineEditSpec: compiledSpec,
     calibration: nextCal,
+    ...(nextArtDirection ? { artDirectionSpec: nextArtDirection } : {}),
+    ...(nextChromatic ? { chromaticCalibration: nextChromatic } : {}),
   };
 
   const normalizedExisting = normalizeTreatmentNegative(existing);
@@ -678,6 +1033,9 @@ export function createNewTreatmentRevision(
     sourceAnalysis: nextCommentary || normalizedExisting.sourceAnalysis,
     editInstructions: compiledSpec.positiveInstructions,
     calibration: nextCal,
+    artDirectionSpec: nextArtDirection,
+    chromaticCalibration: nextChromatic,
+    palette: nextPalette,
     machineEditSpec: compiledSpec,
     revisions: [newRevision, ...priorRevisions],
     parameters: {

@@ -1,4 +1,9 @@
 import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
+import { StandaloneImageStudio } from './StandaloneImageStudio';
+import { SpecimenMatrixCorrelationPanel } from './SpecimenMatrixCorrelationPanel';
+import { useArchiveReferenceCatalog } from '../hooks/useArchiveReferenceCatalog';
+import type { StandaloneReferenceItem } from '../utils/standaloneImageCompiler';
+import { Grid3X3, Image as ImageIcon } from 'lucide-react';
 import React, { useState, useRef, useEffect } from 'react';
 import { ChatMessage } from '../types';
 import {
@@ -76,6 +81,23 @@ export const CuratorialSalon: React.FC = () => {
   ]);
   const [chatInput, setChatInput] = useState('');
   const [chatMode, setChatMode] = useState<'fast' | 'general' | 'deep'>('general');
+  const [salonWorkspaceMode, setSalonWorkspaceMode] = useState<
+    'dialogue' | 'matrix_correlation' | 'standalone_image'
+  >('dialogue');
+  const [standalonePromptSeed, setStandalonePromptSeed] = useState<string>('');
+  const [standaloneBindingsSeed, setStandaloneBindingsSeed] = useState<
+    StandaloneReferenceItem[]
+  >([]);
+  const [standaloneBindingsVersion, setStandaloneBindingsVersion] = useState<number>(0);
+  const [standaloneCorrelationBrief, setStandaloneCorrelationBrief] = useState<string | null>(
+    null
+  );
+  const {
+    catalog: salonArchiveCatalog,
+    dolls: salonDolls,
+    isLoading: isLoadingSalonArchive,
+    refresh: refreshSalonArchive,
+  } = useArchiveReferenceCatalog(uid);
   const [useSearch, setUseSearch] = useState(false);
   const [useMaps, setUseMaps] = useState(false);
   const [isSendingChat, setIsSendingChat] = useState(false);
@@ -450,30 +472,128 @@ export const CuratorialSalon: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: 'fast', label: 'Fast (Flash Lite)' },
-                  { id: 'general', label: 'General (3.8 Flash)' },
-                  { id: 'deep', label: 'Deep (4 Argon)' },
-                ] as const
-              ).map((m) => (
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="tablist"
+                aria-label="Curatorial Salon workspace mode"
+                className="flex items-center border border-nous-border bg-nous-base p-0.5"
+              >
                 <button
-                  key={m.id}
                   type="button"
-                  aria-pressed={chatMode === m.id}
-                  onClick={() => setChatMode(m.id)}
-                  className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-[10px] font-mono uppercase tracking-wider transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                    chatMode === m.id
-                      ? 'bg-[#109E6C] text-white border-[#109E6C] shadow-xs'
-                      : 'border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text'
+                  role="tab"
+                  aria-selected={salonWorkspaceMode === 'dialogue'}
+                  onClick={() => setSalonWorkspaceMode('dialogue')}
+                  className={`px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider whitespace-nowrap cursor-pointer ${
+                    salonWorkspaceMode === 'dialogue'
+                      ? 'bg-nous-text text-nous-base font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text'
                   }`}
                 >
-                  {m.label}
+                  Dialogue
                 </button>
-              ))}
+                <button
+                  type="button"
+                  role="tab"
+                  data-testid="salon-matrix-correlation-tab"
+                  aria-selected={salonWorkspaceMode === 'matrix_correlation'}
+                  onClick={() => setSalonWorkspaceMode('matrix_correlation')}
+                  className={`px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                    salonWorkspaceMode === 'matrix_correlation'
+                      ? 'bg-nous-text text-nous-base font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <Grid3X3 size={11} />
+                  <span>Matrix &amp; Correlation</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  data-testid="salon-standalone-image-tab"
+                  aria-selected={salonWorkspaceMode === 'standalone_image'}
+                  onClick={() => setSalonWorkspaceMode('standalone_image')}
+                  className={`px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                    salonWorkspaceMode === 'standalone_image'
+                      ? 'bg-nous-text text-nous-base font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <ImageIcon size={11} />
+                  <span>Standalone Plate</span>
+                </button>
+              </div>
+
+              {salonWorkspaceMode === 'dialogue' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'fast', label: 'Fast (Flash Lite)' },
+                      { id: 'general', label: 'General (3.8 Flash)' },
+                      { id: 'deep', label: 'Deep (4 Argon)' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      aria-pressed={chatMode === m.id}
+                      onClick={() => setChatMode(m.id)}
+                      className={`min-h-[36px] px-2.5 py-1 rounded-xl border text-[10px] font-mono uppercase tracking-wider transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                        chatMode === m.id
+                          ? 'bg-[#109E6C] text-white border-[#109E6C] shadow-xs'
+                          : 'border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
+
+          {salonWorkspaceMode === 'matrix_correlation' ? (
+            <div className="p-4 sm:p-5 overflow-y-auto flex-1">
+              <SpecimenMatrixCorrelationPanel
+                catalog={salonArchiveCatalog}
+                dolls={salonDolls}
+                isLoadingArchive={isLoadingSalonArchive}
+                onRefreshArchive={() => void refreshSalonArchive(true)}
+                layout="standalone"
+                testId="salon-matrix-correlation-workbench"
+                onCritiqueInSalon={(brief) => {
+                  setSalonWorkspaceMode('dialogue');
+                  void handleSendChat(brief);
+                }}
+                onSynthesizeCorrelated={(items, brief) => {
+                  setStandaloneBindingsSeed(items);
+                  setStandaloneBindingsVersion((v) => v + 1);
+                  setStandaloneCorrelationBrief(brief);
+                  setStandalonePromptSeed(brief);
+                  setSalonWorkspaceMode('standalone_image');
+                }}
+              />
+            </div>
+          ) : salonWorkspaceMode === 'standalone_image' ? (
+            <div className="p-4 sm:p-5 overflow-y-auto flex-1">
+              <StandaloneImageStudio
+                uid={uid}
+                variant="salon"
+                externalPrompt={standalonePromptSeed}
+                externalBindings={standaloneBindingsSeed}
+                externalBindingsVersion={standaloneBindingsVersion}
+                externalCorrelationBrief={standaloneCorrelationBrief}
+                onCritiqueInSalon={(brief) => {
+                  setSalonWorkspaceMode('dialogue');
+                  void handleSendChat(brief);
+                }}
+                onSavedToPocket={() => {
+                  setSalonStatusNotice('Standalone plate saved to Pocket archive.');
+                  setTimeout(() => setSalonStatusNotice(null), 4000);
+                }}
+              />
+            </div>
+          ) : (
+            <>
 
           {/* Grounding Bar */}
           <div className="px-5 py-2.5 border-b border-nous-border bg-nous-base flex flex-wrap items-center gap-3 text-xs font-sans">
@@ -561,14 +681,27 @@ export const CuratorialSalon: React.FC = () => {
                   {/* Quick Actions on Model Messages */}
                   {msg.role === 'model' && (
                     <div className="mt-3 pt-3 border-t border-nous-border/50 flex flex-wrap items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleExportToStudio(msg.text)}
-                        className="min-h-[36px] font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <ArrowRight size={11} />
-                        <span>Export to Studio Worktable</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handleExportToStudio(msg.text)}
+                          className="min-h-[36px] font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <ArrowRight size={11} />
+                          <span>Export to Studio</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStandalonePromptSeed(msg.text.slice(0, 600));
+                            setSalonWorkspaceMode('standalone_image');
+                          }}
+                          className="min-h-[36px] font-mono text-[9.5px] uppercase tracking-wider text-nous-text hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <ImageIcon size={11} />
+                          <span>Synthesize Plate</span>
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={() =>
@@ -652,11 +785,45 @@ export const CuratorialSalon: React.FC = () => {
               </button>
             </div>
           </div>
+            </>
+          )}
         </section>
 
-        {/* Right 5 Cols: Live Voice API + Video & Music Atelier */}
+        {/* Right 5 Cols: Standalone Plate + Live Voice API + Video & Music Atelier */}
         <aside className="lg:col-span-4 min-w-0">
-          <ChamberInstruments label={isLiveActive ? "Voice session active · open Salon instruments to stop" : "Salon instruments · live voice, moving image & sound"}>
+          <ChamberInstruments label={isLiveActive ? "Voice session active · open Salon instruments to stop" : "Salon instruments · standalone plate, live voice, video & sound"}>
+          {/* 0. Specimen Matrix & Standalone Plate Synthesizer Shortcut */}
+          <div className="border border-nous-border/80 bg-nous-surface paper-card rounded-3xl p-5 space-y-3 shadow-xs">
+            <div className="space-y-1">
+              <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-emerald-600 dark:text-emerald-400 font-bold block">
+                MATRIX &amp; STANDALONE STUDIO · ALL CHAMBERS
+              </span>
+              <h3 className="font-serif text-xl italic text-nous-text">
+                Specimen Matrix &amp; Plate Studio
+              </h3>
+              <p className="text-xs font-sans text-nous-subtle leading-relaxed">
+                Correlate Dolls across 5 attribute axes, filter the Specimen Matrix, critique sets in Dialogue, or synthesize standalone plates.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              <button
+                type="button"
+                onClick={() => setSalonWorkspaceMode('matrix_correlation')}
+                className="min-h-[40px] w-full py-2 px-4 border border-nous-text text-nous-text font-mono text-[10px] uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:bg-nous-text hover:text-nous-base transition-colors cursor-pointer"
+              >
+                <Grid3X3 size={13} />
+                <span>Open Matrix &amp; Doll Correlation</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSalonWorkspaceMode('standalone_image')}
+                className="min-h-[40px] w-full py-2.5 px-4 bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:opacity-90 cursor-pointer"
+              >
+                <ImageIcon size={13} />
+                <span>Open Standalone Plate Studio</span>
+              </button>
+            </div>
+          </div>
           {/* 1. Gemini 3.8 Live Real-Time Voice Conversation */}
           <div className="border border-nous-border/80 bg-nous-surface paper-card rounded-3xl p-6 space-y-4 shadow-xs">
             <div className="flex items-center justify-between gap-2">

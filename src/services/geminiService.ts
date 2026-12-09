@@ -2287,6 +2287,111 @@ export const performDarkroomImageReading = async (
   });
 };
 
+export interface DarkroomArtDirectionAnalysisResult {
+  artDirectionSummary: string;
+  compositionDirection: string;
+  materialsAndTexture: string;
+  lightingDirection: string;
+  cameraAndFraming?: string;
+  moodAndAtmosphere?: string;
+  suggestedPalette?: string[];
+  fallback?: boolean;
+  fallbackReason?: string;
+}
+
+export const analyzeDarkroomArtDirection = async (params: {
+  imageUrl?: string | null;
+  imageName?: string;
+  brief?: string;
+}): Promise<DarkroomArtDirectionAnalysisResult> => {
+  let dataPayload: string | undefined;
+  let mimeType = 'image/png';
+  const rawUrl = (params.imageUrl || '').trim();
+  if (rawUrl) {
+    if (rawUrl.startsWith('data:') || rawUrl.startsWith('/assets/')) {
+      dataPayload = rawUrl;
+      const mimeMatch = /^data:([^;]+);/.exec(rawUrl);
+      if (mimeMatch) mimeType = mimeMatch[1];
+    } else {
+      try {
+        dataPayload = await imageUrlToBase64(rawUrl);
+      } catch {
+        dataPayload = undefined;
+      }
+    }
+  }
+
+  const promptText = [
+    'Analyze the Art Direction, Composition & Framing, Materials & Surface Tactility, and Lighting Direction.',
+    params.brief?.trim() ? `Curatorial / Art Direction Brief: ${params.brief.trim()}` : '',
+    'Provide concrete editorial art-director guidance covering framing geometry, tactile materials/surfaces, light source direction/quality, and atmospheric register.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const report = await requestEditorial<ImageReadingReport & { fallback?: boolean; fallbackReason?: string }>(
+    'darkroom-read',
+    {
+      ...(dataPayload ? { data: dataPayload, mimeType } : {}),
+      prompt: promptText,
+    }
+  );
+
+  const facts = report.observedVisualFacts;
+  const obs = report.extractedAesthetic?.observed;
+  const inf = report.extractedAesthetic?.inferred;
+
+  const artDirectionSummary =
+    report.extractedAesthetic?.editorialCommentary ||
+    report.interpretiveHypotheses?.curatorialTension ||
+    facts?.subjectMatter ||
+    params.brief?.trim() ||
+    'Disciplined gallery-monograph editorial art direction.';
+
+  const compositionDirection =
+    obs?.composition ||
+    facts?.compositionAndFraming ||
+    'Measured editorial framing with poised negative space and clear spatial hierarchy.';
+
+  const materialsAndTexture =
+    [
+      facts?.textureAndMedium,
+      Array.isArray(obs?.texture) && obs.texture.length > 0 ? obs.texture.join(', ') : '',
+    ]
+      .filter(Boolean)
+      .join(' · ') ||
+    'Fine archival grain, matte architectural surfaces, and authentic tactile fabric weave.';
+
+  const lightingDirection =
+    obs?.lighting ||
+    facts?.lightingAndContrast ||
+    'Directional diffused key lighting with soft highlight roll-off and open shadow detail.';
+
+  const moodAndAtmosphere =
+    Array.isArray(inf?.atmosphere) && inf.atmosphere.length > 0
+      ? inf.atmosphere.join(' · ')
+      : report.interpretiveHypotheses?.symbolicReading || undefined;
+
+  const suggestedPalette =
+    Array.isArray(obs?.palette) && obs.palette.length > 0
+      ? obs.palette
+      : Array.isArray(facts?.dominantColors) && facts.dominantColors.length > 0
+        ? facts.dominantColors
+        : undefined;
+
+  return {
+    artDirectionSummary,
+    compositionDirection,
+    materialsAndTexture,
+    lightingDirection,
+    cameraAndFraming: facts?.compositionAndFraming || undefined,
+    moodAndAtmosphere,
+    suggestedPalette,
+    fallback: (report as any).fallback,
+    fallbackReason: (report as any).fallbackReason,
+  };
+};
+
 export const extractAestheticFromImage = async (
   imageFile: MediaFile | null,
   customPrompt?: string

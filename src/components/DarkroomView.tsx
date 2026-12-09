@@ -8,13 +8,17 @@ import {
 } from '../services/geminiService';
 import {
   AspectRatio,
+  ChromaticCalibrationProfile,
   ImageSize,
   SonicDecouplingResult,
   ImageReadingReport,
+  TreatmentArtDirectionSpec,
   TreatmentRecipe,
   PocketItem,
 } from '../types';
 import { FormatFluidPlate } from './FormatFluidPlate';
+import { DarkroomDirectionAndChromaticEditor } from './DarkroomDirectionAndChromaticEditor';
+import { StandaloneImageStudio } from './StandaloneImageStudio';
 import { DestinationControls, DestinationGlyph } from './DestinationControls';
 import {
   getLocalTreatmentRecipes,
@@ -69,7 +73,16 @@ import {
   LocalOpticalAnalysis,
   synthesizeLocalTreatmentFromAnalysis,
 } from '../utils/darkroomOpticalEngine';
-import { buildTreatmentRecipeFromExtraction } from '../utils/treatmentCompiler';
+import {
+  buildTreatmentRecipeFromExtraction,
+  createNewTreatmentRevision,
+  DEFAULT_HSL_CALIBRATION,
+  deriveArtDirectionFromRecipe,
+  deriveChromaticCalibrationFromRecipe,
+  kelvinToTemperatureScore,
+  normalizeChromaticCalibration,
+  normalizeTreatmentCalibration,
+} from '../utils/treatmentCompiler';
 
 type DarkroomTab =
   | 'extraction'
@@ -112,7 +125,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   const [synthDirective, setSynthDirective] = useState<string>(
     'metadata positioned at extreme vertical margins.\n> Application Logic\nEnshroud the central subject in a high-key volumetric fog while maintaining a sharp silhouette through diffused backlighting.'
   );
-  const [synthMode, setSynthMode] = useState<'video' | 'image' | 'anime'>('video');
+  const [synthMode, setSynthMode] = useState<'video' | 'image' | 'anime'>('image');
   const [synthRatio, setSynthRatio] = useState<AspectRatio>('16:9');
   const [synthVideoRatio, setSynthVideoRatio] = useState<'16:9' | '9:16'>('16:9');
   const [isSynthVideoLoading, setIsSynthVideoLoading] = useState(false);
@@ -158,6 +171,47 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   const [editingRevisionRecipe, setEditingRevisionRecipe] = useState<TreatmentRecipe | null>(null);
   const [selectedBatchRecipeId, setSelectedBatchRecipeId] = useState<string | null>(null);
   const [accountDefaultId, setAccountDefaultId] = useState<string | null>(null);
+  const [activeArtDirectionDraft, setActiveArtDirectionDraft] =
+    useState<TreatmentArtDirectionSpec>(() => deriveArtDirectionFromRecipe(null));
+  const [activeChromaticDraft, setActiveChromaticDraft] =
+    useState<ChromaticCalibrationProfile>(() => deriveChromaticCalibrationFromRecipe(null));
+  const [isSavingTreatmentEdit, setIsSavingTreatmentEdit] = useState(false);
+
+  useEffect(() => {
+    if (!activeRecipe) return;
+    setActiveArtDirectionDraft(deriveArtDirectionFromRecipe(activeRecipe));
+    setActiveChromaticDraft(deriveChromaticCalibrationFromRecipe(activeRecipe));
+  }, [activeRecipe?.id, activeRecipe?.version]);
+
+  const handleSaveCompareLabTreatmentEdits = () => {
+    if (!activeRecipe) return;
+    setIsSavingTreatmentEdit(true);
+    try {
+      const normalizedChromatic = normalizeChromaticCalibration(activeChromaticDraft);
+      const baseCal = normalizeTreatmentCalibration(
+        activeRecipe.calibration || activeRecipe.parameters
+      );
+      const updatedCal = normalizeTreatmentCalibration({
+        ...baseCal,
+        temperature: kelvinToTemperatureScore(normalizedChromatic.kelvinEstimate),
+        hsl: {
+          ...(baseCal.hsl || DEFAULT_HSL_CALIBRATION),
+          shadowTint: normalizedChromatic.shadowCastHex,
+          highlightTint: normalizedChromatic.highlightCastHex,
+        },
+      });
+      const revised = createNewTreatmentRevision(activeRecipe, {
+        calibration: updatedCal,
+        artDirectionSpec: activeArtDirectionDraft,
+        chromaticCalibration: normalizedChromatic,
+        palette: normalizedChromatic.swatches.map((s) => s.hex),
+        note: 'Updated art direction & chromatic calibration in Darkroom Treatments',
+      });
+      handleSaveExtractedRecipe(revised);
+    } finally {
+      setIsSavingTreatmentEdit(false);
+    }
+  };
   const [studioHandoffNotice, setStudioHandoffNotice] = useState<string | null>(null);
   const [compareOriginal, setCompareOriginal] = useState(true);
 
@@ -801,8 +855,70 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
         {/* ===================================================================
             TAB 3: SYNTHESIS PIPELINE
             =================================================================== */}
+        {/* ===================================================================
+            TAB 3: SYNTHESIS PIPELINE (Standalone Image Plate + Video)
+            =================================================================== */}
         {activeTab === 'synthesis' && (
-          <div className="grid lg:grid-cols-12 gap-8 items-start">
+          <div className="space-y-6">
+            {/* Pipeline Mode Switcher */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-nous-border pb-4">
+              <div>
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle block">
+                  SYNTHESIS PIPELINE · SPECIMEN MATRIX, DOLL CORRELATION &amp; STANDALONE PLATES
+                </span>
+                <p className="font-serif italic text-sm text-nous-subtle mt-0.5">
+                  Filter across the Specimen Matrix, correlate Dolls across 5 attribute axes, bind archive items into standalone plates — or dispatch Veo video.
+                </p>
+              </div>
+              <div
+                role="tablist"
+                aria-label="Synthesis Pipeline mode"
+                className="flex items-center gap-1 p-1 border border-nous-border bg-nous-surface"
+              >
+                {(
+                  [
+                    { id: 'image', label: 'Standalone Plate' },
+                    { id: 'anime', label: 'Stylized Anime' },
+                    { id: 'video', label: 'Volumetric Video' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={synthMode === m.id}
+                    onClick={() => setSynthMode(m.id)}
+                    className={`px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] whitespace-nowrap cursor-pointer transition-colors ${
+                      synthMode === m.id
+                        ? 'bg-nous-text text-nous-base font-semibold'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {synthMode === 'image' || synthMode === 'anime' ? (
+              <StandaloneImageStudio
+                uid={uid}
+                variant="darkroom"
+                initialStyleMode={synthMode === 'anime' ? 'anime' : 'editorial'}
+                initialTreatmentId={activeRecipe?.id || null}
+                onOpenInDarkroom={(imageUrl, title) => {
+                  setSynthFile({
+                    id: `standalone_${Date.now()}`,
+                    url: imageUrl,
+                    name: title,
+                    type: 'image',
+                  });
+                  setSynthCatalystIsSample(false);
+                  setActiveTab('treatments');
+                }}
+              />
+            ) : (
+            <div className="grid lg:grid-cols-12 gap-8 items-start">
             {/* Left Column: Stage 01 & Stage 02 (6 cols) */}
             <div className="lg:col-span-6 space-y-8">
               {/* Stage 01 // Catalyst Ingestion */}
@@ -1046,6 +1162,8 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                 ))}
               </div>
             </div>
+            </div>
+            )}
           </div>
         )}
 
@@ -1410,6 +1528,54 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                   </button>
                 </div>
               </aside>
+            </div>
+
+            {/* Editable Art Direction · Composition · Materials · Lighting Analyzer & Editable Chromatic Calibration */}
+            <div
+              data-testid="darkroom-treatments-direction-chromatic"
+              className="pt-2 space-y-4"
+            >
+              <DarkroomDirectionAndChromaticEditor
+                sections={['artDirection', 'chromatic']}
+                activeImageUrl={
+                  synthFile?.url ||
+                  '/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg'
+                }
+                activeImageLabel={synthFile?.name || activeRecipe.name}
+                artDirection={activeArtDirectionDraft}
+                onArtDirectionChange={setActiveArtDirectionDraft}
+                chromatic={activeChromaticDraft}
+                onChromaticChange={(nextChromatic) => {
+                  const normalized = normalizeChromaticCalibration(nextChromatic);
+                  setActiveChromaticDraft(normalized);
+                  setActiveRecipe((prev) => {
+                    if (!prev) return prev;
+                    const baseCal = normalizeTreatmentCalibration(prev.calibration || prev.parameters);
+                    const nextTemp = kelvinToTemperatureScore(normalized.kelvinEstimate);
+                    return {
+                      ...prev,
+                      palette: normalized.swatches.map((s) => s.hex),
+                      chromaticCalibration: normalized,
+                      calibration: {
+                        ...baseCal,
+                        temperature: nextTemp,
+                        hsl: {
+                          ...(baseCal.hsl || DEFAULT_HSL_CALIBRATION),
+                          shadowTint: normalized.shadowCastHex,
+                          highlightTint: normalized.highlightCastHex,
+                        },
+                      },
+                      parameters: {
+                        ...(prev.parameters || {}),
+                        warmth: Math.round((nextTemp - 50) * 2),
+                      },
+                    };
+                  });
+                }}
+                onCommitRevision={handleSaveCompareLabTreatmentEdits}
+                commitLabel={`Save "${activeRecipe.name}" v${(activeRecipe.version || 1) + 1} to Cabinet`}
+                isCommitting={isSavingTreatmentEdit}
+              />
             </div>
           </div>
         )}
