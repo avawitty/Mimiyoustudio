@@ -376,7 +376,25 @@ export interface GenerationMetrics {
   latencyMs: number;
   timeoutMs?: number;
   attemptedModels?: string[];
+  searchGroundingUsed?: boolean;
   searchGroundingCount?: number;
+  groundingQueries?: string[];
+}
+
+export interface StudioCulturalContextSource {
+  title: string;
+  uri: string;
+  domain?: string;
+}
+
+export interface StudioCulturalContextBrief {
+  query: string;
+  summary: string;
+  highlights: string[];
+  sources: StudioCulturalContextSource[];
+  searchQueries?: string[];
+  retrievedAt: string;
+  provider: 'google-search' | 'wikipedia-free';
 }
 
 export interface GenerationFailureState {
@@ -2137,6 +2155,7 @@ export interface PublicationEditionManifest {
   allowComments?: boolean;
   allowDownload?: boolean;
   allowEmbed?: boolean;
+  allowSearchIndexing?: boolean;
   revisionId: string;
   revisionNumber: number;
   title: string;
@@ -4344,6 +4363,8 @@ export interface ZinePublication {
   allowDownloadPdf?: boolean;
   allowDownload?: boolean;
   allowEmbed?: boolean;
+  allowSearchIndexing?: boolean;
+  searchKeywords?: string[];
   publishedAt: string;
 }
 
@@ -5129,7 +5150,7 @@ export type StudioOutputType =
   | 'scene'
   | 'json';
 
-export type StudioGroundingSource = 'web' | 'library' | 'mimi' | 'combined';
+export type StudioGroundingSource = 'web' | 'cultural_news' | 'library' | 'mimi' | 'combined';
 
 export type StudioResearchDepth = 'quick' | 'focused' | 'comprehensive';
 

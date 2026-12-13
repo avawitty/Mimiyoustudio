@@ -3259,7 +3259,7 @@
     },
     "SharedPublicationRecord": {
       "title": "SharedPublicationRecord",
-      "description": "Durable Public Aperture projection for public Proscenium editions (routeKind == slug) and always-accessible unguessable unlisted share links (routeKind == token). Private/revoked records are unreadable by non-owners; unlisted token records are strictly non-enumerable in list queries.",
+      "description": "Durable Public Aperture projection for public Proscenium editions (routeKind == slug) and unlisted share links (routeKind == token). Private/revoked records are unreadable by non-owners; unlisted token records are discoverable in list queries ONLY when allowSearchIndexing == true.",
       "type": "object",
       "properties": {
         "routeKey": { "type": "string", "minLength": 2, "maxLength": 120 },
@@ -3277,6 +3277,8 @@
         "allowComments": { "type": "boolean" },
         "allowDownloadPdf": { "type": "boolean" },
         "allowEmbed": { "type": "boolean" },
+        "allowSearchIndexing": { "type": "boolean", "description": "Author-controlled privacy toggle governing whether an unlisted /s/ edition may be indexed by search engines, /sitemap.xml, and in-app discovery search." },
+        "searchKeywords": { "type": "array", "description": "Bounded list (max 16) of Public-Aperture-safe discovery keywords for search indexing." },
         "version": { "type": "integer" },
         "payloadJson": { "type": "string", "minLength": 2, "maxLength": 900000 },
         "publishedAtMs": { "type": "integer" },

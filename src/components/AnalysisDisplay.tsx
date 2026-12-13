@@ -71,8 +71,11 @@ import { saveCheckpointWithControlledOverflow } from '../services/controlledOver
 import { sanitizeZineProvenanceAndCitations } from '../utils/zineResearchIntelligence';
 import { buildArchetypeAnchorList } from '../utils/tombstoneAnchors';
 import {
+  AlertCircle,
+  AlertTriangle,
   Bookmark,
   Check,
+  CheckCircle2,
   Edit3,
   Volume2,
   Music,
@@ -131,34 +134,18 @@ import { synthesisToContinuumDispatch } from '../utils/archivistOracleContext';
 import {
   AnimatedSpreadStage,
   ScrollRevealPlate,
+  SpreadTransitionStyle,
   TactileEditorialButton,
 } from './EditorialPlateMotion';
 import { triggerEditorialHaptic } from '../utils/editorialHaptics';
 import { FolderArchive, QrCode } from 'lucide-react';
+import { circulateZineDraft } from '../services/publication';
+import {
+  computeEditionLiveSignature,
+  getLiveEditionSyncState,
+} from '../utils/liveEditionSync';
 
-const AsterismIcon: React.FC<{ size?: number; className?: string }> = ({
-  size = 12,
-  className = '',
-}) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    strokeLinecap="round"
-    aria-hidden="true"
-    className={className}
-  >
-    {/* Top star */}
-    <path d="M12 2.7v6.2M9.3 4.25l5.4 3.1M14.7 4.25l-5.4 3.1" />
-    {/* Bottom-left star */}
-    <path d="M6.5 13.4v6.2M3.8 14.95l5.4 3.1M9.2 14.95l-5.4 3.1" />
-    {/* Bottom-right star */}
-    <path d="M17.5 13.4v6.2M14.8 14.95l5.4 3.1M20.2 14.95l-5.4 3.1" />
-  </svg>
-);
+import { AsterismIcon } from './AsterismIcon';
 import { EmbedDistributionModal } from './EmbedDistributionModal';
 import { CalibratedDecisionCard } from './CalibratedDecisionCard';
 import {
@@ -197,10 +184,36 @@ import { getAnnotationsForZine, deleteZineAnnotation } from '../services/publica
 import { EditorialPresentationControl } from './EditorialPresentationControl';
 import {
   EditorialPresentation,
+  ZineFontStyle,
+  ZineTitlePresetId,
+  ZineTitleTextAlign,
+  ZineTitleTextTransform,
+  ZineTitleTracking,
+  applyTitleTypographyPreset,
+  detectActiveTitleTypographyPreset,
+  editorialTypographyToFontStyle,
+  fontStyleToEditorialTypography,
   loadTailorPresentationDefault,
   normalizeEditorialPresentation,
   resolveEditorialPresentationTokens,
 } from '../utils/editorialPresentation';
+import { ZineFontStyleSelector } from './ZineFontStyleSelector';
+import { ZineTitleWeightSlider } from './ZineTitleWeightSlider';
+import { ZineTitleLineHeightSlider } from './ZineTitleLineHeightSlider';
+import { ZineTitleTransformToggle } from './ZineTitleTransformToggle';
+import { ZineTitleTrackingSelector } from './ZineTitleTrackingSelector';
+import { ZineTitleAlignToggle } from './ZineTitleAlignToggle';
+import { ZineTitlePresetButtons } from './ZineTitlePresetButtons';
+import { ZineTitleColorPicker } from './ZineTitleColorPicker';
+import { ZineTitleShadowControl } from './ZineTitleShadowControl';
+import { ZineTitleBarLayoutSwitcher } from './ZineTitleBarLayoutSwitcher';
+import {
+  ZineTitleBarLayoutMode,
+  loadZineTitleBarLayout,
+  saveZineTitleBarLayout,
+} from '../utils/zineTitleBarLayout';
+import { ZineTitleBarInput } from './ZineTitleBarInput';
+import { validateZineTitle } from '../utils/zineTitleValidation';
 import { regenerateSingleInstrument } from '../utils/creativeInstruments';
 import {
   buildContinuumFollowUpPrompt,
@@ -519,7 +532,7 @@ const ActSpread: React.FC<{
                     style={bodyFontStyle}
                     className={`${tokens.fonts.bodyClass} text-nous-text ${
                       pIdx === 0 && !plateGrid.proseAlignClass.includes('center')
-                        ? 'first-letter:font-serif first-letter:text-[3.1em] first-letter:float-left first-letter:mr-2.5 first-letter:leading-[0.82] first-letter:text-nous-text'
+                        ? `${tokens.fonts.dropCapFontClass} first-letter:text-[3.1em] first-letter:float-left first-letter:mr-2.5 first-letter:leading-[0.82] first-letter:text-nous-text`
                         : ''
                     }`}
                   >
@@ -533,7 +546,7 @@ const ActSpread: React.FC<{
           {(page as ZinePage & { pullQuote?: string }).pullQuote && (
             <blockquote
               style={tokens.optical.pullQuoteStyle}
-              className="pl-4 border-l border-[#8B1E24]/70 font-serif italic text-nous-subtle"
+              className={`pl-4 border-l border-[#8B1E24]/70 ${tokens.fonts.headingClass} text-nous-subtle`}
             >
               “{normalizeEditorialSentenceCase(sanitizeEditorialCopy((page as ZinePage & { pullQuote?: string }).pullQuote))}”
             </blockquote>
@@ -756,6 +769,12 @@ export const AnalysisDisplay: React.FC<{
   const [fontSizeScale, setFontSizeScale] = useState<'normal' | 'large'>('normal');
   const [editionViewMode, setEditionViewMode] = useState<'edition' | 'workbench'>('edition');
   const isReadingMode = editionViewMode === 'edition';
+  const [titleBarLayout, setTitleBarLayout] = useState<ZineTitleBarLayoutMode>(() =>
+    loadZineTitleBarLayout()
+  );
+  const handleTitleBarLayoutChange = (next: ZineTitleBarLayoutMode) => {
+    setTitleBarLayout(saveZineTitleBarLayout(next));
+  };
   const [showOutputsSheet, setShowOutputsSheet] = useState(false);
   const zineContainerRef = useRef<HTMLDivElement | null>(null);
   const [annotations, setAnnotations] = useState<ZineAnnotation[]>(() =>
@@ -818,6 +837,22 @@ export const AnalysisDisplay: React.FC<{
   const [spreadPageCursor, setSpreadPageCursor] = useState(0);
   const [spreadDirection, setSpreadDirection] = useState<1 | -1>(1);
   const [spreadBoundaryPulse, setSpreadBoundaryPulse] = useState(0);
+  const [spreadTransitionStyle, setSpreadTransitionStyle] = useState<SpreadTransitionStyle>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? window.localStorage.getItem('mimi_reader_spread_transition') : null;
+      return saved === 'slide' ? 'slide' : 'book';
+    } catch {
+      return 'book';
+    }
+  });
+  const handleSetSpreadTransitionStyle = (next: SpreadTransitionStyle) => {
+    setSpreadTransitionStyle(next);
+    try {
+      window.localStorage.setItem('mimi_reader_spread_transition', next);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const activePresentation = useMemo(
     () =>
@@ -885,11 +920,40 @@ export const AnalysisDisplay: React.FC<{
         editorialPresentation: normalized,
       },
     };
+    const isOnlyTypographyChange =
+      normalized.preset === activePresentation.preset &&
+      normalized.readingMode === activePresentation.readingMode &&
+      (normalized.typography !== activePresentation.typography ||
+        normalized.titleFontWeight !== activePresentation.titleFontWeight ||
+        normalized.titleTextTransform !== activePresentation.titleTextTransform ||
+        normalized.titleTracking !== activePresentation.titleTracking ||
+        normalized.titleTextAlign !== activePresentation.titleTextAlign ||
+        normalized.titleColor !== activePresentation.titleColor ||
+        normalized.titleShadowIntensity !== activePresentation.titleShadowIntensity ||
+        normalized.titleShadowBlur !== activePresentation.titleShadowBlur ||
+        normalized.titleLineHeight !== activePresentation.titleLineHeight);
+    const isQuietTitleStyleTweak =
+      isOnlyTypographyChange &&
+      normalized.typography === activePresentation.typography &&
+      (normalized.titleFontWeight !== activePresentation.titleFontWeight ||
+        normalized.titleTextTransform !== activePresentation.titleTextTransform ||
+        normalized.titleTracking !== activePresentation.titleTracking ||
+        normalized.titleTextAlign !== activePresentation.titleTextAlign ||
+        normalized.titleColor !== activePresentation.titleColor ||
+        normalized.titleShadowIntensity !== activePresentation.titleShadowIntensity ||
+        normalized.titleShadowBlur !== activePresentation.titleShadowBlur ||
+        normalized.titleLineHeight !== activePresentation.titleLineHeight);
     setMetadata(updated);
-    setSpreadPageCursor(0);
-    setRevisionNotice(
-      `Layout restyled (${normalized.preset.replace(/-/g, ' ')}) — approved copy preserved.`
-    );
+    if (!isOnlyTypographyChange) {
+      setSpreadPageCursor(0);
+    }
+    if (!isQuietTitleStyleTweak) {
+      setRevisionNotice(
+        isOnlyTypographyChange
+          ? `Typography updated (${resolveEditorialPresentationTokens(normalized).fonts.label}) — approved copy preserved.`
+          : `Layout restyled (${normalized.preset.replace(/-/g, ' ')}) — approved copy preserved.`
+      );
+    }
     saveZineToProfile(
       uid,
       updated.userHandle || profile?.handle || 'subject_01',
@@ -1001,6 +1065,20 @@ export const AnalysisDisplay: React.FC<{
   const [isPublishingShare, setIsPublishingShare] = useState(false);
   const [showSocialFallbackMenu, setShowSocialFallbackMenu] = useState(false);
   const [publicationVersion, setPublicationVersion] = useState(0);
+  const [isUpdatingLiveEdition, setIsUpdatingLiveEdition] = useState(false);
+  const liveBaselineRef = useRef<{ zineId: string; signature: string }>({
+    zineId: metadata.id,
+    signature: computeEditionLiveSignature(metadata),
+  });
+
+  useEffect(() => {
+    if (liveBaselineRef.current.zineId !== metadata.id) {
+      liveBaselineRef.current = {
+        zineId: metadata.id,
+        signature: computeEditionLiveSignature(metadata),
+      };
+    }
+  }, [metadata.id]);
 
   // Inline Cover Title & Masthead Composer state
   const [showTitleComposer, setShowTitleComposer] = useState(false);
@@ -1008,6 +1086,11 @@ export const AnalysisDisplay: React.FC<{
   const [draftSubtitleText, setDraftSubtitleText] = useState(metadata.subtitle || '');
   const [draftTitleStyle, setDraftTitleStyle] = useState<EditorialTitleStyle>(() =>
     resolveEditorialTitleStyle(metadata.content.editorialTitleStyle, metadata.tone)
+  );
+
+  const draftTitleValidation = useMemo(
+    () => validateZineTitle(draftTitleText),
+    [draftTitleText]
   );
 
   useEffect(() => {
@@ -1025,10 +1108,101 @@ export const AnalysisDisplay: React.FC<{
     }
   }, [showExportModal]);
 
+  // Keep live sync state fresh whenever any modal publishes or revokes
+  useEffect(() => {
+    const onProsceniumUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (!detail || !detail.zineId || detail.zineId === metadata.id) {
+        setPublicationVersion((v) => v + 1);
+      }
+    };
+    window.addEventListener('mimi:proscenium-updated', onProsceniumUpdated);
+    return () => window.removeEventListener('mimi:proscenium-updated', onProsceniumUpdated);
+  }, [metadata.id]);
+
   const recordedPublication = useMemo(
     () => getZinePublication(metadata.id),
     [metadata.id, publicationVersion]
   );
+
+  const liveSyncState = useMemo(
+    () => getLiveEditionSyncState(metadata, liveBaselineRef.current.signature),
+    [metadata, publicationVersion]
+  );
+
+  const handleUpdateLiveEdition = async () => {
+    if (isUpdatingLiveEdition) return;
+    setIsUpdatingLiveEdition(true);
+    try {
+      const targetMode = liveSyncState.visibility === 'unlisted' ? 'unlisted' : 'proscenium';
+      const latestEdition: ZineMetadata = {
+        ...metadata,
+        editorialPresentation: activePresentation,
+        content: {
+          ...metadata.content,
+          editorialPresentation: activePresentation,
+          semioticTouchpoints,
+          celestialCalibration: hasAuthorizedCelestial
+            ? celestialCalibration
+            : metadata.content.celestialCalibration,
+          screenwritePlate,
+          conclusionPlate,
+        },
+      };
+      const preserveIndexing =
+        targetMode === 'unlisted'
+          ? recordedPublication?.allowSearchIndexing !== false
+          : true;
+      const snapshot = await circulateZineDraft(latestEdition, targetMode, {
+        authorHandle: profile?.handle || metadata.userHandle || 'subject_01',
+        allowAnnotations: true,
+        allowSearchIndexing: preserveIndexing,
+        sourceType: 'issue',
+      });
+      const syncedVisibility: PublicationVisibility =
+        targetMode === 'unlisted' ? 'unlisted' : 'public';
+      saveZinePublication({
+        id: snapshot.id || `pub_${metadata.id}`,
+        zineId: metadata.id,
+        slug: snapshot.shareSlug,
+        shareToken: snapshot.shareToken || `shr_${metadata.id}`,
+        canonicalUrl: syncedVisibility === 'public' ? snapshot.publishedUrl : undefined,
+        unlistedShareUrl: snapshot.unlistedUrl || (syncedVisibility === 'unlisted' ? snapshot.publishedUrl : undefined),
+        visibility: syncedVisibility,
+        allowComments: true,
+        allowDownloadPdf: true,
+        allowEmbed: true,
+        allowSearchIndexing: snapshot.allowSearchIndexing ?? preserveIndexing,
+        publishedAt: new Date(snapshot.publishedAt || Date.now()).toISOString(),
+      });
+      liveBaselineRef.current = {
+        zineId: metadata.id,
+        signature: computeEditionLiveSignature(latestEdition),
+      };
+      setMetadata((prev) => ({
+        ...prev,
+        slug: snapshot.shareSlug || prev.slug,
+        visibility: syncedVisibility,
+        isPublic: syncedVisibility === 'public',
+      }));
+      setPublicationVersion((v) => v + 1);
+      setRevisionNotice(
+        syncedVisibility === 'public'
+          ? 'Live edition updated on Proscenium.'
+          : preserveIndexing
+          ? 'Live searchable link (/s/) updated.'
+          : 'Live direct-only link (/s/) updated (noindex preserved).'
+      );
+    } catch (err) {
+      setRevisionNotice(
+        err instanceof Error
+          ? err.message
+          : 'Could not update live edition. Sign in and try again.'
+      );
+    } finally {
+      setIsUpdatingLiveEdition(false);
+    }
+  };
 
   const recordedPublicUrl = useMemo(() => {
     if (!recordedPublication || recordedPublication.visibility === 'private') {
@@ -2813,9 +2987,22 @@ export const AnalysisDisplay: React.FC<{
 
       {/* SLIM EDITION / WORKBENCH HEADER BAR */}
       <div className="no-print sticky top-14 sm:top-16 z-20 px-3 sm:px-4 md:px-12 pt-2.5 pointer-events-none">
-        <div className="max-w-5xl mx-auto pointer-events-auto rounded-xl bg-[#F9F8F6]/95 dark:bg-nous-surface/95 backdrop-blur-xl border border-nous-border shadow-xs">
+        <div
+          data-title-bar-layout={titleBarLayout}
+          className={`zine-title-bar ${
+            titleBarLayout === 'expanded' ? 'max-w-6xl' : 'max-w-5xl'
+          } mx-auto pointer-events-auto rounded-xl bg-[#F9F8F6]/95 dark:bg-nous-surface/95 backdrop-blur-xl border border-nous-border shadow-xs`}
+        >
           {/* Primary Quiet Row */}
-          <div className="flex items-center justify-between gap-2 px-2.5 sm:px-4 py-2">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 ${
+              titleBarLayout === 'compact'
+                ? 'px-2.5 sm:px-3.5 py-1.5'
+                : titleBarLayout === 'expanded'
+                ? 'px-3 sm:px-5 py-2.5'
+                : 'px-2.5 sm:px-4 py-2'
+            }`}
+          >
             {/* Left: Studio Return + Issue Numeral */}
             <div className="flex items-center gap-1.5 min-w-0">
               <button
@@ -2877,8 +3064,74 @@ export const AnalysisDisplay: React.FC<{
               </button>
             </div>
 
-            {/* Right: Save + Unified Outputs Trigger */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            {/* Right: Layout Preset Switcher + Compact Controls + Actions */}
+            <div className="flex items-center flex-wrap justify-end gap-1.5 shrink-0">
+              {titleBarLayout === 'compact' && (
+                <div
+                  data-testid="studio-title-bar-compact-controls"
+                  className="flex items-center gap-1.5 shrink-0"
+                >
+                  <ZineFontStyleSelector
+                    value={editorialTypographyToFontStyle(activePresentation.typography)}
+                    onChange={(nextStyle: ZineFontStyle) =>
+                      handleNonDestructiveRestyle({
+                        ...activePresentation,
+                        typography: fontStyleToEditorialTypography(nextStyle),
+                      })
+                    }
+                    variant="workspace"
+                    align="right"
+                    hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleColorPicker
+                    value={activePresentationTokens.optical.titleColor}
+                    onChange={(nextColor?: string) =>
+                      handleNonDestructiveRestyle({
+                        ...activePresentation,
+                        titleColor: nextColor,
+                      })
+                    }
+                    variant="workspace"
+                    align="right"
+                    hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                  />
+                </div>
+              )}
+
+              <ZineTitleBarLayoutSwitcher
+                value={titleBarLayout}
+                onChange={handleTitleBarLayoutChange}
+                variant="workspace"
+                hapticsEnabled={activePresentationTokens.hapticsEnabled}
+              />
+
+              {liveSyncState.isLive && liveSyncState.hasPendingUpdates && (
+                <button
+                  type="button"
+                  data-testid="update-live-edition-btn"
+                  disabled={isUpdatingLiveEdition}
+                  onClick={() => void handleUpdateLiveEdition()}
+                  title={
+                    liveSyncState.visibility === 'public'
+                      ? 'Push your latest cover, plate, and text edits live to Proscenium'
+                      : 'Push your latest edits to your live searchable /s/ link'
+                  }
+                  className="px-2.5 py-1.5 border border-[#0D7A53] bg-[#0D7A53] hover:bg-[#0A6444] text-white font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  {isUpdatingLiveEdition ? (
+                    <Loader2 size={11} className="animate-spin" />
+                  ) : (
+                    <RefreshCw size={11} />
+                  )}
+                  <span className="hidden md:inline">
+                    {isUpdatingLiveEdition ? 'Updating…' : 'Update Live Edition'}
+                  </span>
+                  <span className="md:hidden">
+                    {isUpdatingLiveEdition ? 'Updating…' : 'Update Live'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 data-testid="zine-header-save-pocket"
@@ -2907,6 +3160,274 @@ export const AnalysisDisplay: React.FC<{
               </button>
             </div>
           </div>
+
+          {/* Dedicated Title Typography Row for Stacked and Expanded Layouts */}
+          {titleBarLayout !== 'compact' && (
+            <div
+              data-testid="studio-title-bar-typography-row"
+              className={`border-t border-nous-border/70 ${
+                titleBarLayout === 'expanded'
+                  ? 'px-3 sm:px-5 py-2.5 grid grid-cols-1 lg:grid-cols-2 gap-3 items-center bg-white/55 dark:bg-zinc-950/35'
+                  : 'px-2.5 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 bg-white/40 dark:bg-zinc-950/25'
+              }`}
+            >
+              {titleBarLayout === 'expanded' ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle select-none mr-0.5">
+                      Typeface
+                    </span>
+                    <ZineTitlePresetButtons
+                      activePresetId={detectActiveTitleTypographyPreset(activePresentation)}
+                      onSelectPreset={(presetId: ZineTitlePresetId) =>
+                        handleNonDestructiveRestyle(
+                          applyTitleTypographyPreset(activePresentation, presetId)
+                        )
+                      }
+                      variant="workspace"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineFontStyleSelector
+                      value={editorialTypographyToFontStyle(activePresentation.typography)}
+                      onChange={(nextStyle: ZineFontStyle) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          typography: fontStyleToEditorialTypography(nextStyle),
+                        })
+                      }
+                      variant="workspace"
+                      align="left"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleWeightSlider
+                      value={activePresentationTokens.optical.titleFontWeight}
+                      onChange={(nextWeight: number) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleFontWeight: nextWeight,
+                        })
+                      }
+                      variant="workspace"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleTransformToggle
+                      value={activePresentationTokens.optical.titleTextTransform}
+                      onChange={(nextTransform: ZineTitleTextTransform) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleTextTransform: nextTransform,
+                        })
+                      }
+                      variant="workspace"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center lg:justify-end gap-2">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle select-none mr-0.5">
+                      Finish
+                    </span>
+                    <ZineTitleTrackingSelector
+                      value={activePresentationTokens.optical.titleTracking}
+                      onChange={(nextTracking: ZineTitleTracking) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleTracking: nextTracking,
+                        })
+                      }
+                      variant="workspace"
+                      align="right"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleLineHeightSlider
+                      value={activePresentationTokens.optical.titleLineHeight}
+                      onChange={(nextLineHeight: number) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleLineHeight: nextLineHeight,
+                        })
+                      }
+                      variant="workspace"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleAlignToggle
+                      value={activePresentationTokens.optical.titleTextAlign}
+                      onChange={(nextAlign: ZineTitleTextAlign) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleTextAlign: nextAlign,
+                        })
+                      }
+                      variant="workspace"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleColorPicker
+                      value={activePresentationTokens.optical.titleColor}
+                      onChange={(nextColor?: string) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleColor: nextColor,
+                        })
+                      }
+                      variant="workspace"
+                      align="right"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleShadowControl
+                      intensity={activePresentationTokens.optical.titleShadowIntensity}
+                      blur={activePresentationTokens.optical.titleShadowBlur}
+                      onChange={(nextShadow) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleShadowIntensity: nextShadow.intensity,
+                          titleShadowBlur: nextShadow.blur,
+                        })
+                      }
+                      titleColor={activePresentationTokens.optical.titleColor}
+                      variant="workspace"
+                      align="right"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle select-none">
+                    Typography
+                  </span>
+                  <div className="flex items-center flex-wrap gap-1.5">
+                    <ZineTitlePresetButtons
+                      activePresetId={detectActiveTitleTypographyPreset(activePresentation)}
+                      onSelectPreset={(presetId: ZineTitlePresetId) =>
+                        handleNonDestructiveRestyle(
+                          applyTitleTypographyPreset(activePresentation, presetId)
+                        )
+                      }
+                      variant="workspace"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineFontStyleSelector
+                      value={editorialTypographyToFontStyle(activePresentation.typography)}
+                      onChange={(nextStyle: ZineFontStyle) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          typography: fontStyleToEditorialTypography(nextStyle),
+                        })
+                      }
+                      variant="workspace"
+                      align="right"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleWeightSlider
+                      value={activePresentationTokens.optical.titleFontWeight}
+                      onChange={(nextWeight: number) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleFontWeight: nextWeight,
+                        })
+                      }
+                      variant="workspace"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleTransformToggle
+                      value={activePresentationTokens.optical.titleTextTransform}
+                      onChange={(nextTransform: ZineTitleTextTransform) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleTextTransform: nextTransform,
+                        })
+                      }
+                      variant="workspace"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleTrackingSelector
+                      value={activePresentationTokens.optical.titleTracking}
+                      onChange={(nextTracking: ZineTitleTracking) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleTracking: nextTracking,
+                        })
+                      }
+                      variant="workspace"
+                      align="right"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleLineHeightSlider
+                      value={activePresentationTokens.optical.titleLineHeight}
+                      onChange={(nextLineHeight: number) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleLineHeight: nextLineHeight,
+                        })
+                      }
+                      variant="workspace"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleAlignToggle
+                      value={activePresentationTokens.optical.titleTextAlign}
+                      onChange={(nextAlign: ZineTitleTextAlign) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleTextAlign: nextAlign,
+                        })
+                      }
+                      variant="workspace"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleColorPicker
+                      value={activePresentationTokens.optical.titleColor}
+                      onChange={(nextColor?: string) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleColor: nextColor,
+                        })
+                      }
+                      variant="workspace"
+                      align="right"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleShadowControl
+                      intensity={activePresentationTokens.optical.titleShadowIntensity}
+                      blur={activePresentationTokens.optical.titleShadowBlur}
+                      onChange={(nextShadow) =>
+                        handleNonDestructiveRestyle({
+                          ...activePresentation,
+                          titleShadowIntensity: nextShadow.intensity,
+                          titleShadowBlur: nextShadow.blur,
+                        })
+                      }
+                      titleColor={activePresentationTokens.optical.titleColor}
+                      variant="workspace"
+                      align="right"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Inline Zine Title Input with Live Character Counter & Validation Indicator */}
+          {!isReadingMode && (
+            <ZineTitleBarInput
+              value={draftTitleText}
+              committedValue={metadata.title}
+              onChange={setDraftTitleText}
+              onCommit={(nextTitle) =>
+                handleUpdateZineTitle(nextTitle, draftSubtitleText, draftTitleStyle)
+              }
+              onRevert={() => setDraftTitleText(metadata.title)}
+              headingFontFamily={activePresentationTokens.fonts.heading}
+              headingFontClass={activePresentationTokens.fonts.headingClass}
+              headingFontWeight={activePresentationTokens.optical.titleFontWeight}
+              headingTextTransform={activePresentationTokens.optical.titleTextTransform}
+              headingLetterSpacing={activePresentationTokens.optical.titleTrackingEm}
+              headingLineHeight={activePresentationTokens.optical.titleLineHeight}
+              headingTextAlign={activePresentationTokens.optical.titleTextAlign}
+              headingColor={activePresentationTokens.optical.titleColor}
+              headingTextShadow={activePresentationTokens.optical.titleTextShadow}
+              hapticsEnabled={activePresentationTokens.hapticsEnabled}
+            />
+          )}
 
           {/* Secondary Workbench Navigation Strip (only visible in Workbench mode) */}
           {editionViewMode === 'workbench' && (
@@ -3117,15 +3638,15 @@ export const AnalysisDisplay: React.FC<{
                   type="button"
                   data-testid="workbench-archivist-oracle-btn"
                   onClick={() => setShowArchivistOracleModal(true)}
-                  title="Open The Archivist & The Oracle Salon"
-                  className={`px-2 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  aria-label="Open The Archivist & The Oracle Salon"
+                  title="The Archivist & The Oracle Salon"
+                  className={`w-7 h-7 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                     showArchivistOracleModal
                       ? 'bg-[#5C3A52] text-white'
-                      : 'text-[#5C3A52] dark:text-[#D5AECA] hover:bg-[#5C3A52]/10'
+                      : 'text-[#5C3A52] dark:text-[#D5AECA] hover:bg-[#5C3A52]/12'
                   }`}
                 >
-                  <AsterismIcon size={12} />
-                  <span>Archivist · Oracle</span>
+                  <AsterismIcon size={13} />
                 </button>
                 <button
                   type="button"
@@ -3202,6 +3723,35 @@ export const AnalysisDisplay: React.FC<{
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 relative">
+            {liveSyncState.isLive && (
+              <button
+                type="button"
+                data-testid="workbench-update-live-edition-btn"
+                disabled={isUpdatingLiveEdition}
+                onClick={() => void handleUpdateLiveEdition()}
+                className={`px-3 py-1.5 border font-mono text-[9.5px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                  liveSyncState.hasPendingUpdates
+                    ? 'border-[#0D7A53] bg-[#0D7A53] hover:bg-[#0A6444] text-white'
+                    : 'border-[#0D7A53]/40 bg-white dark:bg-zinc-900 text-[#0D7A53] dark:text-emerald-300 hover:border-[#0D7A53]'
+                }`}
+              >
+                {isUpdatingLiveEdition ? (
+                  <Loader2 size={11} className="animate-spin" />
+                ) : (
+                  <RefreshCw size={11} />
+                )}
+                <span>
+                  {isUpdatingLiveEdition
+                    ? 'Updating Live…'
+                    : liveSyncState.hasPendingUpdates
+                    ? 'Update Live Edition'
+                    : liveSyncState.visibility === 'public'
+                    ? 'Live · Push Update'
+                    : 'Link Live · Push Update'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               data-testid="zine-generate-all-images-btn"
@@ -4006,8 +4556,44 @@ export const AnalysisDisplay: React.FC<{
                 >
                   <div className="grid sm:grid-cols-2 gap-3">
                     <label className="space-y-1 block">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle block">
-                        Edition Title
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                          Edition Title
+                        </span>
+                        <span className="inline-flex items-center gap-2 font-mono text-[9.5px] tabular-nums">
+                          <span
+                            data-testid="masthead-title-validation-indicator"
+                            data-status={draftTitleValidation.status}
+                            className={`inline-flex items-center gap-1 uppercase tracking-[0.12em] ${
+                              draftTitleValidation.status === 'valid'
+                                ? 'text-[#0D7A53] dark:text-emerald-400'
+                                : draftTitleValidation.status === 'near-limit'
+                                ? 'text-[#B45309] dark:text-amber-400'
+                                : 'text-[#B91C1C] dark:text-red-400'
+                            }`}
+                          >
+                            {!draftTitleValidation.isValid ? (
+                              <AlertCircle size={11} aria-hidden="true" />
+                            ) : draftTitleValidation.status === 'near-limit' ? (
+                              <AlertTriangle size={11} aria-hidden="true" />
+                            ) : (
+                              <CheckCircle2 size={11} aria-hidden="true" />
+                            )}
+                            <span>{draftTitleValidation.label}</span>
+                          </span>
+                          <span
+                            data-testid="masthead-title-char-counter"
+                            className={
+                              !draftTitleValidation.isValid
+                                ? 'text-[#B91C1C] dark:text-red-400 font-semibold'
+                                : draftTitleValidation.status === 'near-limit'
+                                ? 'text-[#B45309] dark:text-amber-400 font-semibold'
+                                : 'text-nous-subtle'
+                            }
+                          >
+                            {draftTitleValidation.length}/{draftTitleValidation.maxLength}
+                          </span>
+                        </span>
                       </span>
                       <input
                         type="text"
@@ -4015,9 +4601,23 @@ export const AnalysisDisplay: React.FC<{
                         value={draftTitleText}
                         onChange={(e) => setDraftTitleText(e.target.value)}
                         placeholder="Enter custom zine title..."
-                        maxLength={120}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base text-nous-text font-serif italic text-xl focus:outline-none focus:border-[#109E6C]"
+                        aria-invalid={!draftTitleValidation.isValid}
+                        className={`w-full px-3.5 py-2.5 rounded-xl border bg-nous-base text-nous-text font-serif italic text-xl focus:outline-none ${
+                          !draftTitleValidation.isValid
+                            ? 'border-[#B91C1C] focus:border-[#B91C1C] dark:border-red-400'
+                            : draftTitleValidation.status === 'near-limit'
+                            ? 'border-[#B45309]/70 focus:border-[#B45309]'
+                            : 'border-nous-border focus:border-[#109E6C]'
+                        }`}
                       />
+                      {!draftTitleValidation.isValid && (
+                        <span
+                          role="status"
+                          className="block font-mono text-[10px] text-[#B91C1C] dark:text-red-400"
+                        >
+                          {draftTitleValidation.detail}
+                        </span>
+                      )}
                     </label>
                     <label className="space-y-1 block">
                       <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle block">
@@ -4086,11 +4686,13 @@ export const AnalysisDisplay: React.FC<{
                     <button
                       type="button"
                       data-testid="masthead-save-title-button"
+                      disabled={!draftTitleValidation.isValid}
                       onClick={() => {
+                        if (!draftTitleValidation.isValid) return;
                         handleUpdateZineTitle(draftTitleText, draftSubtitleText, draftTitleStyle);
                         setShowTitleComposer(false);
                       }}
-                      className="px-4 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase tracking-[0.18em] flex items-center gap-1.5 cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] disabled:opacity-45 disabled:cursor-not-allowed text-white font-mono text-[10px] font-bold uppercase tracking-[0.18em] flex items-center gap-1.5 cursor-pointer"
                     >
                       <Check size={12} />
                       <span>Save Title</span>
@@ -4102,7 +4704,7 @@ export const AnalysisDisplay: React.FC<{
               <div className={`flex flex-col space-y-6 ${activePresentationTokens.mastheadAlignClass}`}>
                 <EditorialZineMasthead
                   title={sanitizeEditorialCopy(
-                    showTitleComposer ? draftTitleText || metadata.title : metadata.title
+                    draftTitleText.trim() ? draftTitleText : metadata.title
                   )}
                   subtitle={sanitizeEditorialCopy(
                     showTitleComposer ? draftSubtitleText : metadata.subtitle
@@ -4111,9 +4713,16 @@ export const AnalysisDisplay: React.FC<{
                   tone={metadata.tone}
                   issueNumber={metadata.content.coverComposite?.issueNumeral || '01'}
                   variant="hero"
-                  className={`text-nous-text ${
-                    activePresentationTokens.isCenteredMasthead ? 'text-center items-center' : ''
-                  }`}
+                  align={activePresentationTokens.optical.titleTextAlign}
+                  fontFamilyStyle={editorialTypographyToFontStyle(activePresentation.typography)}
+                  fontWeight={activePresentationTokens.optical.titleFontWeight}
+                  textTransform={activePresentationTokens.optical.titleTextTransform}
+                  letterSpacing={activePresentationTokens.optical.titleTrackingEm}
+                  lineHeight={activePresentationTokens.optical.titleLineHeight}
+                  verticalRhythm={activePresentationTokens.optical.titleVerticalRhythmRem}
+                  color={activePresentationTokens.optical.titleColor}
+                  textShadow={activePresentationTokens.optical.titleTextShadow}
+                  className="text-nous-text"
                 />
 
                 <blockquote
@@ -4953,7 +5562,37 @@ export const AnalysisDisplay: React.FC<{
                 {metadata.content.pages.length}
                 <span className="hidden md:inline text-nous-subtle/70"> · ← / → Keys or Swipe</span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Spread transition style"
+                  data-testid="analysis-spread-transition-toggle"
+                  className="inline-flex items-center rounded-md border border-nous-border bg-white dark:bg-zinc-900 p-0.5 shrink-0"
+                >
+                  {(
+                    [
+                      { id: 'book', label: 'Page Turn' },
+                      { id: 'slide', label: 'Slide' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = spreadTransitionStyle === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleSetSpreadTransitionStyle(opt.id)}
+                        className={`px-2 py-1 rounded-[4px] font-mono text-[9.5px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-[#141413] text-white dark:bg-white dark:text-black font-semibold'
+                            : 'text-nous-subtle hover:text-nous-text'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
                 <TactileEditorialButton
                   type="button"
                   hapticCue="page_turn"
@@ -4980,6 +5619,9 @@ export const AnalysisDisplay: React.FC<{
               <AnimatedSpreadStage
                 plateKey={spreadPageCursor}
                 direction={spreadDirection}
+                transitionStyle={spreadTransitionStyle}
+                showSpineShadow={spreadTransitionStyle === 'book'}
+                spineOffsetClassName="lg:left-1/2"
                 boundaryPulse={spreadBoundaryPulse}
                 canTurnPrev={spreadPageCursor > 0}
                 canTurnNext={spreadPageCursor < metadata.content.pages.length - 1}
@@ -5635,21 +6277,20 @@ export const AnalysisDisplay: React.FC<{
 
           <span className="h-3.5 w-px bg-white/15" />
 
-          {/* The Archivist & The Oracle Salon */}
+          {/* The Archivist & The Oracle Salon (Asterism Insignia) */}
           <button
             type="button"
             data-testid="dock-archivist-oracle-btn"
             onClick={() => setShowArchivistOracleModal(true)}
-            title="Converse with The Archivist & The Oracle about this edition"
-            className={`px-2 sm:px-2.5 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+            aria-label="Open The Archivist & The Oracle Salon"
+            title="The Archivist & The Oracle Salon"
+            className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
               showArchivistOracleModal
-                ? 'bg-[#FAF8F5] text-[#141413] font-semibold'
+                ? 'bg-[#FAF8F5] text-[#141413]'
                 : 'hover:bg-white/12 text-[#E5C6DC] hover:text-white'
             }`}
           >
-            <AsterismIcon size={12} />
-            <span className="hidden md:inline">Archivist · Oracle</span>
-            <span className="md:hidden">Oracle</span>
+            <AsterismIcon size={14} />
           </button>
 
           <span className="h-3.5 w-px bg-white/15" />
@@ -5692,14 +6333,69 @@ export const AnalysisDisplay: React.FC<{
         </div>
       </nav>
 
-      {/* Circulate Modal (Audience Permissions: Private, Clique, Maison, Proscenium) */}
+      {/* Circulate Modal (Audience Permissions: Proscenium Public, Searchable Unlisted Link, Private Takedown) */}
       <CirculateModal
         isOpen={showCirculateModal}
         onClose={() => setShowCirculateModal(false)}
-        zine={metadata}
+        zine={{
+          ...metadata,
+          editorialPresentation: activePresentation,
+          content: {
+            ...metadata.content,
+            editorialPresentation: activePresentation,
+            semioticTouchpoints,
+            celestialCalibration: hasAuthorizedCelestial
+              ? celestialCalibration
+              : metadata.content.celestialCalibration,
+            screenwritePlate,
+            conclusionPlate,
+          },
+        }}
         authorHandle={profile?.handle || 'subject_01'}
         onSuccess={(snapshot) => {
-          setRevisionNotice(`Circulated to ${snapshot.audience.toUpperCase()}`);
+          const syncedVisibility: PublicationVisibility =
+            snapshot.visibility === 'public' || snapshot.visibility === 'unlisted'
+              ? snapshot.visibility
+              : 'private';
+          saveZinePublication({
+            id: snapshot.id || `pub_${metadata.id}`,
+            zineId: metadata.id,
+            slug: snapshot.shareSlug,
+            shareToken: snapshot.shareToken || `shr_${metadata.id}`,
+            canonicalUrl: syncedVisibility === 'public' ? snapshot.publishedUrl : undefined,
+            unlistedShareUrl:
+              snapshot.unlistedUrl ||
+              (syncedVisibility === 'unlisted' ? snapshot.publishedUrl : undefined),
+            visibility: syncedVisibility,
+            allowComments: snapshot.allowAnnotations,
+            allowDownloadPdf: true,
+            allowEmbed: syncedVisibility !== 'private',
+            allowSearchIndexing:
+              syncedVisibility === 'private'
+                ? false
+                : snapshot.allowSearchIndexing !== false,
+            publishedAt: new Date(snapshot.publishedAt || Date.now()).toISOString(),
+          });
+          liveBaselineRef.current = {
+            zineId: metadata.id,
+            signature: computeEditionLiveSignature(metadata),
+          };
+          setMetadata((prev) => ({
+            ...prev,
+            slug: snapshot.shareSlug || prev.slug,
+            visibility: syncedVisibility,
+            isPublic: syncedVisibility === 'public',
+          }));
+          setPublicationVersion((v) => v + 1);
+          setRevisionNotice(
+            syncedVisibility === 'public'
+              ? 'Published live on Proscenium.'
+              : syncedVisibility === 'unlisted'
+              ? snapshot.allowSearchIndexing === false
+                ? 'Direct-only unlisted link (/s/) is live (hidden from search).'
+                : 'Searchable unlisted link (/s/) is live & indexed.'
+              : 'Taken down to Private — removed from Proscenium & search.'
+          );
         }}
       />
 

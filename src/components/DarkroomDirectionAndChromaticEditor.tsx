@@ -27,6 +27,7 @@ import {
   parseArtDirectionBriefLocally,
 } from '../utils/treatmentCompiler';
 import { analyzeDarkroomArtDirection } from '../services/geminiService';
+import { useUser } from '../contexts/UserContext';
 
 export interface DarkroomDirectionAndChromaticEditorProps {
   /** Which panels to render; defaults to both. */
@@ -86,6 +87,7 @@ export const DarkroomDirectionAndChromaticEditor: React.FC<
   commitLabel = 'Save Calibrated Revision',
   isCommitting = false,
 }) => {
+  const { login } = useUser();
   const [briefInput, setBriefInput] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisNote, setAnalysisNote] = useState<string | null>(null);
@@ -335,9 +337,23 @@ export const DarkroomDirectionAndChromaticEditor: React.FC<
               </p>
             )}
             {analysisError && (
-              <p className="text-[10px] font-mono text-rose-700 dark:text-rose-300">
-                {analysisError}
-              </p>
+              <div
+                role="alert"
+                className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+              >
+                <p className="text-[11px] font-sans text-amber-900 dark:text-amber-200 flex-1 min-w-[180px]">
+                  {analysisError}
+                </p>
+                {/sign in|auth|token/i.test(analysisError) && (
+                  <button
+                    type="button"
+                    onClick={() => void login()}
+                    className="shrink-0 px-2.5 py-1 rounded-full bg-nous-text text-nous-base font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] hover:opacity-90 transition-opacity cursor-pointer"
+                  >
+                    Sign in with Google
+                  </button>
+                )}
+              </div>
             )}
           </div>
 

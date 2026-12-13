@@ -42,7 +42,7 @@ async function waitForAuthReady(timeoutMs = 3500): Promise<void> {
           }
           resolve();
         };
-        const timer = setTimeout(done, 450);
+        const timer = setTimeout(done, 1200);
         const unsubscribe = onAuthStateChanged(
           auth,
           () => {

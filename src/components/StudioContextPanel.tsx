@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   Camera,
   Check,
@@ -153,6 +154,8 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isStreamActive, setIsStreamActive] = useState(false);
   const [showGovJson, setShowGovJson] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
+  const EASE_EDITORIAL: [number, number, number, number] = [0.16, 1, 0.3, 1];
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const captureInputRef = useRef<HTMLInputElement | null>(null);
@@ -263,15 +266,21 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
   const currentMeta = panelMeta[activePanel];
 
   return (
-    <div
+    <motion.div
       role="dialog"
       aria-modal="true"
       aria-label={currentMeta.title}
       data-testid={`studio-context-panel-${activePanel}`}
-      className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+      initial={prefersReducedMotion ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: prefersReducedMotion ? 0 : 0.16, ease: EASE_EDITORIAL }}
+      className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 10, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: EASE_EDITORIAL }}
         className="w-full max-w-2xl bg-[#FAF8F5] dark:bg-[#121110] border border-nous-border rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -400,35 +409,67 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
               <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-nous-border flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 font-serif text-base font-semibold text-nous-text">
-                    <Globe size={15} className="text-[#109E6C]" />
+                    <motion.span
+                      className="inline-flex items-center justify-center"
+                      animate={
+                        prefersReducedMotion
+                          ? undefined
+                          : { rotate: s.grounding.enabled ? 0 : -24, scale: s.grounding.enabled ? 1 : 0.92 }
+                      }
+                      transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+                    >
+                      <Globe size={15} className="text-[#109E6C]" />
+                    </motion.span>
                     <span>Search Grounding</span>
                   </div>
                   <p className="font-sans text-xs text-nous-subtle">
-                    Independent from Lite / Normal / Deep mode. Only retrieves external or archival sources when enabled.
+                    Independent from Lite / Normal / Deep mode. Grounds Studio drafts in current cultural events, live news, exhibitions, and archival sources.
                   </p>
                 </div>
-                <button
+                <motion.button
                   type="button"
                   role="switch"
                   aria-checked={s.grounding.enabled}
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   onClick={() => onSetGroundingEnabled(!s.grounding.enabled)}
-                  className={`px-4 py-1.5 rounded-lg border font-mono text-[10px] font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap ${
+                  className={`px-3.5 py-1.5 rounded-lg border font-mono text-[10px] font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap inline-flex items-center gap-2 transition-colors duration-200 ${
                     s.grounding.enabled
                       ? 'bg-[#109E6C] text-white border-[#109E6C]'
-                      : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-text'
+                      : 'bg-[#FAF8F5] dark:bg-stone-800 border-nous-border text-nous-text hover:border-[#109E6C]'
                   }`}
                 >
-                  {s.grounding.enabled ? 'Grounding ON' : 'Grounding OFF'}
-                </button>
+                  <span>{s.grounding.enabled ? 'Grounding ON' : 'Grounding OFF'}</span>
+                  <span
+                    aria-hidden="true"
+                    className={`w-6 h-3.5 rounded-full p-0.5 inline-flex items-center transition-colors duration-150 ${
+                      s.grounding.enabled ? 'bg-white/25' : 'bg-stone-300/80 dark:bg-stone-700'
+                    }`}
+                  >
+                    <motion.span
+                      className={`w-2.5 h-2.5 rounded-full block ${
+                        s.grounding.enabled ? 'bg-white' : 'bg-stone-500 dark:bg-stone-300'
+                      }`}
+                      animate={{ x: s.grounding.enabled ? 10 : 0 }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 520, damping: 34, mass: 0.7 }
+                      }
+                    />
+                  </span>
+                </motion.button>
               </div>
 
               <div className="space-y-2">
                 <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-nous-text block">
                   Source Scope
                 </span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {(
                     [
+                      { id: 'cultural_news', label: 'Cultural Events & News' },
                       { id: 'web', label: 'Web' },
                       { id: 'library', label: 'User Library' },
                       { id: 'mimi', label: 'Mimi Intelligence' },
@@ -437,18 +478,22 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
                   ).map((src) => {
                     const active = s.grounding.sources.includes(src.id);
                     return (
-                      <button
+                      <motion.button
                         key={src.id}
                         type="button"
+                        data-testid={`studio-grounding-source-${src.id}`}
+                        whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                        whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                        transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                         onClick={() => onToggleGroundingSource(src.id)}
-                        className={`p-3 rounded-xl border text-left font-mono text-[10px] uppercase tracking-wider cursor-pointer transition-colors ${
+                        className={`p-3 rounded-xl border text-left font-mono text-[10px] uppercase tracking-wider cursor-pointer transition-colors duration-150 ${
                           active
                             ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black font-bold'
                             : 'bg-white dark:bg-stone-900 border-nous-border text-nous-text hover:border-[#109E6C]'
                         }`}
                       >
                         {src.label}
-                      </button>
+                      </motion.button>
                     );
                   })}
                 </div>
@@ -466,11 +511,14 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
                       { id: 'comprehensive', label: 'Comprehensive', desc: 'Deep evidence synthesis' },
                     ] as const
                   ).map((d) => (
-                    <button
+                    <motion.button
                       key={d.id}
                       type="button"
+                      whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                      whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                      transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                       onClick={() => onSetResearchDepth(d.id)}
-                      className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
+                      className={`p-3 rounded-xl border text-left cursor-pointer transition-colors duration-150 ${
                         s.grounding.researchDepth === d.id
                           ? 'bg-[#109E6C] text-white border-[#109E6C]'
                           : 'bg-white dark:bg-stone-900 border-nous-border text-nous-text hover:border-[#109E6C]'
@@ -482,7 +530,7 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
                       <span className="block font-sans text-[11px] opacity-85 mt-0.5">
                         {d.desc}
                       </span>
-                    </button>
+                    </motion.button>
                   ))}
                 </div>
               </div>
@@ -1332,15 +1380,16 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
           <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
             Changes update active session configuration live
           </span>
-          <button
+          <motion.button
             type="button"
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
             onClick={onClose}
-            className="px-4 py-1.5 rounded-lg bg-[#141413] text-white dark:bg-white dark:text-black font-mono text-[10px] font-bold uppercase tracking-wider hover:opacity-90 cursor-pointer"
+            className="px-4 py-1.5 rounded-lg bg-[#141413] text-white dark:bg-white dark:text-black font-mono text-[10px] font-bold uppercase tracking-wider hover:opacity-90 transition-opacity cursor-pointer"
           >
             Done
-          </button>
+          </motion.button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

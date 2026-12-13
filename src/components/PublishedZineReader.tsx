@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   resolvePublishedZineBySlugOrToken,
   buildEditionManifestFromZine,
@@ -45,13 +46,16 @@ import {
   Sliders,
   Sparkles,
   Type,
+  GalleryHorizontal,
 } from 'lucide-react';
 import { ZineBundleExportModal } from './ZineBundleExportModal';
 import { PrintableQrCodeModal } from './PrintableQrCodeModal';
 import { EditorialPresentationControl } from './EditorialPresentationControl';
 import {
+  ARCHIVAL_EASE,
   AnimatedSpreadStage,
   ScrollRevealPlate,
+  SpreadTransitionStyle,
   TactileEditorialButton,
 } from './EditorialPlateMotion';
 import { triggerEditorialHaptic } from '../utils/editorialHaptics';
@@ -114,8 +118,31 @@ import {
 } from '../utils/semanticGraph';
 import {
   EditorialPresentation,
+  ZineFontStyle,
+  ZineTitlePresetId,
+  ZineTitleTextAlign,
+  ZineTitleTextTransform,
+  ZineTitleTracking,
+  applyTitleTypographyPreset,
+  detectActiveTitleTypographyPreset,
+  fontStyleToEditorialTypography,
   resolveEditorialPresentationTokens,
 } from '../utils/editorialPresentation';
+import { ZineFontStyleSelector } from './ZineFontStyleSelector';
+import { ZineTitleWeightSlider } from './ZineTitleWeightSlider';
+import { ZineTitleLineHeightSlider } from './ZineTitleLineHeightSlider';
+import { ZineTitleTransformToggle } from './ZineTitleTransformToggle';
+import { ZineTitleTrackingSelector } from './ZineTitleTrackingSelector';
+import { ZineTitleAlignToggle } from './ZineTitleAlignToggle';
+import { ZineTitlePresetButtons } from './ZineTitlePresetButtons';
+import { ZineTitleColorPicker } from './ZineTitleColorPicker';
+import { ZineTitleShadowControl } from './ZineTitleShadowControl';
+import { ZineTitleBarLayoutSwitcher } from './ZineTitleBarLayoutSwitcher';
+import {
+  ZineTitleBarLayoutMode,
+  loadZineTitleBarLayout,
+  saveZineTitleBarLayout,
+} from '../utils/zineTitleBarLayout';
 import {
   ARCHIVAL_PRESENTATION_GRAMMARS,
   ArchivalGrammarId,
@@ -385,7 +412,33 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [showQrModal, setShowQrModal] = useState(false);
   const [spreadDirection, setSpreadDirection] = useState<1 | -1>(1);
   const [spreadBoundaryPulse, setSpreadBoundaryPulse] = useState(0);
+  const [spreadTransitionStyle, setSpreadTransitionStyle] = useState<SpreadTransitionStyle>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? window.localStorage.getItem('mimi_reader_spread_transition') : null;
+      return saved === 'slide' ? 'slide' : 'book';
+    } catch {
+      return 'book';
+    }
+  });
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const manifestPlateCountRef = React.useRef<number>(0);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [titleBarLayout, setTitleBarLayout] = useState<ZineTitleBarLayoutMode>(() =>
+    loadZineTitleBarLayout()
+  );
+
+  const handleTitleBarLayoutChange = (next: ZineTitleBarLayoutMode) => {
+    setTitleBarLayout(saveZineTitleBarLayout(next));
+  };
+
+  const handleSetSpreadTransitionStyle = (next: SpreadTransitionStyle) => {
+    setSpreadTransitionStyle(next);
+    try {
+      window.localStorage.setItem('mimi_reader_spread_transition', next);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const editionPresentationTokens = useMemo(
     () =>
@@ -403,6 +456,94 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
       zine?.content?.editorialPresentation,
     ]
   );
+
+  const activeFontStyle = editionPresentationTokens.fonts.fontStyle;
+  const activeTitleFontWeight = editionPresentationTokens.optical.titleFontWeight;
+  const activeTitleTextTransform = editionPresentationTokens.optical.titleTextTransform;
+  const activeTitleTracking = editionPresentationTokens.optical.titleTracking;
+  const activeTitleTrackingEm = editionPresentationTokens.optical.titleTrackingEm;
+  const activeTitleTextAlign = editionPresentationTokens.optical.titleTextAlign;
+  const activeTitleColor = editionPresentationTokens.optical.titleColor;
+  const activeTitleShadowIntensity = editionPresentationTokens.optical.titleShadowIntensity;
+  const activeTitleShadowBlur = editionPresentationTokens.optical.titleShadowBlur;
+  const activeTitleTextShadow = editionPresentationTokens.optical.titleTextShadow;
+  const activeTitleLineHeight = editionPresentationTokens.optical.titleLineHeight;
+  const activeTitleVerticalRhythm = editionPresentationTokens.optical.titleVerticalRhythmRem;
+  const activeTitlePresetId = detectActiveTitleTypographyPreset(
+    editionPresentationTokens.presentation
+  );
+  const handleQuickFontStyleChange = (nextStyle: ZineFontStyle) => {
+    setReaderPresentationOverride({
+      ...editionPresentationTokens.presentation,
+      typography: fontStyleToEditorialTypography(nextStyle),
+      source: 'reader-restyle',
+      updatedAt: new Date().toISOString(),
+    });
+  };
+  const handleQuickTitleFontWeightChange = (nextWeight: number) => {
+    setReaderPresentationOverride({
+      ...editionPresentationTokens.presentation,
+      titleFontWeight: nextWeight,
+      source: 'reader-restyle',
+      updatedAt: new Date().toISOString(),
+    });
+  };
+  const handleQuickTitleTextTransformChange = (nextTransform: ZineTitleTextTransform) => {
+    setReaderPresentationOverride({
+      ...editionPresentationTokens.presentation,
+      titleTextTransform: nextTransform,
+      source: 'reader-restyle',
+      updatedAt: new Date().toISOString(),
+    });
+  };
+  const handleQuickTitleTrackingChange = (nextTracking: ZineTitleTracking) => {
+    setReaderPresentationOverride({
+      ...editionPresentationTokens.presentation,
+      titleTracking: nextTracking,
+      source: 'reader-restyle',
+      updatedAt: new Date().toISOString(),
+    });
+  };
+  const handleQuickTitleLineHeightChange = (nextLineHeight: number) => {
+    setReaderPresentationOverride({
+      ...editionPresentationTokens.presentation,
+      titleLineHeight: nextLineHeight,
+      source: 'reader-restyle',
+      updatedAt: new Date().toISOString(),
+    });
+  };
+  const handleQuickTitleTextAlignChange = (nextAlign: ZineTitleTextAlign) => {
+    setReaderPresentationOverride({
+      ...editionPresentationTokens.presentation,
+      titleTextAlign: nextAlign,
+      source: 'reader-restyle',
+      updatedAt: new Date().toISOString(),
+    });
+  };
+  const handleQuickTitlePresetSelect = (presetId: ZineTitlePresetId) => {
+    setReaderPresentationOverride({
+      ...applyTitleTypographyPreset(editionPresentationTokens.presentation, presetId),
+      source: 'reader-restyle',
+      updatedAt: new Date().toISOString(),
+    });
+  };
+  const handleQuickTitleColorChange = (nextColor?: string) => {
+    setReaderPresentationOverride({
+      ...editionPresentationTokens.presentation,
+      titleColor: nextColor,
+      source: 'reader-restyle',
+      updatedAt: new Date().toISOString(),
+    });
+  };
+  const handleQuickTitleShadowChange = (next: { intensity: number; blur: number }) => {
+    setReaderPresentationOverride({
+      ...editionPresentationTokens.presentation,
+      titleShadowIntensity: next.intensity,
+      titleShadowBlur: next.blur,
+      source: 'reader-restyle',
+      updatedAt: new Date().toISOString(),
+    });
+  };
 
   const [viewStyle, setViewStyle] = useState<'composite' | 'monograph' | 'spread' | 'lightbox'>(
     isEmbedMode
@@ -540,13 +681,13 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Keyboard navigation in Spread / Flip reading mode with directional motion & coherent haptics
+  // Keyboard navigation in Spread / Flip & Lightbox modes with directional motion & coherent haptics
   useEffect(() => {
-    if (viewStyle !== 'spread') return;
-    const totalPlates = zine?.content?.pages?.length || 0;
+    if (viewStyle !== 'spread' && viewStyle !== 'lightbox') return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const totalPlates = manifestPlateCountRef.current || zine?.content?.pages?.length || 0;
       if (e.key === 'ArrowRight') {
         e.preventDefault();
         setSpreadDirection(1);
@@ -703,6 +844,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     },
     effectiveVisibility
   );
+  manifestPlateCountRef.current = manifest.plates.length;
 
   if (effectiveVisibility === 'unlisted') {
     manifest.shareToken = String(slugOrToken).replace(/^\/?s\//, '');
@@ -1142,7 +1284,14 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
       {/* Condensed Four-Group Reader Top Bar (Read · Presentation · Collect · Export) */}
       <header
         data-testid="reader-top-bar"
-        className="no-print sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#D8D3CA] px-3 sm:px-6 lg:px-8 py-2 sm:py-2.5"
+        data-title-bar-layout={titleBarLayout}
+        className={`zine-title-bar no-print sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#D8D3CA] px-3 sm:px-6 lg:px-8 transition-all duration-150 ${
+          titleBarLayout === 'compact'
+            ? 'py-1.5'
+            : titleBarLayout === 'expanded'
+            ? 'py-2.5 sm:py-3'
+            : 'py-2 sm:py-2.5'
+        }`}
       >
         {/* Reading Progress Bar */}
         <div className="absolute top-0 left-0 w-full h-[2px] bg-[#D8D3CA]/30">
@@ -1152,7 +1301,15 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           />
         </div>
 
-        <div className="max-w-[1400px] mx-auto flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap sm:items-center sm:justify-between sm:gap-2.5">
+        <div
+          className={`${
+            titleBarLayout === 'expanded' ? 'max-w-[1480px]' : 'max-w-[1400px]'
+          } mx-auto flex flex-col ${
+            titleBarLayout === 'compact'
+              ? 'gap-1.5 sm:flex-row sm:flex-wrap xl:flex-nowrap sm:items-center sm:justify-between sm:gap-2'
+              : 'gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap sm:items-center sm:justify-between sm:gap-2.5'
+          }`}
+        >
           {/* Left Identity & Navigation */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
             {onOpenFieldGuide && (
@@ -1179,20 +1336,71 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             )}
             <MimiWordmark height={20} variant="ink" className="shrink-0 hidden md:block ml-0.5" />
             <div className="min-w-0 pl-0.5 sm:pl-1">
+              {titleBarLayout !== 'compact' && (
+                <span
+                  data-testid="reader-header-status"
+                  className="font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.2em] text-[#0D7A53] font-semibold block truncate"
+                >
+                  {publicationStatus.headerLabel}
+                </span>
+              )}
               <span
-                data-testid="reader-header-status"
-                className="font-mono text-[8.5px] sm:text-[9px] uppercase tracking-[0.2em] text-[#0D7A53] font-semibold block truncate"
+                data-testid="reader-title-bar-heading"
+                data-text-align={activeTitleTextAlign}
+                data-title-color={activeTitleColor}
+                data-text-shadow={activeTitleTextShadow ? 'active' : 'none'}
+                data-line-height={activeTitleLineHeight.toFixed(2)}
+                style={{
+                  fontFamily: editionPresentationTokens.fonts.heading,
+                  fontWeight: activeTitleFontWeight,
+                  textTransform: activeTitleTextTransform,
+                  letterSpacing: activeTitleTrackingEm,
+                  lineHeight: activeTitleLineHeight,
+                  textAlign: activeTitleTextAlign,
+                  ...(activeTitleColor ? { color: activeTitleColor } : {}),
+                  ...(activeTitleTextShadow ? { textShadow: activeTitleTextShadow } : {}),
+                }}
+                className={`${editionPresentationTokens.fonts.headingClass} ${
+                  titleBarLayout === 'expanded' ? 'text-base sm:text-lg' : 'text-sm sm:text-base'
+                } ${activeTitleColor ? '' : 'text-[#141413]'} block truncate`}
               >
-                {publicationStatus.headerLabel}
-              </span>
-              <span className="font-serif italic text-sm sm:text-base text-[#141413] block truncate">
                 {toEditorialTitleCase(zine.title)}
               </span>
             </div>
           </div>
 
           {/* Right Four Functional Toolbar Groups */}
-          <div className="flex items-center justify-between sm:justify-end sm:flex-wrap gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0">
+          <div className="flex items-center justify-between sm:justify-end flex-wrap gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0">
+            {/* Compact Mode Essential Quick Typography Controls */}
+            {titleBarLayout === 'compact' && (
+              <div
+                data-testid="reader-title-bar-compact-controls"
+                className="flex items-center flex-wrap gap-1.5 shrink-0"
+              >
+                <ZineFontStyleSelector
+                  value={activeFontStyle}
+                  onChange={handleQuickFontStyleChange}
+                  variant="paper"
+                  align="right"
+                  hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                />
+                <ZineTitleColorPicker
+                  value={activeTitleColor}
+                  onChange={handleQuickTitleColorChange}
+                  variant="paper"
+                  align="right"
+                  hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                />
+              </div>
+            )}
+
+            {/* Quick Title Bar Layout Preset Buttons (Compact / Stacked / Expanded) */}
+            <ZineTitleBarLayoutSwitcher
+              value={titleBarLayout}
+              onChange={handleTitleBarLayoutChange}
+              variant="paper"
+              hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+            />
             {/* Group 1: Read Mode */}
             <div
               role="group"
@@ -1623,6 +1831,163 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Dedicated Title Typography Row for Stacked and Expanded Layouts */}
+        {titleBarLayout !== 'compact' && (
+          <div
+            data-testid="reader-title-bar-typography-row"
+            className={`${
+              titleBarLayout === 'expanded' ? 'max-w-[1480px]' : 'max-w-[1400px]'
+            } mx-auto border-t border-[#E5E0D8] ${
+              titleBarLayout === 'expanded'
+                ? 'mt-2.5 pt-2.5 grid grid-cols-1 lg:grid-cols-2 gap-2.5 items-center'
+                : 'mt-2 pt-2 flex flex-wrap items-center justify-between gap-2'
+            }`}
+          >
+            {titleBarLayout === 'expanded' ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-[#6E6A63] select-none mr-0.5">
+                    Typeface
+                  </span>
+                  <ZineTitlePresetButtons
+                    activePresetId={activeTitlePresetId}
+                    onSelectPreset={handleQuickTitlePresetSelect}
+                    variant="paper"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineFontStyleSelector
+                    value={activeFontStyle}
+                    onChange={handleQuickFontStyleChange}
+                    variant="paper"
+                    align="left"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleWeightSlider
+                    value={activeTitleFontWeight}
+                    onChange={handleQuickTitleFontWeightChange}
+                    variant="paper"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleTransformToggle
+                    value={activeTitleTextTransform}
+                    onChange={handleQuickTitleTextTransformChange}
+                    variant="paper"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center lg:justify-end gap-2">
+                  <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-[#6E6A63] select-none mr-0.5">
+                    Finish
+                  </span>
+                  <ZineTitleTrackingSelector
+                    value={activeTitleTracking}
+                    onChange={handleQuickTitleTrackingChange}
+                    variant="paper"
+                    align="right"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleLineHeightSlider
+                    value={activeTitleLineHeight}
+                    onChange={handleQuickTitleLineHeightChange}
+                    variant="paper"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleAlignToggle
+                    value={activeTitleTextAlign}
+                    onChange={handleQuickTitleTextAlignChange}
+                    variant="paper"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleColorPicker
+                    value={activeTitleColor}
+                    onChange={handleQuickTitleColorChange}
+                    variant="paper"
+                    align="right"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleShadowControl
+                    intensity={activeTitleShadowIntensity}
+                    blur={activeTitleShadowBlur}
+                    onChange={handleQuickTitleShadowChange}
+                    titleColor={activeTitleColor}
+                    variant="paper"
+                    align="right"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-[#6E6A63] select-none">
+                  Title Typography
+                </span>
+                <div className="flex items-center flex-wrap gap-1.5">
+                  <ZineTitlePresetButtons
+                    activePresetId={activeTitlePresetId}
+                    onSelectPreset={handleQuickTitlePresetSelect}
+                    variant="paper"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineFontStyleSelector
+                    value={activeFontStyle}
+                    onChange={handleQuickFontStyleChange}
+                    variant="paper"
+                    align="right"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleWeightSlider
+                    value={activeTitleFontWeight}
+                    onChange={handleQuickTitleFontWeightChange}
+                    variant="paper"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleTransformToggle
+                    value={activeTitleTextTransform}
+                    onChange={handleQuickTitleTextTransformChange}
+                    variant="paper"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleTrackingSelector
+                    value={activeTitleTracking}
+                    onChange={handleQuickTitleTrackingChange}
+                    variant="paper"
+                    align="right"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleLineHeightSlider
+                    value={activeTitleLineHeight}
+                    onChange={handleQuickTitleLineHeightChange}
+                    variant="paper"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleAlignToggle
+                    value={activeTitleTextAlign}
+                    onChange={handleQuickTitleTextAlignChange}
+                    variant="paper"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleColorPicker
+                    value={activeTitleColor}
+                    onChange={handleQuickTitleColorChange}
+                    variant="paper"
+                    align="right"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineTitleShadowControl
+                    intensity={activeTitleShadowIntensity}
+                    blur={activeTitleShadowBlur}
+                    onChange={handleQuickTitleShadowChange}
+                    titleColor={activeTitleColor}
+                    variant="paper"
+                    align="right"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </header>
 
       {zine.content.dispatchRibbon && (
@@ -1661,18 +2026,33 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   tone={zine.tone}
                   issueNumber={manifest.coverComposite?.issueNumeral || '01'}
                   variant="compact"
+                  align={activeTitleTextAlign}
+                  fontFamilyStyle={activeFontStyle}
+                  fontWeight={activeTitleFontWeight}
+                  textTransform={activeTitleTextTransform}
+                  letterSpacing={activeTitleTrackingEm}
+                  lineHeight={activeTitleLineHeight}
+                  verticalRhythm={activeTitleVerticalRhythm}
+                  color={activeTitleColor}
+                  textShadow={activeTitleTextShadow}
                   className="text-[#141413]"
                 />
               </div>
 
               {(manifest.abstract || zine.abstract) && (
-                <p className="font-sans text-sm sm:text-base text-[#262523] leading-relaxed">
+                <p
+                  style={{ fontFamily: editionPresentationTokens.fonts.body }}
+                  className={`${editionPresentationTokens.fonts.bodyClass} text-sm sm:text-base text-[#262523] leading-relaxed`}
+                >
                   {sanitizeEditorialCopy(manifest.abstract || zine.abstract)}
                 </p>
               )}
 
               {(manifest.conceptualThesis || zine.conceptualThesis || zine.content.oracular_mirror) && (
-                <blockquote className="border-l-2 border-[#109E6C] pl-4 font-serif italic text-lg text-[#524E48] leading-relaxed">
+                <blockquote
+                  style={{ fontFamily: editionPresentationTokens.fonts.heading }}
+                  className={`border-l-2 border-[#109E6C] pl-4 ${editionPresentationTokens.fonts.headingClass} text-lg text-[#524E48] leading-relaxed`}
+                >
                   “{normalizeEditorialSentenceCase(
                     sanitizeEditorialCopy(
                       manifest.conceptualThesis || zine.conceptualThesis || zine.content.oracular_mirror
@@ -1790,31 +2170,88 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         </main>
       ) : viewStyle === 'lightbox' ? (
         <main className="max-w-4xl mx-auto px-4 sm:px-8 pt-8 space-y-6">
-          <div className="flex items-center justify-center gap-1.5 flex-wrap">
-            {manifest.plates.map((p, idx) => (
-              <button
-                key={p.plateCode || p.plateNumber}
-                type="button"
-                onClick={() => setActivePlateIdx(idx)}
-                className={`px-3 py-1.5 border font-mono text-[10px] uppercase tracking-wider transition-all cursor-pointer ${
-                  activePlateIdx === idx
-                    ? 'bg-[#141413] text-white border-[#141413] font-bold'
-                    : 'bg-white border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413]'
-                }`}
-              >
-                {idx + 1}. {p.plateCode}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center justify-center gap-1.5 flex-wrap flex-1">
+              {manifest.plates.map((p, idx) => (
+                <button
+                  key={p.plateCode || p.plateNumber}
+                  type="button"
+                  onClick={() => {
+                    if (idx === activePlateIdx) return;
+                    setSpreadDirection(idx > activePlateIdx ? 1 : -1);
+                    triggerEditorialHaptic('page_turn', {
+                      enabled: editionPresentationTokens.hapticsEnabled,
+                    });
+                    setActivePlateIdx(idx);
+                  }}
+                  className={`px-3 py-1.5 border font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                    activePlateIdx === idx
+                      ? 'bg-[#141413] text-white border-[#141413] font-bold'
+                      : 'bg-white border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413] hover:border-[#141413]/50'
+                  }`}
+                >
+                  {idx + 1}. {p.plateCode}
+                </button>
+              ))}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Plate transition style"
+              className="inline-flex items-center rounded-lg border border-[#D8D3CA] bg-[#FAF8F5] p-0.5 shrink-0"
+            >
+              {(
+                [
+                  { id: 'book', label: 'Page Turn' },
+                  { id: 'slide', label: 'Slide' },
+                ] as const
+              ).map((opt) => {
+                const active = spreadTransitionStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleSetSpreadTransitionStyle(opt.id)}
+                    className={`relative px-2.5 py-1 rounded-md font-mono text-[9.5px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                      active ? 'bg-[#141413] text-white font-semibold' : 'text-[#6E6A63] hover:text-[#141413]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <PressProofLightbox
-            plate={manifest.plates[activePlateIdx] || manifest.plates[0]}
-            totalPlates={manifest.plates.length}
-            zineTitle={manifest.title}
-            provenanceCode={manifest.provenanceCode || 'NM-001'}
-            previewMode="desktop"
-            onOpenEmbed={() => setShowEmbedModal(true)}
-          />
+          <AnimatedSpreadStage
+            plateKey={activePlateIdx}
+            direction={spreadDirection}
+            transitionStyle={spreadTransitionStyle}
+            showSpineShadow={false}
+            boundaryPulse={spreadBoundaryPulse}
+            canTurnPrev={activePlateIdx > 0}
+            canTurnNext={activePlateIdx < manifest.plates.length - 1}
+            onTurnPrev={() => {
+              setSpreadDirection(-1);
+              setActivePlateIdx((prev) => Math.max(0, prev - 1));
+            }}
+            onTurnNext={() => {
+              setSpreadDirection(1);
+              setActivePlateIdx((prev) => Math.min(manifest.plates.length - 1, prev + 1));
+            }}
+            hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+          >
+            <PressProofLightbox
+              plate={manifest.plates[activePlateIdx] || manifest.plates[0]}
+              totalPlates={manifest.plates.length}
+              zineTitle={manifest.title}
+              provenanceCode={manifest.provenanceCode || 'NM-001'}
+              previewMode="desktop"
+              disableInternalTear={true}
+              onOpenEmbed={() => setShowEmbedModal(true)}
+            />
+          </AnimatedSpreadStage>
         </main>
       ) : viewStyle === 'spread' ? (
         <main
@@ -1860,22 +2297,104 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               setActivePlateIdx(target);
             };
 
+            const jumpToSpread = (targetIdx: number) => {
+              if (targetIdx === boundedPlateIdx || targetIdx < 0 || targetIdx >= manifest.plates.length) {
+                return;
+              }
+              setSpreadDirection(targetIdx > boundedPlateIdx ? 1 : -1);
+              triggerEditorialHaptic('page_turn', {
+                enabled: editionPresentationTokens.hapticsEnabled,
+              });
+              setActivePlateIdx(targetIdx);
+            };
+
+            const spreadProgressRatio =
+              manifest.plates.length > 0 ? (boundedPlateIdx + 1) / manifest.plates.length : 1;
+
             return (
               <section className="border border-[#D8D3CA] bg-white shadow-sm overflow-hidden">
-                <div className="px-5 sm:px-8 py-3 border-b border-[#E5E0D8] bg-[#FAF8F5] flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E6A63]">
-                  <span>
+                <div className="relative px-5 sm:px-8 py-3 border-b border-[#E5E0D8] bg-[#FAF8F5] flex flex-wrap items-center justify-between gap-2.5 font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E6A63]">
+                  <span className="truncate">
                     {toEditorialTitleCase(zine.title)} · {editionPresentationTokens.presetDef.name}
                   </span>
-                  <span className="text-[#0D7A53] font-semibold tabular-nums">
-                    SPREAD {String(boundedPlateIdx + 1).padStart(2, '0')} /{' '}
-                    {String(manifest.plates.length).padStart(2, '0')} ·{' '}
-                    {editionPresentationTokens.optical.scalePct}%
-                  </span>
+
+                  <div className="flex flex-wrap items-center gap-3 shrink-0">
+                    {/* Book-like Page Turn vs. Exhibition Slide Toggle */}
+                    <div
+                      role="group"
+                      aria-label="Spread page transition style"
+                      data-testid="spread-transition-mode-toggle"
+                      className="inline-flex items-center rounded-md border border-[#D8D3CA] bg-white p-0.5 tracking-wider"
+                    >
+                      {(
+                        [
+                          { id: 'book', label: 'Page Turn', Icon: BookOpen },
+                          { id: 'slide', label: 'Slide', Icon: GalleryHorizontal },
+                        ] as const
+                      ).map(({ id, label, Icon }) => {
+                        const isActive = spreadTransitionStyle === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            data-testid={`spread-transition-${id}`}
+                            aria-pressed={isActive}
+                            onClick={() => handleSetSpreadTransitionStyle(id)}
+                            className={`relative px-2.5 py-1 rounded-[4px] font-mono text-[9.5px] uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                              isActive
+                                ? 'text-white font-semibold'
+                                : 'text-[#6E6A63] hover:text-[#141413]'
+                            }`}
+                          >
+                            {isActive && (
+                              <motion.span
+                                layoutId="published-spread-transition-pill"
+                                aria-hidden="true"
+                                transition={
+                                  prefersReducedMotion
+                                    ? { duration: 0 }
+                                    : { duration: 0.18, ease: ARCHIVAL_EASE }
+                                }
+                                className="absolute inset-0 rounded-[4px] bg-[#141413]"
+                              />
+                            )}
+                            <Icon size={11} className="relative z-10 shrink-0" aria-hidden="true" />
+                            <span className="relative z-10">{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <span className="text-[#0D7A53] font-semibold tabular-nums whitespace-nowrap">
+                      SPREAD {String(boundedPlateIdx + 1).padStart(2, '0')} /{' '}
+                      {String(manifest.plates.length).padStart(2, '0')} ·{' '}
+                      {editionPresentationTokens.optical.scalePct}%
+                    </span>
+                  </div>
+
+                  {/* Subtle Compositor-Only Reading Depth Hairline */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#E5E0D8]/60 overflow-hidden"
+                  >
+                    <motion.div
+                      className="h-full w-full bg-[#0D7A53] origin-left"
+                      animate={{ scaleX: spreadProgressRatio }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { duration: 0.34, ease: ARCHIVAL_EASE }
+                      }
+                    />
+                  </div>
                 </div>
 
                 <AnimatedSpreadStage
                   plateKey={boundedPlateIdx}
                   direction={spreadDirection}
+                  transitionStyle={spreadTransitionStyle}
+                  showSpineShadow={spreadTransitionStyle === 'book'}
+                  spineOffsetClassName="lg:left-[58.333%]"
                   boundaryPulse={spreadBoundaryPulse}
                   canTurnPrev={boundedPlateIdx > 0}
                   canTurnNext={boundedPlateIdx < manifest.plates.length - 1}
@@ -1884,7 +2403,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   hapticsEnabled={editionPresentationTokens.hapticsEnabled}
                 >
                   {/* Two-Page Spread on Desktop/Landscape Tablet; Single-Sheet Flip on Mobile Portrait */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[540px]">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[540px] bg-white">
                     <div
                       style={editionPresentationTokens.margins.platePaddingStyle}
                       className="lg:col-span-7 border-b lg:border-b-0 lg:border-r border-[#E5E0D8] bg-[#F4EEE6]/60 flex flex-col justify-between gap-4"
@@ -1934,42 +2453,78 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                         <div className="h-px w-16 bg-[#D8D3CA]" />
                         <p
                           style={editionPresentationTokens.optical.bodyStyle}
-                          className={`${editionPresentationTokens.fonts.bodyClass} text-[#262523] first-letter:text-[3.1em] first-letter:font-serif first-letter:float-left first-letter:mr-2.5 first-letter:leading-[0.82]`}
+                          className={`${editionPresentationTokens.fonts.bodyClass} text-[#262523] first-letter:text-[3.1em] ${editionPresentationTokens.fonts.dropCapFontClass} first-letter:float-left first-letter:mr-2.5 first-letter:leading-[0.82]`}
                         >
                           {normalizeEditorialSentenceCase(sanitizeEditorialCopy(activePlate.bodyCopy))}
                         </p>
                       </div>
 
-                      <div className="pt-4 border-t border-[#E5E0D8] flex items-center justify-between gap-3">
-                        <TactileEditorialButton
-                          type="button"
-                          hapticCue="page_turn"
-                          hapticsEnabled={editionPresentationTokens.hapticsEnabled}
-                          data-testid="spread-prev-btn"
-                          disabled={boundedPlateIdx === 0}
-                          onClick={() => turnSpread(-1)}
-                          className="px-4 py-2 border border-[#D8D3CA] bg-[#FAF8F5] hover:border-[#141413] disabled:opacity-35 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                        >
-                          <ChevronLeft size={13} />
-                          <span>Previous</span>
-                        </TactileEditorialButton>
+                      <div className="pt-4 border-t border-[#E5E0D8] space-y-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <TactileEditorialButton
+                            type="button"
+                            hapticCue="page_turn"
+                            hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                            data-testid="spread-prev-btn"
+                            disabled={boundedPlateIdx === 0}
+                            onClick={() => turnSpread(-1)}
+                            className="group px-4 py-2 border border-[#D8D3CA] bg-[#FAF8F5] hover:border-[#141413] disabled:opacity-35 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <ChevronLeft
+                              size={13}
+                              className="transition-transform duration-150 group-hover:-translate-x-0.5"
+                            />
+                            <span>Previous</span>
+                          </TactileEditorialButton>
 
-                        <span className="font-mono text-[10px] text-[#6E6A63] hidden sm:inline">
-                          Use ← / → keys or swipe
-                        </span>
+                          <span className="font-mono text-[10px] text-[#6E6A63] hidden sm:inline">
+                            ← / → keys or swipe
+                          </span>
 
-                        <TactileEditorialButton
-                          type="button"
-                          hapticCue="page_turn"
-                          hapticsEnabled={editionPresentationTokens.hapticsEnabled}
-                          data-testid="spread-next-btn"
-                          disabled={boundedPlateIdx >= manifest.plates.length - 1}
-                          onClick={() => turnSpread(1)}
-                          className="px-4 py-2 bg-[#141413] text-white hover:opacity-90 disabled:opacity-35 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                        >
-                          <span>Next Spread</span>
-                          <ChevronRight size={13} />
-                        </TactileEditorialButton>
+                          <TactileEditorialButton
+                            type="button"
+                            hapticCue="page_turn"
+                            hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                            data-testid="spread-next-btn"
+                            disabled={boundedPlateIdx >= manifest.plates.length - 1}
+                            onClick={() => turnSpread(1)}
+                            className="group px-4 py-2 bg-[#141413] text-white hover:opacity-90 disabled:opacity-35 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-opacity cursor-pointer whitespace-nowrap"
+                          >
+                            <span>Next Spread</span>
+                            <ChevronRight
+                              size={13}
+                              className="transition-transform duration-150 group-hover:translate-x-0.5"
+                            />
+                          </TactileEditorialButton>
+                        </div>
+
+                        {manifest.plates.length > 1 && (
+                          <nav
+                            aria-label="Jump to spread plate"
+                            data-testid="spread-folio-nav"
+                            className="flex items-center justify-center gap-1.5 flex-wrap pt-1"
+                          >
+                            {manifest.plates.map((plateItem, idx) => {
+                              const isCurrent = idx === boundedPlateIdx;
+                              return (
+                                <button
+                                  key={plateItem.plateCode || idx}
+                                  type="button"
+                                  aria-current={isCurrent ? 'page' : undefined}
+                                  aria-label={`Turn to spread ${idx + 1}: ${plateItem.headline}`}
+                                  onClick={() => jumpToSpread(idx)}
+                                  className={`min-w-[28px] h-7 px-2 font-mono text-[10px] tabular-nums border transition-colors cursor-pointer whitespace-nowrap ${
+                                    isCurrent
+                                      ? 'bg-[#141413] text-white border-[#141413] font-semibold'
+                                      : 'bg-[#FAF8F5] text-[#6E6A63] border-[#E5E0D8] hover:border-[#141413]/60 hover:text-[#141413]'
+                                  }`}
+                                >
+                                  {String(idx + 1).padStart(2, '0')}
+                                </button>
+                              );
+                            })}
+                          </nav>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2037,6 +2592,16 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               narrativeHeading={zine.content.narrativeHeading}
               expandedReflection={zine.content.expanded_reflection || ''}
               frontispiece={zine.content.archiveFrontispiece}
+              headingFontFamily={editionPresentationTokens.fonts.heading}
+              headingFontClass={editionPresentationTokens.fonts.headingClass}
+              headingFontWeight={activeTitleFontWeight}
+              headingTextTransform={activeTitleTextTransform}
+              headingLetterSpacing={activeTitleTrackingEm}
+              headingLineHeight={activeTitleLineHeight}
+              headingVerticalRhythm={activeTitleVerticalRhythm}
+              headingTextAlign={activeTitleTextAlign}
+              headingColor={activeTitleColor}
+              headingTextShadow={activeTitleTextShadow}
               bodyFontFamily={editionPresentationTokens.fonts.body}
               bodyFontClass={editionPresentationTokens.fonts.bodyClass}
               onOpenTreatmentDossier={
@@ -2074,17 +2639,22 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                     tone={zine.tone}
                     issueNumber={manifest.coverComposite?.issueNumeral || '01'}
                     variant="hero"
-                    align={
-                      editionPresentationTokens.mastheadAlignClass.includes('center')
-                        ? 'center'
-                        : 'left'
-                    }
+                    align={activeTitleTextAlign}
+                    fontFamilyStyle={activeFontStyle}
+                    fontWeight={activeTitleFontWeight}
+                    textTransform={activeTitleTextTransform}
+                    letterSpacing={activeTitleTrackingEm}
+                    lineHeight={activeTitleLineHeight}
+                    verticalRhythm={activeTitleVerticalRhythm}
+                    color={activeTitleColor}
+                    textShadow={activeTitleTextShadow}
                     className="text-[#141413]"
                   />
                 </div>
 
                 {(manifest.abstract || zine.abstract) && (
                   <p
+                    style={{ fontFamily: editionPresentationTokens.fonts.body }}
                     className={`${editionPresentationTokens.fonts.bodyClass} text-base text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
                   >
                     {sanitizeEditorialCopy(manifest.abstract || zine.abstract)}
@@ -2093,7 +2663,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
 
                 <blockquote
                   data-testid="reader-threshold-quote"
-                  className="font-serif italic text-xl sm:text-2xl text-[#3E3B36] leading-relaxed border-y border-[#D8D3CA] py-5 max-w-2xl"
+                  style={{ fontFamily: editionPresentationTokens.fonts.heading }}
+                  className={`${editionPresentationTokens.fonts.headingClass} text-xl sm:text-2xl text-[#3E3B36] leading-relaxed border-y border-[#D8D3CA] py-5 max-w-2xl`}
                 >
                   “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(zine.content.oracular_mirror))}”
                 </blockquote>
@@ -2263,7 +2834,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                             style={editionPresentationTokens.optical.bodyStyle}
                             className={`${editionPresentationTokens.fonts.bodyClass} text-[#262523] ${
                               plateIdx === 0 && !plateGrid.proseAlignClass.includes('center')
-                                ? 'first-letter:text-[3.1em] first-letter:font-serif first-letter:float-left first-letter:mr-3 first-letter:leading-[0.82]'
+                                ? `first-letter:text-[3.1em] ${editionPresentationTokens.fonts.dropCapFontClass} first-letter:float-left first-letter:mr-3 first-letter:leading-[0.82]`
                                 : ''
                             }`}
                           >

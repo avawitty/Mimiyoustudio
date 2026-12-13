@@ -20,6 +20,7 @@ export interface CirculatedPublicationSnapshot {
   visibility?: PublicationVisibility;
   publicationStatus: PublicationStatus;
   allowAnnotations: boolean;
+  allowSearchIndexing?: boolean;
   publishedAt: number;
   publishedUrl: string;
   unlistedUrl?: string;
@@ -66,6 +67,7 @@ export const circulateZineDraft = async (
   options: {
     authorHandle?: string;
     allowAnnotations?: boolean;
+    allowSearchIndexing?: boolean;
     curatorialNote?: string;
     sourceType?: 'pocket' | 'studio' | 'issue';
   } = {}
@@ -80,6 +82,12 @@ export const circulateZineDraft = async (
   const confirmed = await publishConfirmedEdition(zine, targetVisibility, {
     allowComments: options.allowAnnotations,
     allowEmbed: targetVisibility !== 'private',
+    allowSearchIndexing:
+      targetVisibility === 'private'
+        ? false
+        : targetVisibility === 'public'
+        ? true
+        : options.allowSearchIndexing !== false,
   });
 
   const zineId = zine.id || `zine_${Date.now()}`;
@@ -129,6 +137,7 @@ export const circulateZineDraft = async (
     publicationStatus:
       targetVisibility === 'public' ? PublicationStatus.PROSCENIUM : statusMap[normalizedAudience],
     allowAnnotations: options.allowAnnotations ?? true,
+    allowSearchIndexing: confirmed.publication.allowSearchIndexing,
     publishedAt: now,
     shareSlug: confirmed.publication.slug,
     publishedUrl: liveUrl,

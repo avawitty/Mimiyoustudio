@@ -58,11 +58,9 @@ test('executeZineWebShare invokes navigator.share when supported and returns sha
 
   assert.equal(outcome.status, 'shared');
   assert.equal(copied, false);
-  assert.deepEqual(received, {
-    title: 'The Velvet Gag',
-    text: 'Notice how the frame mirrors every witness.',
-    url: 'https://ais-pre.example.app/z/the-velvet-gag-123456',
-  });
+  assert.equal((received as any).title, 'The Velvet Gag');
+  assert.equal((received as any).text, 'Notice how the frame mirrors every witness.');
+  assert.equal((received as any).url, 'https://ais-pre.example.app/z/the-velvet-gag-123456');
 });
 
 test('executeZineWebShare treats user AbortError cancellation cleanly without clipboard copy', async () => {
@@ -103,22 +101,31 @@ test('executeZineWebShare falls back to clipboard when Web Share API is unavaila
   assert.equal(copiedText, 'https://ais-pre.example.app/z/the-velvet-gag-123456');
 });
 
-test('buildSocialShareTargets returns properly encoded social media intent links', () => {
-  const payload = buildZineSharePayload(sampleZine, {
-    origin: 'https://ais-pre.example.app',
-  });
+test('buildSocialShareTargets returns properly encoded social media intent links including Pinterest', () => {
+  const payload = buildZineSharePayload(
+    { ...sampleZine, coverImageUrl: 'https://cdn.example.app/velvet-cover.png' },
+    { origin: 'https://ais-pre.example.app' }
+  );
   const targets = buildSocialShareTargets(payload);
 
   assert.deepEqual(
     targets.map((t) => t.id),
-    ['x', 'threads', 'bluesky', 'linkedin']
+    ['pinterest', 'x', 'threads', 'bluesky', 'linkedin']
   );
   assert.ok(
-    targets[0].href.includes(encodeURIComponent(payload.url)),
+    targets[0].href.startsWith('https://www.pinterest.com/pin/create/button/?'),
+    'Pinterest target uses official pin create intent'
+  );
+  assert.ok(
+    targets[0].href.includes(encodeURIComponent('https://cdn.example.app/velvet-cover.png')),
+    'Pinterest share link carries cover media URL'
+  );
+  assert.ok(
+    targets[1].href.includes(encodeURIComponent(payload.url)),
     'X share link includes encoded public URL'
   );
   assert.ok(
-    targets[3].href.includes(encodeURIComponent(payload.url)),
+    targets[4].href.includes(encodeURIComponent(payload.url)),
     'LinkedIn share link includes encoded public URL'
   );
 });

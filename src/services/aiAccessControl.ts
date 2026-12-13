@@ -575,6 +575,14 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
   },
+  '/api/gemini/cultural-context': {
+    endpointKey: '/api/gemini/cultural-context',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-4-hydrogen',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
   '/api/gemini/embeddings': {
     endpointKey: '/api/gemini/embeddings',
     requiredScope: 'embeddings:vector',
@@ -1721,14 +1729,13 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
           }
         }
 
-        // 13. Silent Search Grounding downgrade on Lite / Free / Runtime Control
+        // 13. Silent Search Grounding downgrade on Free tier / Runtime Control
         let effectiveSearchGrounding = Boolean(input.requestedSearchGrounding);
         let searchGroundingDisabled = false;
         if (
           input.fundingMode === 'managed' &&
           effectiveSearchGrounding &&
           (!tierPolicy.allowSearchGrounding ||
-            input.compositionMode === 'lite' ||
             controls.disableSearchGrounding)
         ) {
           effectiveSearchGrounding = false;

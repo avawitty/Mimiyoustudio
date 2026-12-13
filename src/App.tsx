@@ -1,7 +1,7 @@
 import { RecordSaveStatus } from './components/RecordSaveStatus';
 import { LiveTranslationProvider } from './contexts/LiveTranslationContext';
 import { LiveTranslationModal } from './components/LiveTranslationModal';
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   AppState,
   BrandLikenessOverlayConfig,
@@ -108,6 +108,7 @@ import { ColophonChamber } from './components/ColophonChamber';
 import { TheLoomChamber } from './components/TheLoomChamber';
 import { FoundryChamber } from './components/FoundryChamber';
 import { MembershipUpgradeModal } from './components/MembershipUpgradeModal';
+import { ArchivistOracleModal } from './components/ArchivistOracleModal';
 import { MimiWordmark } from './components/MimiWordmark';
 import { AudioSessionController } from './components/AudioSessionController';
 import { FocusPomodoroTimer } from './components/FocusPomodoroTimer';
@@ -192,10 +193,11 @@ const MainApp: React.FC = () => {
   }>({ open: false, tab: 'plans' });
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const [isArchivistOracleOpen, setIsArchivistOracleOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
   const [contextMenuTargetId, setContextMenuTargetId] = useState<string | null>(null);
   const [commandStatusMessage, setCommandStatusMessage] = useState<string | null>(null);
-  const [useSearchGrounding, setUseSearchGrounding] = useState(false);
+  const [useSearchGrounding, setUseSearchGrounding] = useState(true);
   const [isZenMode, setIsZenMode] = useState(false);
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [focusTimerSummary, setFocusTimerSummary] = useState<{
@@ -452,6 +454,7 @@ const MainApp: React.FC = () => {
         editorialPresentation?: EditorialPresentation;
         validatedInquiryId?: string;
         autoRevealImagesOnOpen?: boolean;
+        liveCulturalContext?: import('./types').StudioCulturalContextBrief;
       }
     ) => {
       setGenerationError(null);
@@ -797,6 +800,69 @@ const MainApp: React.FC = () => {
   }, [uid, userLoading]);
 
   const commandVersions = isCommandOpen ? getLocalTasteVersions(uid).slice(0, 3) : [];
+  const globalSalonMetadata = useMemo<ZineMetadata>(() => {
+    if (appState === AppState.REVEALED && zineMetadata) {
+      return zineMetadata;
+    }
+    const recentLocalZine = getLocalZines(uid)[0];
+    if (recentLocalZine) {
+      return recentLocalZine;
+    }
+    const activeChamber = navItems.find((item) => item.id === viewMode);
+    const chamberTitle = activeChamber?.label || viewMode.replace(/_/g, ' ').toUpperCase();
+    const chamberDesc =
+      activeChamber?.description ||
+      'Editorial workbench chamber for taste study, cultural lineage, and monograph synthesis.';
+    const tasteHeadline =
+      (profile as any)?.editorialIdentity?.archetype ||
+      (profile as any)?.aestheticArchetype ||
+      'Editorial Workbench';
+    return {
+      id: `workbench-salon-${viewMode}`,
+      userId: uid,
+      userHandle: profile?.handle || 'subject_01',
+      title: `${chamberTitle} — Active Workbench`,
+      subtitle: chamberDesc,
+      tone: 'Chic',
+      timestamp: Date.now(),
+      likes: 0,
+      isPublic: false,
+      content: {
+        title: `${chamberTitle} — Active Workbench`,
+        oracular_mirror: chamberDesc,
+        expanded_reflection: chamberDesc,
+        seedPrompt: chamberDesc,
+        provocation: `What visual or cultural tension inside ${chamberTitle} deserves to be tested next?`,
+        voiceoverScript: chamberDesc,
+        ambientDirection: 'Quiet archival room tone.',
+        pages: [
+          {
+            pageNumber: 1,
+            layoutType: 'editorial-spread',
+            headline: chamberTitle,
+            subhead: tasteHeadline,
+            bodyCopy: chamberDesc,
+            imagePrompt: `Editorial workbench study inside ${chamberTitle}: ${chamberDesc}`,
+          },
+        ],
+        analysis: {
+          emotionalPalette: ['Measured', 'Curatorial'],
+          recurringThemes: [chamberTitle, String(tasteHeadline)],
+          centralMetaphor: chamberDesc,
+          vibeIndex: ['Archival', 'Live Workbench'],
+          visualPalette: ['#141413', '#FBF9F5', '#5C3A52', '#109E6C'],
+        },
+        tombstone: {
+          title: `${chamberTitle} — Active Workbench`,
+          temporal_range: new Date().getFullYear().toString(),
+          materials: 'Archival workbench notes, living chamber context',
+          source: 'Mimi Workbench Session',
+          accession_note: chamberDesc,
+        },
+      },
+    };
+  }, [appState, zineMetadata, uid, viewMode, profile, navItems]);
+
   const filteredNavItems = navItems.filter(
     (item) =>
       !commandQuery.trim() ||
@@ -920,6 +986,8 @@ const MainApp: React.FC = () => {
           onTogglePinRail={handleToggleRailPin}
           onOpenPatronageModal={() => setPatronageModalState({ open: true, tab: 'plans' })}
           onOpenByokModal={() => setPatronageModalState({ open: true, tab: 'byok' })}
+          onOpenArchivistOracle={() => setIsArchivistOracleOpen(true)}
+          isArchivistOracleOpen={isArchivistOracleOpen}
         />
       </div>
 
@@ -1673,6 +1741,40 @@ const MainApp: React.FC = () => {
         onOpenKeyVault={() => {
           setViewMode('profile');
           setAppState(AppState.IDLE);
+        }}
+      />
+
+      {/* Global Header-Accessible Archivist & Oracle Salon Modal */}
+      <ArchivistOracleModal
+        isOpen={isArchivistOracleOpen}
+        onClose={() => setIsArchivistOracleOpen(false)}
+        metadata={globalSalonMetadata}
+        standaloneMode={!(appState === AppState.REVEALED && zineMetadata)}
+        onSaveSynthesisToEdition={
+          appState === AppState.REVEALED && zineMetadata
+            ? (synthesis) => {
+                setZineMetadata((prev) => {
+                  if (!prev) return prev;
+                  const existing = Array.isArray(prev.content.archivistOracleSyntheses)
+                    ? prev.content.archivistOracleSyntheses
+                    : [];
+                  return {
+                    ...prev,
+                    content: {
+                      ...prev.content,
+                      archivistOracleSyntheses: [
+                        synthesis,
+                        ...existing.filter((item) => item.id !== synthesis.id),
+                      ].slice(0, 12),
+                    },
+                  };
+                });
+              }
+            : undefined
+        }
+        onFeedToContinuum={(continuumPrompt) => {
+          setIsArchivistOracleOpen(false);
+          handleBeginContinuum(continuumPrompt, globalSalonMetadata.tone || 'Chic');
         }}
       />
 

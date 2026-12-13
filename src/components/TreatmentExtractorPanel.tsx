@@ -41,6 +41,7 @@ import {
   synthesizeLocalTreatmentFromAnalysis,
 } from '../utils/darkroomOpticalEngine';
 import { useTheme } from '../contexts/ThemeContext';
+import { useUser } from '../contexts/UserContext';
 import {
   Upload,
   Eye,
@@ -92,6 +93,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
   onUseInStudio,
 }) => {
   const { currentPalette } = useTheme();
+  const { login } = useUser();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [referenceFile, setReferenceFile] = useState<MediaFile | null>({
@@ -918,9 +920,23 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
           </div>
 
           {extractError && (
-            <p role="alert" className="text-xs font-mono text-rose-500">
-              {extractError}
-            </p>
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+            >
+              <p className="text-xs font-sans text-amber-900 dark:text-amber-200 flex-1 min-w-[180px]">
+                {extractError}
+              </p>
+              {/sign in|auth|token/i.test(extractError) && (
+                <button
+                  type="button"
+                  onClick={() => void login()}
+                  className="shrink-0 px-3 py-1.5 rounded-full bg-nous-text text-nous-base font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  Sign in with Google
+                </button>
+              )}
+            </div>
           )}
           {extractSourceNote && (
             <p role="status" className="text-xs font-mono text-[#0D7A53]">
@@ -1118,9 +1134,23 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
             )}
 
             {nanoTestError && (
-              <p role="alert" className="text-[11px] font-mono text-rose-500">
-                {nanoTestError}
-              </p>
+              <div
+                role="alert"
+                className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+              >
+                <p className="text-[11px] font-sans text-amber-900 dark:text-amber-200 flex-1 min-w-[180px]">
+                  {nanoTestError}
+                </p>
+                {/sign in|auth|token/i.test(nanoTestError) && (
+                  <button
+                    type="button"
+                    onClick={() => void login()}
+                    className="shrink-0 px-3 py-1.5 rounded-full bg-nous-text text-nous-base font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] hover:opacity-90 transition-opacity cursor-pointer"
+                  >
+                    Sign in with Google
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>

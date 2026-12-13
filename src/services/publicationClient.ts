@@ -5,6 +5,7 @@ import {
   type CloudPublishResult,
 } from './sharedPublicationStore';
 import { assertReviewedPublicationSource } from '../utils/publicationSource';
+import { recordLiveEditionSynced } from '../utils/liveEditionSync';
 import { fetchCompleteIssues, workspaceRecords } from './workspaceRecords';
 
 export interface PublishConfirmedOptions {
@@ -12,6 +13,7 @@ export interface PublishConfirmedOptions {
   allowDownload?: boolean;
   allowDownloadPdf?: boolean;
   allowEmbed?: boolean;
+  allowSearchIndexing?: boolean;
   existingShareToken?: string;
   existingSlug?: string;
   rotateToken?: boolean;
@@ -97,6 +99,7 @@ export async function publishConfirmedEdition(
           allowComments: options.allowComments,
           allowDownload: options.allowDownload ?? options.allowDownloadPdf,
           allowEmbed: options.allowEmbed,
+          allowSearchIndexing: options.allowSearchIndexing,
         }),
       });
       if (response.ok) {
@@ -106,6 +109,12 @@ export async function publishConfirmedEdition(
       // Non-fatal: Firestore /shared_publications is already live and server.ts reads it via REST fallback.
     }
   }
+
+  recordLiveEditionSynced(zine, visibility, {
+    slug: cloudResult.publication.slug,
+    shareToken: cloudResult.publication.shareToken,
+    livePath: cloudResult.publication.livePath,
+  });
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(

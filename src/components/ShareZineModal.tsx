@@ -61,6 +61,10 @@ import {
   triggerPngBlobDownload,
 } from '../utils/pngExportEngine';
 import {
+  buildSocialShareTargets,
+  buildZineSharePayload,
+} from '../utils/zineShare';
+import {
   buildSocialPostCaption,
   buildZineSocialCarouselSpecs,
   openSocialCarouselPack,
@@ -197,6 +201,10 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
     if (existingPub?.visibility === 'unlisted') return 'unlisted';
     return 'public';
   });
+  const [allowSearchIndexing, setAllowSearchIndexing] = useState<boolean>(() => {
+    const existingPub = getZinePublication(zineMetadata.id);
+    return existingPub?.allowSearchIndexing !== false;
+  });
   const [isSyncingLink, setIsSyncingLink] = useState(false);
   const [linkSynced, setLinkSynced] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -329,7 +337,8 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
 
   // Durably persist the public Proscenium or always-accessible unlisted link in Firestore /shared_publications
   const syncShareablePublication = async (
-    targetMode: 'public' | 'unlisted' = linkVisibility
+    targetMode: 'public' | 'unlisted' = linkVisibility,
+    targetAllowSearchIndexing: boolean = allowSearchIndexing
   ): Promise<ShareableZineUrlBundle> => {
     setIsSyncingLink(true);
     setSyncError(null);
@@ -339,6 +348,8 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
       shareToken: confirmedBundle?.shareToken || existingPub?.shareToken,
     });
     const targetVisibility: PublicationVisibility = targetMode;
+    const effectiveAllowSearchIndexing =
+      targetVisibility === 'unlisted' ? targetAllowSearchIndexing : true;
 
     try {
       const confirmed = await publishConfirmedEdition(
@@ -351,6 +362,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
           allowComments: existingPub?.allowComments ?? true,
           allowDownload: existingPub?.allowDownload ?? true,
           allowEmbed: true,
+          allowSearchIndexing: effectiveAllowSearchIndexing,
           existingShareToken: initialBundle.shareToken,
           existingSlug: confirmedBundle?.slug || existingPub?.slug || zineMetadata.slug,
         }
@@ -403,6 +415,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
         allowComments: existingPub?.allowComments ?? true,
         allowDownload: existingPub?.allowDownload ?? true,
         allowEmbed: true,
+        allowSearchIndexing: effectiveAllowSearchIndexing,
       });
 
       setConfirmedBundle(nextBundle);
@@ -410,7 +423,9 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
       setStatusNotice(
         targetVisibility === 'public'
           ? 'Live on Proscenium & ready to share outside Mimi. Your unlisted link also stays active.'
-          : 'Unlisted link is live across all devices & browsers (hidden from Proscenium).'
+          : effectiveAllowSearchIndexing
+          ? 'Searchable unlisted link (/s/) is live & indexed across search engines and Mimi discovery (kept off Proscenium).'
+          : 'Direct-only unlisted link (/s/) is live across devices — hidden from search engines, sitemap, and discovery (noindex).'
       );
       onPublished?.(syncedZine);
       return nextBundle;
@@ -435,9 +450,9 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
       setSyncError('Sign in to publish live public or unlisted links that work outside this device.');
       return;
     }
-    syncShareablePublication(linkVisibility).catch(() => {});
+    syncShareablePublication(linkVisibility, allowSearchIndexing).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, zineMetadata.id, linkVisibility, user?.uid]);
+  }, [isOpen, zineMetadata.id, linkVisibility, allowSearchIndexing, user?.uid]);
 
   if (!isOpen) return null;
 
@@ -1308,14 +1323,37 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                   }`}
                 >
                   <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold">
-                    <Lock size={12} className="text-[#109E6C]" />
-                    <span>Unlisted · Always Accessible</span>
+                    <Link2 size={12} className="text-[#109E6C]" />
+                    <span>Unlisted · Searchable Link</span>
                   </div>
                   <p className="font-sans text-[11px] text-nous-subtle mt-1 leading-snug">
-                    Permanent <code>/s/…</code> link anyone with the URL can open on any device — hidden from Proscenium &amp; search.
+                    Permanent <code>/s/…</code> link anyone can open — off the Proscenium stage. Toggle search indexing below or switch to Private anytime to take down.
                   </p>
                 </button>
               </div>
+
+              {linkVisibility === 'unlisted' && (
+                <label className="flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl border border-nous-border bg-nous-surface cursor-pointer">
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] font-semibold text-nous-text block">
+                      Allow Search &amp; Discovery Indexing
+                    </span>
+                    <span className="font-sans text-[11px] text-nous-subtle block leading-snug">
+                      {allowSearchIndexing
+                        ? 'Search engines, /sitemap.xml, and Mimi discovery search can index this /s/… link while keeping it off the Proscenium stage.'
+                        : 'Direct link only — emits noindex, nofollow and hides this /s/… edition from search engines, sitemap, and Mimi search.'}
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    data-testid="share-zine-allow-search-indexing-toggle"
+                    checked={allowSearchIndexing}
+                    disabled={isSyncingLink}
+                    onChange={(e) => setAllowSearchIndexing(e.target.checked)}
+                    className="accent-[#109E6C] w-4 h-4 cursor-pointer shrink-0"
+                  />
+                </label>
+              )}
 
               {/* Sharable URL + Copy Link */}
               <div className="space-y-2">
@@ -1504,36 +1542,24 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                     <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle mr-1">
                       Share Outside:
                     </span>
-                    <a
-                      href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
-                        `${zineMetadata.title} — Mimi::you Edition`
-                      )}&url=${encodeURIComponent(urlBundle.url)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[10px] text-nous-text transition-colors"
-                    >
-                      X / Twitter ↗
-                    </a>
-                    <a
-                      href={`https://wa.me/?text=${encodeURIComponent(
-                        `${zineMetadata.title} — ${urlBundle.url}`
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[10px] text-nous-text transition-colors"
-                    >
-                      WhatsApp ↗
-                    </a>
-                    <a
-                      href={`mailto:?subject=${encodeURIComponent(
-                        `${zineMetadata.title} — Mimi::you Edition`
-                      )}&body=${encodeURIComponent(
-                        `${zineSummary.slice(0, 200)}\n\nRead here: ${urlBundle.url}`
-                      )}`}
-                      className="px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[10px] text-nous-text transition-colors"
-                    >
-                      Email ↗
-                    </a>
+                    {buildSocialShareTargets(
+                      buildZineSharePayload(zineMetadata, { url: urlBundle.url })
+                    ).map((target) => (
+                      <a
+                        key={target.id}
+                        href={target.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`share-zine-external-${target.id}`}
+                        className={
+                          target.id === 'pinterest'
+                            ? 'px-2.5 py-1 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white font-mono text-[10px] font-semibold transition-colors'
+                            : 'px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[10px] text-nous-text transition-colors'
+                        }
+                      >
+                        {target.id === 'pinterest' ? 'Pin to Pinterest ↗' : `${target.label} ↗`}
+                      </a>
+                    ))}
                   </div>
                 )}
               </div>

@@ -340,10 +340,10 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
             }
             className="w-full min-w-0 px-3 py-2 border border-nous-border bg-nous-base font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
           >
-            <option value="editorial-serif">Editorial Serif (Cormorant)</option>
-            <option value="book-serif">Archival Book Serif (Lora)</option>
-            <option value="atelier-sans">Atelier Serif + Sans</option>
-            <option value="archival-mono">Indexical Monograph</option>
+            <option value="editorial-serif">Serif (Cormorant Garamond)</option>
+            <option value="book-serif">Book Serif (Source Serif 4)</option>
+            <option value="atelier-sans">Sans-Serif (Plus Jakarta Sans)</option>
+            <option value="archival-mono">Monospace (JetBrains Mono)</option>
           </select>
         </label>
 

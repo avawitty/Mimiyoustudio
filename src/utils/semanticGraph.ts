@@ -33,6 +33,7 @@ export interface SemanticEditionEligibilityInput {
   isPersisted?: boolean;
   publishedUrl?: string | null;
   title?: string | null;
+  allowSearchIndexing?: boolean;
 }
 
 export interface SemanticEditionEligibilityResult {
@@ -69,9 +70,10 @@ export function buildCanonicalPublicationId(slug: string): string {
 }
 
 /**
- * Strict privacy and persistence eligibility gate for Semantic Edition (.jsonld)
- * and public page publication graphs.
- * Only explicitly `public`, persisted Proscenium editions with a valid canonical `/z/{slug}` qualify.
+ * Privacy and persistence eligibility gate for Semantic Edition (.jsonld)
+ * and search-indexed publication graphs.
+ * Persisted `public` Proscenium editions and searchable `unlisted` link editions qualify;
+ * `private`, `draft`, and `clique` editions remain strictly blocked.
  */
 export function evaluateSemanticEditionEligibility(
   input: SemanticEditionEligibilityInput
@@ -79,43 +81,51 @@ export function evaluateSemanticEditionEligibility(
   const reasons: string[] = [];
   const vis = String(input.visibility || '').trim().toLowerCase();
 
-  if (vis !== 'public') {
+  if (vis !== 'public' && vis !== 'unlisted') {
     reasons.push(
       vis
-        ? `Edition visibility is "${vis}". Only explicitly public Proscenium editions may emit public semantic JSON-LD.`
-        : 'Edition visibility is unset or draft. Publish publicly to Proscenium before generating a Semantic Edition (.jsonld).'
+        ? `Edition visibility is "${vis}". Publish publicly or as a searchable link before emitting semantic JSON-LD.`
+        : 'Edition visibility is unset or draft. Publish before generating a Semantic Edition (.jsonld).'
+    );
+  }
+
+  if (vis === 'unlisted' && input.allowSearchIndexing === false) {
+    reasons.push(
+      'Search and discovery indexing has been disabled by the author on this unlisted link.'
     );
   }
 
   if (input.isPersisted !== true) {
     reasons.push(
-      'Edition must be persisted to the Proscenium publication registry before exporting a canonical Semantic Edition (.jsonld).'
+      'Edition must be persisted to the publication registry before exporting a canonical Semantic Edition (.jsonld).'
     );
   }
 
+  const isUnlistedTokenUrl =
+    typeof input.publishedUrl === 'string' && /\/s\/shr_[A-Za-z0-9_-]{12,120}/i.test(input.publishedUrl);
   const canonicalSlug = normalizeCanonicalPublicationSlug(input.slug || input.publishedUrl);
-  if (!canonicalSlug) {
-    reasons.push('A valid canonical publication slug (/z/{slug}) is required.');
-  }
-
-  if (
-    typeof input.publishedUrl === 'string' &&
-    /\/s\/shr_/i.test(input.publishedUrl)
-  ) {
-    reasons.push('Unlisted share-token URLs (/s/shr_*) are excluded from public semantic JSON-LD.');
+  if (!canonicalSlug && !isUnlistedTokenUrl) {
+    reasons.push('A valid canonical publication slug (/z/{slug}) or searchable link (/s/{token}) is required.');
   }
 
   if (!input.title || !String(input.title).trim()) {
     reasons.push('Edition title is required for semantic publication metadata.');
   }
 
-  const eligible = reasons.length === 0 && Boolean(canonicalSlug);
+  const eligible = reasons.length === 0 && Boolean(canonicalSlug || isUnlistedTokenUrl);
+  const resolvedUrl =
+    eligible && vis === 'unlisted' && isUnlistedTokenUrl && input.publishedUrl
+      ? input.publishedUrl.trim()
+      : eligible && canonicalSlug
+      ? buildCanonicalPublicationUrl(canonicalSlug)
+      : null;
+
   return {
     eligible,
     reasons,
     canonicalSlug: eligible ? canonicalSlug : null,
-    canonicalUrl: eligible && canonicalSlug ? buildCanonicalPublicationUrl(canonicalSlug) : null,
-    publicationId: eligible && canonicalSlug ? buildCanonicalPublicationId(canonicalSlug) : null,
+    canonicalUrl: resolvedUrl,
+    publicationId: resolvedUrl ? `${resolvedUrl}#publication` : null,
   };
 }
 
@@ -139,6 +149,8 @@ export interface PublicationSemanticSource {
   isPersisted?: boolean;
   publishedAt?: string | number | null;
   slug?: string | null;
+  publishedUrl?: string | null;
+  allowSearchIndexing?: boolean;
   approvedPredecessors?: ApprovedPublicLineageLink[];
   approvedCitations?: ApprovedPublicCitationSource[];
 }
@@ -224,11 +236,12 @@ export function buildPublicPublicationJsonLd(
     visibility: effectiveVisibility,
     slug: rawSlug,
     isPersisted: source.isPersisted,
-    publishedUrl: manifest?.publishedUrl,
+    publishedUrl: source.publishedUrl ?? manifest?.publishedUrl,
     title: rawTitle,
+    allowSearchIndexing: source.allowSearchIndexing,
   });
 
-  if (!eligibility.eligible || !eligibility.canonicalSlug || !eligibility.canonicalUrl || !eligibility.publicationId) {
+  if (!eligibility.eligible || !eligibility.canonicalUrl || !eligibility.publicationId) {
     throw new Error(eligibility.reasons[0] || 'Edition is not eligible for public semantic JSON-LD export.');
   }
 
@@ -288,7 +301,7 @@ export function buildPublicPublicationJsonLd(
   // Canonical URN identifier for cross-ledger interoperability (Edition Ledger only)
   const canonicalUrn = formatCanonicalRef({
     entityType: 'publication',
-    id: eligibility.canonicalSlug,
+    id: eligibility.canonicalSlug || source.slug || safeZine?.id || 'edition',
     version: revisionNumber,
   });
 

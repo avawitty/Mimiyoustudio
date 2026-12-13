@@ -531,6 +531,7 @@ export const createZine = async (
           preferredLanguage: userProfile?.preferredLanguage || 'en',
           biosemiotics: options.biosemiotics,
           obsidianMirror: options.obsidianMirror,
+          useSearch: Boolean(options.useSearch),
         }),
       });
     } else {
@@ -587,6 +588,7 @@ export const createZine = async (
             preferredLanguage: userProfile?.preferredLanguage || 'en',
             biosemiotics: options.biosemiotics,
             obsidianMirror: options.obsidianMirror,
+            useSearch: Boolean(options.useSearch),
           }),
         });
       }
@@ -785,7 +787,9 @@ export const createZine = async (
       modelUsed: result.generationMetrics?.modelUsed,
       textRouting: result.generationMetrics?.textRouting,
       attemptedModels: result.generationMetrics?.attemptedModels,
+      searchGroundingUsed: result.generationMetrics?.searchGroundingUsed,
       searchGroundingCount: result.generationMetrics?.searchGroundingCount,
+      groundingQueries: result.generationMetrics?.groundingQueries,
     };
   }
 
@@ -2052,31 +2056,177 @@ export interface ArchivistOracleDialogueResult {
   model: string;
 }
 
+function buildCompactSalonGuestContext(
+  ctx: import('../types').ArchivistOracleContextSnapshot
+): Record<string, unknown> {
+  return {
+    zineId: ctx.zineId,
+    title: String(ctx.title || '').slice(0, 140),
+    tone: String(ctx.tone || '').slice(0, 48),
+    activeSectionLabel: String(ctx.activeSectionLabel || '').slice(0, 100),
+    seedPrompt: String(ctx.seedPrompt || '').slice(0, 260),
+    oracularMirror: String(ctx.oracularMirror || '').slice(0, 260),
+    structuralConclusion: String(ctx.structuralConclusion || '').slice(0, 260),
+    activePlate: ctx.activePlate
+      ? {
+          label: String(ctx.activePlate.label || '').slice(0, 60),
+          headline: String(ctx.activePlate.headline || '').slice(0, 120),
+          subhead: String(ctx.activePlate.subhead || '').slice(0, 120),
+          bodyExcerpt: String(ctx.activePlate.bodyExcerpt || '').slice(0, 420),
+          imagePrompt: String(ctx.activePlate.imagePrompt || '').slice(0, 200),
+        }
+      : undefined,
+    plateInventory: Array.isArray(ctx.plateInventory)
+      ? ctx.plateInventory.slice(0, 5).map((p) => ({
+          label: String(p.label || '').slice(0, 48),
+          headline: String(p.headline || '').slice(0, 100),
+          summary: String(p.summary || '').slice(0, 160),
+        }))
+      : [],
+    semioticTouchpoints: Array.isArray(ctx.semioticTouchpoints)
+      ? ctx.semioticTouchpoints.slice(0, 4).map((tp) => ({
+          category: String(tp.category || '').slice(0, 40),
+          title: String(tp.title || '').slice(0, 80),
+          note: String(tp.note || '').slice(0, 140),
+        }))
+      : [],
+    materialCues: Array.isArray(ctx.materialCues)
+      ? ctx.materialCues.slice(0, 6).map((m) => String(m).slice(0, 80))
+      : [],
+    referenceLinks: Array.isArray(ctx.referenceLinks)
+      ? ctx.referenceLinks.slice(0, 4).map((r) => String(r).slice(0, 80))
+      : [],
+  };
+}
+
+async function callArchivistOracleEndpoint(params: {
+  mode: 'dialogue' | 'synthesize';
+  pageContext: import('../types').ArchivistOracleContextSnapshot;
+  history: Array<{ speaker: import('../types').ArchivistOracleSpeaker; text: string }>;
+  userPrompt?: string;
+  addressTo?: 'both' | 'archivist' | 'oracle';
+}): Promise<{ data: Record<string, any>; model: string }> {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const authHeaders = await buildAiRequestHeaders(customApiKey);
+  const hasActiveByok = authHeaders['x-mimi-funding-mode'] === 'byok';
+  const isUnsignedVisitor = !hasActiveByok && !authHeaders.Authorization;
+
+  const callGuestPreview = async () => {
+    const guestResp = await fetch('/api/guest/text-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'archivist-oracle',
+        mode: params.mode,
+        pageContext: buildCompactSalonGuestContext(params.pageContext),
+        history: (params.history || []).slice(-8).map((turn) => ({
+          speaker: turn.speaker,
+          text: String(turn.text || '').slice(0, 450),
+        })),
+        userPrompt: (params.userPrompt || '').slice(0, 500),
+        addressTo: params.addressTo || 'both',
+      }),
+    });
+    if (!guestResp.ok) {
+      const err = await guestResp.json().catch(() => ({}));
+      const errMsg = redactGeminiSecrets(err.error || '');
+      const errCode = String(err.code || '');
+      if (
+        guestResp.status === 429 ||
+        errCode === 'GUEST_PREVIEW_CAP_REACHED' ||
+        errCode === 'GUEST_PREVIEW_RATE_LIMITED' ||
+        errCode === 'GUEST_GLOBAL_CAP_REACHED'
+      ) {
+        throw createAuthRequiredError(
+          errMsg || 'Sign in with Google for unlimited Archivist & Oracle Salon sessions.'
+        );
+      }
+      if (isUnauthenticatedAiResponse(guestResp.status, errCode, errMsg)) {
+        throw createAuthRequiredError(
+          'Sign in with Google to continue your session with The Archivist & The Oracle.'
+        );
+      }
+      throw new Error(errMsg || 'Archivist & Oracle guest preview failed');
+    }
+    return guestResp.json();
+  };
+
+  if (isUnsignedVisitor) {
+    const payload = await callGuestPreview();
+    return {
+      data: payload?.data || {},
+      model: String(payload?.model || 'gemini-3.1-flash-lite'),
+    };
+  }
+
+  const requestBody = JSON.stringify({
+    mode: params.mode,
+    pageContext: params.pageContext,
+    history: params.history,
+    userPrompt: params.userPrompt || '',
+    addressTo: params.addressTo || 'both',
+    customApiKey,
+  });
+
+  let response = await fetch('/api/gemini/archivist-oracle', {
+    method: 'POST',
+    headers: authHeaders,
+    body: requestBody,
+  });
+
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch('/api/gemini/archivist-oracle', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+      body: requestBody,
+    });
+  }
+
+  if (response.status === 401 && !hasActiveByok) {
+    const guestPayload = await callGuestPreview();
+    return {
+      data: guestPayload?.data || {},
+      model: String(guestPayload?.model || 'gemini-3.1-flash-lite'),
+    };
+  }
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    const errMsg = redactGeminiSecrets(err.error || '');
+    const errCode = String(err.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+      throw createAuthRequiredError(
+        'Sign in with Google to continue your session with The Archivist & The Oracle.'
+      );
+    }
+    throw new Error(
+      errMsg ||
+        (params.mode === 'synthesize'
+          ? 'Attraction vector synthesis failed'
+          : 'Archivist & Oracle dialogue failed')
+    );
+  }
+
+  const payload = await response.json();
+  return {
+    data: payload?.data || {},
+    model: String(payload?.model || 'gemini-4-hydrogen'),
+  };
+}
+
 export const runArchivistOracleDialogue = async (params: {
   pageContext: import('../types').ArchivistOracleContextSnapshot;
   history: Array<{ speaker: import('../types').ArchivistOracleSpeaker; text: string }>;
   userPrompt?: string;
   addressTo?: 'both' | 'archivist' | 'oracle';
 }): Promise<ArchivistOracleDialogueResult> => {
-  const customApiKey = readIsolatedGeminiByokKey();
-  const response = await fetch('/api/gemini/archivist-oracle', {
-    method: 'POST',
-    headers: await buildAiRequestHeaders(customApiKey),
-    body: JSON.stringify({
-      mode: 'dialogue',
-      pageContext: params.pageContext,
-      history: params.history,
-      userPrompt: params.userPrompt || '',
-      addressTo: params.addressTo || 'both',
-      customApiKey,
-    }),
+  const { data: d, model } = await callArchivistOracleEndpoint({
+    mode: 'dialogue',
+    pageContext: params.pageContext,
+    history: params.history,
+    userPrompt: params.userPrompt,
+    addressTo: params.addressTo,
   });
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(redactGeminiSecrets(err.error || 'Archivist & Oracle dialogue failed'));
-  }
-  const payload = await response.json();
-  const d = payload?.data || {};
   return {
     archivistReply: String(d.archivistReply || ''),
     oracleReply: String(d.oracleReply || ''),
@@ -2087,7 +2237,7 @@ export const runArchivistOracleDialogue = async (params: {
     suggestedReplies: Array.isArray(d.suggestedReplies)
       ? d.suggestedReplies.map((s: unknown) => String(s)).filter(Boolean)
       : [],
-    model: String(payload?.model || 'gemini-4-hydrogen'),
+    model,
   };
 };
 
@@ -2095,23 +2245,11 @@ export const synthesizeArchivistOracleVectors = async (params: {
   pageContext: import('../types').ArchivistOracleContextSnapshot;
   history: Array<{ speaker: import('../types').ArchivistOracleSpeaker; text: string }>;
 }): Promise<import('../types').AttractionCuriositySynthesis> => {
-  const customApiKey = readIsolatedGeminiByokKey();
-  const response = await fetch('/api/gemini/archivist-oracle', {
-    method: 'POST',
-    headers: await buildAiRequestHeaders(customApiKey),
-    body: JSON.stringify({
-      mode: 'synthesize',
-      pageContext: params.pageContext,
-      history: params.history,
-      customApiKey,
-    }),
+  const { data: d } = await callArchivistOracleEndpoint({
+    mode: 'synthesize',
+    pageContext: params.pageContext,
+    history: params.history,
   });
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(redactGeminiSecrets(err.error || 'Attraction vector synthesis failed'));
-  }
-  const payload = await response.json();
-  const d = payload?.data || {};
   return {
     id: `ao-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     zineId: params.pageContext.zineId,
@@ -2524,6 +2662,52 @@ export const analyzeDarkroomArtDirection = async (params: {
   ]
     .filter(Boolean)
     .join('\n');
+
+  // If this is a text-only brief (no image attached) and the user is signed out,
+  // route seamlessly through the strictly text-only /api/guest/text-preview endpoint.
+  if (!dataPayload && params.brief?.trim()) {
+    const customApiKey = readIsolatedGeminiByokKey();
+    const authHeaders = await buildAiRequestHeaders(customApiKey);
+    const hasActiveByok = authHeaders['x-mimi-funding-mode'] === 'byok';
+    if (!hasActiveByok && !authHeaders.Authorization) {
+      const guestResp = await fetch('/api/guest/text-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'darkroom-brief',
+          brief: params.brief.trim().slice(0, 1200),
+        }),
+      });
+      if (guestResp.ok) {
+        const parsed = await guestResp.json();
+        return {
+          artDirectionSummary:
+            String(parsed.artDirectionSummary || '').trim() ||
+            params.brief.trim() ||
+            'Disciplined gallery-monograph editorial art direction.',
+          compositionDirection:
+            String(parsed.compositionDirection || '').trim() ||
+            'Measured editorial framing with poised negative space and clear spatial hierarchy.',
+          materialsAndTexture:
+            String(parsed.materialsAndTexture || '').trim() ||
+            'Fine archival grain, matte architectural surfaces, and authentic tactile fabric weave.',
+          lightingDirection:
+            String(parsed.lightingDirection || '').trim() ||
+            'Directional diffused key lighting with soft highlight roll-off and open shadow detail.',
+          cameraAndFraming: String(parsed.cameraAndFraming || '').trim() || undefined,
+          moodAndAtmosphere: String(parsed.moodAndAtmosphere || '').trim() || undefined,
+          suggestedPalette: Array.isArray(parsed.suggestedPalette)
+            ? parsed.suggestedPalette.map((c: unknown) => String(c)).filter(Boolean)
+            : undefined,
+        };
+      }
+      const err = await guestResp.json().catch(() => ({}));
+      const errMsg = redactGeminiSecrets(err?.error || '');
+      throw createAuthRequiredError(
+        errMsg || 'Sign in with Google to run AI Darkroom art-direction analysis.'
+      );
+    }
+  }
 
   const report = await requestEditorial<ImageReadingReport & { fallback?: boolean; fallbackReason?: string }>(
     'darkroom-read',
@@ -3920,6 +4104,79 @@ export async function pollDeepResearchStatus(
     throw new Error(data?.error || `Failed to fetch Deep Research status (${response.status}).`);
   }
   return data as DeepResearchResponse;
+}
+
+export async function fetchStudioCulturalNewsContext(
+  query: string,
+  options?: { tone?: string; customApiKey?: string }
+): Promise<import('../types').StudioCulturalContextBrief> {
+  const cleanQuery =
+    (query || '').trim().slice(0, 400) ||
+    'current contemporary art, architecture, fashion, design, and cultural news';
+  const customApiKey = options?.customApiKey;
+  const hasActiveByok = Boolean(customApiKey && customApiKey.trim().length > 0);
+  const headers = await buildAiRequestHeaders(customApiKey);
+  const isUnsignedManagedVisitor = !hasActiveByok && !headers.Authorization;
+
+  const callGuestCulturalContext = async () => {
+    const guestResp = await fetch('/api/guest/text-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'cultural-context',
+        query: cleanQuery,
+        tone: options?.tone || 'Editorial',
+      }),
+    });
+    const guestData = await guestResp.json().catch(() => ({}));
+    if (!guestResp.ok) {
+      throw new Error(
+        guestData?.error || `Live cultural context request failed (${guestResp.status}).`
+      );
+    }
+    return guestData as import('../types').StudioCulturalContextBrief;
+  };
+
+  if (isUnsignedManagedVisitor) {
+    return callGuestCulturalContext();
+  }
+
+  let response = await fetch('/api/gemini/cultural-context', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      query: cleanQuery,
+      tone: options?.tone || 'Editorial',
+      useSearch: true,
+    }),
+  });
+
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    const refreshedHeaders = await buildAiRequestHeaders(customApiKey, {
+      forceRefreshAuth: true,
+    });
+    response = await fetch('/api/gemini/cultural-context', {
+      method: 'POST',
+      headers: refreshedHeaders,
+      body: JSON.stringify({
+        query: cleanQuery,
+        tone: options?.tone || 'Editorial',
+        useSearch: true,
+      }),
+    });
+  }
+
+  if (response.status === 401 && !hasActiveByok) {
+    return callGuestCulturalContext();
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(
+      data?.error || `Failed to load cultural events and news context (${response.status}).`
+    );
+  }
+  return data as import('../types').StudioCulturalContextBrief;
 }
 
 

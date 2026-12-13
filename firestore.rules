@@ -2915,8 +2915,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'routeKey', 'routeKind', 'zineId', 'ownerId', 'authorHandle', 'slug',
           'visibility', 'status', 'title', 'subtitle', 'tone', 'coverImageUrl',
-          'allowComments', 'allowDownloadPdf', 'allowEmbed', 'version',
-          'payloadJson', 'publishedAtMs', 'createdAt', 'updatedAt'
+          'allowComments', 'allowDownloadPdf', 'allowEmbed', 'allowSearchIndexing',
+          'searchKeywords', 'version', 'payloadJson', 'publishedAtMs', 'createdAt',
+          'updatedAt'
         ])
         && data.routeKind is string && data.routeKind in ['slug', 'token']
         && data.routeKey is string && data.routeKey == routeKey
@@ -2935,6 +2936,22 @@ service cloud.firestore {
         && data.allowComments is bool
         && data.allowDownloadPdf is bool
         && data.allowEmbed is bool
+        && (!('allowSearchIndexing' in data) || data.allowSearchIndexing is bool)
+        && (
+          (data.visibility != 'private' && data.status != 'revoked') ||
+          !('allowSearchIndexing' in data) ||
+          data.allowSearchIndexing == false
+        )
+        && (
+          !('searchKeywords' in data) || (
+            data.searchKeywords is list &&
+            data.searchKeywords.size() <= 16 &&
+            (
+              data.searchKeywords.size() == 0 ||
+              (data.searchKeywords[0] is string && data.searchKeywords[0].size() >= 1 && data.searchKeywords[0].size() <= 48)
+            )
+          )
+        )
         && data.version is int && data.version >= 1 && data.version <= 100000
         && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 900000
         && containsNoCelestialPiiMarkers(data.payloadJson)
@@ -2981,9 +2998,14 @@ service cloud.firestore {
           isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin())
         );
       allow list: if (
-          resource.data.status == 'published' &&
-          resource.data.visibility == 'public' &&
-          resource.data.routeKind == 'slug'
+          resource.data.status == 'published' && (
+            (resource.data.visibility == 'public' && resource.data.routeKind == 'slug') ||
+            (
+              resource.data.visibility == 'unlisted' &&
+              resource.data.routeKind == 'token' &&
+              resource.data.allowSearchIndexing == true
+            )
+          )
         ) || (
           isSignedIn() && resource.data.ownerId == request.auth.uid
         );
@@ -3005,7 +3027,8 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'authorHandle', 'slug', 'visibility', 'status', 'title', 'subtitle',
           'tone', 'coverImageUrl', 'allowComments', 'allowDownloadPdf',
-          'allowEmbed', 'version', 'payloadJson', 'publishedAtMs', 'updatedAt'
+          'allowEmbed', 'allowSearchIndexing', 'searchKeywords', 'version',
+          'payloadJson', 'publishedAtMs', 'updatedAt'
         ]);
       allow delete: if isAccountPublisher()
         && (existing().ownerId == request.auth.uid || isAdmin());

@@ -8,11 +8,19 @@ import { EditorialHapticCue, triggerEditorialHaptic } from '../utils/editorialHa
  */
 export const ARCHIVAL_EASE = [0.22, 1, 0.36, 1] as const;
 
+export type SpreadTransitionStyle = 'book' | 'slide';
+
 interface AnimatedSpreadStageProps {
   /** Unique plate identifier / index driving transitions */
   plateKey: string | number;
   /** +1 for forward turn, -1 for backward turn */
   direction: 1 | -1;
+  /** Book-like 3D page turn or crisp horizontal exhibition slide */
+  transitionStyle?: SpreadTransitionStyle;
+  /** Show subtle archival center spine crease on desktop 2-page spreads */
+  showSpineShadow?: boolean;
+  /** Tailwind positioning class for aligning the desktop spine crease with the layout seam */
+  spineOffsetClassName?: string;
   /** Optional boundary nudge counter to trigger subtle resistance feedback */
   boundaryPulse?: number;
   /** Optional swipe/keyboard handlers for cohesive spread turning */
@@ -25,16 +33,80 @@ interface AnimatedSpreadStageProps {
   children: React.ReactNode;
 }
 
+const BOOK_TURN_VARIANTS = {
+  enter: ({ dir, reduced }: { dir: 1 | -1; reduced: boolean }) =>
+    reduced
+      ? { opacity: 0 }
+      : {
+          opacity: 0,
+          x: dir > 0 ? 34 : -34,
+          rotateY: dir > 0 ? 16 : -16,
+          scale: 0.988,
+          transformOrigin: dir > 0 ? 'left center' : 'right center',
+        },
+  center: ({ reduced }: { dir: 1 | -1; reduced: boolean }) =>
+    reduced
+      ? { opacity: 1 }
+      : {
+          opacity: 1,
+          x: 0,
+          rotateY: 0,
+          scale: 1,
+          transformOrigin: 'center center',
+        },
+  exit: ({ dir, reduced }: { dir: 1 | -1; reduced: boolean }) =>
+    reduced
+      ? { opacity: 0 }
+      : {
+          opacity: 0,
+          x: dir > 0 ? -42 : 42,
+          rotateY: dir > 0 ? -24 : 24,
+          scale: 0.978,
+          transformOrigin: dir > 0 ? 'left center' : 'right center',
+        },
+};
+
+const SLIDE_VARIANTS = {
+  enter: ({ dir, reduced }: { dir: 1 | -1; reduced: boolean }) =>
+    reduced
+      ? { opacity: 0 }
+      : {
+          opacity: 0,
+          x: dir > 0 ? 52 : -52,
+          scale: 0.992,
+        },
+  center: ({ reduced }: { dir: 1 | -1; reduced: boolean }) =>
+    reduced
+      ? { opacity: 1 }
+      : {
+          opacity: 1,
+          x: 0,
+          scale: 1,
+        },
+  exit: ({ dir, reduced }: { dir: 1 | -1; reduced: boolean }) =>
+    reduced
+      ? { opacity: 0 }
+      : {
+          opacity: 0,
+          x: dir > 0 ? -40 : 40,
+          scale: 0.994,
+        },
+};
+
 /**
- * Understated archival spread transition:
- * - Subtle directional horizontal paper drift (±22px)
- * - Soft opacity dissolve with micro-scale settle (0.992 → 1)
- * - Optional horizontal touch swipe gesture with tactile boundary resistance
- * - Degrades cleanly to instant opacity crossfade under `prefers-reduced-motion`
+ * Editorial spread transition stage supporting:
+ * - 'book': Smooth 3D book-like page turning with perspective, spine-anchored rotateY,
+ *   ambient paper-leaf shadow sweep, and subtle desktop book gutter crease
+ * - 'slide': Crisp directional exhibition slide with micro-scale depth settle
+ * - Interactive horizontal touch swipe with live drag resistance preview & boundary pulse
+ * - Degrades cleanly to calm opacity crossfade under `prefers-reduced-motion`
  */
 export const AnimatedSpreadStage: React.FC<AnimatedSpreadStageProps> = ({
   plateKey,
   direction,
+  transitionStyle = 'book',
+  showSpineShadow = true,
+  spineOffsetClassName = 'lg:left-[58.333%]',
   boundaryPulse = 0,
   onTurnNext,
   onTurnPrev,
@@ -44,20 +116,22 @@ export const AnimatedSpreadStage: React.FC<AnimatedSpreadStageProps> = ({
   className = '',
   children,
 }) => {
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
+  const isHorizontalSwipeRef = useRef<boolean>(false);
   const [nudgeDir, setNudgeDir] = useState<0 | 1 | -1>(0);
+  const [dragPreviewX, setDragPreviewX] = useState<number>(0);
 
   const triggerBoundaryFeedback = useCallback(
     (dir: 1 | -1) => {
       triggerEditorialHaptic('boundary_resist', {
         enabled: hapticsEnabled,
-        reducedMotion: Boolean(prefersReducedMotion),
+        reducedMotion: prefersReducedMotion,
       });
       if (!prefersReducedMotion) {
         setNudgeDir(dir);
-        window.setTimeout(() => setNudgeDir(0), 210);
+        window.setTimeout(() => setNudgeDir(0), 220);
       }
     },
     [hapticsEnabled, prefersReducedMotion]
@@ -73,9 +147,33 @@ export const AnimatedSpreadStage: React.FC<AnimatedSpreadStageProps> = ({
     if (e.touches.length !== 1) return;
     touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
+    isHorizontalSwipeRef.current = false;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (prefersReducedMotion) return;
+    if (touchStartXRef.current === null || touchStartYRef.current === null) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const dx = touch.clientX - touchStartXRef.current;
+    const dy = touch.clientY - touchStartYRef.current;
+
+    if (!isHorizontalSwipeRef.current) {
+      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+        isHorizontalSwipeRef.current = true;
+      } else {
+        return;
+      }
+    }
+
+    const resistingEdge = (dx < 0 && !canTurnNext) || (dx > 0 && !canTurnPrev);
+    const maxOffset = resistingEdge ? 10 : 28;
+    const damped = Math.max(-maxOffset, Math.min(maxOffset, dx * (resistingEdge ? 0.14 : 0.28)));
+    setDragPreviewX(damped);
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    setDragPreviewX(0);
     if (touchStartXRef.current === null || touchStartYRef.current === null) return;
     const touch = e.changedTouches[0];
     if (!touch) return;
@@ -83,9 +181,10 @@ export const AnimatedSpreadStage: React.FC<AnimatedSpreadStageProps> = ({
     const dy = touch.clientY - touchStartYRef.current;
     touchStartXRef.current = null;
     touchStartYRef.current = null;
+    isHorizontalSwipeRef.current = false;
 
-    // Require clear horizontal intent (> 54px and dominant over vertical scroll)
-    if (Math.abs(dx) < 54 || Math.abs(dx) < Math.abs(dy) * 1.45) return;
+    // Require clear horizontal intent (> 48px and dominant over vertical scroll)
+    if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.35) return;
 
     if (dx < 0) {
       if (canTurnNext && onTurnNext) {
@@ -102,50 +201,91 @@ export const AnimatedSpreadStage: React.FC<AnimatedSpreadStageProps> = ({
     }
   };
 
-  const drift = prefersReducedMotion ? 0 : 22;
+  const handleTouchCancel = () => {
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+    isHorizontalSwipeRef.current = false;
+    setDragPreviewX(0);
+  };
+
+  const isBookMode = transitionStyle === 'book';
+  const variants = isBookMode ? BOOK_TURN_VARIANTS : SLIDE_VARIANTS;
+  const customPayload = { dir: direction, reduced: prefersReducedMotion };
 
   return (
     <div
-      className={`relative overflow-x-clip ${className}`}
+      data-testid="animated-spread-stage"
+      data-transition-style={transitionStyle}
+      className={`relative overflow-hidden ${isBookMode ? '[perspective:1800px]' : ''} ${className}`}
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
     >
+      {/* Subtle Desktop Book Gutter / Spine Shadow in Book Mode */}
+      {isBookMode && showSpineShadow && (
+        <div
+          aria-hidden="true"
+          data-testid="spread-book-spine-shadow"
+          className={`hidden lg:block pointer-events-none absolute inset-y-0 ${spineOffsetClassName} -translate-x-1/2 w-10 z-20 bg-[linear-gradient(90deg,rgba(20,20,19,0)_0%,rgba(20,20,19,0.06)_44%,rgba(20,20,19,0.12)_50%,rgba(255,255,255,0.22)_54%,rgba(20,20,19,0)_100%)]`}
+        />
+      )}
+
       <motion.div
         animate={
-          nudgeDir === 0
-            ? { x: 0 }
-            : { x: nudgeDir === 1 ? [-6, 0] : [6, 0] }
+          nudgeDir !== 0
+            ? { x: nudgeDir === 1 ? [-7, 0] : [7, 0] }
+            : { x: dragPreviewX }
         }
-        transition={{ duration: 0.2, ease: ARCHIVAL_EASE }}
+        transition={
+          dragPreviewX !== 0
+            ? { duration: 0 }
+            : { duration: 0.22, ease: ARCHIVAL_EASE }
+        }
+        className={`relative ${isBookMode ? '[transform-style:preserve-3d]' : ''}`}
       >
-        <AnimatePresence mode="wait" initial={false} custom={direction}>
+        <AnimatePresence mode="popLayout" initial={false} custom={customPayload}>
           <motion.div
             key={String(plateKey)}
-            custom={direction}
-            initial={
-              prefersReducedMotion
-                ? { opacity: 0 }
-                : { opacity: 0, x: direction > 0 ? drift : -drift, scale: 0.994 }
-            }
-            animate={
-              prefersReducedMotion
-                ? { opacity: 1 }
-                : { opacity: 1, x: 0, scale: 1 }
-            }
-            exit={
-              prefersReducedMotion
-                ? { opacity: 0 }
-                : { opacity: 0, x: direction > 0 ? -drift * 0.72 : drift * 0.72, scale: 0.996 }
-            }
+            custom={customPayload}
+            variants={variants}
+            initial="enter"
+            animate="center"
+            exit="exit"
             transition={{
-              duration: prefersReducedMotion ? 0.14 : 0.34,
+              duration: prefersReducedMotion ? 0.14 : isBookMode ? 0.44 : 0.34,
               ease: ARCHIVAL_EASE,
             }}
-            onAnimationComplete={() => {
-              // Quietly settle without double-firing on exit
-            }}
+            className={`relative w-full will-change-[transform,opacity] ${
+              isBookMode && !prefersReducedMotion ? '[backface-visibility:hidden]' : ''
+            }`}
           >
             {children}
+
+            {/* Ambient Page-Leaf Shadow Sheen during Book Turn */}
+            {isBookMode && !prefersReducedMotion && (
+              <motion.div
+                aria-hidden="true"
+                initial={{
+                  opacity: 0.22,
+                  x: direction > 0 ? '35%' : '-35%',
+                }}
+                animate={{
+                  opacity: 0,
+                  x: direction > 0 ? '-15%' : '15%',
+                }}
+                exit={{
+                  opacity: 0.18,
+                  x: direction > 0 ? '-30%' : '30%',
+                }}
+                transition={{ duration: 0.42, ease: ARCHIVAL_EASE }}
+                className={`pointer-events-none absolute inset-0 z-10 ${
+                  direction > 0
+                    ? 'bg-[linear-gradient(90deg,rgba(20,20,19,0)_20%,rgba(20,20,19,0.14)_52%,rgba(255,255,255,0.12)_64%,rgba(20,20,19,0)_90%)]'
+                    : 'bg-[linear-gradient(270deg,rgba(20,20,19,0)_20%,rgba(20,20,19,0.14)_52%,rgba(255,255,255,0.12)_64%,rgba(20,20,19,0)_90%)]'
+                }`}
+              />
+            )}
           </motion.div>
         </AnimatePresence>
       </motion.div>
@@ -199,7 +339,7 @@ interface TactileEditorialButtonProps
 }
 
 /**
- * Tactile editorial control with a quiet micro-detent (`scale: 0.985`) and coherent haptic cue.
+ * Tactile editorial control with a quiet micro-detent (`scale: 0.982`) and coherent haptic cue.
  */
 export const TactileEditorialButton: React.FC<TactileEditorialButtonProps> = ({
   hapticCue = 'ui_detent',

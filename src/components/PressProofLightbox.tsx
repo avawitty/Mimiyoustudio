@@ -13,6 +13,7 @@ interface PressProofLightboxProps {
   zineTitle: string;
   provenanceCode: string;
   previewMode: 'mobile' | 'desktop';
+  disableInternalTear?: boolean;
   onExpandLightbox?: () => void;
   onOpenEmbed?: () => void;
 }
@@ -23,6 +24,7 @@ export const PressProofLightbox: React.FC<PressProofLightboxProps> = ({
   zineTitle,
   provenanceCode,
   previewMode,
+  disableInternalTear = false,
   onExpandLightbox,
   onOpenEmbed,
 }) => {
@@ -31,6 +33,11 @@ export const PressProofLightbox: React.FC<PressProofLightboxProps> = ({
   const [isTearing, setIsTearing] = React.useState(false);
 
   React.useEffect(() => {
+    if (disableInternalTear) {
+      setAnimKey(plate.plateNumber);
+      setIsTearing(false);
+      return;
+    }
     if (plate.plateNumber !== animKey) {
       setIsTearing(true);
       const t = setTimeout(() => {
@@ -39,16 +46,16 @@ export const PressProofLightbox: React.FC<PressProofLightboxProps> = ({
       }, 400);
       return () => clearTimeout(t);
     }
-  }, [plate.plateNumber]);
+  }, [plate.plateNumber, disableInternalTear]);
 
   return (
     <div className="w-full flex justify-center items-center py-3">
       {/* Dark Gallery Stage Box with Physical Tear-Off & Perforated Edge */}
       <div
-        key={animKey}
+        key={disableInternalTear ? undefined : animKey}
         className={`w-full transition-all duration-300 rounded-3xl bg-[#121214] text-[#F8FAFC] border border-zinc-800 p-5 sm:p-7 shadow-2xl space-y-5 perforated-top-edge ${
           isMobileStage ? 'max-w-[380px]' : 'max-w-2xl'
-        } ${isTearing ? 'animate-zine-tear' : 'animate-zine-slide'}`}
+        } ${disableInternalTear ? '' : isTearing ? 'animate-zine-tear' : 'animate-zine-slide'}`}
       >
         {/* Stage Header Line */}
         <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.22em] text-zinc-400 border-b border-zinc-800 pb-3">

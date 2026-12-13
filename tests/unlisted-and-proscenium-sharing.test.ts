@@ -180,14 +180,16 @@ test('server resolves live unlisted /s/:token and public /z/:slug via Firestore 
   assert.equal(unlistedBody.zine.title, 'Proscenium Live Monograph');
   assert.equal(JSON.stringify(unlistedBody).includes('NEVER_EXPOSED'), false);
 
-  // 2. Unlisted HTML route sets X-Robots-Tag: noindex, nofollow
+  // 2. Model A: Live unlisted HTML route is search-indexed (index, follow + JSON-LD)
   const unlistedHtmlRes = await fetch(`${base}/s/${unlistedToken}`, {
     headers: { 'x-forwarded-host': 'ais-pre-sample.us-east1.run.app', 'x-forwarded-proto': 'https' },
   });
   assert.equal(unlistedHtmlRes.status, 200);
-  assert.equal(unlistedHtmlRes.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.equal(unlistedHtmlRes.headers.get('x-robots-tag'), null);
   const unlistedHtml = await unlistedHtmlRes.text();
   assert.ok(unlistedHtml.includes('Proscenium Live Monograph'));
+  assert.ok(unlistedHtml.includes('content="index, follow"'));
+  assert.ok(unlistedHtml.includes('id="mimi-publication-schema"'));
 
   // 3. Public Proscenium slug resolves via /api/publications/:slug and /share-meta with Cloud Run preview host
   const publicRes = await fetch(`${base}/api/publications/${publicSlug}`);
@@ -203,9 +205,11 @@ test('server resolves live unlisted /s/:token and public /z/:slug via Firestore 
   const shareMeta = await shareMetaRes.json();
   assert.ok(String(shareMeta.ogImageUrl).startsWith('https://ais-pre-sample.us-east1.run.app/'));
 
-  // 4. Revoked/private document is strictly denied (404)
+  // 4. Revoked/private document is strictly denied (404 + noindex takedown on /s/ HTML)
   const revokedRes = await fetch(`${base}/api/publications/revoked-edition`);
   assert.equal(revokedRes.status, 404);
+  const revokedHtmlRes = await fetch(`${base}/s/shr_revokedtakedowntoken1234567890`);
+  assert.equal(revokedHtmlRes.headers.get('x-robots-tag'), 'noindex, nofollow');
 
   // 5. Path traversal / malformed route keys never reach Firestore REST
   fetchedFirestoreKeys = [];

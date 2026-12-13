@@ -86,7 +86,12 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
   const [activeTab, setActiveTab] = useState<ExportDistributionFormat>('link');
   const [pendingPublish, setPendingPublish] = useState<{
     visibility: PublicationVisibility;
-    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean };
+    options?: {
+      allowComments: boolean;
+      allowDownload: boolean;
+      allowEmbed?: boolean;
+      allowSearchIndexing?: boolean;
+    };
     spec: EditorialCheckpointSpec;
     copyAfter?: boolean;
     openReaderAfter?: boolean;
@@ -111,6 +116,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
     if (pub?.slug) {
       updatedManifest.slug = pub.slug;
     }
+    updatedManifest.allowSearchIndexing = pub?.allowSearchIndexing !== false;
     setManifest(updatedManifest);
     saveEditionManifest(updatedManifest);
     setIsPersistedPublication(false);
@@ -157,7 +163,12 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
 
   const executePublishLink = async (
     visibility: PublicationVisibility,
-    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean },
+    options?: {
+      allowComments: boolean;
+      allowDownload: boolean;
+      allowEmbed?: boolean;
+      allowSearchIndexing?: boolean;
+    },
     checkpointSpec?: EditorialCheckpointSpec,
     afterActions?: { copyAfter?: boolean; openReaderAfter?: boolean }
   ) => {
@@ -168,6 +179,12 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
     const opRecord = checkpointSpec ? recordAuthorizedOperation({ spec: checkpointSpec, subjectLabel: `${zine.title} (${visibility})` }) : null;
     try {
       const effectiveAllowEmbed = visibility === 'private' ? false : (options?.allowEmbed ?? true);
+      const effectiveAllowSearchIndexing =
+        visibility === 'private'
+          ? false
+          : visibility === 'unlisted'
+          ? options?.allowSearchIndexing !== false
+          : true;
       const currentPub = getZinePublication(zine.id);
       const existingToken = isValidShareToken(manifest.shareToken)
         ? manifest.shareToken
@@ -178,6 +195,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
       const result = await publishConfirmedEdition(zine, visibility, {
         ...options,
         allowEmbed: effectiveAllowEmbed,
+        allowSearchIndexing: effectiveAllowSearchIndexing,
         existingShareToken: existingToken,
         existingSlug: currentPub?.slug || manifest.slug || zine.slug,
       });
@@ -194,6 +212,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
         allowComments: options?.allowComments ?? true,
         allowDownload: options?.allowDownload ?? true,
         allowEmbed: effectiveAllowEmbed,
+        allowSearchIndexing: effectiveAllowSearchIndexing,
         publishedAt: Date.now(),
       };
       setManifest(updated);
@@ -222,6 +241,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
         allowComments: options?.allowComments ?? true,
         allowDownload: options?.allowDownload ?? true,
         allowEmbed: effectiveAllowEmbed,
+        allowSearchIndexing: effectiveAllowSearchIndexing,
       });
       recordEditionRegisterEntry(zine.userId, buildEditionRegisterEntry(zine, updated, visibility !== 'private'));
       recordLedgerAction(
@@ -231,7 +251,9 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
           ? 'Cloud confirmed hosted publication revocation.'
           : visibility === 'public'
           ? `Live on Proscenium at ${livePath} (unlisted link also active)`
-          : `Unlisted link active at ${livePath}`,
+          : effectiveAllowSearchIndexing
+          ? `Searchable unlisted link active at ${livePath}`
+          : `Direct-only unlisted link active at ${livePath} (noindex)`,
         visibility,
         'link'
       );
@@ -242,7 +264,9 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
           ? 'Hosted access revoked. Previously downloaded copies cannot be recalled.'
           : visibility === 'public'
           ? 'Live on Proscenium & ready to share. Your unlisted link remains accessible too.'
-          : 'Unlisted share link is live across all devices & outside browsers.'
+          : effectiveAllowSearchIndexing
+          ? 'Searchable unlisted link is live & indexed across search engines and Mimi discovery.'
+          : 'Direct-only unlisted link is live across devices (hidden from search engines & discovery — noindex).'
       );
       if (afterActions?.copyAfter && livePath) {
         try { await navigator.clipboard.writeText(`${window.location.origin}${livePath}`); }
@@ -257,7 +281,12 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
 
   const handlePublishLink = (
     visibility: PublicationVisibility,
-    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean },
+    options?: {
+      allowComments: boolean;
+      allowDownload: boolean;
+      allowEmbed?: boolean;
+      allowSearchIndexing?: boolean;
+    },
     afterActions?: { copyAfter?: boolean; openReaderAfter?: boolean }
   ) => {
     const slug = buildZineSlug(zine.title, zine.id, zine.slug || manifest.slug);
@@ -290,7 +319,12 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
 
   const handleOpenReaderView = (
     selectedVisibility?: PublicationVisibility,
-    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean }
+    options?: {
+      allowComments: boolean;
+      allowDownload: boolean;
+      allowEmbed?: boolean;
+      allowSearchIndexing?: boolean;
+    }
   ) => {
     const targetVisibility = selectedVisibility || manifest.visibility || 'unlisted';
     const slug = buildZineSlug(zine.title, zine.id, zine.slug || manifest.slug);

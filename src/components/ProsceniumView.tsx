@@ -13,6 +13,10 @@ import {
   fetchFoundationalOverridesFromCloud,
 } from '../services/firebase';
 import {
+  subscribeToPublicProsceniumEditions,
+  subscribeToSearchableUnlistedEditions,
+} from '../services/sharedPublicationStore';
+import {
   getFieldGuideCollection,
   getFoundationalOverrides,
   resetFoundationalOverride,
@@ -59,6 +63,10 @@ import {
   buildAndFilterCirculationFeed,
 } from '../utils/circulationVisibility';
 import { describeProsceniumExhibitionScope } from '../utils/interiorContinuity';
+import {
+  extractDiscoveryKeywords,
+  scoreZineDiscoveryMatch,
+} from '../utils/unlistedDiscoveryIndex';
 import {
   Globe,
   Users,
@@ -213,11 +221,15 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
   // Data states
   const [communityZines, setCommunityZines] = useState<ZineMetadata[]>([]);
+  const [liveCloudPublicZines, setLiveCloudPublicZines] = useState<ZineMetadata[] | null>(null);
+  const [searchableUnlistedZines, setSearchableUnlistedZines] = useState<ZineMetadata[]>([]);
+  const [stageSyncError, setStageSyncError] = useState<string | null>(null);
   const [isLoadingZines, setIsLoadingZines] = useState(true);
 
-  // Filter state for The Stage
+  // Filter & Search state for The Stage
   const [stageFilter, setStageFilter] = useState<string>('all');
   const [stageFeedScope, setStageFeedScope] = useState<'all' | 'following'>('all');
+  const [stageSearchQuery, setStageSearchQuery] = useState<string>('');
 
   // Cloud Social Graph & Unified Circulation states
   const cloudSocialActive = isCloudSocialReady(uid);
@@ -376,24 +388,55 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // Load community zines (Seasonal Intelligence reads cached editions without auto-triggering LLM calls on mount)
+  // Load community zines + live Firestore Proscenium & Searchable Unlisted subscriptions
   useEffect(() => {
     let isMounted = true;
     const loadCommunity = async () => {
       setIsLoadingZines(true);
       try {
-        const list = await fetchCommunityZines(24);
+        const list = await fetchCommunityZines(60);
         if (!isMounted) return;
         setCommunityZines(list);
       } catch (err) {
         console.warn('Proscenium community fetch fallback:', err);
+        if (isMounted) {
+          setStageSyncError('Could not load the latest Proscenium editions. Try refreshing.');
+        }
       } finally {
         if (isMounted) setIsLoadingZines(false);
       }
     };
-    loadCommunity();
+    void loadCommunity();
+
+    const unsubPublic = subscribeToPublicProsceniumEditions(
+      (liveEditions) => {
+        if (!isMounted) return;
+        setLiveCloudPublicZines(liveEditions);
+        setStageSyncError(null);
+        setIsLoadingZines(false);
+      },
+      () => {
+        if (!isMounted) return;
+        setStageSyncError('Live Proscenium sync paused — showing last loaded editions.');
+      },
+      60
+    );
+
+    const unsubUnlisted = subscribeToSearchableUnlistedEditions(
+      (unlistedEditions) => {
+        if (!isMounted) return;
+        setSearchableUnlistedZines(unlistedEditions);
+      },
+      () => {
+        // Non-fatal; Proscenium public stage still operates normally
+      },
+      60
+    );
+
     return () => {
       isMounted = false;
+      unsubPublic();
+      unsubUnlisted();
     };
   }, [fieldGuideRevision]);
 
@@ -788,9 +831,56 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     setTimeout(() => setCopiedCirculationId(null), 2000);
   };
 
-  // Filtered public stage zines (supports both theme filter & Following Collections filter)
+  // Merge live Firestore Proscenium snapshots on top of baseline/legacy community zines so edits & new pushes appear immediately
+  const liveCommunityZines = useMemo(() => {
+    const merged = new Map<string, ZineMetadata>();
+    if (liveCloudPublicZines) {
+      liveCloudPublicZines.forEach((z) => {
+        if (z?.id) merged.set(z.id, z);
+      });
+    }
+    communityZines.forEach((z) => {
+      if (!z?.id) return;
+      // If live snapshot already synced, skip stale cloud-shared copies that were revoked/taken down
+      if (liveCloudPublicZines && (z as any).__cloudSharedRouteKey && !merged.has(z.id)) {
+        return;
+      }
+      if (!merged.has(z.id)) {
+        merged.set(z.id, z);
+      }
+    });
+    return Array.from(merged.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  }, [liveCloudPublicZines, communityZines]);
+
+  // Ranked Stage + Indexed Unlisted discovery search (Model A: curated stage + opted-in /s/ links)
+  const normalizedStageQuery = stageSearchQuery.trim().toLowerCase();
+
+  const topDiscoveryTopics = useMemo(() => {
+    const counts = new Map<string, number>();
+    const pool = [...liveCommunityZines, ...searchableUnlistedZines];
+    for (const z of pool) {
+      if (!z || blockedUidSet.has(z.userId)) continue;
+      const storedKeywords = Array.isArray((z as any).__searchKeywords)
+        ? ((z as any).__searchKeywords as string[])
+        : [];
+      const keywords =
+        storedKeywords.length > 0 ? storedKeywords : extractDiscoveryKeywords(z, 10);
+      const seenForZine = new Set<string>();
+      for (const kw of keywords) {
+        const clean = kw.trim().toLowerCase();
+        if (!clean || clean.length < 3 || seenForZine.has(clean)) continue;
+        seenForZine.add(clean);
+        counts.set(clean, (counts.get(clean) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 8)
+      .map(([topic]) => topic);
+  }, [liveCommunityZines, searchableUnlistedZines, blockedUidSet]);
+
   const filteredStageZines = useMemo(() => {
-    const visible = communityZines.filter((z) => !blockedUidSet.has(z.userId));
+    const visible = liveCommunityZines.filter((z) => !blockedUidSet.has(z.userId));
     const scoped =
       stageFeedScope === 'following'
         ? visible.filter(
@@ -800,17 +890,73 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
               followedHandleSet.has((z.userHandle || '').toLowerCase())
           )
         : visible;
-    if (stageFilter === 'all') return scoped;
-    return scoped.filter((z) => {
-      const matchTone = z.tone?.toLowerCase().includes(stageFilter.toLowerCase());
-      const matchTitle = z.title?.toLowerCase().includes(stageFilter.toLowerCase());
-      const matchTag = z.tags?.some((t) => t.toLowerCase().includes(stageFilter.toLowerCase()));
-      return matchTone || matchTitle || matchTag;
-    });
-  }, [communityZines, stageFilter, stageFeedScope, blockedUidSet, followedUidSet, friendUidSet, followedHandleSet]);
+    const byTheme =
+      stageFilter === 'all'
+        ? scoped
+        : scoped.filter((z) => {
+            const matchTone = z.tone?.toLowerCase().includes(stageFilter.toLowerCase());
+            const matchTitle = z.title?.toLowerCase().includes(stageFilter.toLowerCase());
+            const matchTag = z.tags?.some((t) => t.toLowerCase().includes(stageFilter.toLowerCase()));
+            return matchTone || matchTitle || matchTag;
+          });
+    if (!normalizedStageQuery) return byTheme;
+    return byTheme
+      .map((z) => ({
+        zine: z,
+        match: scoreZineDiscoveryMatch(
+          z,
+          normalizedStageQuery,
+          Array.isArray((z as any).__searchKeywords) ? (z as any).__searchKeywords : undefined
+        ),
+      }))
+      .filter((entry) => entry.match.score > 0)
+      .sort(
+        (a, b) =>
+          b.match.score - a.match.score || (b.zine.timestamp || 0) - (a.zine.timestamp || 0)
+      )
+      .map((entry) => entry.zine);
+  }, [
+    liveCommunityZines,
+    stageFilter,
+    stageFeedScope,
+    normalizedStageQuery,
+    blockedUidSet,
+    followedUidSet,
+    friendUidSet,
+    followedHandleSet,
+  ]);
 
-  const featuredZine = filteredStageZines[0] || (stageFeedScope === 'all' ? communityZines[0] : undefined);
-  const gridZines = filteredStageZines.slice(1);
+  // Searchable Unlisted Links (/s/{token}) surface ONLY when searching — keeping Proscenium Stage curated while making opted-in unlisted links discoverable (Model A)
+  const matchedSearchableUnlistedEntries = useMemo(() => {
+    if (!normalizedStageQuery) return [];
+    const publicIds = new Set(liveCommunityZines.map((z) => z.id));
+    return searchableUnlistedZines
+      .filter((z) => !blockedUidSet.has(z.userId) && !publicIds.has(z.id))
+      .map((z) => ({
+        zine: z,
+        match: scoreZineDiscoveryMatch(
+          z,
+          normalizedStageQuery,
+          Array.isArray((z as any).__searchKeywords) ? (z as any).__searchKeywords : undefined
+        ),
+      }))
+      .filter((entry) => entry.match.score > 0)
+      .sort(
+        (a, b) =>
+          b.match.score - a.match.score || (b.zine.timestamp || 0) - (a.zine.timestamp || 0)
+      );
+  }, [normalizedStageQuery, searchableUnlistedZines, liveCommunityZines, blockedUidSet]);
+
+  const matchedSearchableUnlistedZines = useMemo(
+    () => matchedSearchableUnlistedEntries.map((entry) => entry.zine),
+    [matchedSearchableUnlistedEntries]
+  );
+
+  const featuredZine =
+    !normalizedStageQuery
+      ? filteredStageZines[0] || (stageFeedScope === 'all' ? liveCommunityZines[0] : undefined)
+      : undefined;
+  const gridZines = normalizedStageQuery ? filteredStageZines : filteredStageZines.slice(1);
 
   const pendingIncomingRequests = useMemo(
     () => friendRequests.filter((r) => r.status === 'pending' && r.fromUid !== uid),
@@ -1603,7 +1749,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
             uid={uid}
             userHandle={handle}
             canCurateStage={canEditFoundational}
-            communityZines={communityZines}
+            communityZines={liveCommunityZines}
             circulatedPublications={myPublications}
             friendDigests={friendDigests}
             onSelectZine={onSelectZine}
@@ -1743,6 +1889,101 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
             )}
           </section>
 
+          {/* Stage & Index Search Bar (Searches Proscenium Public + Opted-In Searchable Unlisted Links) */}
+          <div className="space-y-2.5">
+            <div className="rounded-2xl border border-nous-border bg-nous-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+              <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                <Search size={15} className="text-nous-subtle shrink-0" />
+                <label htmlFor="proscenium-stage-search-input" className="sr-only">
+                  Search Proscenium editions and indexed unlisted links
+                </label>
+                <input
+                  id="proscenium-stage-search-input"
+                  data-testid="proscenium-stage-search-input"
+                  type="text"
+                  role="searchbox"
+                  value={stageSearchQuery}
+                  onChange={(e) => setStageSearchQuery(e.target.value)}
+                  placeholder="Search Proscenium & indexed /s/ links by title, keyword, plate, curator, or tone…"
+                  className="w-full bg-transparent text-sm font-serif text-nous-text placeholder:text-nous-subtle/80 focus:outline-none"
+                />
+                {stageSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setStageSearchQuery('')}
+                    aria-label="Clear search"
+                    className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.16em] text-nous-subtle shrink-0">
+                <span className="tabular-nums">
+                  {liveCommunityZines.length} STAGE
+                </span>
+                <span>·</span>
+                <span className="tabular-nums">
+                  {searchableUnlistedZines.length} INDEXED LINKS
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFieldGuideRevision((r) => r + 1)}
+                  className="ml-1 px-2.5 py-1 border border-nous-border hover:border-nous-text text-nous-text transition-colors cursor-pointer"
+                >
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            {topDiscoveryTopics.length > 0 && (
+              <div
+                data-testid="proscenium-discovery-topics"
+                className="flex flex-wrap items-center gap-1.5 px-1"
+              >
+                <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-nous-subtle mr-1">
+                  INDEXED TOPICS:
+                </span>
+                {topDiscoveryTopics.map((topic) => {
+                  const isActive = normalizedStageQuery === topic;
+                  return (
+                    <button
+                      key={topic}
+                      type="button"
+                      onClick={() => setStageSearchQuery(isActive ? '' : topic)}
+                      className={`px-2 py-0.5 border font-mono text-[9.5px] uppercase tracking-wider transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-nous-text text-nous-base border-nous-text font-semibold'
+                          : 'bg-nous-surface text-nous-subtle border-nous-border hover:border-nous-text hover:text-nous-text'
+                      }`}
+                    >
+                      #{topic}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {stageSyncError && (
+            <div
+              role="alert"
+              className="px-4 py-2.5 border border-amber-600/35 bg-amber-500/10 flex items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200"
+            >
+              <span>{stageSyncError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setStageSyncError(null);
+                  setFieldGuideRevision((r) => r + 1);
+                }}
+                className="font-mono text-[10px] uppercase tracking-wider underline cursor-pointer shrink-0"
+              >
+                Retry Sync
+              </button>
+            </div>
+          )}
+
           {/* Exhibition Scope & Theme Filters */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -1811,10 +2052,12 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                 CURATING PUBLIC STAGE EXHIBITIONS...
               </p>
             </div>
-          ) : filteredStageZines.length === 0 ? (
+          ) : filteredStageZines.length === 0 && matchedSearchableUnlistedZines.length === 0 ? (
             <div className="py-20 text-center rounded-3xl border border-dashed border-nous-border/80 p-8 space-y-3">
               <p className="font-serif italic text-2xl text-nous-subtle">
-                {stageFeedScope === 'following'
+                {normalizedStageQuery
+                  ? `No Proscenium or indexed unlisted editions match "${stageSearchQuery.trim()}".`
+                  : stageFeedScope === 'following'
                   ? 'No public editions from curators you follow match this filter yet.'
                   : 'No exhibitions currently match this filter.'}
               </p>
@@ -1823,6 +2066,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                 onClick={() => {
                   setStageFilter('all');
                   setStageFeedScope('all');
+                  setStageSearchQuery('');
                 }}
                 className="font-mono text-[10px] uppercase tracking-widest text-[#6E1E24] dark:text-rose-300 underline cursor-pointer"
               >
@@ -1861,7 +2105,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
               {gridZines.length > 0 && (
                 <section className="space-y-4 pt-4 border-t border-nous-border">
                   <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.24em] text-nous-subtle">
-                    <span>EXHIBITION ARCHIVE & READING QUEUE</span>
+                    <span>
+                      {normalizedStageQuery ? 'MATCHING PROSCENIUM EDITIONS' : 'EXHIBITION ARCHIVE & READING QUEUE'}
+                    </span>
                     <span>{gridZines.length} MONOGRAPHS</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
@@ -1884,6 +2130,49 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         isOwnZine={zine.userId === uid}
                         audience="proscenium"
                       />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {matchedSearchableUnlistedEntries.length > 0 && (
+                <section
+                  data-testid="proscenium-searchable-unlisted-results"
+                  className="space-y-4 pt-6 border-t border-nous-border"
+                >
+                  <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.24em] text-nous-subtle">
+                    <span>INDEXED UNLISTED EDITIONS (/S/ LINKS)</span>
+                    <span>{matchedSearchableUnlistedEntries.length} DISCOVERED</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+                    {matchedSearchableUnlistedEntries.map(({ zine, match }) => (
+                      <div key={zine.id} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-300 px-1">
+                          <span className="truncate">
+                            {match.matchedFields.length > 0
+                              ? `Matched: ${match.matchedFields.slice(0, 2).join(' · ')}`
+                              : 'Searchable Link · Off-Stage'}
+                          </span>
+                          <span className="shrink-0">/s/ Indexed</span>
+                        </div>
+                        <PublicationCard
+                          zine={zine}
+                          onOpen={() => onSelectZine(zine)}
+                          onOpenEmbed={(target) => setEmbedTargetZine(target)}
+                          onOpenComments={(target) => setCommentTargetZine(target)}
+                          onShareToFriends={openShareModalForZine}
+                          isFollowingAuthor={followedUidSet.has(zine.userId)}
+                          onToggleFollowAuthor={(z) =>
+                            handleToggleFollow({
+                              uid: z.userId,
+                              handle: z.userHandle || 'curator',
+                              displayName: z.authorCredit || `@${z.userHandle || 'curator'}`,
+                            })
+                          }
+                          isOwnZine={zine.userId === uid}
+                          audience="proscenium"
+                        />
+                      </div>
                     ))}
                   </div>
                 </section>

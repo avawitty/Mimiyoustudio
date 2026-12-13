@@ -16,7 +16,17 @@ import {
   Globe,
   ExternalLink,
   Share2,
+  Smartphone,
 } from 'lucide-react';
+import {
+  buildSocialShareTargets,
+  buildZineSharePayload,
+} from '../utils/zineShare';
+import {
+  buildZineSocialShareSpec,
+  openSocialShareCard9x16,
+} from '../utils/socialShareCard9x16';
+import { buildEditionManifestFromZine, getZinePublication } from '../services/localArchive';
 
 interface CirculateModalProps {
   isOpen: boolean;
@@ -41,31 +51,31 @@ const AUDIENCE_OPTIONS: Array<{
     id: 'proscenium',
     code: '01',
     title: 'Proscenium // Public',
-    subtitle: 'Public Stage & Shareable Link',
+    subtitle: 'Public Stage & Indexed Link',
     description:
-      'Pushes this edition live onto the Proscenium stage with a public /z/… link for outside sharing (your unlisted link also stays active).',
+      'Pushes this edition live onto the Proscenium stage with a search-indexed /z/… link for Pinterest, social cards, and outside readers (your /s/… link stays active too).',
     icon: <Globe size={15} className="text-[#109E6C]" />,
     badge: 'PROSCENIUM PUBLIC',
   },
   {
     id: 'unlisted',
     code: '02',
-    title: 'Unlisted // Share Link',
-    subtitle: 'Always-Accessible Private URL',
+    title: 'Unlisted // Searchable Link',
+    subtitle: 'Off-Stage · Indexed & Discoverable',
     description:
-      'Creates a permanent /s/… link anyone with the URL can open on any device or browser — hidden from the Proscenium stage & search engines.',
+      'Creates a permanent /s/… link anyone can open and search engines & Mimi search can index — kept off the curated Proscenium front stage. Switch to Private anytime to take down.',
     icon: <Link2 size={15} className="text-blue-600" />,
-    badge: 'UNLISTED LINK',
+    badge: 'SEARCHABLE LINK',
   },
   {
     id: 'private',
     code: '03',
-    title: 'Private // Pocket',
-    subtitle: 'Author Vault Only',
+    title: 'Private // Take Down',
+    subtitle: 'Remove from Search & Proscenium',
     description:
-      'Revokes all public and unlisted links immediately. Visible only inside your own signed-in archive.',
+      'Immediately revokes all /z/ and /s/ links, sends noindex to search engines, and removes this edition from the sitemap, Proscenium, and search.',
     icon: <Lock size={15} className="text-nous-subtle" />,
-    badge: 'PRIVATE VAULT',
+    badge: 'PRIVATE TAKEDOWN',
   },
 ];
 
@@ -82,6 +92,9 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
     return 'proscenium';
   });
   const [allowAnnotations, setAllowAnnotations] = useState(true);
+  const [allowSearchIndexing, setAllowSearchIndexing] = useState<boolean>(
+    () => getZinePublication(zine?.id)?.allowSearchIndexing !== false
+  );
   const [curatorialNote, setCuratorialNote] = useState('');
   const [publishedSnapshot, setPublishedSnapshot] = useState<CirculatedPublicationSnapshot | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -96,12 +109,19 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
     setIsPublishing(true);
     setPublishError('');
     try {
+      const effectiveAllowSearchIndexing =
+        selectedAudience === 'private'
+          ? false
+          : selectedAudience === 'unlisted'
+          ? allowSearchIndexing
+          : true;
       const snapshot = await circulateZineDraft(
         zine,
         selectedAudience as AudiencePermission | 'unlisted',
         {
           authorHandle,
           allowAnnotations,
+          allowSearchIndexing: effectiveAllowSearchIndexing,
           curatorialNote: curatorialNote.trim() || undefined,
           sourceType: 'issue',
         }
@@ -178,7 +198,7 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
               Circulate &amp; Push to Proscenium
             </h2>
             <p className="font-sans text-xs text-nous-subtle">
-              Publish live to the Proscenium stage, generate an always-accessible unlisted link, or pull back to private.
+              Publish or update live on Proscenium, circulate a searchable /s/ link, pin to Pinterest, or pull back to Private to remove from search.
             </p>
           </div>
 
@@ -257,6 +277,31 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
 
         {/* Options */}
         <div className="space-y-4 pt-2 border-t border-nous-border/60">
+          {selectedAudience === 'unlisted' && (
+            <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white dark:bg-zinc-800/60 border border-nous-border cursor-pointer">
+              <div className="space-y-0.5">
+                <span className="font-sans text-xs font-semibold text-nous-text block">
+                  Allow Search &amp; Discovery Indexing
+                </span>
+                <span className="font-sans text-[10px] text-nous-subtle block leading-relaxed">
+                  {allowSearchIndexing
+                    ? 'Indexed by search engines, /sitemap.xml, and Mimi discovery search (still kept off the curated Proscenium front stage).'
+                    : 'Direct /s/… link only — emits noindex, nofollow and stays hidden from search engines, sitemap, and Mimi search.'}
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                data-testid="circulate-allow-search-indexing-toggle"
+                checked={allowSearchIndexing}
+                onChange={(e) => {
+                  setAllowSearchIndexing(e.target.checked);
+                  setPublishedSnapshot(null);
+                }}
+                className="accent-[#109E6C] w-4 h-4 cursor-pointer shrink-0"
+              />
+            </label>
+          )}
+
           <label className="flex items-center justify-between p-3 rounded-xl bg-white dark:bg-zinc-800/60 border border-nous-border cursor-pointer">
             <div className="space-y-0.5">
               <span className="font-sans text-xs font-semibold text-nous-text block">
@@ -319,12 +364,16 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
 
             <p className="font-serif italic text-xs text-nous-text">
               {publishedSnapshot.visibility === 'private'
-                ? 'External public and unlisted links have been revoked. Your edition remains safely in your private archive.'
-                : 'Edition is live across devices and outside browsers. Private notes and Studio worktable states stay hidden.'}
+                ? 'Taken down to Private: external /z/ and /s/ links are revoked and removed from search engines, sitemap, and Proscenium.'
+                : publishedSnapshot.visibility === 'unlisted'
+                ? publishedSnapshot.allowSearchIndexing === false
+                  ? 'Direct /s/ link is active (hidden from search engines, sitemap & Mimi discovery — noindex, nofollow). Private notes stay hidden.'
+                  : 'Searchable /s/ link is live and search-indexed across devices (kept off the curated Proscenium front stage). Private notes stay hidden.'
+                : 'Edition is live on Proscenium and search-indexed across devices. Private notes and Studio worktable states stay hidden.'}
             </p>
 
             {publishedSnapshot.publishedUrl && (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
@@ -346,7 +395,7 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
                 {publishedSnapshot.visibility === 'public' && publishedSnapshot.unlistedUrl && (
                   <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/80 border border-[#109E6C]/20">
                     <span className="font-mono text-[9.5px] text-nous-subtle truncate">
-                      Unlisted link (also active): {publishedSnapshot.unlistedUrl}
+                      Searchable /s/ link (also active): {publishedSnapshot.unlistedUrl}
                     </span>
                     <button
                       type="button"
@@ -369,12 +418,49 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => {
+                      const manifest = buildEditionManifestFromZine(zine);
+                      openSocialShareCard9x16(buildZineSocialShareSpec(zine, manifest), {
+                        initialAspect: '9:16',
+                      });
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#109E6C]/30 text-nous-text font-mono text-[9px] uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Smartphone size={10} />
+                    <span>9:16 Pin / Story Card</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void handleNativeShare()}
                     className="px-3 py-1.5 rounded-lg bg-white border border-[#109E6C]/30 text-nous-text font-mono text-[9px] uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Share2 size={10} />
-                    <span>Share Outside</span>
+                    <span>Share Sheet</span>
                   </button>
+                </div>
+
+                {/* Direct Social & Pinterest Pin Targets */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#109E6C]/20">
+                  {buildSocialShareTargets(
+                    buildZineSharePayload(zine, {
+                      url: publishedSnapshot.publishedUrl,
+                    })
+                  ).map((target) => (
+                    <a
+                      key={target.id}
+                      href={target.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid={`circulate-share-${target.id}`}
+                      className={
+                        target.id === 'pinterest'
+                          ? 'px-2.5 py-1 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white font-mono text-[9.5px] uppercase tracking-wider font-semibold transition-colors'
+                          : 'px-2.5 py-1 rounded-lg bg-white border border-[#109E6C]/25 hover:border-[#141413] text-nous-text font-mono text-[9.5px] transition-colors'
+                      }
+                    >
+                      {target.id === 'pinterest' ? 'Pin to Pinterest ↗' : `${target.label} ↗`}
+                    </a>
+                  ))}
                 </div>
               </div>
             )}
@@ -400,10 +486,18 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
               {isPublishing
                 ? 'Publishing…'
                 : selectedAudience === 'proscenium'
-                ? 'Push to Proscenium ↗'
+                ? zine?.visibility === 'public' || zine?.isPublic
+                  ? 'Update Live Edition ↗'
+                  : 'Push to Proscenium ↗'
                 : selectedAudience === 'unlisted'
-                ? 'Create Unlisted Link ↗'
-                : 'Set Private'}
+                ? zine?.visibility === 'unlisted'
+                  ? allowSearchIndexing
+                    ? 'Update Searchable Link ↗'
+                    : 'Update Direct-Only Link ↗'
+                  : allowSearchIndexing
+                  ? 'Create Searchable Link ↗'
+                  : 'Create Direct-Only Link ↗'
+                : 'Take Down to Private'}
             </button>
           )}
         </div>

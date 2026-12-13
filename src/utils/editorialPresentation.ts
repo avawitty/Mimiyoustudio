@@ -10,6 +10,436 @@ export type EditorialTypographyStyle =
   | 'atelier-sans'
   | 'archival-mono';
 
+export type ZineFontStyle = 'serif' | 'sans' | 'mono';
+
+export interface ZineFontStyleOption {
+  id: ZineFontStyle;
+  label: string;
+  shortLabel: string;
+  familyLabel: string;
+  previewClass: string;
+  typographyStyle: EditorialTypographyStyle;
+}
+
+export const ZINE_FONT_STYLE_OPTIONS: ZineFontStyleOption[] = [
+  {
+    id: 'serif',
+    label: 'Serif',
+    shortLabel: 'Serif',
+    familyLabel: 'Cormorant Garamond · Editorial',
+    previewClass: 'font-serif italic',
+    typographyStyle: 'editorial-serif',
+  },
+  {
+    id: 'sans',
+    label: 'Sans-Serif',
+    shortLabel: 'Sans',
+    familyLabel: 'Plus Jakarta Sans · Contemporary',
+    previewClass: 'font-sans font-semibold',
+    typographyStyle: 'atelier-sans',
+  },
+  {
+    id: 'mono',
+    label: 'Monospace',
+    shortLabel: 'Mono',
+    familyLabel: 'JetBrains Mono · Archival',
+    previewClass: 'font-mono font-medium',
+    typographyStyle: 'archival-mono',
+  },
+];
+
+export function editorialTypographyToFontStyle(
+  typography?: EditorialTypographyStyle | string | null
+): ZineFontStyle {
+  const normalized = normalizeTypographyStyle(typography);
+  if (normalized === 'atelier-sans') return 'sans';
+  if (normalized === 'archival-mono') return 'mono';
+  return 'serif';
+}
+
+export function fontStyleToEditorialTypography(
+  style: ZineFontStyle
+): EditorialTypographyStyle {
+  if (style === 'sans') return 'atelier-sans';
+  if (style === 'mono') return 'archival-mono';
+  return 'editorial-serif';
+}
+
+export const TITLE_FONT_WEIGHT_MIN = 300;
+export const TITLE_FONT_WEIGHT_MAX = 700;
+export const TITLE_FONT_WEIGHT_STEP = 10;
+export const DEFAULT_TITLE_FONT_WEIGHT = 400;
+
+export function formatTitleFontWeightLabel(weight: number): string {
+  if (weight < 350) return 'Light';
+  if (weight < 450) return 'Regular';
+  if (weight < 550) return 'Medium';
+  if (weight < 650) return 'SemiBold';
+  return 'Bold';
+}
+
+export type ZineTitleTextTransform = 'capitalize' | 'uppercase' | 'lowercase';
+
+export interface ZineTitleTextTransformOption {
+  id: ZineTitleTextTransform;
+  label: string;
+  shortLabel: string;
+  glyph: string;
+}
+
+export const ZINE_TITLE_TEXT_TRANSFORM_OPTIONS: ZineTitleTextTransformOption[] = [
+  { id: 'capitalize', label: 'Capitalize', shortLabel: 'Cap', glyph: 'Aa' },
+  { id: 'uppercase', label: 'Uppercase', shortLabel: 'Upper', glyph: 'AA' },
+  { id: 'lowercase', label: 'Lowercase', shortLabel: 'Lower', glyph: 'aa' },
+];
+
+export const DEFAULT_TITLE_TEXT_TRANSFORM: ZineTitleTextTransform = 'capitalize';
+
+export function normalizeTitleTextTransform(value?: unknown): ZineTitleTextTransform {
+  const raw = String(value || '')
+    .trim()
+    .toLowerCase();
+  if (raw === 'uppercase') return 'uppercase';
+  if (raw === 'lowercase') return 'lowercase';
+  return 'capitalize';
+}
+
+export function nextTitleTextTransform(
+  current: ZineTitleTextTransform
+): ZineTitleTextTransform {
+  const idx = ZINE_TITLE_TEXT_TRANSFORM_OPTIONS.findIndex((opt) => opt.id === current);
+  if (idx < 0) return 'uppercase';
+  return ZINE_TITLE_TEXT_TRANSFORM_OPTIONS[
+    (idx + 1) % ZINE_TITLE_TEXT_TRANSFORM_OPTIONS.length
+  ].id;
+}
+
+export type ZineTitleTracking = 'tighter' | 'tight' | 'normal' | 'wide' | 'wider';
+
+export interface ZineTitleTrackingOption {
+  id: ZineTitleTracking;
+  label: string;
+  shortLabel: string;
+  emValue: string;
+  numericLabel: string;
+  description: string;
+  previewClass: string;
+}
+
+export const ZINE_TITLE_TRACKING_OPTIONS: ZineTitleTrackingOption[] = [
+  {
+    id: 'tighter',
+    label: 'Tighter',
+    shortLabel: 'Tighter',
+    emValue: '-0.05em',
+    numericLabel: '-0.05em',
+    description: 'Compressed display headline',
+    previewClass: 'tracking-[-0.05em]',
+  },
+  {
+    id: 'tight',
+    label: 'Tight',
+    shortLabel: 'Tight',
+    emValue: '-0.025em',
+    numericLabel: '-0.025em',
+    description: 'Editorial masthead default',
+    previewClass: 'tracking-[-0.025em]',
+  },
+  {
+    id: 'normal',
+    label: 'Normal',
+    shortLabel: 'Normal',
+    emValue: '0em',
+    numericLabel: '0em',
+    description: 'Balanced optical neutral',
+    previewClass: 'tracking-normal',
+  },
+  {
+    id: 'wide',
+    label: 'Wide',
+    shortLabel: 'Wide',
+    emValue: '0.06em',
+    numericLabel: '+0.06em',
+    description: 'Airy gallery spacing',
+    previewClass: 'tracking-[0.06em]',
+  },
+  {
+    id: 'wider',
+    label: 'Wider',
+    shortLabel: 'Wider',
+    emValue: '0.14em',
+    numericLabel: '+0.14em',
+    description: 'Monumental exhibition spread',
+    previewClass: 'tracking-[0.14em]',
+  },
+];
+
+export const DEFAULT_TITLE_TRACKING: ZineTitleTracking = 'tight';
+
+export function normalizeTitleTracking(value?: unknown): ZineTitleTracking {
+  const raw = String(value || '')
+    .trim()
+    .toLowerCase();
+  if (raw === 'tighter') return 'tighter';
+  if (raw === 'normal') return 'normal';
+  if (raw === 'wide') return 'wide';
+  if (raw === 'wider') return 'wider';
+  return 'tight';
+}
+
+export function resolveTitleTrackingEm(tracking: ZineTitleTracking): string {
+  const match = ZINE_TITLE_TRACKING_OPTIONS.find((opt) => opt.id === tracking);
+  return match ? match.emValue : '-0.025em';
+}
+
+export type ZineTitleTextAlign = 'left' | 'center' | 'right';
+
+export function normalizeTitleTextAlign(
+  value?: unknown
+): ZineTitleTextAlign | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const raw = String(value).trim().toLowerCase();
+  if (raw === 'left') return 'left';
+  if (raw === 'center') return 'center';
+  if (raw === 'right') return 'right';
+  return undefined;
+}
+
+export interface ZineTitleColorSwatch {
+  id: string;
+  label: string;
+  hex: string;
+  note: string;
+}
+
+export const ZINE_TITLE_COLOR_SWATCHES: ZineTitleColorSwatch[] = [
+  { id: 'archival-ink', label: 'Archival Ink', hex: '#141413', note: 'Deep letterpress charcoal' },
+  { id: 'warm-charcoal', label: 'Warm Stone', hex: '#292524', note: 'Antique limestone ink' },
+  { id: 'terracotta', label: 'Terracotta', hex: '#9A3412', note: 'Curatorial clay accent' },
+  { id: 'deep-lapis', label: 'Deep Lapis', hex: '#1E3A8A', note: 'Archival ultramarine' },
+  { id: 'forest-ink', label: 'Forest Ink', hex: '#14532D', note: 'Botanical press green' },
+  { id: 'plum-noir', label: 'Plum Noir', hex: '#5C3A52', note: 'Atelier aubergine' },
+  { id: 'bronze-ochre', label: 'Bronze', hex: '#78350F', note: 'Iron-gall sepia' },
+  { id: 'slate-mist', label: 'Gallery Slate', hex: '#475569', note: 'Cool curatorial slate' },
+  { id: 'alabaster', label: 'Alabaster', hex: '#FAF8F5', note: 'Light ink for dark themes' },
+];
+
+export function normalizeTitleColor(value?: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const raw = String(value).trim();
+  if (!raw || raw.toLowerCase() === 'auto' || raw.toLowerCase() === 'default') {
+    return undefined;
+  }
+  const shortMatch = raw.match(/^#([0-9a-fA-F]{3})$/);
+  if (shortMatch) {
+    const [r, g, b] = shortMatch[1].split('');
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  const fullMatch = raw.match(/^#([0-9a-fA-F]{6})$/);
+  if (fullMatch) {
+    return `#${fullMatch[1].toUpperCase()}`;
+  }
+  return undefined;
+}
+
+export const TITLE_SHADOW_INTENSITY_MIN = 0;
+export const TITLE_SHADOW_INTENSITY_MAX = 100;
+export const DEFAULT_TITLE_SHADOW_INTENSITY = 0;
+
+export const TITLE_SHADOW_BLUR_MIN = 0;
+export const TITLE_SHADOW_BLUR_MAX = 24;
+export const DEFAULT_TITLE_SHADOW_BLUR = 6;
+
+export function normalizeTitleShadowIntensity(value?: unknown): number {
+  if (value === null || value === undefined || value === '') {
+    return DEFAULT_TITLE_SHADOW_INTENSITY;
+  }
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_TITLE_SHADOW_INTENSITY;
+  return Math.min(
+    TITLE_SHADOW_INTENSITY_MAX,
+    Math.max(TITLE_SHADOW_INTENSITY_MIN, Math.round(num))
+  );
+}
+
+export function normalizeTitleShadowBlur(value?: unknown): number {
+  if (value === null || value === undefined || value === '') {
+    return DEFAULT_TITLE_SHADOW_BLUR;
+  }
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_TITLE_SHADOW_BLUR;
+  return Math.min(
+    TITLE_SHADOW_BLUR_MAX,
+    Math.max(TITLE_SHADOW_BLUR_MIN, Math.round(num))
+  );
+}
+
+export function formatTitleShadowElevationLabel(intensity?: number): string {
+  const safe = normalizeTitleShadowIntensity(intensity);
+  if (safe <= 0) return 'Flat';
+  if (safe <= 25) return 'Subtle';
+  if (safe <= 55) return 'Lifted';
+  if (safe <= 80) return 'Elevated';
+  return 'Deep';
+}
+
+export function buildTitleTextShadowCss(
+  intensity?: number,
+  blurPx?: number
+): string | undefined {
+  const safeIntensity = normalizeTitleShadowIntensity(intensity);
+  if (safeIntensity <= 0) return undefined;
+  const safeBlur = normalizeTitleShadowBlur(blurPx);
+  const ratio = safeIntensity / 100;
+  const offsetY = Math.max(1, Math.round(1 + ratio * 3));
+  const primaryAlpha = Math.round((0.08 + ratio * 0.52) * 100) / 100;
+  const primary = `0 ${offsetY}px ${safeBlur}px rgba(20, 20, 19, ${primaryAlpha})`;
+  if (safeBlur >= 4) {
+    const tightBlur = Math.max(1, Math.round(safeBlur * 0.35));
+    const tightAlpha = Math.round(primaryAlpha * 0.5 * 100) / 100;
+    return `${primary}, 0 1px ${tightBlur}px rgba(20, 20, 19, ${tightAlpha})`;
+  }
+  return primary;
+}
+
+export const TITLE_LINE_HEIGHT_MIN = 0.85;
+export const TITLE_LINE_HEIGHT_MAX = 1.6;
+export const TITLE_LINE_HEIGHT_STEP = 0.05;
+export const DEFAULT_TITLE_LINE_HEIGHT = 1.0;
+
+export function normalizeTitleLineHeight(value?: unknown): number {
+  if (value === null || value === undefined || value === '') {
+    return DEFAULT_TITLE_LINE_HEIGHT;
+  }
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_TITLE_LINE_HEIGHT;
+  const clamped = Math.min(TITLE_LINE_HEIGHT_MAX, Math.max(TITLE_LINE_HEIGHT_MIN, num));
+  return Math.round(clamped / TITLE_LINE_HEIGHT_STEP) * TITLE_LINE_HEIGHT_STEP === 0
+    ? DEFAULT_TITLE_LINE_HEIGHT
+    : Math.round(Math.round(clamped / TITLE_LINE_HEIGHT_STEP) * TITLE_LINE_HEIGHT_STEP * 100) / 100;
+}
+
+export function formatTitleLineHeightLabel(lineHeight: number): string {
+  const safe = normalizeTitleLineHeight(lineHeight);
+  if (safe <= 0.9) return 'Tight';
+  if (safe <= 1.05) return 'Editorial';
+  if (safe <= 1.25) return 'Balanced';
+  if (safe <= 1.4) return 'Airy';
+  return 'Open';
+}
+
+export function resolveTitleVerticalRhythmRem(lineHeight: number): string {
+  const safe = normalizeTitleLineHeight(lineHeight);
+  const progress =
+    (safe - TITLE_LINE_HEIGHT_MIN) / (TITLE_LINE_HEIGHT_MAX - TITLE_LINE_HEIGHT_MIN);
+  const rem = Math.round((0.45 + progress * 1.15) * 100) / 100;
+  return `${rem}rem`;
+}
+
+export type ZineTitlePresetId = 'minimal-serif' | 'bold-mono' | 'elegant-sans';
+
+export interface ZineTitleTypographyPreset {
+  id: ZineTitlePresetId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  fontStyle: ZineFontStyle;
+  typography: EditorialTypographyStyle;
+  titleFontWeight: number;
+  titleTextTransform: ZineTitleTextTransform;
+  titleTracking: ZineTitleTracking;
+  titleTextAlign: ZineTitleTextAlign;
+  previewClass: string;
+}
+
+export const ZINE_TITLE_TYPOGRAPHY_PRESETS: ZineTitleTypographyPreset[] = [
+  {
+    id: 'minimal-serif',
+    label: 'Minimal Serif',
+    shortLabel: 'Minimal Serif',
+    description: 'Light editorial serif · tight tracking · left aligned',
+    fontStyle: 'serif',
+    typography: 'editorial-serif',
+    titleFontWeight: 300,
+    titleTextTransform: 'capitalize',
+    titleTracking: 'tight',
+    titleTextAlign: 'left',
+    previewClass: 'font-serif font-light',
+  },
+  {
+    id: 'bold-mono',
+    label: 'Bold Mono',
+    shortLabel: 'Bold Mono',
+    description: 'Bold archival mono · uppercase · wide tracking',
+    fontStyle: 'mono',
+    typography: 'archival-mono',
+    titleFontWeight: 700,
+    titleTextTransform: 'uppercase',
+    titleTracking: 'wide',
+    titleTextAlign: 'left',
+    previewClass: 'font-mono font-bold uppercase',
+  },
+  {
+    id: 'elegant-sans',
+    label: 'Elegant Sans',
+    shortLabel: 'Elegant Sans',
+    description: 'Medium atelier sans · balanced tracking · centered',
+    fontStyle: 'sans',
+    typography: 'atelier-sans',
+    titleFontWeight: 500,
+    titleTextTransform: 'capitalize',
+    titleTracking: 'normal',
+    titleTextAlign: 'center',
+    previewClass: 'font-sans font-medium',
+  },
+];
+
+export function detectActiveTitleTypographyPreset(
+  presentation: Pick<
+    EditorialPresentation,
+    'typography' | 'titleFontWeight' | 'titleTextTransform' | 'titleTracking' | 'titleTextAlign' | 'symmetry'
+  >
+): ZineTitlePresetId | null {
+  const activeFontStyle = editorialTypographyToFontStyle(presentation.typography);
+  const activeWeight = clampNumber(
+    presentation.titleFontWeight,
+    DEFAULT_TITLE_FONT_WEIGHT,
+    TITLE_FONT_WEIGHT_MIN,
+    TITLE_FONT_WEIGHT_MAX
+  );
+  const activeTransform = normalizeTitleTextTransform(presentation.titleTextTransform);
+  const activeTracking = normalizeTitleTracking(presentation.titleTracking);
+  const activeAlign: ZineTitleTextAlign =
+    normalizeTitleTextAlign(presentation.titleTextAlign) ||
+    ((presentation.symmetry ?? 34) >= 65 ? 'center' : 'left');
+
+  const matched = ZINE_TITLE_TYPOGRAPHY_PRESETS.find(
+    (preset) =>
+      preset.fontStyle === activeFontStyle &&
+      preset.titleFontWeight === activeWeight &&
+      preset.titleTextTransform === activeTransform &&
+      preset.titleTracking === activeTracking &&
+      preset.titleTextAlign === activeAlign
+  );
+  return matched ? matched.id : null;
+}
+
+export function applyTitleTypographyPreset(
+  base: EditorialPresentation,
+  presetId: ZineTitlePresetId
+): EditorialPresentation {
+  const preset = ZINE_TITLE_TYPOGRAPHY_PRESETS.find((item) => item.id === presetId);
+  if (!preset) return base;
+  return {
+    ...base,
+    typography: preset.typography,
+    titleFontWeight: preset.titleFontWeight,
+    titleTextTransform: preset.titleTextTransform,
+    titleTracking: preset.titleTracking,
+    titleTextAlign: preset.titleTextAlign,
+  };
+}
+
 export type EditorialSpacingMode = 'generous' | 'balanced' | 'compact';
 
 export type EditorialImageCadence =
@@ -106,6 +536,22 @@ export interface EditorialPresentation {
   readingMode: EditorialReadingMode;
   /** Optical typography scale percentage (85..125, default 100) driving proportional optical sizing, tracking, and leading */
   opticalScale?: number;
+  /** Dynamic zine title typography weight (300..700, default 400) */
+  titleFontWeight?: number;
+  /** Dynamic zine title text-transform (capitalize | uppercase | lowercase) */
+  titleTextTransform?: ZineTitleTextTransform;
+  /** Dynamic zine title letter-spacing preset (tighter | tight | normal | wide | wider) */
+  titleTracking?: ZineTitleTracking;
+  /** Explicit zine title alignment override (left | center | right) */
+  titleTextAlign?: ZineTitleTextAlign;
+  /** Optional custom hex color override for zine title text (#RRGGBB) */
+  titleColor?: string;
+  /** Dynamic zine title text-shadow intensity (0..100, default 0 = off) */
+  titleShadowIntensity?: number;
+  /** Dynamic zine title text-shadow blur radius in px (0..24, default 6) */
+  titleShadowBlur?: number;
+  /** Dynamic zine title line-height and vertical rhythm multiplier (0.85..1.6, default 1.0) */
+  titleLineHeight?: number;
   /** Named plate margin geometry or 'custom' when manually adjusted */
   marginPreset?: EditorialMarginPreset;
   /** Explicit custom plate margins and reading column measure (ch) */
@@ -349,6 +795,27 @@ export function normalizeEditorialPresentation(
       ...fallback,
       schemaVersion: 1,
       opticalScale: clampNumber(fallback.opticalScale, 100, 85, 125),
+      titleFontWeight: clampNumber(
+        fallback.titleFontWeight,
+        DEFAULT_TITLE_FONT_WEIGHT,
+        TITLE_FONT_WEIGHT_MIN,
+        TITLE_FONT_WEIGHT_MAX
+      ),
+      titleTextTransform: normalizeTitleTextTransform(
+        fallback.titleTextTransform || DEFAULT_TITLE_TEXT_TRANSFORM
+      ),
+      titleTracking: normalizeTitleTracking(
+        fallback.titleTracking || DEFAULT_TITLE_TRACKING
+      ),
+      ...(normalizeTitleTextAlign(fallback.titleTextAlign)
+        ? { titleTextAlign: normalizeTitleTextAlign(fallback.titleTextAlign) }
+        : {}),
+      ...(normalizeTitleColor(fallback.titleColor)
+        ? { titleColor: normalizeTitleColor(fallback.titleColor) }
+        : {}),
+      titleShadowIntensity: normalizeTitleShadowIntensity(fallback.titleShadowIntensity),
+      titleShadowBlur: normalizeTitleShadowBlur(fallback.titleShadowBlur),
+      titleLineHeight: normalizeTitleLineHeight(fallback.titleLineHeight),
       marginPreset: normalizeMarginPreset(fallback.marginPreset || 'archival'),
       customMargins: baseMargins,
       hapticsEnabled: fallback.hapticsEnabled ?? true,
@@ -410,6 +877,58 @@ export function normalizeEditorialPresentation(
       fallback.opticalScale ?? presetBase.opticalScale ?? 100,
       85,
       125
+    ),
+    titleFontWeight: clampNumber(
+      input.titleFontWeight,
+      fallback.titleFontWeight ?? presetBase.titleFontWeight ?? DEFAULT_TITLE_FONT_WEIGHT,
+      TITLE_FONT_WEIGHT_MIN,
+      TITLE_FONT_WEIGHT_MAX
+    ),
+    titleTextTransform: normalizeTitleTextTransform(
+      input.titleTextTransform ??
+        fallback.titleTextTransform ??
+        presetBase.titleTextTransform ??
+        DEFAULT_TITLE_TEXT_TRANSFORM
+    ),
+    titleTracking: normalizeTitleTracking(
+      input.titleTracking ??
+        fallback.titleTracking ??
+        presetBase.titleTracking ??
+        DEFAULT_TITLE_TRACKING
+    ),
+    ...(normalizeTitleTextAlign(
+      input.titleTextAlign ?? fallback.titleTextAlign ?? presetBase.titleTextAlign
+    )
+      ? {
+          titleTextAlign: normalizeTitleTextAlign(
+            input.titleTextAlign ?? fallback.titleTextAlign ?? presetBase.titleTextAlign
+          ),
+        }
+      : {}),
+    ...('titleColor' in input
+      ? normalizeTitleColor(input.titleColor)
+        ? { titleColor: normalizeTitleColor(input.titleColor) }
+        : {}
+      : normalizeTitleColor(fallback.titleColor ?? presetBase.titleColor)
+      ? { titleColor: normalizeTitleColor(fallback.titleColor ?? presetBase.titleColor) }
+      : {}),
+    titleShadowIntensity: normalizeTitleShadowIntensity(
+      input.titleShadowIntensity ??
+        fallback.titleShadowIntensity ??
+        presetBase.titleShadowIntensity ??
+        DEFAULT_TITLE_SHADOW_INTENSITY
+    ),
+    titleShadowBlur: normalizeTitleShadowBlur(
+      input.titleShadowBlur ??
+        fallback.titleShadowBlur ??
+        presetBase.titleShadowBlur ??
+        DEFAULT_TITLE_SHADOW_BLUR
+    ),
+    titleLineHeight: normalizeTitleLineHeight(
+      input.titleLineHeight ??
+        fallback.titleLineHeight ??
+        presetBase.titleLineHeight ??
+        DEFAULT_TITLE_LINE_HEIGHT
     ),
     marginPreset: rawMarginPreset,
     customMargins: resolvedMargins,
@@ -555,6 +1074,8 @@ export function resolveEditorialPresentationTokens(
       body: string;
       headingClass: string;
       bodyClass: string;
+      dropCapFontClass: string;
+      fontStyle: ZineFontStyle;
       label: string;
       /** Base body size in rem optically normalized for x-height across families */
       baseBodyRem: number;
@@ -564,37 +1085,45 @@ export function resolveEditorialPresentationTokens(
   > = {
     'editorial-serif': {
       heading: "'Cormorant Garamond', Georgia, serif",
-      body: "'Cormorant Garamond', 'Lora', Georgia, serif",
+      body: "'Cormorant Garamond', 'Source Serif 4', Georgia, serif",
       headingClass: 'font-serif italic',
       bodyClass: 'font-serif',
+      dropCapFontClass: 'first-letter:font-serif',
+      fontStyle: 'serif',
       label: 'Editorial Serif (Cormorant)',
       baseBodyRem: 1.15,
       bodyTrackingBiasEm: 0.002,
     },
     'book-serif': {
       heading: "'Cormorant Garamond', Georgia, serif",
-      body: "'Lora', Georgia, serif",
+      body: "'Source Serif 4', 'Lora', Georgia, serif",
       headingClass: 'font-serif',
       bodyClass: 'font-serif',
+      dropCapFontClass: 'first-letter:font-serif',
+      fontStyle: 'serif',
       label: 'Archival Book Serif',
       baseBodyRem: 1.03,
       bodyTrackingBiasEm: 0.001,
     },
     'atelier-sans': {
-      heading: "'Cormorant Garamond', Georgia, serif",
-      body: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
-      headingClass: 'font-serif italic',
+      heading: "'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+      body: "'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+      headingClass: 'font-sans font-semibold tracking-tight not-italic',
       bodyClass: 'font-sans',
-      label: 'Atelier Serif + Sans',
+      dropCapFontClass: 'first-letter:font-sans first-letter:font-semibold',
+      fontStyle: 'sans',
+      label: 'Sans-Serif (Plus Jakarta)',
       baseBodyRem: 0.96,
       bodyTrackingBiasEm: -0.004,
     },
     'archival-mono': {
-      heading: "'Cormorant Garamond', Georgia, serif",
-      body: "'JetBrains Mono', ui-monospace, monospace",
-      headingClass: 'font-serif',
+      heading: "'JetBrains Mono', 'Space Mono', ui-monospace, monospace",
+      body: "'JetBrains Mono', 'Space Mono', ui-monospace, monospace",
+      headingClass: 'font-mono font-medium tracking-tight not-italic',
       bodyClass: 'font-mono',
-      label: 'Indexical Monograph',
+      dropCapFontClass: 'first-letter:font-mono first-letter:font-semibold',
+      fontStyle: 'mono',
+      label: 'Monospace (JetBrains Mono)',
       baseBodyRem: 0.85,
       bodyTrackingBiasEm: -0.008,
     },
@@ -710,16 +1239,60 @@ export function resolveEditorialPresentationTokens(
     },
   };
 
+  const resolvedTitleFontWeight = clampNumber(
+    p.titleFontWeight,
+    DEFAULT_TITLE_FONT_WEIGHT,
+    TITLE_FONT_WEIGHT_MIN,
+    TITLE_FONT_WEIGHT_MAX
+  );
+  const resolvedTitleTextTransform = normalizeTitleTextTransform(p.titleTextTransform);
+  const resolvedTitleTracking = normalizeTitleTracking(p.titleTracking);
+  const resolvedTitleTrackingEm = resolveTitleTrackingEm(resolvedTitleTracking);
+  const isCenteredMasthead = p.symmetry >= 65;
+  const resolvedTitleTextAlign: ZineTitleTextAlign =
+    normalizeTitleTextAlign(p.titleTextAlign) || (isCenteredMasthead ? 'center' : 'left');
+  const resolvedTitleColor = normalizeTitleColor(p.titleColor);
+  const resolvedTitleShadowIntensity = normalizeTitleShadowIntensity(p.titleShadowIntensity);
+  const resolvedTitleShadowBlur = normalizeTitleShadowBlur(p.titleShadowBlur);
+  const resolvedTitleTextShadow = buildTitleTextShadowCss(
+    resolvedTitleShadowIntensity,
+    resolvedTitleShadowBlur
+  );
+  const resolvedTitleLineHeight = normalizeTitleLineHeight(p.titleLineHeight);
+  const resolvedTitleVerticalRhythmRem = resolveTitleVerticalRhythmRem(resolvedTitleLineHeight);
+
   const optical = {
     scalePct,
     scaleFactor,
+    titleFontWeight: resolvedTitleFontWeight,
+    titleTextTransform: resolvedTitleTextTransform,
+    titleTracking: resolvedTitleTracking,
+    titleTrackingEm: resolvedTitleTrackingEm,
+    titleTextAlign: resolvedTitleTextAlign,
+    titleColor: resolvedTitleColor,
+    titleShadowIntensity: resolvedTitleShadowIntensity,
+    titleShadowBlur: resolvedTitleShadowBlur,
+    titleTextShadow: resolvedTitleTextShadow,
+    titleLineHeight: resolvedTitleLineHeight,
+    titleVerticalRhythmRem: resolvedTitleVerticalRhythmRem,
     bodyRem: Math.round(bodyRem * 1000) / 1000,
     headlineMaxRem: Math.round(headlineMaxRem * 1000) / 1000,
     mastheadStyle: {
       fontFamily: fontSpec.heading,
+      fontWeight: resolvedTitleFontWeight,
+      textTransform: resolvedTitleTextTransform,
+      textAlign: resolvedTitleTextAlign,
+      ...(resolvedTitleColor ? { color: resolvedTitleColor } : {}),
+      ...(resolvedTitleTextShadow ? { textShadow: resolvedTitleTextShadow } : {}),
       fontSize: `clamp(${roundRem(mastheadMinRem)}, ${mastheadVw}vw, ${roundRem(mastheadMaxRem)})`,
-      lineHeight: mastheadLeading,
-      letterSpacing: mastheadTracking,
+      lineHeight:
+        resolvedTitleLineHeight === DEFAULT_TITLE_LINE_HEIGHT
+          ? mastheadLeading
+          : resolvedTitleLineHeight,
+      letterSpacing:
+        resolvedTitleTracking === DEFAULT_TITLE_TRACKING
+          ? mastheadTracking
+          : resolvedTitleTrackingEm,
     },
     plateHeadlineStyle: {
       fontFamily: fontSpec.heading,
@@ -762,7 +1335,6 @@ export function resolveEditorialPresentationTokens(
     },
   };
 
-  const isCenteredMasthead = p.symmetry >= 65;
   const mediaWidthPct = Math.min(76, Math.max(28, p.imageToTextRatio));
   const textWidthPct = 100 - mediaWidthPct;
 
@@ -867,8 +1439,13 @@ export function resolveEditorialPresentationTokens(
     optical,
     margins,
     hapticsEnabled: p.hapticsEnabled ?? true,
-    isCenteredMasthead,
-    mastheadAlignClass: isCenteredMasthead ? 'text-center items-center mx-auto' : 'text-left items-start',
+    isCenteredMasthead: resolvedTitleTextAlign === 'center',
+    mastheadAlignClass:
+      resolvedTitleTextAlign === 'center'
+        ? 'text-center items-center mx-auto'
+        : resolvedTitleTextAlign === 'right'
+        ? 'text-right items-end ml-auto'
+        : 'text-left items-start',
     proseMeasureClass:
       p.preset === 'dossier-broadsheet' ? 'max-w-3xl' : 'max-w-2xl',
     mediaWidthPct,

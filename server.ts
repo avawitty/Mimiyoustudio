@@ -1394,7 +1394,8 @@ export async function createMimiServer({
       }
 
       const requestedSearchGrounding = Boolean(
-        req.body?.options?.useSearch ||
+        endpointKey === "/api/gemini/cultural-context" ||
+          req.body?.options?.useSearch ||
           req.body?.options?.useMaps ||
           req.body?.useSearch ||
           req.body?.useMaps
@@ -2106,15 +2107,34 @@ Return concise material terms, color families (chosen strictly from: red, minera
       }
 
       const kind = String(body.kind || "").trim();
-      if (kind !== "zine" && kind !== "scry" && kind !== "fast-spark") {
+      if (
+        kind !== "zine" &&
+        kind !== "scry" &&
+        kind !== "fast-spark" &&
+        kind !== "archivist-oracle" &&
+        kind !== "darkroom-brief" &&
+        kind !== "cultural-context"
+      ) {
         return res.status(400).json({
-          error: "Unsupported guest preview kind. Allowed: zine, scry, fast-spark.",
+          error:
+            "Unsupported guest preview kind. Allowed: zine, scry, fast-spark, archivist-oracle, darkroom-brief, cultural-context.",
           code: "INVALID_GUEST_PREVIEW_KIND",
         });
       }
 
-      const maxChars = kind === "zine" ? 1200 : 320;
-      const rawPrompt = kind === "scry" ? body.query : body.text;
+      const maxChars =
+        kind === "zine" || kind === "archivist-oracle" || kind === "darkroom-brief" ? 1200 : 320;
+      const rawPrompt =
+        kind === "scry" || kind === "cultural-context"
+          ? body.query || body.text
+          : kind === "darkroom-brief"
+            ? body.brief || body.text
+            : kind === "archivist-oracle"
+              ? body.userPrompt ||
+                (body.pageContext && typeof body.pageContext === "object"
+                  ? body.pageContext.title || body.pageContext.activeFocusLabel
+                  : "")
+              : body.text;
       const cleanPrompt = typeof rawPrompt === "string" ? rawPrompt.trim().slice(0, maxChars) : "";
       if (!cleanPrompt) {
         return res.status(400).json({
@@ -2263,6 +2283,199 @@ Return concise material terms, color families (chosen strictly from: red, minera
         });
       }
 
+      if (kind === "darkroom-brief") {
+        const { response, modelUsed } = await callGuestTextModel(
+          `Analyze this text-only Darkroom art-direction brief and return structured editorial art direction:\n\nBrief: "${cleanPrompt}"`,
+          {
+            systemInstruction: BASE_MIMI_PERSONA,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                artDirectionSummary: { type: Type.STRING },
+                compositionDirection: { type: Type.STRING },
+                materialsAndTexture: { type: Type.STRING },
+                lightingDirection: { type: Type.STRING },
+                cameraAndFraming: { type: Type.STRING },
+                moodAndAtmosphere: { type: Type.STRING },
+                suggestedPalette: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: [
+                "artDirectionSummary",
+                "compositionDirection",
+                "materialsAndTexture",
+                "lightingDirection",
+                "cameraAndFraming",
+                "moodAndAtmosphere",
+                "suggestedPalette",
+              ],
+            },
+          }
+        );
+        const parsedBrief = JSON.parse(response.text || "{}");
+        return res.json({
+          ...parsedBrief,
+          model: modelUsed,
+          guestPreview: { remainingToday, dailyCap: dailyIpCap },
+        });
+      }
+
+      if (kind === "archivist-oracle") {
+        const mode = body.mode === "synthesize" ? "synthesize" : "dialogue";
+        const addressTo =
+          body.addressTo === "archivist" || body.addressTo === "oracle" ? body.addressTo : "both";
+        const rawHistory = Array.isArray(body.history) ? body.history.slice(-10) : [];
+        const userInterjection =
+          typeof body.userPrompt === "string"
+            ? body.userPrompt
+                .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+                .trim()
+                .slice(0, 600)
+            : "";
+        const pageContextRaw =
+          body.pageContext && typeof body.pageContext === "object" ? body.pageContext : {};
+        const serializedContext = JSON.stringify(pageContextRaw).slice(0, 5000);
+        const cleanHistory = rawHistory
+          .map((turn: any) => ({
+            speaker:
+              turn?.speaker === "archivist" || turn?.speaker === "oracle" || turn?.speaker === "user"
+                ? turn.speaker
+                : "user",
+            text: String(turn?.text ?? "")
+              .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+              .trim()
+              .slice(0, 500),
+          }))
+          .filter((t: { speaker: string; text: string }) => t.text.length > 0);
+
+        const dualPersonaSystemInstruction = [
+          BASE_MIMI_PERSONA,
+          "You run Mimi's Dual-Persona Interrogation Salon between two distinct, sharp editorial minds who debate the user's loaded zine materials and actively invite the user into the conversation:",
+          "PERSONA 1 — THE ARCHIVIST: Cold, analytical, grounded. Strictly examines loaded page evidence, repeating motifs, surface aesthetics vs. structural mechanics, and historical/stylistic anchors.",
+          "PERSONA 2 — THE ORACLE: Ethereal, provocative, futuristic. Hunts for the breaking point, acknowledges macro/microtrends as real cultural touchpoints, and proposes the Unique Contrast.",
+          "GROUNDING RULE: Always reference specific headlines, plates, material cues, semiotic touchpoints, or prompts from LOADED PAGE CONTEXT.",
+        ].join("\n\n");
+
+        const transcriptBlock =
+          cleanHistory.length > 0
+            ? cleanHistory
+                .map((t: { speaker: string; text: string }) => `[${t.speaker.toUpperCase()}]: ${t.text}`)
+                .join("\n")
+            : "(No prior turns yet — initiate the opening interrogation based on the loaded page materials.)";
+
+        const isSynthesize = mode === "synthesize";
+        const promptText = isSynthesize
+          ? [
+              "TASK: Distill the loaded zine materials AND the conversation between The Archivist, The Oracle, and the User into a strict Attraction & Curiosity Vector JSON packet to seed the next Continuum issue.",
+              "Score each attractionVector intensity from 0.0 to 1.0.",
+              `LOADED PAGE CONTEXT:\n${serializedContext}`,
+              `SALON TRANSCRIPT:\n${transcriptBlock}`,
+            ].join("\n\n")
+          : [
+              `TASK: Generate the next live Salon exchange referencing LOADED PAGE CONTEXT. Addressed: ${addressTo.toUpperCase()}.`,
+              userInterjection
+                ? `USER INTERJECTION: "${userInterjection}"`
+                : "OPENING EXCHANGE: Open with a taut, specific 2-voice reading of the currently loaded page materials and invite the user directly into the debate.",
+              "Keep each persona reply concise, sharp, and conversational (2-4 sentences each).",
+              `LOADED PAGE CONTEXT:\n${serializedContext}`,
+              `SALON TRANSCRIPT SO FAR:\n${transcriptBlock}`,
+            ].join("\n\n");
+
+        const guestDialogueSchema = {
+          type: Type.OBJECT,
+          properties: {
+            archivistReply: { type: Type.STRING },
+            oracleReply: { type: Type.STRING },
+            userInvitation: { type: Type.STRING },
+            referencedMaterials: { type: Type.ARRAY, items: { type: Type.STRING } },
+            suggestedReplies: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+          required: [
+            "archivistReply",
+            "oracleReply",
+            "userInvitation",
+            "referencedMaterials",
+            "suggestedReplies",
+          ],
+        };
+
+        const guestSynthesisSchema = {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING },
+            aestheticTension: { type: Type.STRING },
+            uniqueContrast: { type: Type.STRING },
+            archivistAnchor: { type: Type.STRING },
+            oracleTrajectory: { type: Type.STRING },
+            attractionVectors: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  label: { type: Type.STRING },
+                  dimension: { type: Type.STRING },
+                  intensity: { type: Type.NUMBER },
+                  evidence: { type: Type.STRING },
+                  trajectory: { type: Type.STRING },
+                },
+                required: ["label", "dimension", "intensity", "evidence", "trajectory"],
+              },
+            },
+            curiosityPoints: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  question: { type: Type.STRING },
+                  referencedMaterial: { type: Type.STRING },
+                  continuumSeed: { type: Type.STRING },
+                },
+                required: ["question", "referencedMaterial", "continuumSeed"],
+              },
+            },
+            audienceSignal: {
+              type: Type.OBJECT,
+              properties: {
+                culturalArchetype: { type: Type.STRING },
+                consumerResonance: { type: Type.STRING },
+                microtrendAnchor: { type: Type.STRING },
+              },
+              required: ["culturalArchetype", "consumerResonance", "microtrendAnchor"],
+            },
+            suggestedContinuumPrompt: { type: Type.STRING },
+            tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+          required: [
+            "summary",
+            "aestheticTension",
+            "uniqueContrast",
+            "archivistAnchor",
+            "oracleTrajectory",
+            "attractionVectors",
+            "curiosityPoints",
+            "audienceSignal",
+            "suggestedContinuumPrompt",
+            "tags",
+          ],
+        };
+
+        const { response, modelUsed } = await callGuestTextModel(
+          [{ role: "user", parts: [{ text: promptText }] }],
+          {
+            systemInstruction: dualPersonaSystemInstruction,
+            responseMimeType: "application/json",
+            responseSchema: isSynthesize ? guestSynthesisSchema : guestDialogueSchema,
+          }
+        );
+        const parsedSalon = JSON.parse(response.text || "{}");
+        return res.json({
+          mode,
+          model: modelUsed,
+          data: parsedSalon,
+          guestPreview: { remainingToday, dailyCap: dailyIpCap },
+        });
+      }
+
       if (kind === "scry") {
         const VALID_SCRY_MODES = [
           "Direct Search",
@@ -2378,6 +2591,63 @@ Return JSON with:
         });
       }
 
+      if (kind === "cultural-context") {
+        const wiki = await fetchFreeWikipediaGrounding(cleanPrompt, 5);
+        const sources = (wiki.sources || []).map((s) => {
+          let domain = "";
+          try {
+            domain = new URL(s.uri).hostname.replace(/^www\./, "");
+          } catch {
+            domain = "";
+          }
+          return {
+            title: s.title,
+            uri: s.uri,
+            ...(domain ? { domain } : {}),
+          };
+        });
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const contextPrompt = `As of ${todayIso}, synthesize a sharp 2-3 sentence cultural & contemporary context briefing for an editorial studio draft about: "${cleanPrompt}".
+${wiki.summary ? `Reference Notes:\n${wiki.summary}\n` : ""}Return strict JSON with keys "summary" (2-3 crisp sentences) and "highlights" (array of 2-3 short concrete cultural or topical angles). Never fabricate URLs.`;
+        let summary = wiki.summary || `Contemporary cultural framing for "${cleanPrompt}".`;
+        let highlights: string[] = [];
+        try {
+          const { response } = await callGuestTextModel(contextPrompt, {
+            systemInstruction: BASE_MIMI_PERSONA,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                summary: { type: Type.STRING },
+                highlights: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: ["summary", "highlights"],
+            },
+          });
+          const parsedBrief = JSON.parse(response.text || "{}");
+          if (typeof parsedBrief.summary === "string" && parsedBrief.summary.trim()) {
+            summary = parsedBrief.summary.trim();
+          }
+          if (Array.isArray(parsedBrief.highlights)) {
+            highlights = parsedBrief.highlights
+              .map((h: any) => String(h || "").trim())
+              .filter(Boolean)
+              .slice(0, 3);
+          }
+        } catch {
+          // Keep wikipedia summary fallback cleanly
+        }
+        return res.json({
+          query: cleanPrompt,
+          summary,
+          highlights,
+          sources,
+          retrievedAt: new Date().toISOString(),
+          provider: "wikipedia-free",
+          guestPreview: { remainingToday, dailyCap: dailyIpCap },
+        });
+      }
+
       // kind === "zine": Text-only Lite monograph preview (no media/image generation, no paid search)
       const preferredLanguage =
         typeof body.preferredLanguage === "string" && body.preferredLanguage.trim()
@@ -2394,6 +2664,41 @@ Return JSON with:
           ? body.biosemiotics.mode.trim().slice(0, 32)
           : "morphological";
       const guestObsidianEnabled = Boolean(body.obsidianMirror?.enabled);
+      const guestUseSearch = Boolean(body.useSearch);
+
+      let guestGroundingSources: Array<{
+        title: string;
+        uri: string;
+        domain?: string;
+        snippet?: string;
+      }> = [];
+      let guestGroundedSummary = "";
+      if (guestUseSearch) {
+        try {
+          const wiki = await fetchFreeWikipediaGrounding(cleanPrompt, 4);
+          if (wiki.summary) {
+            guestGroundedSummary = wiki.summary;
+          }
+          const seenUris = new Set<string>();
+          for (const src of wiki.sources || []) {
+            if (!src?.uri || seenUris.has(src.uri)) continue;
+            seenUris.add(src.uri);
+            let domain = "";
+            try {
+              domain = new URL(src.uri).hostname.replace(/^www\./, "");
+            } catch {
+              domain = "";
+            }
+            guestGroundingSources.push({
+              title: src.title || "Grounded Reference",
+              uri: src.uri,
+              ...(domain ? { domain } : {}),
+            });
+          }
+        } catch {
+          // Non-fatal: continue composing guest preview without external snippets
+        }
+      }
 
       const rawGuestIntent =
         body.compositionalIntent && typeof body.compositionalIntent === "object"
@@ -2412,6 +2717,7 @@ Return JSON with:
               legacyCreativeMode: guestCreativeMode,
               tone: safeTone as any,
               effortMode: "lite",
+              groundingEnabled: guestUseSearch,
             })
           : null;
       const guestCompositionDirective = buildZineCompositionDirective({
@@ -2422,8 +2728,21 @@ Return JSON with:
         gatewayPacket: guestGatewayPacket,
       });
 
+      const guestGroundingBlock =
+        guestGroundedSummary || guestGroundingSources.length > 0
+          ? `\nREAL-TIME EXTERNAL GROUNDING CONTEXT (incorporate verified facts and dates naturally without inventing URLs):${
+              guestGroundedSummary ? `\n${guestGroundedSummary}` : ""
+            }${
+              guestGroundingSources.length > 0
+                ? `\nVerified Sources:\n${guestGroundingSources
+                    .map((s, idx) => `[${idx + 1}] ${s.title} — ${s.uri}`)
+                    .join("\n")}`
+                : ""
+            }\n`
+          : "";
+
       const { response, modelUsed } = await callGuestTextModel(
-        `${guestCompositionDirective}${langLine}
+        `${guestCompositionDirective}${langLine}${guestGroundingBlock}
 
 FORMAT: Concise, sharp 3-act zine monograph (Lite Guest Preview).
 Requirements:
@@ -2477,8 +2796,12 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
       if (parsedZine.semioticTouchpoints) {
         parsedZine.semioticTouchpoints = enrichSemioticTouchpointsWithGroundingLinks(
           parsedZine.semioticTouchpoints,
-          []
+          guestGroundingSources
         );
+      }
+
+      if (guestGroundingSources.length > 0) {
+        parsedZine.referenceLedger = guestGroundingSources;
       }
 
       const palette =
@@ -2506,6 +2829,12 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
         ),
         generationMode: "guest-text-preview",
         modelUsed,
+        generationMetrics: {
+          modelUsed,
+          mode: "lite",
+          searchGroundingUsed: guestUseSearch,
+          searchGroundingCount: guestGroundingSources.length,
+        },
         guestPreview: {
           remainingToday,
           dailyCap: dailyIpCap,
@@ -3156,13 +3485,44 @@ Write one complete, articulate editorial paragraph per plate.
         snippet?: string;
       }[] = [];
       let groundedSummaryText = "";
+      let groundingQueries: string[] = [];
+
+      const incomingLiveCulturalContext =
+        options.liveCulturalContext && typeof options.liveCulturalContext === "object"
+          ? options.liveCulturalContext
+          : null;
+      if (incomingLiveCulturalContext) {
+        if (typeof incomingLiveCulturalContext.summary === "string" && incomingLiveCulturalContext.summary.trim()) {
+          groundedSummaryText = incomingLiveCulturalContext.summary.trim().slice(0, 1400);
+        }
+        if (Array.isArray(incomingLiveCulturalContext.sources)) {
+          const seenPresetUris = new Set<string>();
+          for (const src of incomingLiveCulturalContext.sources) {
+            const uri = typeof src?.uri === "string" ? src.uri.trim() : "";
+            if (!uri || !/^https?:\/\//i.test(uri) || seenPresetUris.has(uri) || groundingSources.length >= 6) {
+              continue;
+            }
+            seenPresetUris.add(uri);
+            groundingSources.push({
+              title: typeof src?.title === "string" && src.title.trim() ? src.title.trim() : "Cultural Reference",
+              uri,
+              method: "search_grounding",
+            });
+          }
+        }
+      }
 
       const searchDowngraded = Boolean(aiCtx?.authRes?.downgrades?.searchGroundingDisabled);
       const effectiveUseMaps = Boolean(options.useMaps) && !searchDowngraded && !useLite;
+      const explicitUseSearch = Boolean(options.useSearch) && !effectiveUseMaps;
       const effectiveUseSearch =
-        (Boolean(options.useSearch) || (useDeepThinking && !effectiveUseMaps)) &&
-        !searchDowngraded &&
-        !useLite;
+        (explicitUseSearch || (useDeepThinking && !effectiveUseMaps && !useLite)) &&
+        !searchDowngraded;
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const prioritizeCulturalNews =
+        groundingSourcesCfg.includes("cultural_news") ||
+        groundingSourcesCfg.includes("combined") ||
+        explicitUseSearch;
 
       if (effectiveUseMaps) {
         try {
@@ -3213,9 +3573,12 @@ Write one complete, articulate editorial paragraph per plate.
         }
       } else if (effectiveUseSearch) {
         try {
+          const culturalNewsDirective = prioritizeCulturalNews
+            ? `Today's date is ${todayIso}. Prioritize current cultural events, breaking or recent news context, active museum/gallery exhibitions, major fashion/design/architecture/cinema/music releases, and live public debates directly relevant to the inquiry.\n`
+            : "";
           const searchResp = await ai.models.generateContent({
             model: "gemini-4-hydrogen",
-            contents: `Execute targeted scholarly, historical, contemporary cultural, and empirical research for: "${preAgenda.cleanInquiry}".
+            contents: `${culturalNewsDirective}Execute targeted real-time news, contemporary cultural events, scholarly, and empirical research for: "${preAgenda.cleanInquiry}".
 Relevant knowledge domains: ${preAgenda.knowledgeDomains.join("; ")}.
 Targeted retrieval questions:
 - ${preAgenda.retrievalQueries.join("\n- ")}${
@@ -3224,8 +3587,8 @@ Targeted retrieval questions:
                 : ""
             }
 Grounding scope: ${groundingSourcesCfg}; depth: ${researchDepthCfg}${requireCitationsCfg ? "; prioritize authoritative primary and secondary sources" : ""}.
-Include at least 1–2 verifiable contemporary (${new Date().getFullYear() - 3}–${new Date().getFullYear()}) living artists, independent designers, recent exhibitions, or design objects relevant to the inquiry when appropriate.
-Summarize documented facts, dates, named actors/institutions, and points of scholarly or empirical contention in 4-6 concise sentences.`,
+Include at least 1–2 verifiable recent (${new Date().getFullYear() - 1}–${new Date().getFullYear()}) cultural events, news developments, living artists, independent designers, active exhibitions, or releases relevant to the inquiry when appropriate.
+Summarize documented current facts, dates, named actors/institutions, and points of cultural or public contention in 4-6 concise sentences.`,
             config: {
               tools: [{ googleSearch: {} }],
               thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -3238,15 +3601,27 @@ Summarize documented facts, dates, named actors/institutions, and points of scho
             );
           }
           if (searchResp.text) {
-            groundedSummaryText = searchResp.text.trim();
+            const liveText = searchResp.text.trim();
+            groundedSummaryText = groundedSummaryText
+              ? `${liveText}\n\nStudio Pre-Flight Cultural Brief:\n${groundedSummaryText}`
+              : liveText;
           }
-          const chunks =
-            searchResp.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+          const metadata = searchResp.candidates?.[0]?.groundingMetadata as any;
+          if (Array.isArray(metadata?.webSearchQueries)) {
+            groundingQueries = metadata.webSearchQueries
+              .map((q: any) => String(q || "").trim())
+              .filter(Boolean)
+              .slice(0, 6);
+          }
+          const chunks = metadata?.groundingChunks || [];
+          const seenSearchUris = new Set<string>(groundingSources.map((g) => g.uri));
           for (const chunk of chunks as any[]) {
-            if (chunk.web?.uri) {
+            const uri = typeof chunk?.web?.uri === "string" ? chunk.web.uri.trim() : "";
+            if (uri && !seenSearchUris.has(uri) && groundingSources.length < 10) {
+              seenSearchUris.add(uri);
               groundingSources.push({
                 title: chunk.web.title || "Grounded Reference",
-                uri: chunk.web.uri,
+                uri,
                 method: "search_grounding",
               });
             }
@@ -3265,17 +3640,41 @@ Summarize documented facts, dates, named actors/institutions, and points of scho
         if (groundingSources.length === 0) {
           const wiki = await fetchFreeWikipediaGrounding(preAgenda.cleanInquiry, 4);
           if (wiki.sources.length > 0) {
-            groundingSources.push(
-              ...wiki.sources.map((s) => ({
+            const seenFallbackUris = new Set<string>();
+            for (const s of wiki.sources) {
+              if (!s.uri || seenFallbackUris.has(s.uri)) continue;
+              seenFallbackUris.add(s.uri);
+              groundingSources.push({
                 title: s.title,
                 uri: s.uri,
                 method: "search_grounding" as const,
-              }))
-            );
+              });
+            }
             if (!groundedSummaryText && wiki.summary) {
               groundedSummaryText = wiki.summary;
             }
           }
+        }
+      } else if (explicitUseSearch && searchDowngraded) {
+        try {
+          const wiki = await fetchFreeWikipediaGrounding(preAgenda.cleanInquiry, 4);
+          if (wiki.sources.length > 0) {
+            const seenFallbackUris = new Set<string>();
+            for (const s of wiki.sources) {
+              if (!s.uri || seenFallbackUris.has(s.uri)) continue;
+              seenFallbackUris.add(s.uri);
+              groundingSources.push({
+                title: s.title,
+                uri: s.uri,
+                method: "search_grounding" as const,
+              });
+            }
+            if (wiki.summary) {
+              groundedSummaryText = wiki.summary;
+            }
+          }
+        } catch {
+          // Non-fatal: proceed without external snippets
         }
       }
 
@@ -3602,7 +4001,9 @@ ${obsidianMirrorBlock}
           mode: compositionMode === "lite" || compositionMode === "deep" ? compositionMode : "standard",
           latencyMs: elapsedMs,
           attemptedModels,
+          searchGroundingUsed: effectiveUseSearch,
           searchGroundingCount: groundingSources.length,
+          ...(groundingQueries.length > 0 ? { groundingQueries } : {}),
           ...(response?.mimiRouting ? { textRouting: response.mimiRouting } : {}),
         };
         aiCtx?.finalize("completed", {
@@ -3695,14 +4096,35 @@ ${obsidianMirrorBlock}
         });
       }
 
-      const verifiedLedger = researchIntelligence.sources
-        .filter((s) => Boolean(s.uri))
-        .map((s) => ({
+      const verifiedLedgerMap = new Map<
+        string,
+        { title: string; uri: string; domain?: string; snippet?: string }
+      >();
+      for (const s of researchIntelligence.sources) {
+        if (!s.uri) continue;
+        verifiedLedgerMap.set(s.uri, {
           title: s.title,
-          uri: s.uri!,
+          uri: s.uri,
           domain: s.domain,
           snippet: s.excerptOrNote,
-        }));
+        });
+      }
+      for (const gs of groundingSources) {
+        if (!gs.uri || verifiedLedgerMap.has(gs.uri)) continue;
+        let domain = "";
+        try {
+          domain = new URL(gs.uri).hostname.replace(/^www\./, "");
+        } catch {
+          domain = "";
+        }
+        verifiedLedgerMap.set(gs.uri, {
+          title: gs.title || "Grounded Reference",
+          uri: gs.uri,
+          ...(domain ? { domain } : {}),
+          ...(gs.snippet ? { snippet: gs.snippet } : {}),
+        });
+      }
+      const verifiedLedger = Array.from(verifiedLedgerMap.values());
       if (verifiedLedger.length > 0) {
         parsed.referenceLedger = verifiedLedger;
       }
@@ -4107,6 +4529,150 @@ MANDATE: Analyze the user inquiry, shared Research Intelligence Packet, uploaded
       const cleanRaw = raw.replace(/\s+/g, ' ').slice(0, 100);
       const fallbackSpark = `The surface tension of "${cleanRaw}" reveals an architectural void where desire and observation meet. A study in calculated restraint, stripping away performance until only physical reality remains.`;
       res.json({ spark: fallbackSpark, fallback: true });
+    }
+  });
+
+  // 2.5 Studio Current Cultural Events & News Context (Google Search Grounding)
+  app.post("/api/gemini/cultural-context", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const rawQuery = String(req.body?.query || req.body?.text || "").trim();
+      const query = (
+        rawQuery || "current global contemporary art, architecture, fashion, design, and cultural news"
+      ).slice(0, 400);
+      const tone = String(req.body?.tone || "Editorial").trim().slice(0, 48);
+      const searchDowngraded = Boolean(aiCtx?.authRes?.downgrades?.searchGroundingDisabled);
+      const todayIso = new Date().toISOString().slice(0, 10);
+
+      let summary = "";
+      let highlights: string[] = [];
+      let sources: Array<{ title: string; uri: string; domain?: string }> = [];
+      let searchQueries: string[] = [];
+      let provider: "google-search" | "wikipedia-free" = "google-search";
+
+      if (!searchDowngraded) {
+        try {
+          const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+          const searchResp = await ai.models.generateContent({
+            model: "gemini-4-hydrogen",
+            contents: `Today is ${todayIso}. Perform live Google Search grounding for current cultural events, recent news developments, active exhibitions, fashion/design/architecture/cinema/media releases, and public discourse directly relevant to: "${query}".
+Tone context: ${tone}.
+Respond in concise plain prose structured as:
+SUMMARY: 2-3 sharp, factual sentences naming concrete recent events, dates, institutions, creators, or cultural debates.
+HIGHLIGHTS:
+- [Bullet 1: concrete current event, exhibition, release, or news angle with date/place]
+- [Bullet 2: concrete current event, release, or discourse shift]
+- [Bullet 3: concrete contemporary cultural touchpoint or debate]
+Do not invent facts or URLs.`,
+            config: {
+              tools: [{ googleSearch: {} }],
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          });
+
+          if ((searchResp as any)?.usageMetadata) {
+            aiCtx?.recordUsage(
+              { ...(searchResp as any).usageMetadata, groundingSearchCount: 1 },
+              "gemini-4-hydrogen"
+            );
+          }
+
+          const rawText: string = String(searchResp.text || "").trim();
+          const summaryMatch = rawText.match(/SUMMARY:\s*([\s\S]*?)(?:\n\s*HIGHLIGHTS:|$)/i);
+          if (summaryMatch?.[1]?.trim()) {
+            summary = summaryMatch[1].trim();
+          } else {
+            summary = rawText.split(/\n\s*[-•*]\s+/)[0]?.trim() || rawText;
+          }
+          const bulletLines = rawText
+            .split("\n")
+            .map((line: string) => line.trim())
+            .filter((line: string) => /^[-•*]\s+/.test(line))
+            .map((line: string) => line.replace(/^[-•*]\s+/, "").trim())
+            .filter(Boolean)
+            .slice(0, 3);
+          highlights = bulletLines;
+
+          const metadata = searchResp.candidates?.[0]?.groundingMetadata as any;
+          if (Array.isArray(metadata?.webSearchQueries)) {
+            searchQueries = metadata.webSearchQueries
+              .map((q: any) => String(q || "").trim())
+              .filter(Boolean)
+              .slice(0, 5);
+          }
+          const chunks = metadata?.groundingChunks || [];
+          const seenUris = new Set<string>();
+          for (const chunk of chunks as any[]) {
+            const uri = typeof chunk?.web?.uri === "string" ? chunk.web.uri.trim() : "";
+            if (!uri || seenUris.has(uri) || sources.length >= 8) continue;
+            seenUris.add(uri);
+            let domain = "";
+            try {
+              domain = new URL(uri).hostname.replace(/^www\./, "");
+            } catch {
+              domain = "";
+            }
+            sources.push({
+              title: chunk.web.title || "Grounded News & Cultural Source",
+              uri,
+              ...(domain ? { domain } : {}),
+            });
+          }
+        } catch (err: any) {
+          if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(err)) {
+            return sendByokFailure(res, err, aiCtx);
+          }
+          console.warn(
+            "Studio cultural-context Google Search lookup skipped:",
+            redactSecrets(String(err?.message || err))
+          );
+        }
+      }
+
+      if (sources.length === 0) {
+        provider = "wikipedia-free";
+        const wiki = await fetchFreeWikipediaGrounding(query, 5);
+        const seenFallback = new Set<string>();
+        for (const s of wiki.sources || []) {
+          if (!s?.uri || seenFallback.has(s.uri)) continue;
+          seenFallback.add(s.uri);
+          let domain = "";
+          try {
+            domain = new URL(s.uri).hostname.replace(/^www\./, "");
+          } catch {
+            domain = "";
+          }
+          sources.push({
+            title: s.title,
+            uri: s.uri,
+            ...(domain ? { domain } : {}),
+          });
+        }
+        if (!summary) {
+          summary =
+            wiki.summary ||
+            `Live cultural context checked for "${query}" (${todayIso}). Add more specific names, cities, or movements to pull narrower references.`;
+        }
+      }
+
+      aiCtx?.finalize("completed", { model: "gemini-4-hydrogen" });
+      return res.json({
+        query,
+        summary,
+        highlights,
+        sources,
+        ...(searchQueries.length > 0 ? { searchQueries } : {}),
+        retrievedAt: new Date().toISOString(),
+        provider,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("Cultural context grounding error:", redactSecrets(error?.message || String(error)));
+      return res.status(502).json({
+        error: "Unable to retrieve live cultural events and news context right now.",
+      });
     }
   });
 
@@ -9927,6 +10493,15 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         { visibility: effectiveVisibility, embed }
       );
 
+      const allowSearchIndexing =
+        effectiveVisibility === "public" ? true : bool("allowSearchIndexing", true);
+      const rawKeywords = Array.isArray(fields.searchKeywords?.arrayValue?.values)
+        ? fields.searchKeywords.arrayValue.values
+            .map((v: any) => (typeof v?.stringValue === "string" ? v.stringValue.trim() : ""))
+            .filter(Boolean)
+            .slice(0, 16)
+        : [];
+
       return {
         ...projected,
         publication: {
@@ -9938,6 +10513,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
           allowEmbed,
           allowComments: bool("allowComments", false),
           allowDownloadPdf: bool("allowDownloadPdf", false),
+          allowSearchIndexing,
+          searchKeywords: rawKeywords,
           publishedAt: new Date(publishedAtMs).toISOString(),
           livePath: routeKind === "token" ? `/s/${lookupKey}` : `/z/${slug}`,
           apertureMode: embed ? "embed" : "public",
@@ -10048,10 +10625,9 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     try {
       const key = String(req.params.slugOrToken || '').replace(/^\/?(z|s)\//, '').trim();
       const record = await readPublication(key, ['1', 'true'].includes(String(req.query.embed)));
-      if (!record) return res.status(404).json({ error: "Published zine not found." });
-      if (record.publication?.visibility === "unlisted" || key.startsWith("shr_")) {
+      if (!record) {
         res.setHeader("X-Robots-Tag", "noindex, nofollow");
-        res.setHeader("Referrer-Policy", "no-referrer");
+        return res.status(404).json({ error: "Published zine not found." });
       }
       return res.json(record);
     } catch (error) { return publicationFailure(res, error); }
@@ -10072,17 +10648,23 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       return res.status(404).json({ error: "Published zine not found." });
     }
 
+    const assetOrigin = resolveRequestAssetOrigin(req);
+    const resolvedPublishedUrl =
+      record.publication?.canonicalUrl ||
+      (record.publication?.livePath ? `${assetOrigin}${record.publication.livePath}` : undefined);
+
     const eligibility = evaluateSemanticEditionEligibility({
       visibility: record.publication?.visibility,
       slug: record.publication?.slug || record.zine?.slug,
       isPersisted: true,
-      publishedUrl: record.publication?.canonicalUrl,
+      publishedUrl: resolvedPublishedUrl,
       title: record.zine?.title,
+      allowSearchIndexing: record.publication?.allowSearchIndexing,
     });
 
     if (!eligibility.eligible) {
       return res.status(403).json({
-        error: "Semantic JSON-LD is only available for explicitly public, persisted Proscenium editions.",
+        error: "Semantic JSON-LD is only available for persisted public or search-indexed unlisted editions.",
         reasons: eligibility.reasons,
       });
     }
@@ -10094,6 +10676,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         isPersisted: true,
         publishedAt: record.publication?.publishedAt,
         slug: eligibility.canonicalSlug,
+        publishedUrl: resolvedPublishedUrl,
+        allowSearchIndexing: record.publication?.allowSearchIndexing,
       });
       res.setHeader("Content-Type", "application/ld+json; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
@@ -10142,9 +10726,6 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         res.setHeader("Content-Type", "image/png");
         res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
         res.setHeader("X-Mimi-Share-Fallback", reason);
-        if (isUnlisted) {
-          res.setHeader("X-Robots-Tag", "noindex, nofollow");
-        }
         return res.status(200).send(fs.readFileSync(candidate));
       }
     }
@@ -10157,6 +10738,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       .replace(/^\/?(z|s)\//, "")
       .trim();
     if (!key) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
       return res.status(404).json({ error: "Published zine not found." });
     }
     let record;
@@ -10166,6 +10748,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       return publicationFailure(res, error);
     }
     if (!record) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
       return res.status(404).json({ error: "Published zine not found." });
     }
     const mode = normalizeShareCardMode(req.query.mode);
@@ -10181,11 +10764,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       aspect,
     });
     if (!meta) {
-      return res.status(404).json({ error: "Published zine not found." });
-    }
-    if (meta.publicationState === "unlisted") {
       res.setHeader("X-Robots-Tag", "noindex, nofollow");
-      res.setHeader("Referrer-Policy", "no-referrer");
+      return res.status(404).json({ error: "Published zine not found." });
     }
     return res.status(200).json(meta);
   });
@@ -10259,10 +10839,6 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       res.setHeader("X-Mimi-Share-Mode", rendered.mode);
       res.setHeader("X-Mimi-Share-Aspect", rendered.aspect);
       res.setHeader("X-Mimi-Share-Cache", rendered.cacheHit ? "hit" : "miss");
-      if (isUnlisted) {
-        res.setHeader("X-Robots-Tag", "noindex, nofollow");
-        res.setHeader("Referrer-Policy", "no-referrer");
-      }
 
       if (req.headers["if-none-match"] === rendered.etag) {
         return res.status(304).end();
@@ -11182,27 +11758,32 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     html: string,
     rawToken: string,
     req?: express.Request
-  ): Promise<string> => {
+  ): Promise<{ html: string; indexable: boolean }> => {
     const cleanToken = String(rawToken || "").trim();
     const noIndexTag = `<meta name="robots" content="noindex, nofollow" />`;
     if (!cleanToken) {
-      return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
+      return { html: html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`), indexable: false };
     }
     let record;
     try {
       record = await readPublication(cleanToken);
     } catch {
-      return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
+      return { html: html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`), indexable: false };
     }
     if (!record || record.publication?.visibility === "private") {
-      return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
+      return { html: html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`), indexable: false };
     }
+    const allowIndex = record.publication?.allowSearchIndexing !== false;
     const mode = normalizeShareCardMode(req?.query?.og_mode ?? req?.query?.mode);
     const aspect = normalizeShareCardAspect(req?.query?.og_aspect ?? req?.query?.aspect);
     const assetOrigin = req ? resolveRequestAssetOrigin(req) : CANONICAL_MIMI_ORIGIN;
     const shareMeta = resolveEditionShareMetadata({
       zine: record.zine,
-      publication: { ...record.publication, visibility: "unlisted" },
+      publication: {
+        ...record.publication,
+        visibility: "unlisted",
+        allowSearchIndexing: allowIndex,
+      },
       routeKey: cleanToken,
       assetOrigin,
       canonicalOrigin: assetOrigin,
@@ -11210,10 +11791,225 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       aspect,
     });
     if (!shareMeta) {
-      return html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`);
+      return { html: html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`), indexable: false };
     }
-    return applyShareMetadataToHtml(html, shareMeta);
+    const extraTags: string[] = [];
+    if (allowIndex) {
+      try {
+        const jsonLd = buildPublicPublicationJsonLd({
+          zine: record.zine,
+          visibility: "unlisted",
+          isPersisted: true,
+          publishedAt: record.publication?.publishedAt,
+          slug: record.publication?.slug || record.zine?.slug || cleanToken,
+          publishedUrl: `${assetOrigin}/s/${encodeURIComponent(cleanToken)}`,
+          allowSearchIndexing: true,
+        });
+        extraTags.push(buildPublicationScriptTag(jsonLd));
+      } catch {
+        // Non-fatal if JSON-LD fails; OG/Twitter/canonical tags still emit cleanly
+      }
+    }
+    const cleanedHtml = html.replace(
+      /<script\s+id="mimi-publication-schema"[\s\S]*?<\/script>/i,
+      ""
+    );
+    return {
+      html: applyShareMetadataToHtml(cleanedHtml, shareMeta, extraTags),
+      indexable: allowIndex,
+    };
   };
+
+  // Search-engine crawl directives & dynamic XML + Image sitemap (Model A: indexes public /z/ and search-enabled /s/ editions; respects allowSearchIndexing privacy toggle & excludes private/revoked)
+  const escapeXml = (str: string) =>
+    str
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;");
+
+  type SitemapPublicationRow = {
+    zineId: string;
+    routeKey: string;
+    routeKind: "slug" | "token";
+    visibility: "public" | "unlisted";
+    title: string;
+    coverImageUrl: string;
+    updatedIso: string;
+  };
+
+  const listIndexableSharedPublicationsViaFirestoreRest = async (): Promise<SitemapPublicationRow[]> => {
+    if (!firestorePublicConfig) return [];
+    const queryEndpoint =
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firestorePublicConfig.projectId)}` +
+      `/databases/${encodeURIComponent(firestorePublicConfig.databaseId)}` +
+      `/documents:runQuery`;
+
+    const runBranch = async (visibility: "public" | "unlisted", routeKind: "slug" | "token") => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      try {
+        const filters: any[] = [
+          { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "published" } } },
+          { fieldFilter: { field: { fieldPath: "visibility" }, op: "EQUAL", value: { stringValue: visibility } } },
+          { fieldFilter: { field: { fieldPath: "routeKind" }, op: "EQUAL", value: { stringValue: routeKind } } },
+        ];
+        if (visibility === "unlisted") {
+          filters.push({
+            fieldFilter: {
+              field: { fieldPath: "allowSearchIndexing" },
+              op: "EQUAL",
+              value: { booleanValue: true },
+            },
+          });
+        }
+        const resp = await fetch(queryEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId: "shared_publications" }],
+              where: {
+                compositeFilter: {
+                  op: "AND",
+                  filters,
+                },
+              },
+              limit: 200,
+            },
+          }),
+        });
+        if (!resp.ok) return [];
+        const rows = (await resp.json()) as Array<{ document?: { fields?: Record<string, any> } }>;
+        const out: SitemapPublicationRow[] = [];
+        for (const row of Array.isArray(rows) ? rows : []) {
+          const f = row?.document?.fields;
+          if (!f) continue;
+          if (visibility === "unlisted" && f.allowSearchIndexing?.booleanValue !== true) {
+            continue;
+          }
+          const rk = typeof f.routeKey?.stringValue === "string" ? f.routeKey.stringValue.trim() : "";
+          const zId = typeof f.zineId?.stringValue === "string" ? f.zineId.stringValue.trim() : rk;
+          if (!rk || !SHARED_ROUTE_KEY_REGEX.test(rk)) continue;
+          const title = typeof f.title?.stringValue === "string" ? f.title.stringValue.trim() : "Mimi::you Edition";
+          const rawCover = typeof f.coverImageUrl?.stringValue === "string" ? f.coverImageUrl.stringValue.trim() : "";
+          const coverImageUrl = /^https?:\/\//i.test(rawCover) ? rawCover : "";
+          const msRaw = Number(f.publishedAtMs?.integerValue ?? f.publishedAtMs?.doubleValue);
+          const updatedIso = Number.isFinite(msRaw) && msRaw > 0
+            ? new Date(msRaw).toISOString()
+            : new Date().toISOString();
+          out.push({ zineId: zId, routeKey: rk, routeKind, visibility, title, coverImageUrl, updatedIso });
+        }
+        return out;
+      } catch {
+        return [];
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const [publicDocs, unlistedDocs] = await Promise.all([
+      runBranch("public", "slug"),
+      runBranch("unlisted", "token"),
+    ]);
+
+    const byZineId = new Map<string, SitemapPublicationRow>();
+    for (const item of publicDocs) {
+      byZineId.set(item.zineId, item);
+    }
+    for (const item of unlistedDocs) {
+      if (!byZineId.has(item.zineId)) {
+        byZineId.set(item.zineId, item);
+      }
+    }
+    return Array.from(byZineId.values());
+  };
+
+  app.get("/robots.txt", (req, res) => {
+    const origin = resolveRequestAssetOrigin(req);
+    res
+      .status(200)
+      .setHeader("Content-Type", "text/plain; charset=utf-8")
+      .setHeader("Cache-Control", "public, max-age=3600")
+      .send(
+        [
+          "User-agent: *",
+          "Allow: /",
+          "Allow: /z/",
+          "Allow: /s/",
+          "Disallow: /api/",
+          "",
+          `Sitemap: ${origin}/sitemap.xml`,
+          "",
+        ].join("\n")
+      );
+  });
+
+  app.get("/sitemap.xml", async (req, res) => {
+    const origin = resolveRequestAssetOrigin(req);
+    const urls = new Map<
+      string,
+      { loc: string; lastmod: string; priority: string; imageLoc?: string; imageTitle?: string }
+    >();
+    const todayIso = new Date().toISOString();
+    urls.set(`${origin}/`, { loc: `${origin}/`, lastmod: todayIso, priority: "1.0" });
+
+    // Foundational public editions
+    for (const [slug, entry] of publicZineStore.entries()) {
+      if (entry.publication.visibility !== "public") continue;
+      const loc = `${origin}/z/${encodeURIComponent(slug)}`;
+      const cover = entry.zine?.coverImageUrl;
+      const imageLoc =
+        typeof cover === "string" && /^https?:\/\//i.test(cover)
+          ? cover
+          : `${origin}/api/publications/${encodeURIComponent(slug)}/og-image?mode=editorial&aspect=portrait`;
+      urls.set(loc, {
+        loc,
+        lastmod: entry.publication.publishedAt || todayIso,
+        priority: "0.9",
+        imageLoc,
+        imageTitle: entry.zine?.title || "Mimi::you Edition",
+      });
+    }
+
+    // Live Firestore published Proscenium (/z/) and search-indexed unlisted (/s/) editions
+    const liveEntries = await listIndexableSharedPublicationsViaFirestoreRest();
+    for (const item of liveEntries) {
+      const pathPrefix = item.routeKind === "token" ? "/s/" : "/z/";
+      const loc = `${origin}${pathPrefix}${encodeURIComponent(item.routeKey)}`;
+      const imageLoc =
+        item.coverImageUrl ||
+        `${origin}/api/publications/${encodeURIComponent(item.routeKey)}/og-image?mode=editorial&aspect=portrait`;
+      urls.set(loc, {
+        loc,
+        lastmod: item.updatedIso,
+        priority: item.visibility === "public" ? "0.9" : "0.75",
+        imageLoc,
+        imageTitle: item.title,
+      });
+    }
+
+    const xmlItems = Array.from(urls.values())
+      .map((u) => {
+        const imageBlock = u.imageLoc
+          ? `\n    <image:image>\n      <image:loc>${escapeXml(u.imageLoc)}</image:loc>${
+              u.imageTitle ? `\n      <image:title>${escapeXml(u.imageTitle)}</image:title>` : ""
+            }\n    </image:image>`
+          : "";
+        return `  <url>\n    <loc>${escapeXml(u.loc)}</loc>\n    <lastmod>${escapeXml(u.lastmod)}</lastmod>\n    <priority>${u.priority}</priority>${imageBlock}\n  </url>`;
+      })
+      .join("\n");
+
+    res
+      .status(200)
+      .setHeader("Content-Type", "application/xml; charset=utf-8")
+      .setHeader("Cache-Control", "public, max-age=300")
+      .send(
+        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${xmlItems}\n</urlset>\n`
+      );
+  });
 
   if (serveFrontend && process.env.NODE_ENV !== "production") {
     process.env.DISABLE_HMR = "true";
@@ -11254,14 +12050,15 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         res.setHeader("Cache-Control", "no-store");
-        res.setHeader("X-Robots-Tag", "noindex, nofollow");
-        res.setHeader("Referrer-Policy", "no-referrer");
         const enriched = await injectUnlistedPublicationHead(
           transformed,
           String(req.params.token || ""),
           req
         );
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+        if (!enriched.indexable) {
+          res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        }
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched.html);
       } catch (err) {
         next(err);
       }
@@ -11345,14 +12142,15 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
       try {
         const html = fs.readFileSync(indexPath, "utf8");
         res.setHeader("Cache-Control", "no-store");
-        res.setHeader("X-Robots-Tag", "noindex, nofollow");
-        res.setHeader("Referrer-Policy", "no-referrer");
         const enriched = await injectUnlistedPublicationHead(
           html,
           String(req.params.token || ""),
           req
         );
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+        if (!enriched.indexable) {
+          res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        }
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched.html);
       } catch {
         res.sendFile(indexPath);
       }
@@ -11387,14 +12185,15 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
       try {
         const html = resolveTemplateHtml();
         res.setHeader("Cache-Control", "no-store");
-        res.setHeader("X-Robots-Tag", "noindex, nofollow");
-        res.setHeader("Referrer-Policy", "no-referrer");
         const enriched = await injectUnlistedPublicationHead(
           html,
           String(req.params.token || ""),
           req
         );
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+        if (!enriched.indexable) {
+          res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        }
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched.html);
       } catch {
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(resolveTemplateHtml());
       }

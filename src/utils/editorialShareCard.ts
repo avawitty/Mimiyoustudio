@@ -1,6 +1,7 @@
 import type { PublicationVisibility, ZineMetadata } from '../types';
 import { projectPublicAperture } from './publicAperture';
 import { CANONICAL_MIMI_ORIGIN, normalizeCanonicalPublicationSlug } from './semanticGraph';
+import { extractDiscoveryKeywords } from './unlistedDiscoveryIndex';
 
 export type ShareCardRenderMode = 'editorial' | 'native';
 export type ShareCardAspect = 'portrait' | 'landscape' | 'story';
@@ -28,12 +29,15 @@ export interface PublicationRecordLike {
   canonicalUrl?: string;
   livePath?: string | null;
   shareToken?: string;
+  allowSearchIndexing?: boolean;
+  searchKeywords?: string[];
 }
 
 export interface ResolvedEditionShareMetadata {
   editionId: string;
   routeKey: string;
   publicationState: 'public' | 'unlisted';
+  allowSearchIndexing: boolean;
   title: string;
   ogTitle: string;
   description: string;
@@ -42,6 +46,8 @@ export interface ResolvedEditionShareMetadata {
   editionNumberLabel: string;
   lineageSummary: string;
   provenanceLine: string;
+  keywords: string[];
+  publishedAt?: string;
   approvedCoverUrl: string | null;
   hasApprovedCover: boolean;
   coverVersion: string;
@@ -405,10 +411,19 @@ export function resolveEditionShareMetadata(params: {
       : `${title} by ${creatorAttribution} — Mimi Studio`
     : GLOBAL_FALLBACK_OG_ALT;
 
+  const allowSearchIndexing =
+    publicationState === 'public' ? true : publication?.allowSearchIndexing !== false;
+  const keywords = allowSearchIndexing
+    ? Array.isArray(publication?.searchKeywords) && publication.searchKeywords.length > 0
+      ? publication.searchKeywords.slice(0, 16)
+      : extractDiscoveryKeywords(projectedZine, 12)
+    : [];
+
   return {
     editionId: String(projectedZine.id || routeKey),
     routeKey,
     publicationState,
+    allowSearchIndexing,
     title,
     ogTitle,
     description,
@@ -417,6 +432,8 @@ export function resolveEditionShareMetadata(params: {
     editionNumberLabel,
     lineageSummary,
     provenanceLine,
+    keywords,
+    publishedAt: publication?.publishedAt,
     approvedCoverUrl,
     hasApprovedCover,
     coverVersion,
@@ -430,7 +447,7 @@ export function resolveEditionShareMetadata(params: {
     ogImageAlt,
     ogType: 'article',
     twitterCard: 'summary_large_image',
-    robots: publicationState === 'unlisted' ? 'noindex, nofollow' : 'index, follow',
+    robots: allowSearchIndexing ? 'index, follow' : 'noindex, nofollow',
   };
 }
 
@@ -454,8 +471,8 @@ function replaceOrInsertMeta(
 }
 
 /**
- * Rewrites HTML `<head>` Open Graph, Twitter Card, title, description, canonical, and robots tags
- * for a resolved public or unlisted edition while preserving all other document markup.
+ * Rewrites HTML `<head>` Open Graph, Twitter Card, Pinterest Rich Pin, title, description,
+ * canonical, and robots tags for a resolved public or searchable unlisted edition.
  */
 export function applyShareMetadataToHtml(
   html: string,
@@ -471,16 +488,12 @@ export function applyShareMetadataToHtml(
     next = next.replace(/<\/head>/i, `    <title>${escapedTitle}</title>\n  </head>`);
   }
 
-  // Canonical link: public editions point to canonical /z/{slug}; unlisted pages strip global canonical
-  if (meta.publicationState === 'public') {
-    const canonicalTag = `<link rel="canonical" href="${escapeHtmlAttribute(meta.canonicalUrl)}" />`;
-    if (/<link\s+rel=["']canonical["'][^>]*\/?>/i.test(next)) {
-      next = next.replace(/<link\s+rel=["']canonical["'][^>]*\/?>/i, canonicalTag);
-    } else {
-      next = next.replace(/<\/head>/i, `    ${canonicalTag}\n  </head>`);
-    }
+  // Canonical link for both public (/z/{slug}) and searchable unlisted (/s/{token}) editions
+  const canonicalTag = `<link rel="canonical" href="${escapeHtmlAttribute(meta.canonicalUrl)}" />`;
+  if (/<link\s+rel=["']canonical["'][^>]*\/?>/i.test(next)) {
+    next = next.replace(/<link\s+rel=["']canonical["'][^>]*\/?>/i, canonicalTag);
   } else {
-    next = next.replace(/<link\s+rel=["']canonical["'][^>]*\/?>\s*/i, '');
+    next = next.replace(/<\/head>/i, `    ${canonicalTag}\n  </head>`);
   }
 
   next = replaceOrInsertMeta(next, 'name', 'description', meta.description);
@@ -491,6 +504,9 @@ export function applyShareMetadataToHtml(
   next = replaceOrInsertMeta(next, 'property', 'og:url', meta.canonicalUrl);
   next = replaceOrInsertMeta(next, 'property', 'og:image', meta.ogImageUrl);
   next = replaceOrInsertMeta(next, 'property', 'og:image:type', 'image/png');
+  if (meta.creatorAttribution) {
+    next = replaceOrInsertMeta(next, 'property', 'article:author', meta.creatorAttribution);
+  }
   if (meta.renderMode === 'native' && meta.hasApprovedCover) {
     next = next
       .replace(/<meta\s+property=["']og:image:width["'][^>]*\/?>\s*/i, '')
@@ -511,12 +527,25 @@ export function applyShareMetadataToHtml(
   next = replaceOrInsertMeta(next, 'name', 'twitter:image', meta.ogImageUrl);
   next = replaceOrInsertMeta(next, 'name', 'twitter:image:alt', meta.ogImageAlt);
 
-  if (meta.robots === 'noindex, nofollow') {
-    next = replaceOrInsertMeta(next, 'name', 'robots', 'noindex, nofollow');
+  if (meta.allowSearchIndexing && meta.keywords.length > 0) {
+    next = replaceOrInsertMeta(next, 'name', 'keywords', meta.keywords.join(', '));
+  }
+  if (meta.allowSearchIndexing && meta.publishedAt) {
+    next = replaceOrInsertMeta(next, 'property', 'article:published_time', meta.publishedAt);
   }
 
-  if (extraHeadTags.length > 0) {
-    next = next.replace(/<\/head>/i, `    ${extraHeadTags.join('\n    ')}\n  </head>`);
+  next = replaceOrInsertMeta(next, 'name', 'robots', meta.robots || 'index, follow');
+
+  const articleTags =
+    meta.allowSearchIndexing && meta.keywords.length > 0
+      ? meta.keywords
+          .slice(0, 6)
+          .map((tag) => `<meta property="article:tag" content="${escapeHtmlAttribute(tag)}" />`)
+      : [];
+  const combinedExtra = [...articleTags, ...extraHeadTags];
+
+  if (combinedExtra.length > 0) {
+    next = next.replace(/<\/head>/i, `    ${combinedExtra.join('\n    ')}\n  </head>`);
   }
 
   return next;

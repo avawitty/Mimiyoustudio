@@ -131,8 +131,16 @@ interface EditorialZineMastheadProps {
   tone?: string | null;
   issueNumber?: string | null;
   variant?: 'hero' | 'compact' | 'cover-poster';
-  align?: 'left' | 'center';
+  align?: 'left' | 'center' | 'right';
   as?: 'h1' | 'h2';
+  fontFamilyStyle?: 'serif' | 'sans' | 'mono';
+  fontWeight?: number;
+  textTransform?: 'capitalize' | 'uppercase' | 'lowercase';
+  letterSpacing?: string;
+  color?: string;
+  textShadow?: string;
+  lineHeight?: number;
+  verticalRhythm?: string;
   className?: string;
 }
 
@@ -145,6 +153,14 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
   variant = 'hero',
   align = 'left',
   as = 'h1',
+  fontFamilyStyle = 'serif',
+  fontWeight,
+  textTransform,
+  letterSpacing,
+  color,
+  textShadow,
+  lineHeight,
+  verticalRhythm,
   className = '',
 }) => {
   const resolvedStyle = resolveEditorialTitleStyle(style, tone);
@@ -154,7 +170,63 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
   const HeadingTag = as;
 
   const isCentered = align === 'center';
-  const alignClass = isCentered ? 'text-center items-center' : 'text-left items-start';
+  const isRight = align === 'right';
+  const alignClass = isCentered
+    ? 'text-center items-center'
+    : isRight
+    ? 'text-right items-end'
+    : 'text-left items-start';
+  const hasExplicitWeight = typeof fontWeight === 'number' && Number.isFinite(fontWeight);
+  const hasExplicitTransform = Boolean(textTransform);
+  const hasExplicitTracking = Boolean(letterSpacing);
+  const hasExplicitColor = Boolean(color);
+  const hasExplicitShadow = Boolean(textShadow);
+  const hasExplicitLineHeight =
+    typeof lineHeight === 'number' && Number.isFinite(lineHeight);
+  const titleTypographyStyle: React.CSSProperties | undefined =
+    hasExplicitWeight ||
+    hasExplicitTransform ||
+    hasExplicitTracking ||
+    hasExplicitColor ||
+    hasExplicitShadow ||
+    hasExplicitLineHeight
+      ? {
+          ...(hasExplicitWeight ? { fontWeight } : {}),
+          ...(hasExplicitTransform ? { textTransform } : {}),
+          ...(hasExplicitTracking ? { letterSpacing } : {}),
+          ...(hasExplicitColor ? { color } : {}),
+          ...(hasExplicitShadow ? { textShadow } : {}),
+          ...(hasExplicitLineHeight ? { lineHeight } : {}),
+        }
+      : undefined;
+  const subtitleRhythmStyle: React.CSSProperties | undefined = verticalRhythm
+    ? { marginTop: verticalRhythm }
+    : undefined;
+
+  const familyClass =
+    fontFamilyStyle === 'sans'
+      ? 'font-sans'
+      : fontFamilyStyle === 'mono'
+      ? 'font-mono'
+      : 'font-serif';
+  const accentStyleClass =
+    fontFamilyStyle === 'serif'
+      ? hasExplicitWeight
+        ? 'italic'
+        : 'italic font-light'
+      : fontFamilyStyle === 'sans'
+      ? hasExplicitWeight
+        ? 'not-italic'
+        : 'not-italic font-semibold'
+      : hasExplicitWeight
+      ? 'not-italic'
+      : 'not-italic font-normal';
+  const subtitleFamilyClass =
+    fontFamilyStyle === 'sans'
+      ? 'font-sans not-italic'
+      : fontFamilyStyle === 'mono'
+      ? 'font-mono not-italic tracking-tight'
+      : 'font-serif italic';
 
   // Optical sizing calibrated for word length & surface so short titles feel monumental
   // and longer literary titles stay crisp and balanced without awkward wrapping.
@@ -197,11 +269,28 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
         <HeadingTag
           data-testid="editorial-zine-title"
           data-title-style="broadsheet"
-          className={`font-serif font-normal not-italic ${scaleClass} tracking-[-0.028em] text-current break-words [text-wrap:balance] w-full`}
+          data-font-style={fontFamilyStyle}
+          data-font-weight={hasExplicitWeight ? fontWeight : undefined}
+          data-text-transform={textTransform}
+          data-letter-spacing={letterSpacing}
+          data-text-align={align}
+          data-title-color={color}
+          data-text-shadow={hasExplicitShadow ? 'active' : 'none'}
+          data-line-height={hasExplicitLineHeight ? lineHeight.toFixed(2) : undefined}
+          style={titleTypographyStyle}
+          className={`${familyClass} ${
+            hasExplicitWeight
+              ? ''
+              : fontFamilyStyle === 'sans'
+              ? 'font-semibold'
+              : fontFamilyStyle === 'mono'
+              ? 'font-medium'
+              : 'font-normal'
+          } not-italic ${scaleClass} ${hasExplicitTracking ? '' : 'tracking-[-0.028em]'} text-current break-words [text-wrap:balance] w-full`}
         >
           {parts.leadingArticle ? (
             <>
-              <span className="italic font-light opacity-80 mr-[0.14em]">
+              <span className={`${accentStyleClass} opacity-80 mr-[0.14em]`}>
                 {parts.leadingArticle}
               </span>
               <span>{parts.primary}</span>
@@ -212,7 +301,10 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
         </HeadingTag>
         {subtitle && (
           <p
-            className={`mt-3 font-sans uppercase tracking-[0.22em] opacity-70 ${
+            style={subtitleRhythmStyle}
+            className={`${verticalRhythm ? '' : 'mt-3'} ${
+              fontFamilyStyle === 'mono' ? 'font-mono' : 'font-sans'
+            } uppercase tracking-[0.22em] opacity-70 ${
               variant === 'cover-poster' ? 'text-[10px]' : 'text-xs sm:text-[13px]'
             } max-w-2xl`}
           >
@@ -239,16 +331,33 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
         <HeadingTag
           data-testid="editorial-zine-title"
           data-title-style="avant-garde"
-          className={`font-serif ${scaleClass} tracking-[-0.032em] text-current break-words [text-wrap:balance] w-full`}
+          data-font-style={fontFamilyStyle}
+          data-font-weight={hasExplicitWeight ? fontWeight : undefined}
+          data-text-transform={textTransform}
+          data-letter-spacing={letterSpacing}
+          data-text-align={align}
+          data-title-color={color}
+          data-text-shadow={hasExplicitShadow ? 'active' : 'none'}
+          data-line-height={hasExplicitLineHeight ? lineHeight.toFixed(2) : undefined}
+          style={titleTypographyStyle}
+          className={`${familyClass} ${scaleClass} ${hasExplicitTracking ? '' : 'tracking-[-0.032em]'} text-current break-words [text-wrap:balance] w-full`}
         >
           {upperLine ? (
             <span className="flex flex-col gap-[0.04em]">
-              <span className="font-light not-italic tracking-[-0.035em] block">
+              <span className={`${hasExplicitWeight ? '' : 'font-light'} not-italic ${hasExplicitTracking ? '' : 'tracking-[-0.035em]'} block`}>
                 {upperLine}
               </span>
               <span
-                className={`italic font-medium block ${
-                  isCentered
+                className={`${
+                  fontFamilyStyle === 'serif'
+                    ? hasExplicitWeight
+                      ? 'italic'
+                      : 'italic font-medium'
+                    : hasExplicitWeight
+                    ? 'not-italic'
+                    : 'not-italic font-semibold'
+                } block ${
+                  isCentered || isRight
                     ? ''
                     : variant === 'cover-poster'
                     ? 'pl-5 sm:pl-7'
@@ -259,16 +368,29 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
               </span>
             </span>
           ) : (
-            <span className="italic font-medium">{lowerLine}</span>
+            <span
+              className={
+                fontFamilyStyle === 'serif'
+                  ? hasExplicitWeight
+                    ? 'italic'
+                    : 'italic font-medium'
+                  : hasExplicitWeight
+                  ? 'not-italic'
+                  : 'not-italic font-semibold'
+              }
+            >
+              {lowerLine}
+            </span>
           )}
         </HeadingTag>
         {subtitle && (
           <p
-            className={`mt-3 font-serif italic opacity-75 ${
+            style={subtitleRhythmStyle}
+            className={`${verticalRhythm ? '' : 'mt-3'} ${subtitleFamilyClass} opacity-75 ${
               variant === 'cover-poster'
                 ? 'text-sm leading-snug'
                 : 'text-lg sm:text-xl leading-snug'
-            } max-w-2xl ${!isCentered && upperLine && variant !== 'cover-poster' ? 'sm:pl-14 md:pl-20' : ''}`}
+            } max-w-2xl ${!isCentered && !isRight && upperLine && variant !== 'cover-poster' ? 'sm:pl-14 md:pl-20' : ''}`}
           >
             {subtitle}
           </p>
@@ -284,13 +406,23 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
         <HeadingTag
           data-testid="editorial-zine-title"
           data-title-style="poster"
-          className={`font-serif font-semibold not-italic uppercase ${scaleClass} tracking-[-0.03em] text-current break-words [text-wrap:balance] w-full`}
+          data-font-style={fontFamilyStyle}
+          data-font-weight={hasExplicitWeight ? fontWeight : undefined}
+          data-text-transform={textTransform}
+          data-letter-spacing={letterSpacing}
+          data-text-align={align}
+          data-title-color={color}
+          data-text-shadow={hasExplicitShadow ? 'active' : 'none'}
+          data-line-height={hasExplicitLineHeight ? lineHeight.toFixed(2) : undefined}
+          style={titleTypographyStyle}
+          className={`${familyClass} ${hasExplicitWeight ? '' : 'font-semibold'} not-italic ${hasExplicitTransform ? '' : 'uppercase'} ${scaleClass} ${hasExplicitTracking ? '' : 'tracking-[-0.03em]'} text-current break-words [text-wrap:balance] w-full`}
         >
           {parts.words.join(' ')}
         </HeadingTag>
         <div
-          className={`w-full flex items-center gap-3 mt-3 ${
-            isCentered ? 'justify-center' : 'justify-start'
+          style={subtitleRhythmStyle}
+          className={`w-full flex items-center gap-3 ${verticalRhythm ? '' : 'mt-3'} ${
+            isCentered ? 'justify-center' : isRight ? 'justify-end' : 'justify-start'
           }`}
         >
           <span className="h-px w-10 bg-current opacity-35 shrink-0" />
@@ -302,13 +434,14 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
     );
   }
 
-  // 4. MONOGRAPH MASTHEAD (Default) — Stepped leading article + sweeping editorial serif display
+  // 4. MONOGRAPH MASTHEAD (Default) — Stepped leading article + sweeping editorial display
   return (
     <div className={`flex flex-col ${alignClass} w-full ${className}`}>
       {parts.leadingArticle && wordCount >= 2 && (
         <span
           aria-hidden="true"
-          className={`font-serif italic font-light tracking-[0.08em] opacity-70 mb-1 ${
+          style={titleTypographyStyle}
+          className={`${familyClass} ${accentStyleClass} ${hasExplicitTracking ? '' : 'tracking-[0.08em]'} opacity-70 mb-1 ${
             variant === 'cover-poster'
               ? 'text-base sm:text-lg'
               : variant === 'compact'
@@ -322,15 +455,26 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
       <HeadingTag
         data-testid="editorial-zine-title"
         data-title-style="masthead"
-        className={`font-serif italic font-light ${scaleClass} tracking-[-0.03em] text-current break-words [text-wrap:balance] w-full`}
+        data-font-style={fontFamilyStyle}
+        data-font-weight={hasExplicitWeight ? fontWeight : undefined}
+        data-text-transform={textTransform}
+        data-letter-spacing={letterSpacing}
+        data-text-align={align}
+        data-title-color={color}
+        data-text-shadow={hasExplicitShadow ? 'active' : 'none'}
+        data-line-height={hasExplicitLineHeight ? lineHeight.toFixed(2) : undefined}
+        style={titleTypographyStyle}
+        className={`${familyClass} ${accentStyleClass} ${scaleClass} ${hasExplicitTracking ? '' : 'tracking-[-0.03em]'} text-current break-words [text-wrap:balance] w-full`}
       >
         {parts.leadingArticle && wordCount >= 2 ? (
           <>
             <span className="sr-only">{parts.leadingArticle} </span>
             {parts.accentWord && parts.restWords.length >= 1 ? (
               <>
-                <span className="not-italic font-normal">{parts.restWords.join(' ')}</span>{' '}
-                <span className="italic font-light">{parts.accentWord}</span>
+                <span className={`not-italic ${hasExplicitWeight ? '' : 'font-normal'}`}>
+                  {parts.restWords.join(' ')}
+                </span>{' '}
+                <span className={accentStyleClass}>{parts.accentWord}</span>
               </>
             ) : (
               parts.primary
@@ -338,8 +482,10 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
           </>
         ) : parts.accentWord && parts.restWords.length >= 1 ? (
           <>
-            <span className="not-italic font-normal">{parts.restWords.join(' ')}</span>{' '}
-            <span className="italic font-light">{parts.accentWord}</span>
+            <span className={`not-italic ${hasExplicitWeight ? '' : 'font-normal'}`}>
+              {parts.restWords.join(' ')}
+            </span>{' '}
+            <span className={accentStyleClass}>{parts.accentWord}</span>
           </>
         ) : (
           parts.primary
@@ -347,7 +493,8 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
       </HeadingTag>
       {subtitle && (
         <p
-          className={`mt-3 font-serif italic opacity-75 ${
+          style={subtitleRhythmStyle}
+          className={`${verticalRhythm ? '' : 'mt-3'} ${subtitleFamilyClass} opacity-75 ${
             variant === 'cover-poster'
               ? 'text-sm leading-snug'
               : 'text-lg sm:text-2xl leading-snug'

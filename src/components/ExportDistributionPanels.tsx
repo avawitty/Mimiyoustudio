@@ -64,11 +64,21 @@ interface LinkPublisherProps {
   publishError?: string | null;
   onPublishLink: (
     visibility: PublicationVisibility,
-    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean }
+    options?: {
+      allowComments: boolean;
+      allowDownload: boolean;
+      allowEmbed?: boolean;
+      allowSearchIndexing?: boolean;
+    }
   ) => void;
   onOpenReaderView?: (
     visibility?: PublicationVisibility,
-    options?: { allowComments: boolean; allowDownload: boolean; allowEmbed?: boolean }
+    options?: {
+      allowComments: boolean;
+      allowDownload: boolean;
+      allowEmbed?: boolean;
+      allowSearchIndexing?: boolean;
+    }
   ) => void;
 }
 
@@ -92,6 +102,9 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
   );
   const [allowEmbed, setAllowEmbed] = useState<boolean>(
     manifest.allowEmbed ?? true
+  );
+  const [allowSearchIndexing, setAllowSearchIndexing] = useState<boolean>(
+    manifest.allowSearchIndexing ?? true
   );
   const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
   const [shareCardPreset, setShareCardPreset] = useState<
@@ -133,7 +146,17 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
   };
 
   const handlePublishAndCopy = () => {
-    onPublishLink(visibility, { allowComments, allowDownload, allowEmbed: visibility === 'private' ? false : allowEmbed });
+    onPublishLink(visibility, {
+      allowComments,
+      allowDownload,
+      allowEmbed: visibility === 'private' ? false : allowEmbed,
+      allowSearchIndexing:
+        visibility === 'private'
+          ? false
+          : visibility === 'unlisted'
+          ? allowSearchIndexing
+          : true,
+    });
   };
 
   return (
@@ -171,10 +194,10 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
             />
             <div>
               <span className="font-mono text-[11px] font-bold uppercase tracking-wider block text-nous-text">
-                Unlisted — Always-Accessible Link
+                Unlisted — Searchable &amp; Indexed Link
               </span>
               <span className="font-sans text-[11px] text-nous-subtle">
-                Permanent /s/… link anyone can open across devices; hidden from Proscenium &amp; search.
+                Permanent /s/… link indexed by search engines &amp; Mimi search; kept off the curated Proscenium front stage.
               </span>
             </div>
           </label>
@@ -229,10 +252,10 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
             />
             <div>
               <span className="font-mono text-[11px] font-bold uppercase tracking-wider block text-nous-text">
-                Private — Author Only
+                Private — Take Down &amp; Remove from Search
               </span>
               <span className="font-sans text-[11px] text-nous-subtle">
-                Revokes external public &amp; unlisted access; visible only in your Studio.
+                Immediately revokes /z/ &amp; /s/ links, sends noindex to search engines, and removes from sitemap &amp; Proscenium.
               </span>
             </div>
           </label>
@@ -271,6 +294,19 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
           />
           <span>Allow external embeds (iframe / cards)</span>
         </label>
+
+        {visibility === 'unlisted' && (
+          <label className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer">
+            <input
+              type="checkbox"
+              data-testid="link-publisher-allow-search-indexing-toggle"
+              checked={allowSearchIndexing}
+              onChange={(e) => setAllowSearchIndexing(e.target.checked)}
+              className="accent-[#109E6C]"
+            />
+            <span>Allow search &amp; discovery indexing (uncheck for noindex direct link)</span>
+          </label>
+        )}
       </div>
 
       {/* Live Share URL Preview */}
@@ -509,7 +545,19 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
           <button
             type="button"
             disabled={isPublishing}
-            onClick={() => onOpenReaderView(visibility, { allowComments, allowDownload, allowEmbed: visibility === 'private' ? false : allowEmbed })}
+            onClick={() =>
+              onOpenReaderView(visibility, {
+                allowComments,
+                allowDownload,
+                allowEmbed: visibility === 'private' ? false : allowEmbed,
+                allowSearchIndexing:
+                  visibility === 'private'
+                    ? false
+                    : visibility === 'unlisted'
+                    ? allowSearchIndexing
+                    : true,
+              })
+            }
             className="py-3 px-5 rounded-full border border-[#109E6C] bg-[#E6F7F0] text-[#0D7A53] font-sans text-xs font-bold uppercase tracking-[0.18em] flex items-center justify-center gap-1.5 hover:bg-[#109E6C] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
           >
             <span>
@@ -1050,6 +1098,7 @@ export const JSONBackupPanel: React.FC<JSONBackupPanelProps> = ({
     isPersisted,
     publishedUrl: manifest.publishedUrl,
     title: manifest.title || zine?.title,
+    allowSearchIndexing: manifest.allowSearchIndexing,
   });
 
   const semanticPayload = eligibility.eligible
@@ -1059,6 +1108,8 @@ export const JSONBackupPanel: React.FC<JSONBackupPanelProps> = ({
         visibility: manifest.visibility,
         isPersisted,
         slug: eligibility.canonicalSlug,
+        publishedUrl: manifest.publishedUrl,
+        allowSearchIndexing: manifest.allowSearchIndexing,
       })
     : null;
 

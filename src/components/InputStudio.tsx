@@ -7,7 +7,8 @@ import { buildDefaultWardrobeItems } from '../utils/wardrobeIntelligence';
 import { runWardrobeCuratorialSeedMigration } from '../utils/wardrobeCuratorialSeed';
 import { getLocalPocket } from '../services/localArchive';
 import { compilePocketBaton } from '../utils/editorialBaton';
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { mimiIcons } from '../constants/mimiIcons';
 import {
   Anchor,
@@ -32,6 +33,7 @@ import {
   LinguisticSignatureRecord,
   StudioEffortMode,
   StudioGroundingSource,
+  StudioCulturalContextBrief,
   StudioResearchDepth,
   StudioPrivacyLevel,
   StudioWritebackPolicy,
@@ -74,6 +76,7 @@ import {
   extractTaskIntelligence,
   scrapeOpenGraphLink,
   runCalibratedDecisions,
+  fetchStudioCulturalNewsContext,
   type CalibratedDecisionResult,
 } from '../services/geminiService';
 import { addToPocket } from '../services/firebase';
@@ -401,6 +404,7 @@ interface InputStudioProps {
       availableDolls?: DollRecord[];
       availableTreatments?: TreatmentRecipe[];
       autoRevealImagesOnOpen?: boolean;
+      liveCulturalContext?: StudioCulturalContextBrief;
     }
   ) => void;
   isThinking: boolean;
@@ -471,6 +475,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   );
   const [isIdiolectPopoverOpen, setIsIdiolectPopoverOpen] = useState(false);
   const [isPromptHighlighted, setIsPromptHighlighted] = useState(false);
+  const [isPromptFocused, setIsPromptFocused] = useState(false);
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const EASE_EDITORIAL: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
   // Phase P2: Inquiry-to-Knowledge Lifecycle Workbench state
   const [isInquiryWorkbenchOpen, setIsInquiryWorkbenchOpen] = useState(false);
@@ -697,11 +704,70 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     () => deriveLegacyCreativeModeFromIntent(compositionalIntent),
     [compositionalIntent]
   );
-  const [useSearch, setUseSearch] = useState(false);
-  const [groundingSources, setGroundingSources] = useState<StudioGroundingSource[]>(['library']);
+  const [useSearch, setUseSearch] = useState(true);
+  const [groundingSources, setGroundingSources] = useState<StudioGroundingSource[]>([
+    'cultural_news',
+    'web',
+    'library',
+  ]);
   const [researchDepth, setResearchDepth] = useState<StudioResearchDepth>('quick');
   const [requireCitations, setRequireCitations] = useState(false);
   const [useMaps, setUseMaps] = useState(false);
+  const [culturalContextBrief, setCulturalContextBrief] =
+    useState<StudioCulturalContextBrief | null>(null);
+  const [culturalContextLoading, setCulturalContextLoading] = useState(false);
+  const [culturalContextError, setCulturalContextError] = useState<string | null>(null);
+
+  const handleSetSearchGrounding = useCallback((nextEnabled: boolean) => {
+    setUseSearch(nextEnabled);
+    if (nextEnabled) {
+      setUseMaps(false);
+      setGroundingSources((prev) => {
+        if (prev.includes('combined')) return prev;
+        const next = [...prev];
+        if (!next.includes('cultural_news')) next.unshift('cultural_news');
+        if (!next.includes('web')) next.push('web');
+        return next;
+      });
+    } else {
+      setCulturalContextError(null);
+    }
+  }, []);
+
+  const handleFetchCulturalContext = async () => {
+    if (culturalContextLoading) return;
+    setCulturalContextLoading(true);
+    setCulturalContextError(null);
+    if (!useSearch) {
+      handleSetSearchGrounding(true);
+    }
+    try {
+      const seedQuery =
+        input.trim() ||
+        customCoverTitle.trim() ||
+        'current contemporary art, architecture, fashion, design, and cultural news';
+      const brief = await fetchStudioCulturalNewsContext(seedQuery, {
+        tone: selectedTone,
+      });
+      setCulturalContextBrief(brief);
+    } catch (err: any) {
+      setCulturalContextError(
+        err?.message || 'Unable to load current cultural events and news context.'
+      );
+    } finally {
+      setCulturalContextLoading(false);
+    }
+  };
+
+  const handleWeaveCulturalContextIntoPrompt = () => {
+    if (!culturalContextBrief) return;
+    const highlightLine =
+      culturalContextBrief.highlights.length > 0
+        ? `\nKey angles: ${culturalContextBrief.highlights.join(' · ')}`
+        : '';
+    const snippet = `Current cultural & news context: ${culturalContextBrief.summary}${highlightLine}`;
+    setInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${snippet}` : snippet));
+  };
   const [selectedTone, setSelectedTone] = useState<ToneTag>(() => (availableToneTags[0] as ToneTag) || 'Cryptic');
 
   useEffect(() => {
@@ -2727,10 +2793,6 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   }, [openPocketPicker, sessionPersistence.ready, onConsumePocketPickerRequest]);
 
   const [dismissedPartialPrelude, setDismissedPartialPrelude] = useState(false);
-  const prefersReducedMotion =
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const persistedTreatmentInventory = useMemo(() => {
     const localRecipes = getLocalTreatmentRecipes(uid);
@@ -3279,7 +3341,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         setVisualGrammarEnabled((prev) => !prev);
         break;
       case 'res_search_grounding':
-        setUseSearch((prev) => !prev);
+        handleSetSearchGrounding(!useSearch);
         break;
       case 'res_citations_evidence':
         setRequireCitations((prev) => !prev);
@@ -3880,6 +3942,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         availableDolls: studioDolls,
         availableTreatments: availableStudioTreatments,
         autoRevealImagesOnOpen,
+        liveCulturalContext:
+          useSearch && culturalContextBrief ? culturalContextBrief : undefined,
       });
     } finally {
       submissionLock.current = false;
@@ -4076,11 +4140,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               </div>
               );
             })()}
-            <section
+            <motion.section
               data-testid="studio-journal-container"
-              className={`bg-white dark:bg-[#121110] paper-container paper-card p-4 sm:p-7 rounded-2xl sm:rounded-3xl border shadow-sm sm:shadow-md backdrop-blur-xs relative transition-all duration-300 ${
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: EASE_EDITORIAL }}
+              className={`bg-white dark:bg-[#121110] paper-container paper-card p-4 sm:p-7 rounded-2xl sm:rounded-3xl border shadow-sm sm:shadow-md backdrop-blur-xs relative transition-[border-color,box-shadow] duration-200 ${
                 isPromptHighlighted
                   ? 'border-[#141413] dark:border-white ring-2 ring-[#141413]/20 dark:ring-white/25'
+                  : isPromptFocused
+                  ? 'border-[#109E6C]/55 shadow-md'
                   : 'border-nous-border/80'
               }`}
             >
@@ -4186,40 +4255,52 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 aria-label="Active Studio Instruments"
                 className="flex flex-wrap items-center gap-1.5 pb-3 mb-2 border-b border-nous-border/40"
               >
-                {visibleChips.map((chip) => (
-                  <div
-                    key={chip.id}
-                    data-testid={`studio-chip-${chip.id}`}
-                    className="inline-flex items-center rounded-md border border-[#109E6C]/35 bg-[#E6F7F0]/45 dark:bg-emerald-950/30 text-nous-text overflow-hidden"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleOpenContextPanel(chip.panelKey)}
-                      className="px-2 py-0.5 font-mono text-[10px] flex items-center gap-1 hover:bg-[#109E6C]/15 cursor-pointer whitespace-nowrap"
+                <AnimatePresence initial={false}>
+                  {visibleChips.map((chip) => (
+                    <motion.div
+                      key={chip.id}
+                      layout={!prefersReducedMotion}
+                      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.94, y: -3 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: -3 }}
+                      transition={{ duration: prefersReducedMotion ? 0 : 0.16, ease: EASE_EDITORIAL }}
+                      data-testid={`studio-chip-${chip.id}`}
+                      className="inline-flex items-center rounded-md border border-[#109E6C]/35 bg-[#E6F7F0]/45 dark:bg-emerald-950/30 text-nous-text overflow-hidden"
                     >
-                      <span className="font-semibold text-[#0D7A53] dark:text-emerald-300">
-                        {chip.label}:
-                      </span>
-                      <span>{chip.valueLabel}</span>
-                    </button>
-                    {chip.removable && (
                       <button
                         type="button"
-                        onClick={() => handleRemoveChip(chip.id)}
-                        aria-label={`Remove ${chip.label} instrument`}
-                        className="px-1.5 py-0.5 text-nous-subtle hover:text-red-600 hover:bg-black/5 cursor-pointer"
+                        onClick={() => handleOpenContextPanel(chip.panelKey)}
+                        className="px-2 py-0.5 font-mono text-[10px] flex items-center gap-1 hover:bg-[#109E6C]/15 transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <X size={10} />
+                        <span className="font-semibold text-[#0D7A53] dark:text-emerald-300">
+                          {chip.label}:
+                        </span>
+                        <span>{chip.valueLabel}</span>
                       </button>
-                    )}
-                  </div>
-                ))}
+                      {chip.removable && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveChip(chip.id)}
+                          aria-label={`Remove ${chip.label} instrument`}
+                          className="px-1.5 py-0.5 text-nous-subtle hover:text-red-600 hover:bg-black/5 transition-colors cursor-pointer"
+                        >
+                          <X size={10} />
+                        </button>
+                      )}
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
               </div>
             );
           })()}
 
           {/* Compact Studio Instrument Icon Bar — Lyria Sonic Direction, Editorial Layout, Aesthetic Calibration */}
-          <div className="pb-2.5 pt-1 space-y-2.5">
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.2, delay: prefersReducedMotion ? 0 : 0.03, ease: EASE_EDITORIAL }}
+            className="pb-2.5 pt-1 space-y-2.5"
+          >
             <div
               data-testid="studio-instrument-icon-bar"
               role="toolbar"
@@ -4228,12 +4309,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             >
               <div className="flex items-center gap-2 shrink-0">
                 {/* 1. Lyria / Sonic Direction Icon Trigger */}
-                <button
+                <motion.button
                   type="button"
                   data-testid="tailor-sound-toggle"
                   aria-label="Lyria · Sonic Direction"
                   aria-expanded={activeStudioInstrumentPanel === 'sonic'}
                   aria-pressed={activeStudioInstrumentPanel === 'sonic'}
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   title={
                     editionSonicSpec
                       ? `Lyria / Sonic Direction · ${editionSonicSpec.title}${
@@ -4244,7 +4328,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   onClick={() =>
                     setActiveStudioInstrumentPanel((prev) => (prev === 'sonic' ? null : 'sonic'))
                   }
-                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 ${
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 ${
                     activeStudioInstrumentPanel === 'sonic'
                       ? 'bg-[#109E6C] text-white border-[#109E6C]'
                       : editionSonicSpec
@@ -4253,15 +4337,18 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   }`}
                 >
                   <Music size={16} />
-                </button>
+                </motion.button>
 
                 {/* 2. Editorial Layout Icon Trigger */}
-                <button
+                <motion.button
                   type="button"
                   data-testid="studio-editorial-layout-toggle"
                   aria-label="Editorial Layout"
                   aria-expanded={activeStudioInstrumentPanel === 'layout'}
                   aria-pressed={activeStudioInstrumentPanel === 'layout'}
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   title={`Editorial Layout · ${
                     EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name ||
                     'Asymmetric Monograph'
@@ -4269,27 +4356,30 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   onClick={() =>
                     setActiveStudioInstrumentPanel((prev) => (prev === 'layout' ? null : 'layout'))
                   }
-                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 ${
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 ${
                     activeStudioInstrumentPanel === 'layout'
                       ? 'bg-[#109E6C] text-white border-[#109E6C]'
                       : 'bg-[#FAF8F5] dark:bg-stone-900 border-nous-border text-nous-text hover:text-[#0D7A53] hover:border-[#109E6C]/60'
                   }`}
                 >
                   <LayoutTemplate size={16} />
-                </button>
+                </motion.button>
 
                 {/* 3. Aesthetic Calibration Icon Trigger (Personal Tailor + Brand Likeness) */}
-                <button
+                <motion.button
                   type="button"
                   data-testid="studio-brand-likeness-icon-toggle"
                   aria-label="Aesthetic Calibration (Personal Tailor & Brand Likeness)"
                   aria-expanded={activeStudioInstrumentPanel === 'brand'}
                   aria-pressed={activeStudioInstrumentPanel === 'brand'}
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   title={`Aesthetic Calibration · ${aestheticCalibrationSummary.label}`}
                   onClick={() =>
                     setActiveStudioInstrumentPanel((prev) => (prev === 'brand' ? null : 'brand'))
                   }
-                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 ${
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 ${
                     activeStudioInstrumentPanel === 'brand'
                       ? 'bg-[#109E6C] text-white border-[#109E6C]'
                       : aestheticCalibrationSummary.mode === 'dual' ||
@@ -4300,7 +4390,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   }`}
                 >
                   <Stamp size={16} />
-                </button>
+                </motion.button>
               </div>
 
               {/* Quiet unboxed archival metadata readout */}
@@ -4748,16 +4838,23 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 )}
               </div>
             )}
-          </div>
+          </motion.div>
 
           {/* MAIN WRITING TEXTAREA — Spacious Serif Prompt Area */}
-          <div className="py-4 sm:py-6 space-y-3">
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.22, delay: prefersReducedMotion ? 0 : 0.06, ease: EASE_EDITORIAL }}
+            className="py-4 sm:py-6 space-y-3"
+          >
             <label htmlFor="studio-thought-input" className="sr-only">
               Journal text input
             </label>
             <textarea
               id="studio-thought-input"
               value={input}
+              onFocus={() => setIsPromptFocused(true)}
+              onBlur={() => setIsPromptFocused(false)}
               onChange={(e) => {
                 const nextVal = e.target.value;
                 setInput(nextVal);
@@ -4777,81 +4874,94 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               }}
               placeholder="Write a thought, paste a link, or describe what you want to create…"
               rows={4}
-              className="w-full bg-transparent border-none p-0 font-serif font-normal text-2xl sm:text-4xl md:text-[42px] text-nous-text placeholder:text-nous-text/30 placeholder:font-serif placeholder:font-normal focus:outline-none leading-[1.24] resize-none tracking-normal"
+              className="w-full bg-transparent border-none p-0 font-serif font-normal text-2xl sm:text-4xl md:text-[42px] text-nous-text placeholder:text-nous-text/30 placeholder:font-serif placeholder:font-normal focus:outline-none leading-[1.24] resize-none tracking-normal transition-opacity duration-150"
             />
-          </div>
+          </motion.div>
 
           {/* @ ADDRESSING AUTOCOMPLETE POPOVER — Canonical Entities + Ascension Drawer Visual Linking */}
-          {(isAddressMenuOpen || (trailingAtQuery !== null && dismissedAutocompleteInput !== input)) && (
-            <div
-              role="region"
-              aria-label="@ Canonical Entity Mentions"
-              data-testid="studio-address-picker"
-              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-3.5 space-y-2.5 shadow-md mb-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/60 pb-2">
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#0D7A53]">
-                  @ Reference Canonical Entity (No Duplication)
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    data-testid="studio-at-open-ascension-btn"
-                    onClick={() => {
-                      setIsAddressMenuOpen(false);
-                      setIsAscensionDrawerOpen(true);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-[#109E6C]/15 border border-[#109E6C]/35 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white transition-colors cursor-pointer"
-                  >
-                    Ascension Visual Drawer
-                    {ascensionSelections.length > 0 ? ` (${ascensionSelections.length})` : ''} →
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsAddressMenuOpen(false);
-                      setDismissedAutocompleteInput(input);
-                    }}
-                    aria-label="Close @ Addressing Picker"
-                    className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
-                  >
-                    <X size={12} />
-                  </button>
+          <AnimatePresence initial={false}>
+            {(isAddressMenuOpen || (trailingAtQuery !== null && dismissedAutocompleteInput !== input)) && (
+              <motion.div
+                key="studio-address-picker"
+                role="region"
+                aria-label="@ Canonical Entity Mentions"
+                data-testid="studio-address-picker"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: -6, scale: 0.99 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.17, ease: EASE_EDITORIAL }}
+                className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-3.5 space-y-2.5 shadow-md mb-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/60 pb-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#0D7A53]">
+                    @ Reference Canonical Entity (No Duplication)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="studio-at-open-ascension-btn"
+                      onClick={() => {
+                        setIsAddressMenuOpen(false);
+                        setIsAscensionDrawerOpen(true);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#109E6C]/15 border border-[#109E6C]/35 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white transition-colors cursor-pointer"
+                    >
+                      Ascension Visual Drawer
+                      {ascensionSelections.length > 0 ? ` (${ascensionSelections.length})` : ''} →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAddressMenuOpen(false);
+                        setDismissedAutocompleteInput(input);
+                      }}
+                      aria-label="Close @ Addressing Picker"
+                      className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-              <div className="grid sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto">
-                {addressCandidates.map((cand) => (
-                  <button
-                    key={`${cand.kind}_${cand.id}`}
-                    type="button"
-                    onClick={() => handleInsertAtToken(cand.token, cand.id, cand.kind)}
-                    className="p-2.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] text-left cursor-pointer flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-mono text-[10px] font-bold text-[#0D7A53] block truncate">
-                        {cand.token}
-                      </span>
-                      <span className="font-serif text-xs text-nous-text block truncate">
-                        {cand.title} · {cand.kind}
-                      </span>
-                    </div>
-                    {cand.hasVisual && (
-                      <span className="font-mono text-[8.5px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 shrink-0">
-                        Visual
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+                <div className="grid sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto">
+                  {addressCandidates.map((cand) => (
+                    <button
+                      key={`${cand.kind}_${cand.id}`}
+                      type="button"
+                      onClick={() => handleInsertAtToken(cand.token, cand.id, cand.kind)}
+                      className="p-2.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border hover:border-[#109E6C] transition-colors text-left cursor-pointer flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono text-[10px] font-bold text-[#0D7A53] block truncate">
+                          {cand.token}
+                        </span>
+                        <span className="font-serif text-xs text-nous-text block truncate">
+                          {cand.title} · {cand.kind}
+                        </span>
+                      </div>
+                      {cand.hasVisual && (
+                        <span className="font-mono text-[8.5px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 shrink-0">
+                          Visual
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* # SEMANTIC TAGS POPOVER — Explicit User Tags vs Account Tags vs Inferred Associations */}
+          <AnimatePresence initial={false}>
           {(isTagMenuOpen || (trailingHashQuery !== null && dismissedAutocompleteInput !== input)) && (
-            <div
+            <motion.div
+              key="studio-tag-picker"
               role="region"
               aria-label="# Semantic Tag Associations"
               data-testid="studio-tag-picker"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: -6, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.17, ease: EASE_EDITORIAL }}
               className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-3.5 space-y-3 shadow-md mb-4"
             >
               <div className="flex items-center justify-between gap-2 border-b border-nous-border/60 pb-2">
@@ -4968,16 +5078,23 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   </div>
                 </div>
               )}
-            </div>
+            </motion.div>
           )}
+          </AnimatePresence>
 
           {/* LIGHTWEIGHT + EXTERNAL MATERIAL ATTACHMENT POPOVER (Replaces heavy default modal) */}
+          <AnimatePresence initial={false}>
           {isAttachmentMenuOpen && (
-            <div
+            <motion.div
+              key="studio-attachment-popover"
               role="region"
               aria-label="External Material Attachment"
               data-testid="studio-attachment-popover"
-              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-3.5 space-y-2.5 shadow-md mb-4 animate-in fade-in duration-150"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: -6, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.17, ease: EASE_EDITORIAL }}
+              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-3.5 space-y-2.5 shadow-md mb-4"
             >
               <div className="flex items-center justify-between gap-2 border-b border-nous-border/60 pb-2">
                 <div>
@@ -5078,15 +5195,22 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   </div>
                 </button>
               </div>
-            </div>
+            </motion.div>
           )}
+          </AnimatePresence>
 
           {/* Floating Star-Tag Cabinet Tray if open */}
+          <AnimatePresence initial={false}>
           {(isStarTagTrayOpen || trailingStarQuery !== null) && (
-            <div
+            <motion.div
+              key="studio-star-tag-tray"
               role="region"
               aria-label="*Name-Tag Specimen Cabinet & Semantic Marker Index"
-              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-4 space-y-3 shadow-md mb-4 animate-in fade-in duration-150"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: -6, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.17, ease: EASE_EDITORIAL }}
+              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-4 space-y-3 shadow-md mb-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/60 pb-2.5">
                 <div className="flex items-center gap-2">
@@ -5134,8 +5258,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   </button>
                 ))}
               </div>
-            </div>
+            </motion.div>
           )}
+          </AnimatePresence>
 
           {/* Bound Star-Tags Ledger Strip */}
           {resolvedStarScene.matchedItems.length > 0 && (
@@ -5164,17 +5289,23 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           )}
 
           {/* PRIMARY TOOLBAR ROW */}
-          <div
+          <motion.div
             data-testid="studio-primary-toolbar"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.22, delay: prefersReducedMotion ? 0 : 0.09, ease: EASE_EDITORIAL }}
             className="relative flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5 border-t border-nous-border/50 pt-3.5 pb-2.5"
           >
-            {/* Composition & Input Controls (5 Direct Actions + Reset) */}
+            {/* Composition & Input Controls (Direct Actions + Search Grounding + Reset) */}
             <div className="flex items-center justify-between sm:justify-start gap-1.5 w-full sm:w-auto">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {/* 1. + External Material Attachment */}
-                <button
+                <motion.button
                   type="button"
                   data-testid="studio-toolbar-attach-btn"
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   onClick={() => {
                     setIsAttachmentMenuOpen((prev) => !prev);
                     setIsAddressMenuOpen(false);
@@ -5183,44 +5314,56 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   aria-expanded={isAttachmentMenuOpen}
                   title="Attach external files, PDFs, SVGs, audio, video, or URLs"
                   aria-label="Attach external material"
-                  className={`h-9 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border flex items-center gap-1.5 sm:gap-1 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border flex items-center gap-1.5 sm:gap-1 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                     isAttachmentMenuOpen
                       ? 'bg-[#109E6C] text-white border-[#109E6C]'
                       : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-text hover:border-[#109E6C]'
                   }`}
                 >
-                  <Plus size={13} />
+                  <motion.span
+                    className="inline-flex items-center justify-center"
+                    animate={prefersReducedMotion ? undefined : { rotate: isAttachmentMenuOpen ? 45 : 0 }}
+                    transition={{ duration: 0.16, ease: EASE_EDITORIAL }}
+                  >
+                    <Plus size={13} />
+                  </motion.span>
                   <span>Attach</span>
                   {studioMediaItems.length > 0 && (
                     <span
-                      className={`ml-0.5 font-semibold ${
+                      className={`ml-0.5 font-semibold tabular-nums ${
                         isAttachmentMenuOpen ? 'text-white' : 'text-[#0D7A53] dark:text-emerald-300'
                       }`}
                     >
                       ({studioMediaItems.length})
                     </span>
                   )}
-                </button>
+                </motion.button>
 
                 {/* 2. Camera — Direct Image Capture */}
-                <button
+                <motion.button
                   type="button"
                   data-testid="studio-toolbar-camera-btn"
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   onClick={() => {
                     setIsAttachmentMenuOpen(false);
                     setActiveContextPanel('camera');
                   }}
                   title="Direct camera capture"
                   aria-label="Direct camera capture"
-                  className="w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                  className="w-10 h-10 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors duration-150 cursor-pointer"
                 >
                   <Camera size={15} />
-                </button>
+                </motion.button>
 
                 {/* 3. Microphone — Single-Session Voice Recorder (Transcribe & Translate) */}
-                <button
+                <motion.button
                   type="button"
                   data-testid="studio-toolbar-mic-btn"
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   onClick={handleMicTap}
                   title={
                     isVoiceRecorderOpen
@@ -5232,7 +5375,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       ? 'Close voice dictation recorder'
                       : 'Open voice dictation recorder'
                   }
-                  className={`w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  className={`w-10 h-10 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                     isVoiceRecorderOpen
                       ? 'bg-red-600 text-white'
                       : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
@@ -5243,12 +5386,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   ) : (
                     <Mic size={15} />
                   )}
-                </button>
+                </motion.button>
 
                 {/* 4. @ — Canonical Entity Mentions & Ascension Drawer Link */}
-                <button
+                <motion.button
                   type="button"
                   data-testid="studio-toolbar-at-btn"
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   onClick={() => {
                     setIsAddressMenuOpen((prev) => !prev);
                     setIsTagMenuOpen(false);
@@ -5256,19 +5402,22 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   }}
                   title="Reference canonical entity (@) or link visual assets via Ascension Drawer"
                   aria-label="Reference canonical entity with @"
-                  className={`w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  className={`w-10 h-10 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                     isAddressMenuOpen
                       ? 'bg-[#109E6C] text-white'
                       : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
                   }`}
                 >
                   <AtSign size={14} />
-                </button>
+                </motion.button>
 
                 {/* 5. # — Semantic Tag Associations */}
-                <button
+                <motion.button
                   type="button"
                   data-testid="studio-toolbar-hash-btn"
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   onClick={() => {
                     setIsTagMenuOpen((prev) => !prev);
                     setIsAddressMenuOpen(false);
@@ -5276,28 +5425,107 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   }}
                   title="Add semantic tag (#)"
                   aria-label="Add semantic # tag"
-                  className={`w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                  className={`w-10 h-10 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                     isTagMenuOpen
                       ? 'bg-[#109E6C] text-white'
                       : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
                   }`}
                 >
                   <Hash size={14} />
-                </button>
+                </motion.button>
+
+                {/* 6. Google Search Grounding — Real-Time Web Enrichment Toggle */}
+                <motion.button
+                  type="button"
+                  data-testid="studio-toolbar-search-grounding-btn"
+                  aria-pressed={useSearch}
+                  aria-label={
+                    useSearch
+                      ? 'Disable Google Search grounding'
+                      : 'Enable Google Search grounding'
+                  }
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                  transition={{ duration: 0.15, ease: EASE_EDITORIAL }}
+                  onClick={() => handleSetSearchGrounding(!useSearch)}
+                  title={
+                    useSearch
+                      ? 'Google Search grounding active — click to disable live web enrichment'
+                      : 'Enable Google Search grounding for real-time artifact enrichment and verified citations'
+                  }
+                  className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border flex items-center gap-1.5 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
+                    useSearch
+                      ? 'bg-[#109E6C] text-white border-[#109E6C] shadow-2xs'
+                      : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]'
+                  }`}
+                >
+                  <motion.span
+                    className="inline-flex items-center justify-center"
+                    animate={
+                      prefersReducedMotion
+                        ? undefined
+                        : { rotate: useSearch ? 0 : -24, scale: useSearch ? 1 : 0.94 }
+                    }
+                    transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+                  >
+                    <Globe size={13} aria-hidden="true" />
+                  </motion.span>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={useSearch ? 'search-on' : 'search-off'}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 3 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
+                      transition={{ duration: prefersReducedMotion ? 0 : 0.13, ease: EASE_EDITORIAL }}
+                    >
+                      {useSearch ? 'Search · On' : 'Search'}
+                    </motion.span>
+                  </AnimatePresence>
+                  <span
+                    data-testid="studio-search-grounding-switch-track"
+                    aria-hidden="true"
+                    className={`ml-0.5 w-6 h-3.5 rounded-full p-0.5 inline-flex items-center transition-colors duration-150 ${
+                      useSearch
+                        ? 'bg-white/25'
+                        : 'bg-stone-300/75 dark:bg-stone-700'
+                    }`}
+                  >
+                    <motion.span
+                      className={`w-2.5 h-2.5 rounded-full block shadow-2xs ${
+                        useSearch ? 'bg-white' : 'bg-stone-500 dark:bg-stone-300'
+                      }`}
+                      animate={{ x: useSearch ? 10 : 0 }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 520, damping: 34, mass: 0.7 }
+                      }
+                    />
+                  </span>
+                </motion.button>
               </div>
 
               {/* Reset Composition */}
-              {(input.trim().length > 0 || studioMediaItems.length > 0) && (
-                <button
-                  type="button"
-                  onClick={handleClearInput}
-                  title="Clear prompt"
-                  aria-label="Clear active composition"
-                  className="w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-nous-subtle hover:text-red-600 transition-colors cursor-pointer shrink-0"
-                >
-                  <RotateCcw size={14} />
-                </button>
-              )}
+              <AnimatePresence initial={false}>
+                {(input.trim().length > 0 || studioMediaItems.length > 0) && (
+                  <motion.button
+                    key="studio-clear-btn"
+                    type="button"
+                    initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
+                    whileHover={prefersReducedMotion ? undefined : { rotate: -35 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
+                    transition={{ duration: 0.15, ease: EASE_EDITORIAL }}
+                    onClick={handleClearInput}
+                    title="Clear prompt"
+                    aria-label="Clear active composition"
+                    className="w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-nous-subtle hover:text-red-600 transition-colors cursor-pointer shrink-0"
+                  >
+                    <RotateCcw size={14} />
+                  </motion.button>
+                )}
+              </AnimatePresence>
             </div>
 
             {/* Effort Mode + Intent & Tone + Compose / Secondary Actions */}
@@ -5311,21 +5539,39 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   data-testid="studio-effort-mode-selector"
                   className="grid grid-cols-3 sm:inline-flex items-center w-full sm:w-auto rounded-xl sm:rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 p-0.5 shrink-0"
                 >
-                  {(['lite', 'normal', 'deep'] as const).map((modeKey) => (
-                    <button
-                      key={modeKey}
-                      type="button"
-                      aria-pressed={effortMode === modeKey}
-                      onClick={() => setEffortMode(modeKey)}
-                      className={`min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1 rounded-lg sm:rounded-md font-mono text-[10px] font-medium uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap text-center ${
-                        effortMode === modeKey
-                          ? 'bg-[#141413] text-white dark:bg-white dark:text-black font-semibold'
-                          : 'text-nous-subtle hover:text-nous-text'
-                      }`}
-                    >
-                      {modeKey === 'normal' ? 'Normal' : modeKey === 'lite' ? 'Lite' : 'Deep'}
-                    </button>
-                  ))}
+                  {(['lite', 'normal', 'deep'] as const).map((modeKey) => {
+                    const isActiveMode = effortMode === modeKey;
+                    return (
+                      <motion.button
+                        key={modeKey}
+                        type="button"
+                        aria-pressed={isActiveMode}
+                        whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                        onClick={() => setEffortMode(modeKey)}
+                        className={`relative min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1 rounded-lg sm:rounded-md font-mono text-[10px] font-medium uppercase tracking-wider transition-colors duration-150 cursor-pointer whitespace-nowrap text-center ${
+                          isActiveMode
+                            ? 'text-white dark:text-black font-semibold'
+                            : 'text-nous-subtle hover:text-nous-text'
+                        }`}
+                      >
+                        {isActiveMode && (
+                          <motion.span
+                            layoutId="studio-effort-mode-pill"
+                            aria-hidden="true"
+                            transition={
+                              prefersReducedMotion
+                                ? { duration: 0 }
+                                : { duration: 0.18, ease: EASE_EDITORIAL }
+                            }
+                            className="absolute inset-0 rounded-lg sm:rounded-md bg-[#141413] dark:bg-white shadow-2xs"
+                          />
+                        )}
+                        <span className="relative z-10">
+                          {modeKey === 'normal' ? 'Normal' : modeKey === 'lite' ? 'Lite' : 'Deep'}
+                        </span>
+                      </motion.button>
+                    );
+                  })}
                 </div>
 
                 {/* Intent & Form + Tone Register side-by-side with full room */}
@@ -5342,7 +5588,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       value={selectedTone}
                       onChange={(e) => setSelectedTone(e.target.value as ToneTag)}
                       aria-label="Select Tone Vibe"
-                      className="h-[40px] sm:h-8 px-3 sm:px-2.5 pr-8 sm:pr-6 rounded-xl sm:rounded-lg bg-[#FAF8F5] dark:bg-stone-800 border border-nous-border/80 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text appearance-none cursor-pointer hover:border-[#109E6C] whitespace-nowrap"
+                      className="h-[40px] sm:h-8 px-3 sm:px-2.5 pr-8 sm:pr-6 rounded-xl sm:rounded-lg bg-[#FAF8F5] dark:bg-stone-800 border border-nous-border/80 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text appearance-none cursor-pointer hover:border-[#109E6C] transition-colors duration-150 whitespace-nowrap"
                     >
                       {availableToneTags.map((t) => (
                         <option key={t} value={t} className="bg-stone-900 text-white font-mono text-xs">
@@ -5358,14 +5604,17 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               {/* Primary CTA + Secondary Actions: Unmistakable full-width Compose on mobile, crisp inline row on desktop */}
               <div className="flex flex-col gap-2 w-full sm:flex-row sm:w-auto sm:items-center">
                 {/* Compose — Primary Editorial Action (Top thumb target on mobile, rightmost on desktop) */}
-                <button
+                <motion.button
                   type="button"
                   data-testid="studio-generate-submit-btn"
+                  whileHover={prefersReducedMotion || isThinking ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion || isThinking ? undefined : { scale: 0.975 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   onClick={handleRequestLift}
                   disabled={isThinking}
                   title="Compose — Review assembled composition context before generating"
                   aria-label="Compose — Editorial Review Checkpoint"
-                  className="order-1 sm:order-3 w-full sm:w-auto min-h-[46px] sm:min-h-[40px] px-4 sm:px-5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-sm sm:text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
+                  className="order-1 sm:order-3 w-full sm:w-auto min-h-[46px] sm:min-h-[40px] px-4 sm:px-5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-sm sm:text-xs font-semibold flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
                 >
                   {isThinking ? (
                     <>
@@ -5375,19 +5624,22 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   ) : (
                     <span>Compose</span>
                   )}
-                </button>
+                </motion.button>
 
                 {/* Secondary Actions: Balanced 2-column row on mobile, inline on desktop */}
                 <div className="order-2 sm:order-1 grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:items-center">
                   {/* Assess Inquiry — 8-Stage Inquiry-to-Knowledge Workbench */}
-                  <button
+                  <motion.button
                     type="button"
                     data-testid="studio-assess-inquiry-btn"
+                    whileHover={prefersReducedMotion || isThinking ? undefined : { y: -1 }}
+                    whileTap={prefersReducedMotion || isThinking ? undefined : { scale: 0.97 }}
+                    transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                     onClick={() => setIsInquiryWorkbenchOpen(true)}
                     disabled={isThinking}
                     title="Assess Inquiry — Structure thought, attach archive context, review, and validate into reusable knowledge"
                     aria-label="Assess Inquiry — Open Inquiry-to-Knowledge Workbench"
-                    className={`min-h-[42px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl border font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                    className={`min-h-[42px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl border font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap ${
                       activeValidatedInquiry
                         ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
                         : 'border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text'
@@ -5399,85 +5651,312 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                         ? `Assess Inquiry (${validatedInquiriesCount})`
                         : 'Assess Inquiry'}
                     </span>
-                  </button>
+                  </motion.button>
 
                   {/* Scribe — Save Note, Images, Video & Audio to Drafts (No Generation) */}
-                  <button
+                  <motion.button
                     type="button"
                     data-testid="studio-scribe-btn"
+                    whileHover={prefersReducedMotion || isThinking ? undefined : { y: -1 }}
+                    whileTap={prefersReducedMotion || isThinking ? undefined : { scale: 0.97 }}
+                    transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                     onClick={() => handleSaveCurrentDraft()}
                     disabled={isThinking}
                     title="Scribe — Save current note and attachments as a private draft without generating"
                     aria-label="Scribe — Save current work to drafts"
-                    className="min-h-[42px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                    className="min-h-[42px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     <Feather size={13} className="shrink-0" />
                     <span>Scribe</span>
-                  </button>
+                  </motion.button>
                 </div>
               </div>
             </div>
-          </div>
+          </motion.div>
 
-          {isIntentPanelOpen && (
-            <CompositionalIntentPanel
-              value={compositionalIntent}
-              gatewayPacket={compiledSession.gatewayPacket}
-              onChange={setCompositionalIntent}
-              onClose={() => setIsIntentPanelOpen(false)}
-            />
-          )}
-
-          {activeValidatedInquiry && (
-            <div
-              data-testid="studio-bound-inquiry-banner"
-              className="mt-2 px-3.5 py-2.5 rounded-[12px] border border-[#109E6C]/40 bg-[#F4FBF8] dark:bg-emerald-950/25 flex flex-wrap items-center justify-between gap-2 text-xs"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Compass size={13} className="text-[#109E6C] shrink-0" />
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300 font-semibold shrink-0">
-                  Validated Inquiry · {INQUIRY_INTENT_CATALOG[activeValidatedInquiry.intent]?.label || activeValidatedInquiry.intent}
-                </span>
-                <span className="font-serif italic text-sm text-nous-text truncate">
-                  {activeValidatedInquiry.title}
-                </span>
-              </div>
-              <div className="flex items-center gap-3 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsInquiryWorkbenchOpen(true)}
-                  className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 underline cursor-pointer whitespace-nowrap"
-                >
-                  Edit in Workbench
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveValidatedInquiry(null)}
-                  aria-label="Clear bound validated inquiry"
-                  className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer whitespace-nowrap"
-                >
-                  Clear
-                </button>
-              </div>
-            </div>
-          )}
-
-          {saveDraftFeedback && !isDraftsModalOpen && (
-            <div
-              role="status"
-              data-testid="studio-scribe-feedback"
-              className="mt-2 px-3.5 py-2 rounded-xl border border-[#109E6C]/35 bg-[#E6F7F0]/50 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs font-sans text-[#0D7A53] dark:text-emerald-300"
-            >
-              <span>{saveDraftFeedback}</span>
-              <button
-                type="button"
-                onClick={() => setIsDraftsModalOpen(true)}
-                className="font-mono text-[10px] uppercase tracking-wider underline cursor-pointer"
+          <AnimatePresence initial={false}>
+            {isIntentPanelOpen && (
+              <motion.div
+                key="studio-intent-panel-motion"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: EASE_EDITORIAL }}
               >
-                Open Scribe ({savedDrafts.length})
-              </button>
-            </div>
-          )}
+                <CompositionalIntentPanel
+                  value={compositionalIntent}
+                  gatewayPacket={compiledSession.gatewayPacket}
+                  onChange={setCompositionalIntent}
+                  onClose={() => setIsIntentPanelOpen(false)}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence initial={false}>
+            {activeValidatedInquiry && (
+              <motion.div
+                key="studio-bound-inquiry-banner"
+                data-testid="studio-bound-inquiry-banner"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: -5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: EASE_EDITORIAL }}
+                className="mt-2 px-3.5 py-2.5 rounded-[12px] border border-[#109E6C]/40 bg-[#F4FBF8] dark:bg-emerald-950/25 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Compass size={13} className="text-[#109E6C] shrink-0" />
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300 font-semibold shrink-0">
+                    Validated Inquiry · {INQUIRY_INTENT_CATALOG[activeValidatedInquiry.intent]?.label || activeValidatedInquiry.intent}
+                  </span>
+                  <span className="font-serif italic text-sm text-nous-text truncate">
+                    {activeValidatedInquiry.title}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsInquiryWorkbenchOpen(true)}
+                    className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 underline cursor-pointer whitespace-nowrap"
+                  >
+                    Edit in Workbench
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveValidatedInquiry(null)}
+                    aria-label="Clear bound validated inquiry"
+                    className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer whitespace-nowrap"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence initial={false}>
+            {saveDraftFeedback && !isDraftsModalOpen && (
+              <motion.div
+                key="studio-scribe-feedback"
+                role="status"
+                data-testid="studio-scribe-feedback"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: -5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: EASE_EDITORIAL }}
+                className="mt-2 px-3.5 py-2 rounded-xl border border-[#109E6C]/35 bg-[#E6F7F0]/50 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs font-sans text-[#0D7A53] dark:text-emerald-300"
+              >
+                <span>{saveDraftFeedback}</span>
+                <button
+                  type="button"
+                  onClick={() => setIsDraftsModalOpen(true)}
+                  className="font-mono text-[10px] uppercase tracking-wider underline cursor-pointer"
+                >
+                  Open Scribe ({savedDrafts.length})
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence initial={false}>
+            {useSearch && (
+              <motion.div
+                key="studio-search-grounding-region"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: EASE_EDITORIAL }}
+                className="mt-1.5 mb-2 space-y-2"
+              >
+                <div
+                  role="status"
+                  data-testid="studio-search-grounding-status"
+                  className="px-3 py-1.5 rounded-xl border border-[#109E6C]/30 bg-[#E6F7F0]/45 dark:bg-emerald-950/25 flex flex-wrap items-center justify-between gap-2 text-[11px] font-sans text-[#0D7A53] dark:text-emerald-300"
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <Globe size={12} className="shrink-0" aria-hidden="true" />
+                    <span className="truncate sm:whitespace-normal">
+                      Google Search Grounding ·{' '}
+                      {groundingSources.includes('cultural_news') ||
+                      groundingSources.includes('combined')
+                        ? 'Current Cultural Events & News'
+                        : 'Live Web Context'}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider shrink-0">
+                    <motion.button
+                      type="button"
+                      data-testid="studio-cultural-context-fetch-btn"
+                      whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
+                      onClick={handleFetchCulturalContext}
+                      disabled={culturalContextLoading}
+                      className="inline-flex items-center gap-1 font-semibold underline hover:text-nous-text dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    >
+                      {culturalContextLoading ? (
+                        <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+                      ) : culturalContextBrief ? (
+                        <RefreshCw size={10.5} aria-hidden="true" />
+                      ) : (
+                        <Radio size={10.5} aria-hidden="true" />
+                      )}
+                      <span>
+                        {culturalContextLoading
+                          ? 'Checking…'
+                          : culturalContextBrief
+                            ? 'Refresh Pulse'
+                            : 'Live Pulse'}
+                      </span>
+                    </motion.button>
+                    <span aria-hidden="true" className="opacity-40">·</span>
+                    <motion.button
+                      type="button"
+                      data-testid="studio-search-grounding-configure-btn"
+                      whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
+                      onClick={() => setActiveContextPanel('grounding')}
+                      className="underline hover:text-nous-text dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Sources
+                    </motion.button>
+                    <span aria-hidden="true" className="opacity-40">·</span>
+                    <motion.button
+                      type="button"
+                      data-testid="studio-search-grounding-disable-btn"
+                      whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
+                      onClick={() => handleSetSearchGrounding(false)}
+                      className="hover:text-nous-text dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Turn off
+                    </motion.button>
+                  </span>
+                </div>
+
+                <AnimatePresence initial={false}>
+                  {culturalContextError && (
+                    <motion.div
+                      key="studio-cultural-context-error"
+                      role="alert"
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                      transition={{ duration: prefersReducedMotion ? 0 : 0.16, ease: EASE_EDITORIAL }}
+                      className="px-3.5 py-2 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/30 flex items-center justify-between gap-2 text-xs font-sans text-red-700 dark:text-red-300"
+                    >
+                      <span>{culturalContextError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCulturalContextError(null)}
+                        aria-label="Dismiss cultural context error"
+                        className="text-red-700/70 hover:text-red-900 dark:hover:text-white transition-colors cursor-pointer"
+                      >
+                        <X size={13} />
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                <AnimatePresence initial={false}>
+                  {culturalContextBrief && (
+                    <motion.div
+                      key={culturalContextBrief.retrievedAt}
+                      data-testid="studio-cultural-context-panel"
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: -8, scale: 0.99 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.99 }}
+                      transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: EASE_EDITORIAL }}
+                      className="p-4 rounded-2xl border border-nous-border bg-[#FBF9F5] dark:bg-stone-900/90 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-sans text-nous-subtle">
+                          <span className="font-mono text-[10px] uppercase tracking-[0.14em] font-semibold text-[#0D7A53] dark:text-emerald-300">
+                            Cultural Events &amp; News Context
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {culturalContextBrief.provider === 'google-search'
+                              ? 'Google Search Grounded'
+                              : 'Encyclopedic Context'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">
+                            {new Date(culturalContextBrief.retrievedAt).toLocaleDateString(undefined, {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                            })}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCulturalContextBrief(null)}
+                          aria-label="Dismiss live cultural context brief"
+                          className="text-nous-subtle hover:text-nous-text transition-colors cursor-pointer shrink-0 p-0.5"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+
+                      <p className="font-serif text-[13.5px] leading-relaxed text-nous-text">
+                        {culturalContextBrief.summary}
+                      </p>
+
+                      {culturalContextBrief.highlights.length > 0 && (
+                        <ul className="space-y-1 pt-0.5 text-xs font-sans text-nous-subtle list-disc pl-4">
+                          {culturalContextBrief.highlights.map((item, idx) => (
+                            <motion.li
+                              key={idx}
+                              initial={prefersReducedMotion ? false : { opacity: 0, x: -4 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              transition={{
+                                duration: prefersReducedMotion ? 0 : 0.16,
+                                delay: prefersReducedMotion ? 0 : 0.04 + idx * 0.035,
+                                ease: EASE_EDITORIAL,
+                              }}
+                              className="leading-snug"
+                            >
+                              {item}
+                            </motion.li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {culturalContextBrief.sources.length > 0 && (
+                        <div className="pt-2 border-t border-nous-border/60 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-sans">
+                          {culturalContextBrief.sources.slice(0, 5).map((src, idx) => (
+                            <a
+                              key={`${src.uri}-${idx}`}
+                              href={src.uri}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[#0D7A53] dark:text-emerald-300 hover:underline transition-colors truncate max-w-[240px]"
+                              title={src.title}
+                            >
+                              {src.title}
+                              {src.domain ? (
+                                <span className="text-nous-subtle ml-1">({src.domain})</span>
+                              ) : null}
+                            </a>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] font-sans text-nous-subtle">
+                        <span>Automatically included in this Studio generation.</span>
+                        <motion.button
+                          type="button"
+                          data-testid="studio-cultural-context-weave-btn"
+                          whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                          onClick={handleWeaveCulturalContextIntoPrompt}
+                          className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#0D7A53] dark:text-emerald-300 hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          Weave into prompt
+                        </motion.button>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* COLLAPSIBLE STUDIO INSTRUMENTS, READINGS & INTELLIGENCE DRAWER */}
           {(() => {
@@ -6287,7 +6766,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               )}
             </div>
           )}
-            </section>
+            </motion.section>
 
             {/* ALWAYS-PRESENT PRE-GENERATION PLATE BINDINGS & SELECTIVE INHERITANCE (All Studio entries, viewports & Focus Mode) */}
             <div className="space-y-3">
@@ -7467,7 +7946,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               : [...prev, { id: 'biosemiotic', weight: 0.75, mode }]
           );
         }}
-        onSetGroundingEnabled={setUseSearch}
+        onSetGroundingEnabled={handleSetSearchGrounding}
         onToggleGroundingSource={(source) =>
           setGroundingSources((prev) => {
             if (source === 'combined') return ['combined'];

@@ -5,11 +5,13 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import {
   auth,
@@ -28,6 +30,7 @@ import {
   type ChunkedPublicationEnvelopeV2,
   type PublicationManifestChunk,
 } from '../utils/publicationManifestCodec';
+import { extractDiscoveryKeywords } from '../utils/unlistedDiscoveryIndex';
 import type { PublicationVisibility, ZineMetadata } from '../types';
 
 export const SHARED_PUBLICATIONS_COLLECTION = 'shared_publications';
@@ -53,6 +56,8 @@ export interface SharedPublicationRecord {
   allowComments: boolean;
   allowDownloadPdf: boolean;
   allowEmbed: boolean;
+  allowSearchIndexing?: boolean;
+  searchKeywords?: string[];
   version: number;
   payloadJson: string;
   publishedAtMs: number;
@@ -71,6 +76,8 @@ export interface CloudPublishResult {
     allowComments: boolean;
     allowDownloadPdf: boolean;
     allowEmbed: boolean;
+    allowSearchIndexing: boolean;
+    searchKeywords: string[];
     publishedAt: string;
     livePath: string | null;
     publicPath: string | null;
@@ -91,6 +98,8 @@ export interface CloudReadResult {
     allowComments: boolean;
     allowDownloadPdf: boolean;
     allowEmbed: boolean;
+    allowSearchIndexing: boolean;
+    searchKeywords: string[];
     publishedAt: string;
     livePath: string;
     apertureMode: 'public' | 'embed';
@@ -806,6 +815,8 @@ async function upsertRouteDoc(
           allowComments: finalizedFields.allowComments,
           allowDownloadPdf: finalizedFields.allowDownloadPdf,
           allowEmbed: finalizedFields.allowEmbed,
+          allowSearchIndexing: Boolean(finalizedFields.allowSearchIndexing),
+          searchKeywords: finalizedFields.searchKeywords || [],
           version: nextVersion,
           payloadJson: encoded.payloadJson,
           publishedAtMs: finalizedFields.publishedAtMs,
@@ -816,6 +827,8 @@ async function upsertRouteDoc(
           routeKey,
           routeKind,
           ...finalizedFields,
+          allowSearchIndexing: Boolean(finalizedFields.allowSearchIndexing),
+          searchKeywords: finalizedFields.searchKeywords || [],
           version: nextVersion,
           payloadJson: encoded.payloadJson,
           createdAt: serverTimestamp(),
@@ -844,7 +857,7 @@ async function upsertRouteDoc(
 
   // Chunked two-phase publish protocol (>500 KB manifest):
   // 1) Ensure parent document exists so chunk Master Gate validates `parent.ownerId == uid`.
-  //    For brand-new publications, stage as private/revoked until 100% of chunks are committed.
+  //    For brand-new publications, stage as private/revoked with allowSearchIndexing=false until 100% of chunks are committed.
   if (!existingData) {
     try {
       await setDoc(ref, {
@@ -853,6 +866,8 @@ async function upsertRouteDoc(
         ...finalizedFields,
         visibility: 'private',
         status: 'revoked',
+        allowSearchIndexing: false,
+        searchKeywords: [],
         version: nextVersion,
         payloadJson: encoded.payloadJson,
         createdAt: serverTimestamp(),
@@ -884,6 +899,8 @@ async function upsertRouteDoc(
       allowComments: finalizedFields.allowComments,
       allowDownloadPdf: finalizedFields.allowDownloadPdf,
       allowEmbed: finalizedFields.allowEmbed,
+      allowSearchIndexing: Boolean(finalizedFields.allowSearchIndexing),
+      searchKeywords: finalizedFields.searchKeywords || [],
       version: nextVersion,
       payloadJson: encoded.payloadJson,
       publishedAtMs: finalizedFields.publishedAtMs,
@@ -922,6 +939,8 @@ async function revokeOwnedRouteDoc(routeKey: string, ownerId: string): Promise<v
       visibility: 'private',
       status: 'revoked',
       allowEmbed: false,
+      allowSearchIndexing: false,
+      searchKeywords: [],
       version: Math.max(1, (data.version || 1) + 1),
       updatedAt: serverTimestamp(),
     });
@@ -971,6 +990,7 @@ export async function publishSharedEditionToCloud(
     allowDownload?: boolean;
     allowDownloadPdf?: boolean;
     allowEmbed?: boolean;
+    allowSearchIndexing?: boolean;
     existingShareToken?: string;
     existingSlug?: string;
     rotateToken?: boolean;
@@ -1005,6 +1025,12 @@ export async function publishSharedEditionToCloud(
   const allowComments = Boolean(options.allowComments);
   const allowDownloadPdf = Boolean(options.allowDownload || options.allowDownloadPdf);
   const allowEmbed = visibility === 'private' ? false : options.allowEmbed !== false;
+  const allowSearchIndexing =
+    visibility === 'private'
+      ? false
+      : visibility === 'public'
+      ? true
+      : options.allowSearchIndexing !== false;
 
   if (visibility === 'private') {
     await Promise.all([
@@ -1024,6 +1050,8 @@ export async function publishSharedEditionToCloud(
         allowComments: false,
         allowDownloadPdf: false,
         allowEmbed: false,
+        allowSearchIndexing: false,
+        searchKeywords: [],
         publishedAt: publishedAtIso,
         livePath: null,
         publicPath: null,
@@ -1056,6 +1084,7 @@ export async function publishSharedEditionToCloud(
       { ...hydratedZine, slug: slugToUse, visibility, isPublic: visibility === 'public' },
       { visibility }
     ).zine;
+    const searchKeywords = allowSearchIndexing ? extractDiscoveryKeywords(projected, 16) : [];
     const baseFields: RouteDocBaseFields = {
       zineId: cleanZineId,
       ownerId,
@@ -1070,6 +1099,8 @@ export async function publishSharedEditionToCloud(
       allowComments,
       allowDownloadPdf,
       allowEmbed,
+      allowSearchIndexing,
+      searchKeywords,
       publishedAtMs: nowMs,
     };
     return { projected, baseFields };
@@ -1077,6 +1108,7 @@ export async function publishSharedEditionToCloud(
 
   let version = 1;
   let finalProjectedZine: ZineMetadata;
+  let finalKeywords: string[] = [];
 
   if (visibility === 'public') {
     // 1. Write public slug route (handling cross-user slug collisions deterministically)
@@ -1096,6 +1128,7 @@ export async function publishSharedEditionToCloud(
     }
     version = slugWrite.version;
     finalProjectedZine = slugWrite.zine;
+    finalKeywords = baseFields.searchKeywords || [];
 
     // 2. ALSO keep the unlisted /s/{shareToken} route active so any previously shared unlisted links stay alive!
     await upsertRouteDoc(shareToken, 'token', projected, baseFields, ownerId);
@@ -1116,6 +1149,7 @@ export async function publishSharedEditionToCloud(
     }
     version = tokenWrite.version;
     finalProjectedZine = tokenWrite.zine;
+    finalKeywords = baseFields.searchKeywords || [];
 
     // If it was previously public on Proscenium, revoke the public slug route while keeping the unlisted token active
     await Promise.all([
@@ -1135,6 +1169,8 @@ export async function publishSharedEditionToCloud(
       allowComments,
       allowDownloadPdf,
       allowEmbed,
+      allowSearchIndexing,
+      searchKeywords: finalKeywords,
       publishedAt: publishedAtIso,
       livePath: visibility === 'public' ? `/z/${resolvedSlug}` : `/s/${shareToken}`,
       publicPath: visibility === 'public' ? `/z/${resolvedSlug}` : null,
@@ -1255,6 +1291,9 @@ export async function fetchSharedPublicationFromCloud(
         allowComments: Boolean(record.allowComments),
         allowDownloadPdf: Boolean(record.allowDownloadPdf),
         allowEmbed: record.allowEmbed !== false,
+        allowSearchIndexing:
+          effectiveVisibility === 'public' ? true : record.allowSearchIndexing !== false,
+        searchKeywords: Array.isArray(record.searchKeywords) ? record.searchKeywords : [],
         publishedAt: new Date(record.publishedAtMs || Date.now()).toISOString(),
         livePath: record.routeKind === 'token' ? `/s/${lookupKey}` : `/z/${record.slug}`,
         apertureMode: options.embed ? 'embed' : 'public',
@@ -1271,14 +1310,63 @@ export async function fetchSharedPublicationFromCloud(
   }
 }
 
+function hydrateSharedPublicationSummary(
+  rec: SharedPublicationRecord,
+  expectedVisibility: 'public' | 'unlisted',
+  expectedRouteKind: 'slug' | 'token'
+): { zine: ZineMetadata; publishedAtMs: number } | null {
+  if (
+    rec.status !== 'published' ||
+    rec.visibility !== expectedVisibility ||
+    rec.routeKind !== expectedRouteKind
+  ) {
+    return null;
+  }
+  if (expectedVisibility === 'unlisted' && rec.allowSearchIndexing !== true) {
+    return null;
+  }
+  try {
+    const parsedPayload = parsePublicationPayloadJson(rec.payloadJson);
+    const sourceZine =
+      parsedPayload.kind === 'chunked' ? parsedPayload.envelope.preview : parsedPayload.zine;
+    const hydrated: ZineMetadata = {
+      ...sourceZine,
+      id: sourceZine.id || rec.zineId,
+      slug: rec.slug,
+      userId: rec.ownerId || sourceZine.userId || 'public_edition',
+      userHandle: rec.authorHandle || sourceZine.userHandle || 'curator',
+      title: rec.title || sourceZine.title || 'Untitled Edition',
+      subtitle: rec.subtitle || sourceZine.subtitle || undefined,
+      tone: (rec.tone || sourceZine.tone || 'Academic') as any,
+      coverImageUrl: sourceZine.coverImageUrl || rec.coverImageUrl || undefined,
+      timestamp: rec.publishedAtMs || sourceZine.timestamp || Date.now(),
+      visibility: expectedVisibility,
+      isPublic: expectedVisibility === 'public',
+    };
+    (hydrated as any).__cloudSharedRouteKey = rec.routeKey;
+    (hydrated as any).__searchKeywords =
+      Array.isArray(rec.searchKeywords) && rec.searchKeywords.length > 0
+        ? rec.searchKeywords
+        : extractDiscoveryKeywords(hydrated, 12);
+    if (expectedRouteKind === 'token') {
+      (hydrated as any).__unlistedRouteKey = rec.routeKey;
+    }
+    if (parsedPayload.kind === 'chunked') {
+      (hydrated as any).__chunkedCloudRouteKey = rec.routeKey || rec.slug;
+    }
+    return { zine: hydrated, publishedAtMs: rec.publishedAtMs || 0 };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Fetches live Public editions pushed to the Proscenium stage across all users & devices.
- * Unlisted token records are strictly excluded by both query and Firestore Security Rules.
  * Chunked V2 editions return their compact Proscenium preview immediately without reading
  * subcollection chunks until the reader opens the edition (`hydrateSelectedSharedZineIfChunked`).
  */
 export async function fetchPublicProsceniumEditionsFromCloud(
-  maxCount = 36
+  maxCount = 60
 ): Promise<ZineMetadata[]> {
   try {
     const q = query(
@@ -1286,41 +1374,18 @@ export async function fetchPublicProsceniumEditionsFromCloud(
       where('status', '==', 'published'),
       where('visibility', '==', 'public'),
       where('routeKind', '==', 'slug'),
-      limit(Math.max(1, Math.min(maxCount, 60)))
+      limit(Math.max(1, Math.min(maxCount, 80)))
     );
     const snap = await getDocs(q);
     const items: Array<{ zine: ZineMetadata; publishedAtMs: number }> = [];
 
     for (const d of snap.docs) {
-      const rec = d.data() as SharedPublicationRecord;
-      if (rec.status !== 'published' || rec.visibility !== 'public' || rec.routeKind !== 'slug') {
-        continue;
-      }
-      try {
-        const parsedPayload = parsePublicationPayloadJson(rec.payloadJson);
-        const sourceZine =
-          parsedPayload.kind === 'chunked' ? parsedPayload.envelope.preview : parsedPayload.zine;
-        const hydrated: ZineMetadata = {
-          ...sourceZine,
-          id: sourceZine.id || rec.zineId,
-          slug: rec.slug,
-          userId: rec.ownerId || sourceZine.userId || 'public_edition',
-          userHandle: rec.authorHandle || sourceZine.userHandle || 'curator',
-          title: rec.title || sourceZine.title || 'Untitled Edition',
-          subtitle: rec.subtitle || sourceZine.subtitle || undefined,
-          tone: (rec.tone || sourceZine.tone || 'Academic') as any,
-          coverImageUrl: sourceZine.coverImageUrl || rec.coverImageUrl || undefined,
-          timestamp: rec.publishedAtMs || sourceZine.timestamp || Date.now(),
-          visibility: 'public',
-          isPublic: true,
-        };
-        if (parsedPayload.kind === 'chunked') {
-          (hydrated as any).__chunkedCloudRouteKey = rec.slug;
-        }
-        items.push({ zine: hydrated, publishedAtMs: rec.publishedAtMs || 0 });
-      } catch {
-        // Skip malformed legacy payload
-      }
+      const hydrated = hydrateSharedPublicationSummary(
+        d.data() as SharedPublicationRecord,
+        'public',
+        'slug'
+      );
+      if (hydrated) items.push(hydrated);
     }
 
     items.sort((a, b) => b.publishedAtMs - a.publishedAtMs);
@@ -1329,6 +1394,123 @@ export async function fetchPublicProsceniumEditionsFromCloud(
     console.warn('[SharedPublications] Proscenium cloud listing skipped:', err);
     return [];
   }
+}
+
+/**
+ * Live Firestore subscription for Public Proscenium editions so new pushes, cover/plate updates,
+ * and private takedowns propagate across open tabs and visitors in real time.
+ */
+export function subscribeToPublicProsceniumEditions(
+  onData: (editions: ZineMetadata[]) => void,
+  onError?: (error: Error) => void,
+  maxCount = 60
+): Unsubscribe {
+  const q = query(
+    collection(db, SHARED_PUBLICATIONS_COLLECTION),
+    where('status', '==', 'published'),
+    where('visibility', '==', 'public'),
+    where('routeKind', '==', 'slug'),
+    limit(Math.max(1, Math.min(maxCount, 80)))
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: Array<{ zine: ZineMetadata; publishedAtMs: number }> = [];
+      for (const d of snap.docs) {
+        const hydrated = hydrateSharedPublicationSummary(
+          d.data() as SharedPublicationRecord,
+          'public',
+          'slug'
+        );
+        if (hydrated) items.push(hydrated);
+      }
+      items.sort((a, b) => b.publishedAtMs - a.publishedAtMs);
+      onData(items.map((item) => item.zine));
+    },
+    (err) => {
+      console.warn('[SharedPublications] Live Proscenium listener error:', err);
+      if (onError) {
+        onError(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  );
+}
+
+/**
+ * Fetches live searchable Unlisted editions (`/s/{token}`) for in-app discovery search (Model A).
+ * Private/revoked editions are excluded by both query constraints and Firestore Security Rules.
+ */
+export async function fetchSearchableUnlistedEditionsFromCloud(
+  maxCount = 60
+): Promise<ZineMetadata[]> {
+  try {
+    const q = query(
+      collection(db, SHARED_PUBLICATIONS_COLLECTION),
+      where('status', '==', 'published'),
+      where('visibility', '==', 'unlisted'),
+      where('routeKind', '==', 'token'),
+      where('allowSearchIndexing', '==', true),
+      limit(Math.max(1, Math.min(maxCount, 80)))
+    );
+    const snap = await getDocs(q);
+    const items: Array<{ zine: ZineMetadata; publishedAtMs: number }> = [];
+    for (const d of snap.docs) {
+      const hydrated = hydrateSharedPublicationSummary(
+        d.data() as SharedPublicationRecord,
+        'unlisted',
+        'token'
+      );
+      if (hydrated) items.push(hydrated);
+    }
+    items.sort((a, b) => b.publishedAtMs - a.publishedAtMs);
+    return items.map((item) => item.zine);
+  } catch (err) {
+    console.warn('[SharedPublications] Searchable unlisted listing skipped:', err);
+    return [];
+  }
+}
+
+/**
+ * Live Firestore subscription for searchable Unlisted editions (`/s/{token}`) whose author
+ * enabled `allowSearchIndexing: true`, keeping link-only unlisted editions strictly private from search.
+ */
+export function subscribeToSearchableUnlistedEditions(
+  onData: (editions: ZineMetadata[]) => void,
+  onError?: (error: Error) => void,
+  maxCount = 60
+): Unsubscribe {
+  const q = query(
+    collection(db, SHARED_PUBLICATIONS_COLLECTION),
+    where('status', '==', 'published'),
+    where('visibility', '==', 'unlisted'),
+    where('routeKind', '==', 'token'),
+    where('allowSearchIndexing', '==', true),
+    limit(Math.max(1, Math.min(maxCount, 80)))
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: Array<{ zine: ZineMetadata; publishedAtMs: number }> = [];
+      for (const d of snap.docs) {
+        const hydrated = hydrateSharedPublicationSummary(
+          d.data() as SharedPublicationRecord,
+          'unlisted',
+          'token'
+        );
+        if (hydrated) items.push(hydrated);
+      }
+      items.sort((a, b) => b.publishedAtMs - a.publishedAtMs);
+      onData(items.map((item) => item.zine));
+    },
+    (err) => {
+      console.warn('[SharedPublications] Searchable unlisted listener error:', err);
+      if (onError) {
+        onError(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  );
 }
 
 /**

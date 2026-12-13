@@ -121,6 +121,16 @@ export const EditorialArchiveFrontispieceCard: React.FC<{
   narrativeHeading?: string;
   expandedReflection: string;
   frontispiece: EditorialArchiveFrontispiece;
+  headingFontFamily?: string;
+  headingFontClass?: string;
+  headingFontWeight?: number;
+  headingTextTransform?: 'capitalize' | 'uppercase' | 'lowercase';
+  headingLetterSpacing?: string;
+  headingTextAlign?: 'left' | 'center' | 'right';
+  headingColor?: string;
+  headingTextShadow?: string;
+  headingLineHeight?: number;
+  headingVerticalRhythm?: string;
   bodyFontFamily?: string;
   bodyFontClass?: string;
   onOpenTreatmentDossier?: () => void;
@@ -149,6 +159,16 @@ export const EditorialArchiveFrontispieceCard: React.FC<{
   narrativeHeading,
   expandedReflection,
   frontispiece,
+  headingFontFamily,
+  headingFontClass = 'font-serif italic',
+  headingFontWeight,
+  headingTextTransform,
+  headingLetterSpacing,
+  headingTextAlign = 'left',
+  headingColor,
+  headingTextShadow,
+  headingLineHeight,
+  headingVerticalRhythm,
   bodyFontFamily,
   bodyFontClass = 'font-serif',
   onOpenTreatmentDossier,
@@ -222,18 +242,64 @@ export const EditorialArchiveFrontispieceCard: React.FC<{
             </div>
 
             {/* Monumental Display Title */}
-            <div className="space-y-3">
+            <div
+              className={`space-y-3 ${
+                headingTextAlign === 'center'
+                  ? 'text-center'
+                  : headingTextAlign === 'right'
+                  ? 'text-right'
+                  : 'text-left'
+              }`}
+            >
               {(episodeCode || editorialRegister) && (
                 <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E6A63]">
                   {episodeCode}
                   {editorialRegister ? ` · ${editorialRegister}` : ''}
                 </div>
               )}
-              <h1 className="font-serif italic text-4xl sm:text-5xl lg:text-[56px] text-[#141413] leading-[1.03] tracking-tight [text-wrap:balance]">
+              <h1
+                data-title-color={headingColor}
+                data-text-shadow={headingTextShadow ? 'active' : 'none'}
+                data-line-height={
+                  typeof headingLineHeight === 'number'
+                    ? headingLineHeight.toFixed(2)
+                    : undefined
+                }
+                style={{
+                  ...(headingFontFamily ? { fontFamily: headingFontFamily } : {}),
+                  ...(typeof headingFontWeight === 'number'
+                    ? { fontWeight: headingFontWeight }
+                    : {}),
+                  ...(headingTextTransform ? { textTransform: headingTextTransform } : {}),
+                  ...(headingLetterSpacing ? { letterSpacing: headingLetterSpacing } : {}),
+                  ...(headingColor ? { color: headingColor } : {}),
+                  ...(headingTextShadow ? { textShadow: headingTextShadow } : {}),
+                  ...(typeof headingLineHeight === 'number'
+                    ? { lineHeight: headingLineHeight }
+                    : {}),
+                }}
+                className={`${headingFontClass} text-4xl sm:text-5xl lg:text-[56px] ${
+                  headingColor ? '' : 'text-[#141413]'
+                } ${typeof headingLineHeight === 'number' ? '' : 'leading-[1.03]'} ${
+                  headingLetterSpacing ? '' : 'tracking-tight'
+                } [text-wrap:balance]`}
+              >
                 {title}
               </h1>
               {subtitle && (
-                <p className="font-serif italic text-lg sm:text-xl text-[#524E48] leading-snug max-w-xl">
+                <p
+                  style={{
+                    ...(headingFontFamily ? { fontFamily: headingFontFamily } : {}),
+                    ...(headingVerticalRhythm ? { marginTop: headingVerticalRhythm } : {}),
+                  }}
+                  className={`${headingFontClass} text-lg sm:text-xl text-[#524E48] leading-snug max-w-xl ${
+                    headingTextAlign === 'center'
+                      ? 'mx-auto'
+                      : headingTextAlign === 'right'
+                      ? 'ml-auto'
+                      : ''
+                  }`}
+                >
                   {subtitle}
                 </p>
               )}

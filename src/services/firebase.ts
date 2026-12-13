@@ -1148,7 +1148,7 @@ export const fetchUserZines = async (uid: string): Promise<ZineMetadata[]> => {
   }
 };
 
-export const fetchCommunityZines = async (count = 24): Promise<ZineMetadata[]> => {
+export const fetchCommunityZines = async (count = 60): Promise<ZineMetadata[]> => {
   const baseline = getProsceniumPublicZines(auth.currentUser?.uid);
   const merged = new Map<string, ZineMetadata>();
 

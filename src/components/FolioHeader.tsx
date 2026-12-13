@@ -56,6 +56,7 @@ import {
 import { SonicDecouplingPlayer } from './SonicDecouplingPlayer';
 import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
 import { useByokStatus } from '../utils/byokVault';
+import { AsterismIcon } from './AsterismIcon';
 
 interface FolioHeaderProps {
   activeView: ViewMode;
@@ -76,6 +77,8 @@ interface FolioHeaderProps {
   onTogglePinRail?: () => void;
   onOpenPatronageModal?: () => void;
   onOpenByokModal?: () => void;
+  onOpenArchivistOracle?: () => void;
+  isArchivistOracleOpen?: boolean;
 }
 
 export const FolioHeader: React.FC<FolioHeaderProps> = ({
@@ -96,6 +99,8 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
   onTogglePinRail,
   onOpenPatronageModal,
   onOpenByokModal,
+  onOpenArchivistOracle,
+  isArchivistOracleOpen = false,
 }) => {
   const { theme, toggleTheme, currentPalette, applyPalette } = useTheme();
   const byokStatus = useByokStatus();
@@ -559,6 +564,29 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               </button>
             )}
 
+            {/* The Archivist & The Oracle Salon (Asterism Insignia — Header Access) */}
+            {onOpenArchivistOracle && (
+              <button
+                type="button"
+                data-testid="header-archivist-oracle-btn"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setIsMobileOverflowOpen(false);
+                  setIsDrawerOpen(false);
+                  onOpenArchivistOracle();
+                }}
+                aria-label="Open The Archivist & The Oracle Salon"
+                title="The Archivist & The Oracle Salon (Voice & Continuum)"
+                className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                  isArchivistOracleOpen
+                    ? 'border-[#5C3A52] bg-[#5C3A52] text-[#FAF8F5]'
+                    : 'border-nous-border bg-nous-panel text-[#5C3A52] dark:text-[#D5AECA] hover:border-[#5C3A52] dark:hover:border-[#D5AECA]'
+                }`}
+              >
+                <AsterismIcon size={15} />
+              </button>
+            )}
+
             {/* Desktop Only: ⌘K Quick Jump Trigger */}
             <button
               type="button"
@@ -717,6 +745,24 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                       {languageMeta.nativeName} · {targetLanguage.toUpperCase()}
                     </span>
                   </button>
+
+                  {/* The Archivist & The Oracle Salon */}
+                  {onOpenArchivistOracle && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setIsMobileOverflowOpen(false);
+                        onOpenArchivistOracle();
+                      }}
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl hover:bg-nous-panel flex items-center justify-between text-xs font-mono uppercase tracking-wider text-left text-[#5C3A52] dark:text-[#D5AECA] font-semibold cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <AsterismIcon size={14} />
+                        <span>Archivist &amp; Oracle</span>
+                      </span>
+                    </button>
+                  )}
 
                   {/* Quick Search */}
                   <button

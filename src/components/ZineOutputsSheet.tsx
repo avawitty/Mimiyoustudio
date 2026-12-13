@@ -22,7 +22,15 @@ import {
 import { ZineBundleExportModal } from './ZineBundleExportModal';
 import { PrintableQrCodeModal } from './PrintableQrCodeModal';
 import { ZineMetadata } from '../types';
-import { buildEditionManifestFromZine, buildZineSlug } from '../services/localArchive';
+import {
+  buildEditionManifestFromZine,
+  buildZineSlug,
+  getZinePublication,
+} from '../services/localArchive';
+import {
+  buildSocialShareTargets,
+  buildZineSharePayload,
+} from '../utils/zineShare';
 import {
   buildSanitizedZineJsonManifest,
   buildZineMarkdownExport,
@@ -553,8 +561,96 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
           )}
 
           {/* SOCIAL DESTINATION */}
-          {activeTab === 'social' && (
+          {activeTab === 'social' && (() => {
+            const pub = getZinePublication(zine.id);
+            const isLive = Boolean(
+              (pub && pub.visibility !== 'private') ||
+                zine.visibility === 'public' ||
+                zine.visibility === 'unlisted' ||
+                zine.isPublic
+            );
+            const runtimeOrigin =
+              typeof window !== 'undefined' && window.location?.origin
+                ? window.location.origin
+                : 'https://www.mimi.you';
+            const liveUrl =
+              pub?.visibility === 'unlisted' && pub.shareToken
+                ? `${runtimeOrigin}/s/${pub.shareToken}`
+                : pub?.visibility === 'public'
+                ? `${runtimeOrigin}/z/${pub.slug || buildZineSlug(zine.title, zine.id, zine.slug)}`
+                : `${runtimeOrigin}/z/${buildZineSlug(zine.title, zine.id, zine.slug)}`;
+            const shareTargets = buildSocialShareTargets(
+              buildZineSharePayload(zine, { url: liveUrl })
+            );
+            const pinterestTarget = shareTargets.find((t) => t.id === 'pinterest');
+            const otherTargets = shareTargets.filter((t) => t.id !== 'pinterest');
+
+            return (
             <div className="space-y-4">
+              {/* Direct Pin & Social Distribution (Pinterest + Social Channels) */}
+              <section
+                data-testid="outputs-social-pinterest-section"
+                className="p-4 sm:p-5 bg-white dark:bg-zinc-900/80 border border-black/12 dark:border-white/12 space-y-3.5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="font-mono text-[9px] uppercase tracking-[0.22em] text-[#B91C1C] dark:text-rose-300">
+                      Pinterest &amp; Social Dispatch
+                    </div>
+                    <h3 className="font-serif text-lg leading-snug">
+                      Pin &amp; Share Edition Card
+                    </h3>
+                    <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                      Pin this edition directly to a Pinterest board with its cover artwork and canonical link, or dispatch to X, Threads, Bluesky, and LinkedIn.
+                    </p>
+                  </div>
+                  {onOpenPublish && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenPublish();
+                      }}
+                      className="px-2.5 py-1.5 border border-[#0D7A53]/40 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#0D7A53] hover:text-white font-mono text-[9px] uppercase tracking-[0.15em] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      {isLive ? 'Update Live ↗' : 'Publish Live ↗'}
+                    </button>
+                  )}
+                </div>
+
+                {!isLive && (
+                  <p className="px-3 py-2 bg-amber-500/10 border border-amber-600/25 text-[11px] text-amber-900 dark:text-amber-200 leading-snug">
+                    Publish to Proscenium or a searchable /s/ link first so Pinterest &amp; social crawlers can fetch your cover preview card.
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {pinterestTarget && (
+                    <a
+                      href={pinterestTarget.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="outputs-social-pinterest-btn"
+                      className="py-2.5 px-4 bg-[#B91C1C] hover:bg-[#991B1B] text-white font-mono text-[10px] uppercase tracking-[0.16em] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <Share2 size={12} />
+                      <span>Pin to Pinterest ↗</span>
+                    </a>
+                  )}
+                  {otherTargets.map((target) => (
+                    <a
+                      key={target.id}
+                      href={target.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="py-2 px-3 border border-black/15 dark:border-white/15 hover:border-black dark:hover:border-white font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-text transition-colors whitespace-nowrap"
+                    >
+                      {target.label} ↗
+                    </a>
+                  ))}
+                </div>
+              </section>
+
               {/* 4:5 Carousel & Reader Pack */}
               <section className="p-4 sm:p-5 bg-white dark:bg-zinc-900/80 border border-black/12 dark:border-white/12 space-y-3.5">
                 <div className="space-y-1">
@@ -701,7 +797,8 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
                 )}
               </section>
             </div>
-          )}
+            );
+          })()}
 
           {/* WEB & ARCHIVE DESTINATION */}
           {activeTab === 'web' && (

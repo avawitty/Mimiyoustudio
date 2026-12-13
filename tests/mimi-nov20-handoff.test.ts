@@ -322,8 +322,8 @@ test('MIMI-02 & MIMI-03: Canonical PublicationIssue JSON-LD uses single builder 
   });
   assert.deepEqual(exportedGraph, graph);
 
-  // Strict privacy & persistence rejections
-  for (const vis of ['private', 'clique', 'unlisted', 'draft', ''] as const) {
+  // Strict privacy & persistence rejections (private, clique, draft, empty are blocked; Model A allows persisted unlisted /s/ links)
+  for (const vis of ['private', 'clique', 'draft', ''] as const) {
     const check = evaluateSemanticEditionEligibility({
       visibility: vis,
       slug: 'porcelain-and-shadow',
@@ -345,15 +345,15 @@ test('MIMI-02 & MIMI-03: Canonical PublicationIssue JSON-LD uses single builder 
     /persisted/i
   );
 
-  // Unlisted /s/shr_ token URL must be rejected
+  // Model A: Persisted unlisted /s/shr_ token URL is eligible for indexing & JSON-LD
   const unlistedCheck = evaluateSemanticEditionEligibility({
-    visibility: 'public',
+    visibility: 'unlisted',
     slug: 'porcelain-and-shadow',
     isPersisted: true,
     publishedUrl: 'https://www.mimi.you/s/shr_secret123',
     title: zine.title,
   });
-  assert.equal(unlistedCheck.eligible, false);
+  assert.equal(unlistedCheck.eligible, true);
 
   // XSS-safe script serialization
   const xssZine = makeSampleZine({
