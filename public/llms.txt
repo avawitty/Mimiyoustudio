@@ -1,6 +1,11 @@
 # Mimi::you
 
-> Pretentiously minimalist AI editor and sovereign folio for zines, curation, taste identity, and style DNA.
+> Mimi Studio turns writing and photographs into digital zines, magazines, moodboards and visual identities.
+
+- [Explore studio editions](https://www.mimi.you/explore)
+- [How to make a zine](https://www.mimi.you/how-to-make-a-zine)
+- [The Mimi Index](https://www.mimi.you/journal)
+- [About Mimi Studio](https://www.mimi.you/about)
 
 ## Overview
 

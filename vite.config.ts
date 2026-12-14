@@ -1,3 +1,4 @@
+import { discoveryPages } from './scripts/discovery.mjs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
@@ -32,7 +33,7 @@ function siteStructuredData(): Plugin {
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss(), siteStructuredData()],
+    plugins: [react(), tailwindcss(), siteStructuredData(), discoveryPages()],
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {

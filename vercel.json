@@ -13,6 +13,7 @@
     { "src": "/live", "dest": "/api/server" },
     { "src": "/z/(.*)", "dest": "/api/server" },
     { "src": "/s/(.*)", "dest": "/api/server" },
+    { "src": "/(ai-zine-maker|digital-magazine-maker|ai-moodboard-generator|visual-journal|brand-identity-generator|photo-zine-maker|fashion-zine-maker|editorial-design|examples|how-to-make-a-zine|about|explore|journal)/?$", "dest": "/$1/index.html" },
     { "handle": "filesystem" },
     { "src": "/(.*)", "dest": "/index.html" }
   ]

@@ -86,6 +86,19 @@ test('production HTML matches the copied standalone artifact and preserves metad
   t.after(() => fs.rmSync(outDir, { recursive: true, force: true }));
   await build({ root: projectRoot, configFile, logLevel: 'silent', build: { outDir, emptyOutDir: true } });
   const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
+  const routes = JSON.parse(fs.readFileSync(path.join(projectRoot,'vercel.json'),'utf8')).routes;
+  const sitemap = fs.readFileSync(path.join(outDir,'sitemap.xml'),'utf8');
+  for (const [,url] of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+    const pathname = new URL(url).pathname;
+    if (pathname === '/') continue;
+    const route = routes.find((r: any) => r.src && new RegExp('^'+r.src+'$').test(pathname));
+    assert.equal(pathname.replace(new RegExp(route.src),route.dest),pathname+'/index.html');
+    const page = fs.readFileSync(path.join(outDir,pathname,'index.html'),'utf8');
+    assert.ok(page.includes('rel="canonical" href="'+url+'"'));
+    assert.match(page, /<h1>[^<]+<\/h1>/);
+    assert.doesNotMatch(page, /href="\/s\//);
+    assert.equal(JSON.parse(page.match(/application\/ld\+json">(.+?)<\/script>/)![1]).url,url);
+  }
   const standalone = fs.readFileSync(path.join(outDir, 'mimi-you.jsonld'), 'utf8');
   assert.equal(standalone, sourceText, 'standalone artifact must be copied unchanged');
   assert.deepEqual(embeddedGraph(html), JSON.parse(standalone));
@@ -136,10 +149,14 @@ test('production build fails for missing or malformed schema source', async (t) 
   await assert.rejects(() => build(options), /JSON|Unexpected|Expected/);
 });
 
-test('robots advertises a homepage-only sitemap using the canonical origin', () => {
+test('robots advertises a public discovery sitemap using the canonical origin', () => {
   const robots = fs.readFileSync(path.join(projectRoot, 'public/robots.txt'), 'utf8');
   const sitemap = fs.readFileSync(path.join(projectRoot, 'public/sitemap.xml'), 'utf8');
   assert.match(robots, /Sitemap: https:\/\/www\.mimi\.you\/sitemap\.xml/);
   assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
-  assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]), [`${origin}/`]);
+  const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+  assert.equal(locations.length, 14);
+  assert.equal(new Set(locations).size, locations.length);
+  assert.ok(locations.includes(origin + '/'));
+  for (const url of locations) assert.match(url, /^https:\/\/www\.mimi\.you\/[a-z-]*$/);
 });

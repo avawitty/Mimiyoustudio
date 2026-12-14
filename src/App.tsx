@@ -1530,6 +1530,7 @@ const MainApp: React.FC = () => {
               >
                 Directory
               </button>
+              <a className="py-2 hover:underline" href="/explore" target="_blank" rel="noopener noreferrer">Explore editions ↗</a>
               <button
                 type="button"
                 onClick={() => {
@@ -1606,6 +1607,7 @@ const MainApp: React.FC = () => {
                 >
                   Directory
                 </button>
+                <a className="py-2 hover:underline" href="/explore" target="_blank" rel="noopener noreferrer">Explore editions ↗</a>
                 <button
                   type="button"
                   onClick={() => {
